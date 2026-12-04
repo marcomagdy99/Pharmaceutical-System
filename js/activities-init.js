@@ -18,6 +18,13 @@
     const lmDistSec = document.getElementById("lmDistributionSection");
     const dmDistSec = document.getElementById("dmDistributionSection");
 
+    const btnNewExp = document.getElementById("btnNewExpenseClaim");
+    const btnNewSrv = document.getElementById("btnNewServiceRequest");
+    if (role === Core.ROLES.GM || role === "general_manager" || role === "gm") {
+      if (btnNewExp) btnNewExp.style.display = "none";
+      if (btnNewSrv) btnNewSrv.style.display = "none";
+    }
+
     if (role === Core.ROLES.BU || role === Core.ROLES.GM || role === Core.ROLES.ADMIN) {
       if (tabBtnBudget) tabBtnBudget.style.display = "inline-flex";
       if (tabBtnServices) tabBtnServices.style.display = "inline-flex";
@@ -89,7 +96,7 @@
 
     // Row filtering: Only show requests within user's scope (strict hierarchy scoping for GM, BU, LM, DM)
     const visibleRequests = requests.filter((req) => {
-      const targetRepId = req.repId || req.userId;
+      const targetRepId = req.repId || req.userId || req.requesterId;
       if (role === "admin" || role === Core.ROLES.ADMIN) return true;
       if (role === "medical_rep" || role === "rep" || role === Core.ROLES.REP || role === Core.ROLES.REP_ALT) return targetRepId === currentUser.id;
       if (role === "district_manager" || role === "line_manager" || role === "business_unit" || role === "general_manager" || role === Core.ROLES.DM || role === Core.ROLES.LM || role === Core.ROLES.BU || role === Core.ROLES.GM) {
@@ -122,7 +129,8 @@
     }
 
     tbody.innerHTML = visibleRequests.map((req) => {
-      const typeBadge = req.requestType === "relocation"
+      const isRelocation = req.requestType === "relocation" || (req.oldLat != null && req.oldLng != null && req.requestType !== "initial_pin");
+      const typeBadge = isRelocation
         ? `<span class="badge bg-warning text-dark">Relocation</span>`
         : `<span class="badge bg-info text-dark">Initial Pin</span>`;
 
@@ -132,7 +140,7 @@
       const statusBadge = window.renderStatusBadge ? window.renderStatusBadge(st) : `<span class="badge bg-warning text-dark">Pending</span>`;
 
       let canApproveStage = false;
-      const targetRepId = req.repId || req.userId;
+      const targetRepId = req.repId || req.userId || req.requesterId;
       const belongsToMyHierarchy = Boolean(targetRepId && typeof window.canApproveFor === "function" && window.canApproveFor(targetRepId));
       if (isPending && targetRepId !== currentUser.id && role !== "general_manager" && role !== Core.ROLES.GM && (role === "admin" || belongsToMyHierarchy)) {
         if (role === "admin") {
@@ -177,15 +185,26 @@
         actionsHtml = `<small class="text-muted">${Core.escapeHTML(req.decisionBy || "Manager")} - ${req.decisionAt ? Core.escapeHTML(req.decisionAt.slice(0, 10)) : ""}</small>`;
       }
 
+      let resolvedTargetName = req.targetName || req.accountName || "";
+      const acctId = req.targetId || req.accountId;
+      if (!resolvedTargetName && acctId && window.store) {
+        const doc = window.store.doctors?.getById?.(acctId);
+        const hosp = !doc ? window.store.hospitals?.getById?.(acctId) : null;
+        const pharm = (!doc && !hosp) ? window.store.pharmacies?.getById?.(acctId) : null;
+        resolvedTargetName = (doc && doc.name) || (hosp && hosp.name) || (pharm && pharm.name) || "";
+      }
+      const resolvedRepName = req.repName || req.requesterName || (targetRepId ? Core.getUserDisplayName(targetRepId) : "") || "-";
+      const submittedRaw = req.submittedAt || req.createdAt || "";
+
       return `
         <tr>
-          <td><strong>${Core.escapeHTML(req.targetName || "")}</strong></td>
-          <td>${Core.escapeHTML(req.repName || "")}</td>
+          <td><strong>${Core.escapeHTML(resolvedTargetName || "-")}</strong></td>
+          <td>${Core.escapeHTML(resolvedRepName)}</td>
           <td>${typeBadge}</td>
           <td>${locInfo}</td>
           <td>${Core.escapeHTML(req.newAddress || req.reason || "-")}</td>
           <td>${statusBadge}</td>
-          <td><small>${req.submittedAt ? Core.escapeHTML(req.submittedAt.slice(0, 16).replace("T", " ")) : "-"}</small></td>
+          <td><small>${submittedRaw ? Core.escapeHTML(submittedRaw.slice(0, 16).replace("T", " ")) : "-"}</small></td>
           <td>${actionsHtml}</td>
         </tr>
       `;
@@ -216,7 +235,8 @@
 
     modalClosers.forEach(({ id, close }) => {
       const modal = document.getElementById(id);
-      if (modal) {
+      if (modal && !modal.dataset.backdropBound) {
+        modal.dataset.backdropBound = "true";
         let isBackdropMousedown = false;
         modal.addEventListener("mousedown", (e) => {
           isBackdropMousedown = (e.target === modal);
@@ -228,40 +248,55 @@
       }
     });
 
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") {
-        if (document.getElementById("receiptPreviewModal")?.style.display === "flex") {
-          window.ActivitiesDecisions?.closeReceiptPreviewModal?.();
-        } else if (document.getElementById("decisionModal")?.style.display === "flex") {
-          window.ActivitiesDecisions?.closeDecisionModal?.();
-        } else if (document.getElementById("lmDetailModal")?.style.display === "flex") {
-          window.ActivitiesBudget?.closeLmDetailModal?.();
-        } else if (document.getElementById("serviceModal")?.style.display === "flex") {
-          window.ActivitiesServices?.closeServiceModal?.();
-        } else if (document.getElementById("expenseModal")?.style.display === "flex") {
-          window.ActivitiesExpenses?.closeExpenseModal?.();
-        } else if (document.getElementById("activityModal")?.style.display === "flex") {
-          window.ActivitiesDaily?.closeActivityModal?.();
+    if (!document._activitiesEscBound) {
+      document._activitiesEscBound = true;
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+          if (document.getElementById("receiptPreviewModal")?.style.display === "flex") {
+            window.ActivitiesDecisions?.closeReceiptPreviewModal?.();
+          } else if (document.getElementById("decisionModal")?.style.display === "flex") {
+            window.ActivitiesDecisions?.closeDecisionModal?.();
+          } else if (document.getElementById("lmDetailModal")?.style.display === "flex") {
+            window.ActivitiesBudget?.closeLmDetailModal?.();
+          } else if (document.getElementById("serviceModal")?.style.display === "flex") {
+            window.ActivitiesServices?.closeServiceModal?.();
+          } else if (document.getElementById("expenseModal")?.style.display === "flex") {
+            window.ActivitiesExpenses?.closeExpenseModal?.();
+          } else if (document.getElementById("activityModal")?.style.display === "flex") {
+            window.ActivitiesDaily?.closeActivityModal?.();
+          }
         }
-      }
-    });
+      });
+    }
   }
 
   function setupDateNavigation() {
-    document.getElementById("prevDayBtn")?.addEventListener("click", () => {
-      Core._state.currentDate = Core.addDays(Core._state.currentDate, -1);
-      window.ActivitiesDaily?.renderActivitiesView?.();
-    });
+    const prevBtn = document.getElementById("prevDayBtn");
+    if (prevBtn && !prevBtn.dataset.navBound) {
+      prevBtn.dataset.navBound = "true";
+      prevBtn.addEventListener("click", () => {
+        Core._state.currentDate = Core.addDays(Core._state.currentDate, -1);
+        window.ActivitiesDaily?.renderActivitiesView?.();
+      });
+    }
 
-    document.getElementById("nextDayBtn")?.addEventListener("click", () => {
-      Core._state.currentDate = Core.addDays(Core._state.currentDate, 1);
-      window.ActivitiesDaily?.renderActivitiesView?.();
-    });
+    const nextBtn = document.getElementById("nextDayBtn");
+    if (nextBtn && !nextBtn.dataset.navBound) {
+      nextBtn.dataset.navBound = "true";
+      nextBtn.addEventListener("click", () => {
+        Core._state.currentDate = Core.addDays(Core._state.currentDate, 1);
+        window.ActivitiesDaily?.renderActivitiesView?.();
+      });
+    }
 
-    document.getElementById("todayBtn")?.addEventListener("click", () => {
-      Core._state.currentDate = (window.getSystemDate && window.getSystemDate()) || new Date();
-      window.ActivitiesDaily?.renderActivitiesView?.();
-    });
+    const todayBtn = document.getElementById("todayBtn");
+    if (todayBtn && !todayBtn.dataset.navBound) {
+      todayBtn.dataset.navBound = "true";
+      todayBtn.addEventListener("click", () => {
+        Core._state.currentDate = (window.getSystemDate && window.getSystemDate()) || new Date();
+        window.ActivitiesDaily?.renderActivitiesView?.();
+      });
+    }
   }
 
   function init() {
@@ -300,26 +335,24 @@
       console.warn("setupDateNavigation warning:", e);
     }
 
-    const initialHash = (window.location.hash || "").replace("#", "");
-    if (initialHash === "locations" || initialHash === "tab-locations") {
-      Core._state.activeTab = "tab-locations";
+    const resolveTabFromHash = (rawHash) => {
+      const h = (rawHash || "").replace("#", "").toLowerCase();
+      if (h === "locations" || h === "tab-locations") return "tab-locations";
+      if (h === "expenses" || h === "tab-expenses") return Core.TABS.EXPENSES;
+      if (h === "services" || h === "tab-services") return Core.TABS.SERVICES;
+      if (h === "budget" || h === "tab-budget") return Core.TABS.BUDGET;
+      if (h === "activities" || h === "tab-activities") return Core.TABS.ACTIVITIES;
+      return null;
+    };
+
+    const initialTab = resolveTabFromHash(window.location.hash);
+    if (initialTab) {
+      Core._state.activeTab = initialTab;
     }
 
     // Render active tab IMMEDIATELY so the view is painted without delay
     try {
-      if (Core._state.activeTab === "tab-locations") {
-        document.getElementById("tabBtnLocationRequests")?.classList.add("active");
-        document.getElementById("pane-locations")?.classList.add("active");
-        renderLocationRequestsTable();
-      } else if (Core._state.activeTab === Core.TABS.ACTIVITIES) {
-        window.ActivitiesDaily?.renderActivitiesView?.();
-      } else if (Core._state.activeTab === Core.TABS.EXPENSES) {
-        window.ActivitiesExpenses?.renderExpensesTab?.();
-      } else if (Core._state.activeTab === Core.TABS.SERVICES) {
-        window.ActivitiesServices?.renderServicesTab?.();
-      } else if (Core._state.activeTab === Core.TABS.BUDGET) {
-        window.ActivitiesBudget?.renderBudgetTab?.();
-      }
+      switchTab(Core._state.activeTab || Core.TABS.ACTIVITIES);
     } catch (e) {
       console.error("Failed to render active tab view:", e);
     }
@@ -524,6 +557,6 @@
   safeExport("onSharedLinePercentInput", (idx, val) => ActivitiesModule.onSharedLinePercentInput(idx, val));
   safeExport("handleServiceFileSelect", (e) => ActivitiesModule.handleServiceFileSelect(e));
   safeExport("recalculateSharedBalances", ActivitiesModule.recalculateSharedBalances);
-  safeExport("renderLocationRequestsTable", ActivitiesModule.renderLocationRequestsTable || renderLocationRequestsTable);
+  safeExport("renderLocationRequestsTable", renderLocationRequestsTable);
 
 })(window);

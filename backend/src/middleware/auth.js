@@ -50,6 +50,7 @@ async function requireAuth(req, res, next) {
       return res.status(403).json({ error: 'Account is deactivated. Please contact HR or Admin.' });
     }
     user.role = normalizeRole(user.role);
+    if (decoded.impersonatedBy) user.impersonatedBy = decoded.impersonatedBy;
     req.user = user;
     next();
   } catch (err) {

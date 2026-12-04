@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en" dir="ltr">
 <head>
     <meta charset="UTF-8">
@@ -19,7 +19,7 @@
     </script>
 
     <!-- Centralized Cache Invalidation & Force Reload helper -->
-    <script src="js/cache-bust.js?v=v346" defer></script>
+    <script src="js/cache-bust.js?v=v424" defer></script>
 
     <!-- Immediate Fallback Functions so Cards Click Instantly & Theme Toggles -->
     <script>
@@ -78,12 +78,16 @@
             var settings = JSON.parse(raw);
             var brand = settings && settings.branding;
             if (brand) {
-              if (brand.logoUrl) {
+              var safeImgRe = /^(https?:\/\/|images\/[a-zA-Z0-9._\-\/]+$|\.\/|\/|data:image\/(png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+\/=]+$)/i;
+              if (brand.logoUrl && safeImgRe.test(String(brand.logoUrl).trim())) {
                 document.querySelectorAll(".login-logo-img, .brand-panel-logo").forEach(function(img) {
                   img.src = brand.logoUrl;
                 });
               }
               var right = document.getElementById("loginRightPanel") || document.querySelector(".login-right");
+              if (right && brand.gradient && /^linear-gradient\(\s*\d{1,3}deg(?:\s*,\s*#[0-9a-fA-F]{3,8}(?:\s+\d{1,3}%)?){2,4}\s*\)$/.test(String(brand.gradient).trim())) {
+                right.style.background = brand.gradient;
+              }
               var tagline = document.getElementById("brandTagline");
               if (tagline) {
                 var t = brand.taglineEn || brand.taglineAr || brand.tagline || "";
@@ -104,9 +108,9 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/style.css?v=v346">
-    <link rel="stylesheet" href="css/fontawesome.min.css?v=v346" />
-    <link rel="stylesheet" href="css/login.css?v=v346">
+    <link rel="stylesheet" href="css/style.css?v=v424">
+    <link rel="stylesheet" href="css/fontawesome.min.css?v=v424" />
+    <link rel="stylesheet" href="css/login.css?v=v424">
 </head>
 <body>
 
@@ -170,7 +174,7 @@
                 </div>
                 
                 <div class="login-footer">
-                    <span data-i18n="footer_text">� 2026 PharmaCare. All rights reserved.</span>
+                    <span data-i18n="footer_text">&copy; 2026 PharmaCare. All rights reserved.</span>
                 </div>
             </div>
             <!-- END: Department Selection View -->
@@ -226,7 +230,7 @@
                 </button>
 
                 <div class="login-footer">
-                    <span data-i18n="footer_text">� 2026 PharmaCare. All rights reserved.</span>
+                    <span data-i18n="footer_text">ï¿½ 2026 PharmaCare. All rights reserved.</span>
                 </div>
             </div>
             <!-- END: Login Form View -->
@@ -286,7 +290,7 @@
                 </button>
 
                 <div class="login-footer">
-                    <span>© 2026 PharmaCare. All rights reserved.</span>
+                    <span>&copy; 2026 PharmaCare. All rights reserved.</span>
                 </div>
             </div>
             <!-- END: Force Password Change View -->
@@ -314,18 +318,15 @@
     <!-- END: Login Container -->
 
     <!-- Core Application & Store -->
-    <script src="js/auth-service.js?v=v346" defer></script>
-  <script src="js/app.js?v=v346" defer></script>
-    <script src="js/store.js?v=v346" defer></script>
+    <script src="js/firebase-config.js?v=v424" defer></script>
+    <script src="js/auth-service.js?v=v424" defer></script>
+  <script src="js/app.js?v=v424" defer></script>
+    <script src="js/store.js?v=v424" defer></script>
     <!-- Firebase SDKs for Realtime Cloud Sync -->
-    <script src="js/vendor/firebase-app-compat.js?v=v346" defer></script>
-    <script src="js/vendor/firebase-auth-compat.js?v=v346" defer></script>
-    <script src="js/vendor/firebase-firestore-compat.js?v=v346" defer></script>
-    <script src="js/firebase-config.js?v=v346" defer></script>
-    <script src="js/firebase-sync.js?v=v346" defer></script>
+    <script src="js/firebase-sync.js?v=v424" defer></script>
 
     <!-- External JavaScript -->
-    <script src="js/login.js?v=v346" defer></script>
+    <script src="js/login.js?v=v424" defer></script>
 
     <!-- Forgot Password Assistance Modal -->
     <div class="modal-overlay" id="forgotPasswordModal" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.65); z-index: 2500; align-items: center; justify-content: center; backdrop-filter: blur(3px);">

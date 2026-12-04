@@ -47,7 +47,7 @@ function canManageVisitReschedule(user, visit) {
 function isVisitReschedulable(visit) {
   if (!visit) return false;
   const status = String(visit.status || "planned").toLowerCase();
-  return status === "planned" || status === "pending_approval" || status === "pending";
+  return status === "planned" || status === "approved" || status === "pending_approval" || status === "pending";
 }
 
 function getDailyRescheduleCount(userId, dateStr) {
@@ -73,8 +73,6 @@ function getDailyRescheduleCount(userId, dateStr) {
 
 function attachRescheduleModal() {
   if (document.getElementById("rescheduleVisitModal")) return;
-
-  const lang = (window.getCurrentLang && window.getCurrentLang()) || "en";
   
   const modalHtml = `
     <div class="modal-overlay reschedule-modal-overlay" id="rescheduleVisitModal">
@@ -179,6 +177,18 @@ function attachRescheduleModal() {
   document.querySelectorAll('input[name="rescheduleAction"]').forEach((r) => {
     r.addEventListener("change", toggleRescheduleActionView);
   });
+  const modalEl = document.getElementById("rescheduleVisitModal");
+  if (modalEl) {
+    modalEl.addEventListener("click", (ev) => {
+      if (ev.target === modalEl) closeRescheduleModal();
+    });
+  }
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") {
+      const m = document.getElementById("rescheduleVisitModal");
+      if (m && m.style.display === "flex") closeRescheduleModal();
+    }
+  });
 }
 
 function toggleRescheduleActionView() {
@@ -275,6 +285,10 @@ function releaseAccompanimentForDate(targetRepId, dateStr, allVisits) {
 
     if (changed) {
       localStorage.setItem(storageKey, JSON.stringify(cached));
+      if (window.DEMO_DATA) {
+        window.DEMO_DATA.dmAccompaniments = cached;
+        if (typeof window.saveDataToStorage === "function") window.saveDataToStorage();
+      }
     }
   } catch (e) {
     console.error("Error releasing accompaniment schedule:", e);
@@ -288,15 +302,7 @@ function openRescheduleModal(visitId) {
   const today = getLocalTodayStr();
   const isRep = isRescheduleRepUser(user);
 
-  // 1. Quota Check: Max 2 reschedules per day applies only to Medical Reps
-  const usedToday = getDailyRescheduleCount(user.id, today);
-  if (isRep && usedToday >= 2) {
-    const quotaMsg = "Sorry, you have reached the maximum daily limit for rescheduling or marking visits as missed (max 2 visits per day). Please consult your direct manager.";
-    if (typeof showToast === "function") showToast(quotaMsg, "warning");
-    return;
-  }
-
-  // 2. Fetch Visit & Validate Ownership / Status
+  // 1. Fetch Visit & Validate Ownership / Status
   const allVisits = (window.store && window.store.visits)
     ? window.store.visits.getAll()
     : (window.DEMO_DATA && window.DEMO_DATA.visits) || [];
@@ -311,6 +317,14 @@ function openRescheduleModal(visitId) {
   }
   if (!isVisitReschedulable(visit)) {
     if (typeof showToast === "function") showToast("Completed, missed, or rejected visits cannot be rescheduled.", "warning");
+    return;
+  }
+
+  // 2. Quota Check: Max 2 reschedules per day applies only to Medical Reps
+  const usedToday = getDailyRescheduleCount(user.id, today);
+  if (isRep && usedToday >= 2) {
+    const quotaMsg = "Sorry, you have reached the maximum daily limit for rescheduling or marking visits as missed (max 2 visits per day). Please consult your direct manager.";
+    if (typeof showToast === "function") showToast(quotaMsg, "warning");
     return;
   }
 
@@ -339,8 +353,19 @@ function openRescheduleModal(visitId) {
   }
 
   const periodSelect = document.getElementById("rescheduleNewPeriod");
-  if (periodSelect && visit.period) {
-    periodSelect.value = visit.period.toLowerCase();
+  if (periodSelect) {
+    const isPharmVisit = visit.targetType === "pharmacy" || (visit.period || "").toLowerCase() === "pharmacy" || (visit.doctorId && String(visit.doctorId).startsWith("pharm"));
+    const isHospVisit = !isPharmVisit && (visit.targetType === "hospital" || (visit.period || "").toLowerCase() === "am");
+    Array.from(periodSelect.options).forEach((opt) => {
+      if (isPharmVisit) {
+        opt.disabled = opt.value !== "pharmacy";
+      } else if (isHospVisit) {
+        opt.disabled = opt.value !== "am";
+      } else {
+        opt.disabled = opt.value !== "pm";
+      }
+    });
+    periodSelect.value = isPharmVisit ? "pharmacy" : (isHospVisit ? "am" : "pm");
   }
 
   const radioReschedule = document.querySelector('input[name="rescheduleAction"][value="reschedule"]');
@@ -370,7 +395,9 @@ function notifyManagerOnRescheduleOrMissed(options) {
   const repObj = (window.store && window.store.users)
     ? window.store.users.getById(targetRepId)
     : ((window.DEMO_DATA && Array.isArray(window.DEMO_DATA.users)) ? window.DEMO_DATA.users.find((u) => u.id === targetRepId) : null);
-  const recipientDmId = (repObj && repObj.managerId) || user.managerId || null;
+  const recipientDmId = (repObj && repObj.managerId) || null;
+  const doubleManagerId = visit.doubleWithUserId && visit.doubleWithUserId !== recipientDmId ? visit.doubleWithUserId : null;
+  const recipientIds = [recipientDmId, doubleManagerId].filter(Boolean);
   const repDisplayName = (repObj && repObj.name) || user.name || "Medical Representative";
   const rawTargetName = visit.doctorName || visit.targetName || "Target";
   const isPharm = visit.targetType === "pharmacy" || (visit.period || "").toLowerCase() === "pharmacy" || (visit.doctorId && String(visit.doctorId).startsWith("pharm"));
@@ -383,11 +410,12 @@ function notifyManagerOnRescheduleOrMissed(options) {
     ? wasAccompanied
     : checkVisitWasAccompanied(visit, targetRepId, actionDate, recipientDmId);
 
-  if (recipientDmId && typeof window.addWorkflowNotification === "function") {
+  if (recipientIds.length > 0 && typeof window.addWorkflowNotification === "function") {
+    recipientIds.forEach((recId) => {
     if (action === "reschedule") {
       if (isAccompanied) {
         window.addWorkflowNotification({
-          userId: recipientDmId,
+          userId: recId,
           type: "warning",
           icon: '<svg class="header-svg-icon" viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="1.85" fill="none"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
           badgeClass: "bg-danger",
@@ -400,7 +428,7 @@ function notifyManagerOnRescheduleOrMissed(options) {
         });
       } else {
         window.addWorkflowNotification({
-          userId: recipientDmId,
+          userId: recId,
           type: "visit",
           icon: '<svg class="header-svg-icon" viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="1.85" fill="none"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
           badgeClass: "bg-warning",
@@ -415,7 +443,7 @@ function notifyManagerOnRescheduleOrMissed(options) {
     } else if (action === "missed") {
       if (isAccompanied) {
         window.addWorkflowNotification({
-          userId: recipientDmId,
+          userId: recId,
           type: "warning",
           icon: '<svg class="badge-svg-icon" viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="1.85" fill="none"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
           badgeClass: "bg-danger",
@@ -428,7 +456,7 @@ function notifyManagerOnRescheduleOrMissed(options) {
         });
       } else {
         window.addWorkflowNotification({
-          userId: recipientDmId,
+          userId: recId,
           type: "visit",
           icon: '<svg class="badge-svg-icon" viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="1.85" fill="none"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
           badgeClass: "bg-warning",
@@ -441,6 +469,7 @@ function notifyManagerOnRescheduleOrMissed(options) {
         });
       }
     }
+    });
   }
 }
 
@@ -489,8 +518,6 @@ function handleRescheduleSubmit(e) {
     return;
   }
 
-  visit.rescheduleHistory = visit.rescheduleHistory || [];
-
   if (action === "reschedule") {
     const newDate = document.getElementById("rescheduleNewDate").value;
     const newPeriod = document.getElementById("rescheduleNewPeriod").value;
@@ -502,6 +529,11 @@ function handleRescheduleSubmit(e) {
 
     if (newDate < today) {
       if (typeof showToast === "function") showToast("Cannot reschedule a visit to a past date.", "warning");
+      return;
+    }
+
+    if (visit.date && newDate.slice(0, 7) !== String(visit.date).slice(0, 7)) {
+      if (typeof showToast === "function") showToast("Visits can only be rescheduled within the same plan month.", "warning");
       return;
     }
 
@@ -544,12 +576,14 @@ function handleRescheduleSubmit(e) {
 
     // Clear accompaniment markers so double-visit status does not leak onto the unbooked newDate
     if (visit.visitType === "double") visit.visitType = "single";
-    delete visit.doubleWithUserId;
-    delete visit.doubleWithUserName;
-    delete visit.isAccompanied;
-    delete visit.accompaniedWith;
-    if (Array.isArray(visit.managers)) delete visit.managers;
+    visit.doubleWithUserId = null;
+    visit.doubleWithUserIds = null;
+    visit.doubleWithUserName = null;
+    visit.isAccompanied = false;
+    visit.accompaniedWith = null;
+    if (Array.isArray(visit.managers)) visit.managers = null;
 
+    visit.rescheduleHistory = visit.rescheduleHistory || [];
     visit.rescheduleHistory.push({
       action: "reschedule",
       fromOriginalDate: oldDate,
@@ -587,6 +621,10 @@ function handleRescheduleSubmit(e) {
     if (typeof showToast === "function") showToast(successMsg, "success");
 
   } else if (action === "missed") {
+    if (visit.date && String(visit.date).slice(0, 10) > today) {
+      if (typeof showToast === "function") showToast("Cannot mark a future scheduled visit as missed before its date.", "warning");
+      return;
+    }
     const targetRepId = visit.repId || user.id;
     const repObjForNotif = (window.store && window.store.users)
       ? window.store.users.getById(targetRepId)
@@ -599,6 +637,7 @@ function handleRescheduleSubmit(e) {
     visit.missedAt = new Date().toISOString();
     visit.missedOnDate = today;
     visit.rescheduledTodayDate = today;
+    visit.rescheduleHistory = visit.rescheduleHistory || [];
     visit.rescheduleHistory.push({
       action: "missed",
       fromOriginalDate: visit.date,

@@ -2,6 +2,7 @@ const express = require('express');
 const crypto = require('crypto');
 const { query, writeAuditLog } = require('../config/db');
 const { requireAuth, getSubordinateIds } = require('../middleware/auth');
+const { getCompanyPolicies, resolveInitialWorkflowState } = require('../utils/policyEngine');
 
 const router = express.Router();
 
@@ -50,23 +51,9 @@ router.post('/', requireAuth, async (req, res) => {
       return res.status(400).json({ error: 'Attachment must be a valid HTTP/HTTPS storage URL.' });
     }
 
-    const role = req.user.role;
-    let approvals = {};
-    if (role === 'medical_rep') {
-      approvals = { dm: { status: 'pending' }, lm: { status: 'pending' }, hr: { status: 'pending' } };
-    } else if (role === 'district_manager') {
-      approvals = { lm: { status: 'pending' }, hr: { status: 'pending' } };
-    } else if (role === 'line_manager') {
-      approvals = { hr: { status: 'pending' } };
-    } else if (role === 'business_unit' || role === 'product_manager') {
-      approvals = { admin: { status: 'pending' }, hr: { status: 'pending' } };
-    } else if (role === 'hr' || role === 'general_manager') {
-      approvals = { admin: { status: 'pending' } };
-    } else if (role === 'admin') {
-      approvals = { hr: { status: 'pending' } };
-    } else {
-      approvals = { hr: { status: 'pending' } };
-    }
+    const policies = await getCompanyPolicies();
+    const wf = resolveInitialWorkflowState('leaves', req.user.role, days, policies);
+    const approvals = wf.approvals;
 
     const id = `l_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
     const inserted = await query(

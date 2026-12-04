@@ -281,6 +281,7 @@ textarea,
 .app {
   display: flex;
   min-height: 100vh;
+  min-height: 100dvh;
   width: 100%;
   max-width: 100vw;
   overflow-x: hidden;
@@ -294,6 +295,7 @@ textarea,
   overflow-y: auto;
   overflow-x: hidden;
   height: 100vh;
+  height: 100dvh;
   width: 100%;
   max-width: 100%;
 }
@@ -303,7 +305,7 @@ textarea,
   flex: 1;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 20px;
+  padding: 20px 20px 84px 20px;
   max-width: 100%;
 }
 /* --- END: App Layout --- */
@@ -952,6 +954,30 @@ textarea,
   .pharma-topbar-top-row {
     justify-content: space-between;
     flex-wrap: nowrap;
+    gap: 4px;
+  }
+
+  .pharma-brand-group {
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .pharma-brand-title {
+    font-size: 1rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .pharma-mobile-btn {
+    padding: 5px 8px;
+  }
+
+  .pharma-actions-group {
+    gap: 4px;
+  }
+
+  .pharma-action-btn {
+    padding: 5px 8px;
   }
 
   .pharma-topbar-top-row .pharma-user-status-pill {
@@ -973,7 +999,7 @@ textarea,
 
   .content,
   .content-scroll {
-    padding: 12px;
+    padding: 16px 14px 84px 14px;
   }
 
   .grid-2-col {
@@ -989,7 +1015,8 @@ textarea,
     left: 0;
     width: 280px;
     max-width: 80vw;
-    height: 100vh;
+    height: 100%;
+    max-height: 100dvh;
     background: var(--white);
     z-index: 2000;
     transform: translateX(-100%);
@@ -1020,8 +1047,11 @@ textarea,
 
   .sidebar-nav {
     overflow-y: auto;
-    flex: 1;
+    flex: 1 1 auto;
+    min-height: 0;
+    overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
+    padding-bottom: max(48px, env(safe-area-inset-bottom, 32px));
   }
 }
 
@@ -2818,6 +2848,13 @@ body.dark-theme .sidebar-footer-text {
   transition: stroke 0.18s ease, transform 0.18s ease;
 }
 
+button[class*="action-btn"] .btn-svg-icon,
+.btn-icon-only .btn-svg-icon {
+  margin: 0;
+  vertical-align: 0;
+  display: block;
+}
+
 
 
 .badge-svg-icon {
@@ -2890,7 +2927,7 @@ body.dark-theme .sidebar-footer-text {
 
 
 /* Defensive guard: prevent uninitialized or unstyled modals from bleeding into page flow */
-.modal:not(.show) {
+.modal:not(.show):not(.active) {
   display: none !important;
 }
 
@@ -3037,4 +3074,28 @@ body.dark-theme .sidebar-footer-text {
   border-color: #d29922 !important;
   color: #e3b341 !important;
   box-shadow: 0 0 8px rgba(210, 153, 34, 0.4) !important;
+}
+
+
+/* Mobile Header Pill & Topbar Wrap Polish (<= 768px) */
+@media (max-width: 768px) {
+  .topbar {
+    height: auto !important;
+    min-height: 0;
+    padding: 8px 12px 10px;
+    gap: 8px;
+  }
+  .pharma-user-mobile-row {
+    padding: 4px 0 6px;
+  }
+  .pharma-user-mobile-row .pharma-user-status-pill {
+    flex-wrap: wrap;
+    height: auto !important;
+    min-height: 36px;
+    padding: 6px 12px;
+    gap: 4px 8px;
+    line-height: 1.35;
+    border-radius: 16px;
+    box-sizing: border-box;
+  }
 }

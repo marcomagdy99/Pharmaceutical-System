@@ -19,11 +19,94 @@
     return prefix + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 7);
   }
 
+  function isActiveChatUser(u) {
+    if (!u || !u.id) return false;
+    const st = String(u.status || "Active").toLowerCase().trim();
+    return st !== "inactive" && st !== "suspended" && st !== "disabled";
+  }
+
   class ChatServiceEngine {
     constructor() {
       this.listeners = new Set();
       this.activeConversationId = null;
+      this._lastSyncMs = 0;
+      this._isSyncing = false;
       this.initStore();
+      this.initSync();
+    }
+
+    _getApiToken() {
+      try {
+        return (typeof sessionStorage !== "undefined" && sessionStorage.getItem("pharma_jwt")) ||
+               (typeof localStorage !== "undefined" && localStorage.getItem("pharma_jwt")) || null;
+      } catch (e) { return null; }
+    }
+
+    _getApiBase() {
+      return (typeof window !== "undefined" && (window.PHARMA_API_BASE || window.API_BASE_URL)) ? String(window.PHARMA_API_BASE || window.API_BASE_URL).replace(/\/$/, "") : "";
+    }
+
+    initSync() {
+      if (typeof window !== "undefined") {
+        window.addEventListener("storage", (e) => {
+          if (e.key === STORAGE_KEYS.MESSAGES) {
+            this.dispatchChange(this.activeConversationId, null);
+          }
+        });
+        const pollMs = window.location && /chat\.html/i.test(window.location.pathname || "") ? 12000 : 30000;
+        setTimeout(() => { this.syncFromServer(); }, 800);
+        setInterval(() => {
+          if (typeof document === "undefined" || !document.hidden) {
+            this.syncFromServer();
+          }
+        }, pollMs);
+      }
+    }
+
+    async syncFromServer() {
+      if (this._isSyncing) return;
+      if (typeof window === "undefined" || !window.USE_SUPABASE_BACKEND) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+      const jwt = this._getApiToken();
+      const base = this._getApiBase();
+      if (!jwt || !base) return;
+      this._isSyncing = true;
+      try {
+        const qs = this._lastSyncMs > 0 ? `?since=${this._lastSyncMs}` : "";
+        const res = await fetch(`${base}/api/state/chat${qs}`, {
+          headers: { Authorization: `Bearer ${jwt}` }
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data && data.unchanged) return;
+        if (data && Array.isArray(data.payload)) {
+          const local = this.getAllStoredMessages();
+          const byId = new Map();
+          local.forEach((m) => { if (m && m.id) byId.set(m.id, m); });
+          let changed = false;
+          data.payload.forEach((srvMsg) => {
+            if (!srvMsg || !srvMsg.id) return;
+            const prev = byId.get(srvMsg.id);
+            if (!prev || JSON.stringify(prev.readBy || []) !== JSON.stringify(srvMsg.readBy || []) || prev.status !== srvMsg.status) {
+              byId.set(srvMsg.id, srvMsg);
+              changed = true;
+            }
+          });
+          if (data.updatedAt) {
+            const parsedMs = Date.parse(data.updatedAt);
+            if (!isNaN(parsedMs)) this._lastSyncMs = parsedMs;
+          }
+          if (changed) {
+            const merged = Array.from(byId.values()).sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+            this.saveAllMessages(merged);
+            this.dispatchChange(this.activeConversationId, null);
+          }
+        }
+      } catch (e) {
+        // Offline / transient network error
+      } finally {
+        this._isSyncing = false;
+      }
     }
 
     initStore() {
@@ -59,13 +142,21 @@
 
     saveAllMessages(messages) {
       try {
-        const MAX_STORED_MESSAGES = 500;
-        let toSave = Array.isArray(messages) ? messages : [];
-        if (toSave.length > MAX_STORED_MESSAGES) {
-          // Keep the newest 500 messages (FIFO)
-          toSave = toSave.slice(toSave.length - MAX_STORED_MESSAGES);
-        }
+        const MAX_PER_CONV = 150;
+        const list = Array.isArray(messages) ? messages : [];
+        const byConv = new Map();
+        list.forEach((m) => {
+          const cid = (m && m.conversationId) || "_default";
+          if (!byConv.has(cid)) byConv.set(cid, []);
+          byConv.get(cid).push(m);
+        });
+        let toSave = [];
+        byConv.forEach((arr) => {
+          toSave.push(...(arr.length > MAX_PER_CONV ? arr.slice(arr.length - MAX_PER_CONV) : arr));
+        });
+        toSave.sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
         localStorage.setItem(STORAGE_KEYS.MESSAGES, JSON.stringify(toSave));
+        this._convCache = null;
       } catch (err) {
         console.warn("[ChatService] Storage error, attempting emergency trim:", err);
         try {
@@ -84,8 +175,13 @@
      */
     getConversations(currentUser) {
       if (!currentUser || !currentUser.id) return [];
+      const nowMs = Date.now();
+      if (this._convCache && this._convCache.userId === currentUser.id && (nowMs - this._convCache.ts) < 250) {
+        return this._convCache.data;
+      }
 
-      const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
+      const allUsersRaw = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
+      const allUsers = allUsersRaw.filter(isActiveChatUser);
       const userRole = (window.normalizeRole ? window.normalizeRole(currentUser.role) : (currentUser.role || "").toLowerCase());
       const allMessages = this.getAllStoredMessages();
 
@@ -136,7 +232,10 @@
         const myMgr = allUsers.find((u) => u.id === currentUser.managerId);
         if (myMgr) dmUsersForGroups.push(myMgr);
       } else if (userRole === "line_manager" || userRole === "lm") {
-        const myDMs = allUsers.filter((u) => u.managerId === currentUser.id && (u.role === "district_manager" || u.role === "dm"));
+        const myDMs = allUsers.filter((u) => {
+          const ur = window.normalizeRole ? window.normalizeRole(u.role) : String(u.role || "").toLowerCase();
+          return u.managerId === currentUser.id && (ur === "district_manager" || ur === "dm");
+        });
         dmUsersForGroups.push(...myDMs);
       } else if (userRole === "general_manager" || userRole === "gm" || userRole === "business_unit" || userRole === "bu") {
         const mySubs = typeof window.getAllSubordinates === "function" ? window.getAllSubordinates(currentUser.id) : [];
@@ -155,20 +254,30 @@
 
       dmUsersForGroups.forEach((dmUser) => {
         const dmId = dmUser.id;
+        const dmNormRole = window.normalizeRole ? window.normalizeRole(dmUser.role) : String(dmUser.role || "").toLowerCase();
+        const isLmTeam = dmNormRole === "line_manager" || dmNormRole === "lm";
         const districtReps = allUsers.filter((u) => u.managerId === dmId);
-        const teamName = `${dmUser.name}'s District Team`;
-        const teamNameAr = `فريق منطقة (${dmUser.nameAr || dmUser.name})`;
+        const mgrChainIds = [];
+        if (dmUser.managerId && allUsers.some((u) => u.id === dmUser.managerId)) {
+          mgrChainIds.push(dmUser.managerId);
+          const lmObj = allUsers.find((u) => u.id === dmUser.managerId);
+          if (lmObj && lmObj.managerId && allUsers.some((u) => u.id === lmObj.managerId)) {
+            mgrChainIds.push(lmObj.managerId);
+          }
+        }
+        const teamName = isLmTeam ? `${dmUser.name}'s Line Team` : `${dmUser.name}'s District Team`;
+        const teamNameAr = isLmTeam ? `فريق لاين (${dmUser.nameAr || dmUser.name})` : `فريق منطقة (${dmUser.nameAr || dmUser.name})`;
         conversations.push({
           id: `group_district_${dmId}`,
           type: "group",
           category: "group",
           name: teamName,
           nameAr: teamNameAr,
-          badge: "District Team",
+          badge: isLmTeam ? "Line Team" : "District Team",
           badgeClass: "badge-district",
           avatarIcon: "👥",
           avatarClass: "avatar-district",
-          participantIds: [dmId, ...districtReps.map((r) => r.id)],
+          participantIds: Array.from(new Set([dmId, ...districtReps.map((r) => r.id), ...mgrChainIds])),
           canPost: true,
         });
       });
@@ -286,6 +395,44 @@
         });
       }
 
+      // 7. Discover any existing direct conversations from stored/synced messages (e.g., HR Support replies, past managers)
+      const existingConvIds = new Set(conversations.map((c) => c.id));
+      allMessages.forEach((m) => {
+        if (!m || !m.conversationId || existingConvIds.has(m.conversationId)) return;
+        const cid = String(m.conversationId);
+        if (!cid.startsWith("direct_")) return;
+        const parts = cid.slice(7).split("_");
+        // Find peerId if currentUser.id matches one side of direct_<id1>_<id2>
+        let peerId = null;
+        if (cid.startsWith(`direct_${currentUser.id}_`)) {
+          peerId = cid.slice(`direct_${currentUser.id}_`.length);
+        } else if (cid.endsWith(`_${currentUser.id}`)) {
+          peerId = cid.slice(7, cid.length - `_${currentUser.id}`.length);
+        } else if (m.senderId === currentUser.id && parts.length >= 2) {
+          peerId = parts.find((p) => p !== currentUser.id) || null;
+        }
+        if (!peerId || peerId === currentUser.id) return;
+        const peer = allUsersRaw.find((u) => u && u.id === peerId);
+        const peerName = peer ? (peer.name || peer.username) : (m.senderId === peerId ? m.senderName : peerId);
+        const peerNameAr = peer ? (peer.nameAr || peer.name) : peerName;
+        const peerRole = peer ? (peer.role || "") : (m.senderId === peerId ? m.senderRole : "");
+        existingConvIds.add(cid);
+        conversations.push({
+          id: cid,
+          type: "direct",
+          category: "direct",
+          targetUserId: peerId,
+          name: `${peerName}${peerRole ? ` (${String(peerRole).toUpperCase()})` : ""}`,
+          nameAr: peerNameAr,
+          badge: userRole === "hr" ? "Employee Inquiry" : "Direct",
+          badgeClass: userRole === "hr" ? "badge-hr" : "badge-direct",
+          avatarIcon: getInitials(peerName),
+          avatarClass: "avatar-direct",
+          participantIds: [currentUser.id, peerId],
+          canPost: true,
+        });
+      });
+
       // Attach lastMessage and unreadCounts
       conversations.forEach((conv) => {
         const msgs = allMessages.filter((m) => m.conversationId === conv.id);
@@ -317,6 +464,7 @@
         return timeB - timeA;
       });
 
+      this._convCache = { userId: currentUser.id, ts: Date.now(), data: conversations };
       return conversations;
     }
 
@@ -381,18 +529,32 @@
       all.push(newMsg);
       this.saveAllMessages(all);
 
+      // Push to backend asynchronously when Cloud API is active
+      if (typeof window !== "undefined" && window.USE_SUPABASE_BACKEND) {
+        const jwt = this._getApiToken();
+        const base = this._getApiBase();
+        if (jwt && base) {
+          fetch(`${base}/api/state/chat`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
+            body: JSON.stringify(newMsg)
+          }).catch(() => {});
+        }
+      }
+
       // Notify in-process listeners
       this.dispatchChange(conversationId, newMsg);
-
-      // Play soft sound if supported
-      this.playNotificationSound();
 
       return newMsg;
     }
 
     markAsRead(conversationId, userId) {
-      if (!conversationId || !userId) return;
+      if (!conversationId || !userId) {
+        this._lastMarkUpdated = false;
+        return;
+      }
       const all = this.getAllStoredMessages();
+      const isDirect = String(conversationId).startsWith("direct_");
       let updated = false;
       all.forEach((m) => {
         if (m.conversationId === conversationId && m.senderId !== userId) {
@@ -403,14 +565,26 @@
             m.readBy.push(userId);
             updated = true;
           }
-          if (m.status !== "read") {
+          if (isDirect && m.status !== "read") {
             m.status = "read";
             updated = true;
           }
         }
       });
+      this._lastMarkUpdated = updated;
       if (updated) {
         this.saveAllMessages(all);
+        if (typeof window !== "undefined" && window.USE_SUPABASE_BACKEND) {
+          const jwt = this._getApiToken();
+          const base = this._getApiBase();
+          if (jwt && base) {
+            fetch(`${base}/api/state/chat/read`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
+              body: JSON.stringify({ conversationId })
+            }).catch(() => {});
+          }
+        }
         this.dispatchChange(conversationId, null);
       }
     }
@@ -594,6 +768,8 @@
           if (!currentPopupConvId) {
             showPopupConversationsList();
           } else {
+            const u = typeof window.checkAuth === "function" ? window.checkAuth() : null;
+            if (u && u.id) window.ChatService.markAsRead(currentPopupConvId, u.id);
             renderPopupMessages(currentPopupConvId);
           }
           updateFloatingUnreadBadge();
@@ -640,7 +816,6 @@
           try {
             window.ChatService.sendMessage(currentPopupConvId, text);
             input.value = "";
-            renderPopupMessages(currentPopupConvId);
           } catch (err) {
             alert(err.message || "Failed to send message");
           }
@@ -649,9 +824,17 @@
     }
 
     // Listen for live updates
-    window.ChatService.addListener(({ conversationId }) => {
+    window.ChatService.addListener(({ conversationId, message }) => {
+      const popupEl = document.getElementById("pharmaChatFloatingPopup");
+      const isOpen = popupEl && popupEl.classList.contains("is-open");
+      if (isOpen && currentPopupConvId && (!conversationId || currentPopupConvId === conversationId) && message) {
+        const u = typeof window.checkAuth === "function" ? window.checkAuth() : null;
+        if (u && u.id && message.senderId !== u.id) {
+          window.ChatService.markAsRead(currentPopupConvId, u.id);
+        }
+      }
       updateFloatingUnreadBadge();
-      if (currentPopupConvId && currentPopupConvId === conversationId) {
+      if (currentPopupConvId && (!conversationId || currentPopupConvId === conversationId)) {
         renderPopupMessages(currentPopupConvId);
       } else {
         renderPopupConversationsList(currentPopupSearchQuery);

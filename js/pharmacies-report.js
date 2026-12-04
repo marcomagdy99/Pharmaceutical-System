@@ -234,8 +234,14 @@ function getScopedPharmacies(respectActiveFilters = true) {
         const dmTeamRepIds = allUsers.filter((u) => dmIds.includes(u.managerId)).map((u) => u.id);
         pharms = pharms.filter((p) => (p.repId && (dmIds.includes(p.repId) || dmTeamRepIds.includes(p.repId))) || (p.dmId && dmIds.includes(p.dmId)));
       } else {
-        const isLM = allUsers.some((u) => u.id === repId && (u.role === "line_manager" || u.role === "lm"));
-        const isDM = allUsers.some((u) => u.id === repId && (u.role === "district_manager" || u.role === "dm"));
+        const isLM = allUsers.some((u) => {
+          const r = window.normalizeRole ? window.normalizeRole(u.role) : (u.role || "").toLowerCase();
+          return u.id === repId && (r === "line_manager" || r === "lm");
+        });
+        const isDM = allUsers.some((u) => {
+          const r = window.normalizeRole ? window.normalizeRole(u.role) : (u.role || "").toLowerCase();
+          return u.id === repId && (r === "district_manager" || r === "dm");
+        });
         if (isLM) {
           const selLmUser = allUsers.find((u) => u.id === repId);
           const dmsUnderLM = allUsers.filter((u) => u.managerId === repId).map((u) => u.id);
@@ -462,7 +468,7 @@ function openPharmacyModal(pharmId = null) {
       "pharmacyModalLmSelect",
       "pharmacyModalDmSelect",
       "pharmacyRepInput",
-      existingRepId || currentUser.id,
+      existingRepId,
       "pharmacyAreaInput",
       existingAreaId,
     );
@@ -765,8 +771,9 @@ function exportPharmaciesDirectory() {
     }
 
     let repName = "";
-    if (p.repId) {
-      const u = allUsers.find((x) => x.id === p.repId);
+    const resolvedRepId = p.repId || (p.areaId && (allAreas.find((x) => x.id === p.areaId) || {}).repId) || "";
+    if (resolvedRepId) {
+      const u = allUsers.find((x) => x.id === resolvedRepId);
       if (u) repName = u.name;
     }
 
@@ -791,7 +798,7 @@ function exportPharmaciesDirectory() {
   } else {
     const escapeCsv = (val) => {
       let s = val === null || val === undefined ? "" : String(val);
-      if (/^[=@\t\r]|(^[+-](?![\d\s().-]+$))/.test(s)) {
+      if (/^\s*[=+\-@\t\r]/.test(s)) {
         s = "'" + s;
       }
       if (s.includes('"') || s.includes(",") || s.includes("\n") || s.includes("\r")) {

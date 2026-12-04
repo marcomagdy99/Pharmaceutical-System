@@ -1,10 +1,10 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Approval Sequence & Multi-Tier Workflows Test Suite</title>
-  <link rel="stylesheet" href="css/style.css?v=v346" />
+  <link rel="stylesheet" href="css/style.css?v=v424" />
   <style>
     body {
       background: #0b1120;
@@ -294,8 +294,8 @@
   </div>
 </div>
 
-<script src="js/store.js?v=v346" defer></script>
-<script src="js/workflow-engine.js?v=v346" defer></script>
+<script src="js/store.js?v=v424" defer></script>
+<script src="js/workflow-engine.js?v=v424" defer></script>
 
 <script>
   // Standard Self-Contained Test Fixtures (independent of whatever exists in localStorage)
@@ -336,12 +336,41 @@
       desc: "Resolves full upward supervisory escalation chain (Rep -> DM -> LM -> BU) and line-assigned PM.",
       run: function() {
         const WE = window.WorkflowEngine;
-        const hier = WE.resolveHierarchy("line_1790626000001", "area_1790626000001", "u1790626000001");
-        if (!hier.dmId) throw new Error("DM resolution missing in hierarchy");
-        if (!hier.lmId) throw new Error("LM resolution missing in hierarchy");
-        if (!hier.buId) throw new Error("BU resolution missing in hierarchy");
-        if (!hier.pmId) throw new Error("PM resolution missing in hierarchy");
-        return `Hierarchy resolved properly: Rep1 ➔ DM:${hier.dmId} ➔ LM:${hier.lmId} ➔ BU:${hier.buId} (PM:${hier.pmId})`;
+        const usersStore = window.store && window.store.users;
+        const liveUsers = (usersStore && typeof usersStore.getAll === "function" && usersStore.getAll()) || [];
+        const liveRep = liveUsers.find((u) => {
+          if (!u || WE.getUserBaseRole(u) !== "medical_rep" || !u.managerId || !(u.lineId || (u.lineIds && u.lineIds[0]))) return false;
+          const mgr = liveUsers.find((m) => m && m.id === u.managerId && WE.userMatchesTier(m, "dm") && String(m.status || "Active").toLowerCase() !== "inactive");
+          return Boolean(mgr);
+        }) || null;
+
+        if (liveRep) {
+          const lineId = liveRep.lineId || liveRep.lineIds[0];
+          const areaId = liveRep.areaId || (liveRep.areaIds && liveRep.areaIds[0]) || "area_1790626000001";
+          const hier = WE.resolveHierarchy(lineId, areaId, liveRep.id);
+          if (!hier.dmId) throw new Error("DM resolution missing in hierarchy");
+          if (!hier.lmId) throw new Error("LM resolution missing in hierarchy");
+          if (!hier.buId) throw new Error("BU resolution missing in hierarchy");
+          if (!hier.pmId) throw new Error("PM resolution missing in hierarchy");
+          return `Hierarchy resolved properly (live): ${liveRep.id} -> DM:${hier.dmId} -> LM:${hier.lmId} -> BU:${hier.buId} (PM:${hier.pmId})`;
+        }
+
+        const origGetAll = usersStore && typeof usersStore.getAll === "function" ? usersStore.getAll.bind(usersStore) : null;
+        try {
+          if (usersStore) {
+            usersStore.getAll = () => Object.values(TEST_FIXTURES);
+          }
+          const hier = WE.resolveHierarchy("line_1790626000001", "area_1790626000001", TEST_FIXTURES.rep.id);
+          if (!hier.dmId) throw new Error("DM resolution missing in hierarchy");
+          if (!hier.lmId) throw new Error("LM resolution missing in hierarchy");
+          if (!hier.buId) throw new Error("BU resolution missing in hierarchy");
+          if (!hier.pmId) throw new Error("PM resolution missing in hierarchy");
+          return `Hierarchy resolved properly (fixtures): ${TEST_FIXTURES.rep.id} -> DM:${hier.dmId} -> LM:${hier.lmId} -> BU:${hier.buId} (PM:${hier.pmId})`;
+        } finally {
+          if (usersStore && origGetAll) {
+            usersStore.getAll = origGetAll;
+          }
+        }
       }
     },
     {
@@ -356,7 +385,7 @@
         if (steps[0].role !== "dm" || steps[1].role !== "lm" || steps[2].role !== "bu") {
           throw new Error("Step order mismatch: " + steps.map(s => s.role).join(" -> "));
         }
-        return "Sequence generated: " + steps.map(s => s.role.toUpperCase()).join(" ➔ ") + " ➔ APPROVED";
+        return "Sequence generated: " + steps.map(s => s.role.toUpperCase()).join(" -> ") + " -> APPROVED";
       }
     },
     {
@@ -427,7 +456,7 @@
         if (steps[0].role !== "pm" || steps[1].role !== "bu") {
           throw new Error("Marketing step order mismatch: " + steps.map(s => s.role).join(" -> "));
         }
-        return "Marketing sequence: PM ➔ BU ➔ APPROVED verified.";
+        return "Marketing sequence: PM -> BU -> APPROVED verified.";
       }
     },
     {
@@ -471,7 +500,7 @@
         const s3 = WE.advanceExpenseApproval(exp, hr);
         if (s3.nextStatus !== "approved" || !s3.isFinal) throw new Error("HR advance should yield approved");
 
-        return "Expense sequence verified: DM ➔ LM ➔ HR ➔ APPROVED.";
+        return "Expense sequence verified: DM -> LM -> HR -> APPROVED.";
       }
     },
     {
@@ -552,7 +581,7 @@
           if (currentWf.requireLm !== false) throw new Error("requireLm should be false");
           if (currentWf.requireBu !== true) throw new Error("requireBu should be true");
 
-          return "Leaves workflow configured: DM ➔ BU ➔ HR (LM skipped).";
+          return "Leaves workflow configured: DM -> BU -> HR (LM skipped).";
         } finally {
           window.store.companySettings.update({ approvalWorkflows: origWorkflows });
         }
@@ -642,7 +671,7 @@
       try {
         const resultMsg = t.run();
         badge.className = "test-badge badge-pass";
-        badge.innerText = "PASSED ✔";
+        badge.innerText = "PASSED ✓";
         log.innerText = "[OK] " + resultMsg;
         log.style.color = "#34d399";
         passed++;
@@ -725,7 +754,7 @@
       if (dept === "commercial" || dept === "marketing") {
         steps = WE.getServiceSteps(srv);
         const init = WE.resolveInitialServiceStatus(srv, mockSubmitter);
-        initStatus = init.status + (init.isFinal ? " (Auto-Approved)" : ` ➔ Next: ${init.nextApproverId || 'Assigned Manager'}`);
+        initStatus = init.status + (init.isFinal ? " (Auto-Approved)" : ` -> Next: ${init.nextApproverId || 'Assigned Manager'}`);
       } else if (dept === "expenses") {
         steps = [{ role: "dm" }, { role: "lm" }];
         if (buMode === "threshold" && cost >= buThreshold) steps.push({ role: "bu" });
@@ -748,21 +777,21 @@
         if (idx < steps.length - 1) {
           const arrow = document.createElement("span");
           arrow.className = "step-arrow";
-          arrow.innerHTML = "➔";
+          arrow.innerHTML = "&#8594;";
           listContainer.appendChild(arrow);
         }
       });
 
       const arrowFinal = document.createElement("span");
       arrowFinal.className = "step-arrow";
-      arrowFinal.innerHTML = "➔";
+      arrowFinal.innerHTML = "&#8594;";
       listContainer.appendChild(arrowFinal);
 
       const finalPill = document.createElement("div");
       finalPill.className = "step-pill";
       finalPill.style.borderColor = "#10b981";
       finalPill.style.color = "#34d399";
-      finalPill.innerHTML = `<span>✔</span> <span>FINAL APPROVED</span>`;
+      finalPill.innerHTML = `<span>&#10004;</span> <span>FINAL APPROVED</span>`;
       listContainer.appendChild(finalPill);
 
       const log = document.getElementById("simLog");

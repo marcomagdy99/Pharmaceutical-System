@@ -225,8 +225,6 @@ function getProductLineName(lineId) {
   const lines = getAllProductLines();
   const found = lines.find((l) => l.id === lineId);
   if (!found) return lineId;
-  const lang = window.i18n ? window.i18n.currentLang : "en";
-  
   return found.name || lineId;
 }
 function getUserLineIds(user) {
@@ -299,7 +297,7 @@ function timeAgo(dateString) {
   if (!dateString) return "";
   const date = new Date(dateString);
   if (isNaN(date.getTime())) return "";
-  const now = new Date();
+  const now = (window.getSystemDate && window.getSystemDate()) || new Date();
   const diffMs = Math.max(0, now - date);
   const diffMins = Math.floor(diffMs / 60000);
   const diffHours = Math.floor(diffMins / 60);
@@ -374,14 +372,16 @@ function renderPage() {
   }
 
   const modalContainer = document.getElementById("modalContainer");
-  if (!document.getElementById("announcementModal")) {
+  const existingModal = document.getElementById("announcementModal");
+  const isModalOpen = existingModal && existingModal.classList.contains("active");
+  if (!existingModal || (!isModalOpen && modalContainer)) {
     let modalsHtml = renderLightboxModal();
     if (canCreate) {
       modalsHtml += renderModals();
     }
     if (modalContainer) {
       modalContainer.innerHTML = modalsHtml;
-    } else {
+    } else if (!existingModal) {
       content.insertAdjacentHTML("beforeend", modalsHtml);
     }
   }
@@ -395,7 +395,7 @@ function renderUserStats(isPM = false) {
   const visible = getVisibleAnnouncements();
   const total = visible.length;
   const highPriority = visible.filter((a) => a.priority === "high").length;
-  const now = new Date();
+  const now = (window.getSystemDate && window.getSystemDate()) || new Date();
   const thisMonth = visible.filter((a) => {
     const d = new Date(a.createdAt);
     return (
@@ -473,7 +473,6 @@ function isAnnouncementVisibleToUser(ann, user) {
   const role = getNormalizedRole(user);
   const isAdmin = role === "admin";
   const isHR = role === "hr";
-  const isGM = role === "general_manager";
   const isAuthor = Boolean(ann.createdBy && ann.createdBy === user.id);
   // Draft check: only author or Admin/HR can see unpublished announcements
   if (!ann.published && !isAuthor && !isAdmin && !isHR) {
@@ -715,7 +714,7 @@ function renderModals() {
                 </div>
                 <div class="modal-footer">
                     <button class="btn btn-secondary" onclick="closeModal('announcementModal')" data-i18n="cancel">Cancel</button>
-                    <button class="btn btn-primary" onclick="saveAnnouncement()" data-i18n="save">Save</button>
+                    <button class="btn btn-primary" id="btnSaveAnnouncement" onclick="saveAnnouncement()" data-i18n="save">Save</button>
                 </div>
             </div>
         </div>
@@ -965,7 +964,13 @@ function handleImageSelect(event) {
     return;
   }
 
+  const saveBtn = document.getElementById("btnSaveAnnouncement");
+  if (saveBtn) saveBtn.disabled = true;
+
   const reader = new FileReader();
+  reader.onerror = function () {
+    if (saveBtn) saveBtn.disabled = false;
+  };
   reader.onload = function (e) {
     const rawDataUrl = e.target.result;
     const img = new Image();
@@ -986,15 +991,19 @@ function handleImageSelect(event) {
       canvas.width = width;
       canvas.height = height;
       const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, width, height);
       ctx.drawImage(img, 0, 0, width, height);
       currentAnnouncementImage = safeImageUrl(canvas.toDataURL("image/jpeg", 0.70)) || null;
       renderImagePreview();
+      if (saveBtn) saveBtn.disabled = false;
     };
     img.onerror = function () {
       const errMsg = "Could not load selected image. Please choose a valid image file.";
       if (typeof showToast === "function") showToast(errMsg, "warning");
       else if (typeof window.showToast === "function") window.showToast(errMsg, "warning");
       if (event.target) event.target.value = "";
+      if (saveBtn) saveBtn.disabled = false;
     };
     img.src = rawDataUrl;
   };

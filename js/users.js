@@ -160,6 +160,7 @@ const userMgmt = {
 
   selectedUserId: null,
   editingLineId: null,
+  selectedAreaIds: new Set(),
   _delegatedEventsBound: false,
 
   bindDelegatedEvents() {
@@ -214,6 +215,32 @@ const userMgmt = {
       });
     }
 
+    const areaSearchEl = document.getElementById("uAreaSearchInput");
+    if (areaSearchEl) {
+      areaSearchEl.addEventListener("input", () => {
+        this.updateAreaDropdown();
+      });
+    }
+
+    const areaContainerEl = document.getElementById("uAreaContainer");
+    if (areaContainerEl) {
+      areaContainerEl.addEventListener("change", (e) => {
+        const cb = e.target.closest(".user-area-cb");
+        if (!cb) return;
+        if (!this.selectedAreaIds) this.selectedAreaIds = new Set();
+        if (cb.checked) {
+          this.selectedAreaIds.add(cb.value);
+          if (this.pendingUnassignedAreaIds) this.pendingUnassignedAreaIds.delete(cb.value);
+        } else {
+          this.selectedAreaIds.delete(cb.value);
+          if (this.pendingUnassignedAreaIds) this.pendingUnassignedAreaIds.add(cb.value);
+        }
+        this.updateSelectedAreasBadge();
+        const uid = document.getElementById("userId")?.value || null;
+        this.renderAssignedAreasDisplay(uid);
+      });
+    }
+
     const lineFiltersEl = document.getElementById("territoriesModalLineFilters");
     if (lineFiltersEl) {
       lineFiltersEl.addEventListener("click", (e) => {
@@ -250,6 +277,9 @@ if (typeof renderSidebar === "function") {
 
     this.loadDemoData();
     this.initLines();
+    if (window.store && window.store.areas && typeof window.store.areas.ensureAllLinesSeeded === "function") {
+      window.store.areas.ensureAllLinesSeeded();
+    }
     this.populateDropdowns();
     try { localStorage.removeItem("pharma_custom_titles"); localStorage.removeItem("pharma_hierarchy_levels"); } catch (e) {}
 
@@ -379,7 +409,6 @@ if (typeof renderSidebar === "function") {
   },
 
   populateDropdowns() {
-    this.populateRoleDropdowns();
     const linesContainer = document.getElementById("uProductLinesContainer");
     if (linesContainer) {
       linesContainer.replaceChildren();
@@ -400,6 +429,7 @@ if (typeof renderSidebar === "function") {
         cb.addEventListener("change", () => {
           this.updateManagerDropdown();
           this.updateAreaDropdown();
+          this.renderAssignedAreasDisplay(document.getElementById("userId")?.value || null);
           if (document.getElementById("uRole")?.value === "PM") {
             this.renderPmProducts();
           }
@@ -411,105 +441,203 @@ if (typeof renderSidebar === "function") {
   },
 
 
-  populateRoleDropdowns() {},
+  updateSelectedAreasBadge() {
+    const badge = document.getElementById("uAreasSelectedBadge");
+    if (!badge) return;
+    const count = this.selectedAreaIds ? this.selectedAreaIds.size : 0;
+    badge.textContent = `${count} selected`;
+  },
 
-  updateAreaDropdown(preselectedAreaId) {
-    const areaSelect = document.getElementById("uArea");
-    if (!areaSelect) return;
-    const curVal = preselectedAreaId !== undefined ? preselectedAreaId : areaSelect.value;
+  updateAreaDropdown(preselectedAreaIds) {
+    if (!this.selectedAreaIds) this.selectedAreaIds = new Set();
+    if (preselectedAreaIds !== undefined) {
+      if (Array.isArray(preselectedAreaIds) || preselectedAreaIds instanceof Set) {
+        this.selectedAreaIds = new Set(Array.from(preselectedAreaIds).filter(Boolean));
+      } else if (typeof preselectedAreaIds === "string") {
+        this.selectedAreaIds = preselectedAreaIds ? new Set([preselectedAreaIds]) : new Set();
+      }
+    }
+
+    const container = document.getElementById("uAreaContainer");
+    const legacySelect = document.getElementById("uArea");
+    const searchInput = document.getElementById("uAreaSearchInput");
+    if (!container && !legacySelect) return;
 
     const selectedLineIds = Array.from(
       document.querySelectorAll(".user-line-cb:checked"),
     ).map((cb) => cb.value);
 
     if (selectedLineIds.length === 0) {
-      areaSelect.innerHTML = `<option value="">Select sales line(s) first...</option>`;
-      areaSelect.value = "";
+      this.selectedAreaIds.clear();
+      if (container) {
+        container.innerHTML = `<span class="text-muted small">Select sales line(s) first...</span>`;
+      }
+      if (searchInput) {
+        searchInput.value = "";
+        searchInput.disabled = true;
+      }
+      if (legacySelect) {
+        legacySelect.innerHTML = `<option value="">Select sales line(s) first...</option>`;
+        legacySelect.value = "";
+        legacySelect.disabled = true;
+      }
+      this.updateSelectedAreasBadge();
       return;
     }
+
+    if (searchInput) searchInput.disabled = false;
+
+    const currentUserId = document.getElementById("userId")?.value || "";
+    const pendingUnassigned = this.pendingUnassignedAreaIds || new Set();
+
+    const isAreaAvailable = (a) => {
+      if (currentUserId && a.repId === currentUserId && !pendingUnassigned.has(a.id)) {
+        return true;
+      }
+      if (!a.repId || pendingUnassigned.has(a.id)) return true;
+      const rep = (this.users || []).find((u) => u.id === a.repId);
+      return !rep || (rep.status || "Active") !== "Active";
+    };
 
     const allAreas = this.areas || [];
-    const filteredAreas = allAreas.filter(
+    const lineAreas = allAreas.filter(
       (a) => !a.lineId || selectedLineIds.includes(a.lineId),
     );
+    const availableAreas = lineAreas.filter(isAreaAvailable);
 
-    if (filteredAreas.length === 0) {
-      areaSelect.innerHTML = `<option value="">No areas found for selected line(s)</option>`;
-      areaSelect.value = "";
-      return;
-    }
-
-    let html = `<option value="" data-i18n="select_area">Select Area...</option>`;
-
-    selectedLineIds.forEach((lineId) => {
-      const lineObj = (this.lines || []).find((l) => l.id === lineId);
-      const lineName = lineObj
-        ? (lineObj.name || lineObj.nameAr)
-        : lineId;
-      const areasInLine = filteredAreas.filter((a) => a.lineId === lineId);
-
-      if (areasInLine.length > 0) {
-        html += `<optgroup label="${window.escapeHtml(lineName)}">`;
-        areasInLine.forEach((a) => {
-          const rep = a.repId ? (this.users || []).find((u) => u.id === a.repId) : null;
-          const repNote = rep
-            ? ` (Assigned: ${window.escapeHtml(rep.name)})` : ` (Unassigned)`;
-          const areaDisplayName = a.name || a.nameAr;
-          html += `<option value="${window.escapeHtml(a.id)}">${window.escapeHtml(areaDisplayName)} (${window.escapeHtml(a.code || "")}) - [${window.escapeHtml(lineName)}]${repNote}</option>`;
-        });
-        html += `</optgroup>`;
-      }
+    // Prune any selected area whose line was just unchecked or is no longer available
+    const availableIdSet = new Set(availableAreas.map((a) => a.id));
+    Array.from(this.selectedAreaIds).forEach((aid) => {
+      if (!availableIdSet.has(aid)) this.selectedAreaIds.delete(aid);
     });
 
-    const orphanAreas = filteredAreas.filter((a) => !a.lineId);
-    if (orphanAreas.length > 0) {
-      html += `<optgroup label="Other Areas">`;
-      orphanAreas.forEach((a) => {
-        const rep = a.repId ? (this.users || []).find((u) => u.id === a.repId) : null;
-        const repNote = rep
-          ? ` (Assigned: ${window.escapeHtml(rep.name)})` : ` (Unassigned)`;
-        const areaDisplayName = a.name || a.nameAr;
-        html += `<option value="${window.escapeHtml(a.id)}">${window.escapeHtml(areaDisplayName)} (${window.escapeHtml(a.code || "")})${repNote}</option>`;
-      });
-      html += `</optgroup>`;
+    const query = (searchInput ? searchInput.value : "").trim().toLowerCase();
+    const matchesSearch = (a) => {
+      if (!query) return true;
+      const name = String(a.name || a.nameAr || "").toLowerCase();
+      const code = String(a.code || "").toLowerCase();
+      if (name.includes(query) || code.includes(query)) return true;
+      if (Array.isArray(a.bricks)) {
+        for (const bn of a.bricks) {
+          if (String(bn || "").toLowerCase().includes(query)) return true;
+          if (typeof window.findCRMBrick === "function") {
+            const crm = window.findCRMBrick(bn);
+            if (crm && (
+              String(crm.imsName || "").toLowerCase().includes(query) ||
+              String(crm.scopeText || "").toLowerCase().includes(query)
+            )) {
+              return true;
+            }
+          }
+        }
+      }
+      return false;
+    };
+
+    const visibleAreas = availableAreas.filter(matchesSearch);
+
+    if (container) {
+      if (availableAreas.length === 0) {
+        const emptyMsg = lineAreas.length === 0
+          ? "No areas found for selected line(s)"
+          : "No unassigned areas available for selected line(s)";
+        container.innerHTML = `<span class="text-muted small">${emptyMsg}</span>`;
+      } else if (visibleAreas.length === 0) {
+        container.innerHTML = `<span class="text-muted small">No unassigned areas match your search</span>`;
+      } else {
+        const buildCheckboxItem = (a) => {
+          const isChecked = this.selectedAreaIds.has(a.id);
+          const isOwnCurrent = currentUserId && a.repId === currentUserId && !pendingUnassigned.has(a.id);
+          const statusBadge = isOwnCurrent
+            ? `<span class="badge bg-primary-subtle text-primary ms-1" style="font-size:0.68rem;">Current</span>`
+            : `<span class="badge bg-success-subtle text-success ms-1" style="font-size:0.68rem;">Unassigned</span>`;
+          const areaDisplayName = a.name || a.nameAr;
+          const bricksArr = Array.isArray(a.bricks) ? a.bricks : [];
+          const brickInfo = bricksArr.length > 1 ? `<span class="text-muted ms-1" style="font-size:0.7rem;">(${bricksArr.length} bricks)</span>` : "";
+          return `
+            <label class="u-area-item d-flex align-items-center justify-content-between gap-2 mb-1 cursor-pointer">
+              <span class="d-flex align-items-center gap-2 overflow-hidden">
+                <input type="checkbox" class="user-area-cb form-check-input mt-0 flex-shrink-0" value="${window.escapeHtml(a.id)}" ${isChecked ? "checked" : ""}>
+                <span class="small fw-semibold text-truncate">${window.escapeHtml(areaDisplayName)} <span class="text-muted fw-normal">(${window.escapeHtml(a.code || "")})</span>${brickInfo}</span>
+              </span>
+              <span class="flex-shrink-0">${statusBadge}</span>
+            </label>
+          `;
+        };
+
+        let html = "";
+        selectedLineIds.forEach((lineId) => {
+          const lineObj = (this.lines || []).find((l) => l.id === lineId);
+          const lineName = lineObj ? (lineObj.name || lineObj.nameAr) : lineId;
+          const areasInLine = visibleAreas.filter((a) => a.lineId === lineId);
+          if (areasInLine.length > 0) {
+            html += `<div class="small fw-bold text-primary mt-1 mb-1 px-1 border-bottom">${window.escapeHtml(lineName)} (${areasInLine.length})</div>`;
+            areasInLine.forEach((a) => {
+              html += buildCheckboxItem(a);
+            });
+          }
+        });
+        const orphanAreas = visibleAreas.filter((a) => !a.lineId);
+        if (orphanAreas.length > 0) {
+          html += `<div class="small fw-bold text-muted mt-1 mb-1 px-1 border-bottom">Other Areas (${orphanAreas.length})</div>`;
+          orphanAreas.forEach((a) => {
+            html += buildCheckboxItem(a);
+          });
+        }
+        container.innerHTML = html;
+      }
     }
 
-    areaSelect.innerHTML = html;
-
-    if (curVal && filteredAreas.some((a) => a.id === curVal)) {
-      areaSelect.value = curVal;
-    } else {
-      areaSelect.value = "";
+    if (legacySelect) {
+      if (availableAreas.length === 0) {
+        const emptyAreaMsg = lineAreas.length === 0
+          ? "No areas found for selected line(s)"
+          : "No unassigned areas available for selected line(s)";
+        legacySelect.innerHTML = `<option value="">${emptyAreaMsg}</option>`;
+        legacySelect.value = "";
+        legacySelect.disabled = true;
+      } else {
+        legacySelect.disabled = false;
+        let selHtml = `<option value="" data-i18n="select_area">Select Area...</option>`;
+        availableAreas.forEach((a) => {
+          const isOwnCurrent = currentUserId && a.repId === currentUserId && !pendingUnassigned.has(a.id);
+          const repNote = isOwnCurrent ? " (Current)" : " (Unassigned)";
+          selHtml += `<option value="${window.escapeHtml(a.id)}">${window.escapeHtml(a.name || a.nameAr)} (${window.escapeHtml(a.code || "")})${repNote}</option>`;
+        });
+        legacySelect.innerHTML = selHtml;
+        const firstSel = Array.from(this.selectedAreaIds)[0] || "";
+        legacySelect.value = firstSel && availableIdSet.has(firstSel) ? firstSel : "";
+      }
     }
+
+    this.updateSelectedAreasBadge();
   },
 
   renderAssignedAreasDisplay(userId) {
     const areaDisplayEl = document.getElementById("uAssignedAreasDisplay");
     if (!areaDisplayEl) return;
 
-    if (!userId) {
-      areaDisplayEl.innerHTML = `<span class="text-muted small">Select area above or assign via Areas page</span>`;
-      return;
-    }
+    const selectedIds = Array.from(this.selectedAreaIds || []);
+    const allAreas = this.areas || [];
+    const selectedAreas = selectedIds
+      .map((aid) => allAreas.find((a) => a.id === aid))
+      .filter(Boolean);
 
-    let repAreas = window.store && window.store.areas ? window.store.areas.getByRep(userId) : [];
-    if (this.pendingUnassignedAreaIds && this.pendingUnassignedAreaIds.size > 0) {
-      repAreas = repAreas.filter((a) => !this.pendingUnassignedAreaIds.has(a.id));
-    }
-
-    if (repAreas.length > 0) {
-      areaDisplayEl.innerHTML = repAreas
+    if (selectedAreas.length > 0) {
+      areaDisplayEl.innerHTML = selectedAreas
         .map((a) => {
           const areaName = a.name || a.nameAr;
           const lineObj = (this.lines || []).find((l) => l.id === a.lineId);
           const lineBadge = lineObj ? ` [${window.escapeHtml(lineObj.name || lineObj.nameAr)}]` : "";
           return `<span class="badge bg-primary text-white me-1 mb-1 p-2 d-inline-flex align-items-center gap-1 shadow-sm" style="font-size: 0.82rem;">
             <span>${window.escapeHtml(areaName)} (${window.escapeHtml(a.code || "")})${lineBadge}</span>
-            <button type="button" class="btn-close btn-close-white" style="font-size: 0.6rem; padding: 2px; margin-inline-start: 4px; opacity: 0.85;" data-action="unassignArea" data-area-id="${this._esc(a.id)}" data-user-id="${this._esc(userId)}" title="Unassign this area" aria-label="Remove"></button>
+            <button type="button" class="btn-close btn-close-white" style="font-size: 0.6rem; padding: 2px; margin-inline-start: 4px; opacity: 0.85;" data-action="unassignArea" data-area-id="${this._esc(a.id)}" data-user-id="${this._esc(userId || "")}" title="Remove area" aria-label="Remove"></button>
           </span>`;
         })
         .join("") +
         `<div class="mt-2"><a href="areas.html" class="btn btn-sm btn-outline-primary py-0" style="font-size:0.75rem;">Manage in Areas Page →</a></div>`;
+    } else if (!userId) {
+      areaDisplayEl.innerHTML = `<span class="text-muted small">Check one or more unassigned areas above, or assign via Areas page</span>`;
     } else {
       areaDisplayEl.innerHTML = `<span class="badge bg-secondary-subtle text-secondary me-2">No areas assigned</span><a href="areas.html" class="btn btn-sm btn-outline-primary py-0" style="font-size:0.75rem;">Assign Areas →</a>`;
     }
@@ -521,12 +649,12 @@ if (typeof renderSidebar === "function") {
       this.pendingUnassignedAreaIds = new Set();
     }
     this.pendingUnassignedAreaIds.add(areaId);
+    if (this.selectedAreaIds) {
+      this.selectedAreaIds.delete(areaId);
+    }
 
-    this.renderAssignedAreasDisplay(userId);
-
-    const selectEl = document.getElementById("uArea");
-    const curVal = selectEl ? selectEl.value : "";
-    this.updateAreaDropdown(curVal === areaId ? "" : curVal);
+    this.renderAssignedAreasDisplay(userId || null);
+    this.updateAreaDropdown();
   },
 
   // Section: Lines Modal Operations
@@ -607,6 +735,9 @@ if (typeof renderSidebar === "function") {
     if (activeAuth && updatedUser && updatedUser.id === activeAuth.id) {
       const safeUser = this._sanitizeSessionUser(updatedUser);
       sessionStorage.setItem("pharmaUser", JSON.stringify(safeUser));
+      if (localStorage.getItem("pharmaUser")) {
+        localStorage.setItem("pharmaUser", JSON.stringify(safeUser));
+      }
       localStorage.setItem("userRole", safeUser.role);
     }
   },
@@ -657,7 +788,11 @@ if (typeof renderSidebar === "function") {
     if (matched.length === 0) return `<span class="text-muted">-</span>`;
     if (matched.length === 1)
       return `<span class="badge bg-primary-subtle text-primary">${this._esc(matched[0].name)}</span>`;
-    return `<span class="badge bg-purple-subtle text-purple fw-bold badge-multi-line">${matched.length} Lines (${matched.map((m) => this._esc(m.name)).join(", ")})</span>`;
+    const allNames = matched.map((m) => this._esc(m.name)).join(", ");
+    if (matched.length <= 2) {
+      return `<span class="badge bg-purple-subtle text-purple fw-bold badge-multi-line" style="white-space: normal; text-align: left;" title="${allNames}">${allNames}</span>`;
+    }
+    return `<div style="display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; max-width: 240px;" title="${allNames}"><span class="badge bg-primary-subtle text-primary">${this._esc(matched[0].name)}</span><span class="badge bg-purple-subtle text-purple fw-bold">+${matched.length - 1} more (${matched.length} Lines)</span></div>`;
   },
   currentTerritoriesModalData: null,
   activeTerritoriesLineFilter: "all",
@@ -679,7 +814,8 @@ if (typeof renderSidebar === "function") {
       const res = [];
       const seenAreaIds = new Set();
       allAreas.forEach((a) => {
-        if ((repIds.has(a.repId) || a.repId === user.id) && !seenAreaIds.has(a.id)) {
+        const isManagedVacant = !a.repId && (a.dmId === user.id || a.districtManagerId === user.id || a.managerId === user.id);
+        if ((repIds.has(a.repId) || a.repId === user.id || isManagedVacant) && !seenAreaIds.has(a.id)) {
           seenAreaIds.add(a.id);
           res.push(a);
         }
@@ -694,7 +830,8 @@ if (typeof renderSidebar === "function") {
       const res = [];
       const seenAreaIds = new Set();
       allAreas.forEach((a) => {
-        if ((repIds.has(a.repId) || dmIds.has(a.repId) || a.repId === user.id) && !seenAreaIds.has(a.id)) {
+        const isManagedVacant = !a.repId && (a.lmId === user.id || a.managerId === user.id || dmIds.has(a.dmId) || dmIds.has(a.districtManagerId) || dmIds.has(a.managerId));
+        if ((repIds.has(a.repId) || dmIds.has(a.repId) || a.repId === user.id || isManagedVacant) && !seenAreaIds.has(a.id)) {
           seenAreaIds.add(a.id);
           res.push(a);
         }
@@ -1080,7 +1217,15 @@ if (typeof renderSidebar === "function") {
         const dispEmail = this._esc(u.email || "-");
         const dispStatus = u.status || "Active";
         const safeStatus = this._esc(dispStatus);
-        const safeHireDate = this._esc(u.hireDate || "-");
+        const rawHire = u.hireDate || "";
+        const fmtHire = (() => {
+          if (!rawHire) return "-";
+          if (/^\d{4}-\d{2}-\d{2}$/.test(String(rawHire))) return String(rawHire);
+          const d = new Date(rawHire);
+          if (isNaN(d.getTime())) return String(rawHire).slice(0, 10);
+          return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+        })();
+        const safeHireDate = this._esc(fmtHire);
         const canImpersonate = isRealAdmin && String(u.id) !== String(authUser.id) && dispStatus === "Active";
         const loginAsTooltip = this._esc(`Log in as ${u.name || ""}`);
         const statusBtnAction = dispStatus === "Active" ? "Deactivate" : "Activate";
@@ -1118,16 +1263,21 @@ if (typeof renderSidebar === "function") {
       .join("");
   },
 
-  buildTree(parentId = null, visited = new Set()) {
+  buildTree(parentId = null, visited = new Set(), childrenMap = null, authCtx = null, depth = 1) {
     if (!parentId || visited.has(parentId)) return "";
     const nextVisited = new Set(visited);
     nextVisited.add(parentId);
 
-    const authUser = (window.checkAuth && window.checkAuth()) || {};
-    const isRealAdmin = this._isRealAdmin(authUser);
-
-    const children = this.users.filter((u) => u.managerId === parentId && !nextVisited.has(u.id));
+    const children = (childrenMap
+      ? (childrenMap.get(parentId) || [])
+      : this.users.filter((u) => u.managerId === parentId)
+    ).filter((u) => u && !nextVisited.has(u.id));
     if (children.length === 0) return "";
+
+    const authUser = authCtx ? authCtx.authUser : ((window.checkAuth && window.checkAuth()) || {});
+    const isRealAdmin = authCtx ? authCtx.isRealAdmin : this._isRealAdmin(authUser);
+    const ctx = authCtx || { authUser, isRealAdmin };
+
     return `<div class="tree-children">
       ${children
         .map((u) => {
@@ -1144,42 +1294,56 @@ if (typeof renderSidebar === "function") {
             ? `<button class="btn btn-sm btn-light text-info py-0 px-2 ms-2" title="${loginAsTooltip}" data-action="impersonateUser" data-user-id="${this._esc(u.id)}"><i class="fas fa-sign-in-alt"></i></button>`
             : "";
 
-          if (isInactive) {
-            const areaName = u.vacantArea || u.area;
-            const repAreaTag = areaName ? ` • Area: ${this._esc(areaName)}` : "";
-            return `
-            <div class="tree-node">
-              <div class="node-content shadow-sm tree-node-vacant">
+          const directKids = childrenMap ? (childrenMap.get(u.id) || []).filter((c) => c && !nextVisited.has(c.id)) : [];
+          const hasKids = directKids.length > 0;
+          const kidsBadge = hasKids ? `<span class="badge bg-secondary-subtle text-secondary ms-1">${directKids.length}</span>` : "";
+
+          const cardHtml = isInactive
+            ? `<div class="node-content shadow-sm tree-node-vacant">
                 <div class="bg-warning-subtle text-warning rounded-circle d-flex justify-content-center align-items-center fw-bold tree-avatar-circle"><svg class="badge-svg-icon text-warning" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></div>
                 <div class="flex-grow-1">
-                  <div class="fw-bold small mb-0 tree-node-vacant-title"><span class="badge bg-warning text-dark me-1">[Vacant]</span>${u.role === "Rep" ? `Territory${repAreaTag}` : `${safeRole} Branch`} ${roleBadge}</div>
+                  <div class="fw-bold small mb-0 tree-node-vacant-title"><span class="badge bg-warning text-dark me-1">[Vacant]</span>${u.role === "Rep" ? `Territory${(u.vacantArea || u.area) ? ` • Area: ${this._esc(u.vacantArea || u.area)}` : ""}` : `${safeRole} Branch`} ${roleBadge} ${kidsBadge}</div>
                   <small class="text-muted tree-text-muted-xs">(Position Open • Former: ${safeName})</small>
                 </div>
-              </div>
-              ${this.buildTree(u.id, nextVisited)}
-            </div>`;
+              </div>`
+            : `<div class="node-content shadow-sm">
+                <div class="bg-primary-light text-primary rounded-circle d-flex justify-content-center align-items-center fw-bold tree-avatar-circle">${safeInitial}</div>
+                <div class="flex-grow-1">
+                  <div class="fw-bold small mb-0 user-name-text">${safeName} ${roleBadge} ${kidsBadge} ${treeImpersonateBtn}</div>
+                  <small class="text-muted tree-text-muted-xs">${safeCode} ${safeArea ? `• Area: ${safeArea}` : ""}</small>
+                </div>
+              </div>`;
+
+          if (!hasKids) {
+            return `<div class="tree-node">${cardHtml}</div>`;
           }
-          return `
-          <div class="tree-node">
-            <div class="node-content shadow-sm">
-              <div class="bg-primary-light text-primary rounded-circle d-flex justify-content-center align-items-center fw-bold tree-avatar-circle">${safeInitial}</div>
-              <div class="flex-grow-1">
-                <div class="fw-bold small mb-0 user-name-text">${safeName} ${roleBadge} ${treeImpersonateBtn}</div>
-                <small class="text-muted tree-text-muted-xs">${safeCode} ${safeArea ? `• Area: ${safeArea}` : ""}</small>
-              </div>
-            </div>
-            ${this.buildTree(u.id, nextVisited)}
-          </div>`;
+          const subHtml = this.buildTree(u.id, nextVisited, childrenMap, ctx, depth + 1);
+          return `<div class="tree-node"><details ${depth < 2 ? "open" : ""}><summary style="list-style: none; cursor: pointer;">${cardHtml}</summary>${subHtml}</details></div>`;
         })
         .join("")}
     </div>`;
   },
-  renderTree() {
+  renderTree(force = false) {
     const container = document.getElementById("treeView");
     if (!container) return;
-    const managerIds = new Set(this.users.map((u) => u.id));
+    if (!force && container.style.display === "none") return;
+
+    const authUser = (window.checkAuth && window.checkAuth()) || {};
+    const authCtx = { authUser, isRealAdmin: this._isRealAdmin(authUser) };
+
+    const managerIds = new Set();
+    const childrenMap = new Map();
+    for (const u of this.users) {
+      if (!u || !u.id) continue;
+      managerIds.add(u.id);
+      if (u.managerId) {
+        if (!childrenMap.has(u.managerId)) childrenMap.set(u.managerId, []);
+        childrenMap.get(u.managerId).push(u);
+      }
+    }
+
     const topLevelUsers = this.users.filter(
-      (u) => !u.managerId || !managerIds.has(u.managerId),
+      (u) => u && (!u.managerId || !managerIds.has(u.managerId)),
     );
     let html = "";
     topLevelUsers.forEach((u) => {
@@ -1189,30 +1353,30 @@ if (typeof renderSidebar === "function") {
       const safeInitial = this._esc(((u.name || "?").trim() || "?").charAt(0).toUpperCase());
       const safeCode = this._esc(u.code || "");
       const roleBadge = `<span class="badge ${this.getRoleBadgeClass(u.role)} ms-1 tree-role-badge">${safeRole}</span>`;
-      if (isInactive) {
-        html += `
-          <div class="tree-node ms-0 ps-0 border-0">
-            <div class="node-content shadow-sm tree-node-vacant">
-              <div class="bg-warning-subtle text-warning rounded-circle d-flex justify-content-center align-items-center fw-bold tree-avatar-circle"><svg class="badge-svg-icon text-warning" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></div>
-              <div class="flex-grow-1">
-                <div class="fw-bold small mb-0 tree-node-vacant-title"><span class="badge bg-warning text-dark me-1">[Vacant]</span>${safeRole} Position ${roleBadge}</div>
-                <small class="text-muted tree-text-muted-xs">(Position Open • Former: ${safeName})</small>
-              </div>
+      const directCount = (childrenMap.get(u.id) || []).length;
+      const kidsBadge = directCount > 0 ? `<span class="badge bg-secondary-subtle text-secondary ms-1">${directCount}</span>` : "";
+
+      const cardHtml = isInactive
+        ? `<div class="node-content shadow-sm tree-node-vacant">
+            <div class="bg-warning-subtle text-warning rounded-circle d-flex justify-content-center align-items-center fw-bold tree-avatar-circle"><svg class="badge-svg-icon text-warning" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></div>
+            <div class="flex-grow-1">
+              <div class="fw-bold small mb-0 tree-node-vacant-title"><span class="badge bg-warning text-dark me-1">[Vacant]</span>${safeRole} Position ${roleBadge} ${kidsBadge}</div>
+              <small class="text-muted tree-text-muted-xs">(Position Open • Former: ${safeName})</small>
             </div>
-            ${this.buildTree(u.id)}
+          </div>`
+        : `<div class="node-content shadow-sm">
+            <div class="bg-primary-light text-primary rounded-circle d-flex justify-content-center align-items-center fw-bold tree-avatar-circle">${safeInitial}</div>
+            <div class="flex-grow-1">
+              <div class="fw-bold small mb-0 user-name-text">${safeName} ${roleBadge} ${kidsBadge}</div>
+              <small class="text-muted tree-text-muted-xs">${safeCode}</small>
+            </div>
           </div>`;
+
+      const subHtml = this.buildTree(u.id, new Set(), childrenMap, authCtx, 1);
+      if (subHtml) {
+        html += `<div class="tree-node ms-0 ps-0 border-0"><details open><summary style="list-style: none; cursor: pointer;">${cardHtml}</summary>${subHtml}</details></div>`;
       } else {
-        html += `
-          <div class="tree-node ms-0 ps-0 border-0">
-            <div class="node-content shadow-sm">
-              <div class="bg-primary-light text-primary rounded-circle d-flex justify-content-center align-items-center fw-bold tree-avatar-circle">${safeInitial}</div>
-              <div class="flex-grow-1">
-                <div class="fw-bold small mb-0 user-name-text">${safeName} ${roleBadge}</div>
-                <small class="text-muted tree-text-muted-xs">${safeCode}</small>
-              </div>
-            </div>
-            ${this.buildTree(u.id)}
-          </div>`;
+        html += `<div class="tree-node ms-0 ps-0 border-0">${cardHtml}</div>`;
       }
     });
     container.innerHTML = html;
@@ -1223,6 +1387,9 @@ if (typeof renderSidebar === "function") {
       view === "table" ? "block" : "none";
     document.getElementById("treeView").style.display =
       view === "tree" ? "block" : "none";
+    if (view === "tree") {
+      this.renderTree(true);
+    }
   },
 
   wouldCreateCycle(userId, newManagerId) {
@@ -1245,59 +1412,100 @@ if (typeof renderSidebar === "function") {
     if (!managerSelect) return;
 
     const normRole = this.normalizeRole(roleVal);
-    const levelMap = { Admin: 6, GM: 5, BU: 4, HR: 4, LM: 3, PM: 3, DM: 2, Rep: 1 };
-    const userLevel = levelMap[normRole] || 1;
-
-    if (normRole === "Admin" || userLevel >= 6) {
+    if (normRole === "Admin") {
       const mgrGroup = document.getElementById("managerGroup");
       if (mgrGroup) mgrGroup.style.display = "none";
+      managerSelect.value = "";
       return;
     }
     const mgrGroup = document.getElementById("managerGroup");
     if (mgrGroup) mgrGroup.style.display = "block";
 
-    const currentUserId = document.getElementById("userId")?.value;
-
-    let possibleManagers = this.users.filter((u) => {
-      if (u.id === currentUserId) return false;
-      if ((u.status || "Active") !== "Active") return false;
-      if (this.wouldCreateCycle(currentUserId, u.id)) return false;
-
-      const mgrLevel = levelMap[this.normalizeRole(u.role)] || 1;
-      return mgrLevel > userLevel;
-    });
+    const currentUserId = document.getElementById("userId")?.value || "";
 
     const selectedLineIds = Array.from(
       document.querySelectorAll(".user-line-cb:checked"),
     ).map((cb) => cb.value);
 
-    if (userLevel <= 2 && selectedLineIds.length > 0) {
-      const lineMatched = possibleManagers.filter((m) => {
-        const mgrLines = m.lineIds || (m.lineId ? [m.lineId] : []);
-        return mgrLines.some((id) => selectedLineIds.includes(id));
-      });
-      if (lineMatched.length > 0) {
-        possibleManagers = lineMatched;
-      }
+    const roleUsesLine = ["BU", "LM", "DM", "Rep", "PM"].includes(normRole);
+    if (roleUsesLine && selectedLineIds.length === 0) {
+      managerSelect.innerHTML = `<option value="">Select sales line(s) first...</option>`;
+      managerSelect.value = "";
+      managerSelect.disabled = true;
+      return;
     }
 
-    if (possibleManagers.length === 0) {
-      possibleManagers = this.users.filter(
-        (u) =>
-          ["Admin", "GM", "BU", "LM", "DM"].includes(this.normalizeRole(u.role)) &&
-          (u.status || "Active") === "Active" &&
-          u.id !== currentUserId &&
-          !this.wouldCreateCycle(currentUserId, u.id),
-      );
+    // Strict direct-reporting hierarchy on matching sales line(s)
+    const directManagerRolesMap = {
+      Rep: ["DM"],
+      DM: ["LM"],
+      LM: ["BU"],
+      PM: ["BU", "GM"],
+      BU: ["GM"],
+      GM: ["Admin"],
+      HR: ["GM", "Admin"],
+    };
+    const expectedRoles = directManagerRolesMap[normRole] || ["GM", "Admin"];
+    const lineScopedRoles = new Set(["DM", "LM", "BU"]);
+    const requiresLineMatch = ["Rep", "DM", "LM", "PM"].includes(normRole);
+
+    const getManagerLineIds = (m) => {
+      const ids = new Set(m.lineIds || (m.lineId ? [m.lineId] : []));
+      (this.lines || []).forEach((l) => {
+        if (l.lineManagerId === m.id) ids.add(l.id);
+      });
+      const mRole = this.normalizeRole(m.role);
+      if (mRole === "BU" && ids.size === 0 && typeof window.getUserLines === "function" && m.id) {
+        (window.getUserLines(m.id) || []).forEach((l) => {
+          if (l && l.id) ids.add(l.id);
+        });
+      }
+      return Array.from(ids);
+    };
+
+    const possibleManagers = this.users.filter((u) => {
+      if (u.id === currentUserId) return false;
+      if ((u.status || "Active") !== "Active") return false;
+      if (this.wouldCreateCycle(currentUserId, u.id)) return false;
+
+      const mgrRole = this.normalizeRole(u.role);
+      if (!expectedRoles.includes(mgrRole)) return false;
+
+      if (requiresLineMatch && lineScopedRoles.has(mgrRole)) {
+        const mgrLines = getManagerLineIds(u);
+        return mgrLines.some((id) => selectedLineIds.includes(id));
+      }
+      return true;
+    });
+
+    const editingTarget = currentUserId ? this.users.find((u) => u.id === currentUserId) : null;
+    const preservedInactiveMgrId = (editingTarget && editingTarget.managerId) || null;
+    if (preservedInactiveMgrId && !possibleManagers.some((m) => m.id === preservedInactiveMgrId)) {
+      const inactiveMgr = this.users.find((u) => u.id === preservedInactiveMgrId);
+      if (inactiveMgr) possibleManagers.unshift(inactiveMgr);
     }
 
     const currentSelection = managerSelect.value;
 
+    if (possibleManagers.length === 0) {
+      const roleLabel = expectedRoles.join(" / ");
+      const usesLineFilter = requiresLineMatch && expectedRoles.some((r) => lineScopedRoles.has(r));
+      const emptyMsg = usesLineFilter
+        ? `No active ${roleLabel} found for selected line(s)`
+        : `No active ${roleLabel} found`;
+      managerSelect.innerHTML = `<option value="">${this._esc(emptyMsg)}</option>`;
+      managerSelect.value = "";
+      managerSelect.disabled = true;
+      return;
+    }
+
+    managerSelect.disabled = false;
     managerSelect.innerHTML = `<option value="" data-i18n="select_manager">Select Manager...</option>
       ${possibleManagers
         .map((m) => {
           const tName = this._esc(m.role || "Manager");
-          return `<option value="${this._esc(m.id)}">${this._esc(m.name)} (${this._esc(m.employeeCode || m.code || m.id)}) - ${tName}</option>`;
+          const inactiveTag = String(m.status || "Active").toLowerCase() !== "active" ? " (Inactive)" : "";
+          return `<option value="${this._esc(m.id)}">${this._esc(m.name)} (${this._esc(m.employeeCode || m.code || m.id)}) - ${tName}${inactiveTag}</option>`;
         })
         .join("")}`;
 
@@ -1338,9 +1546,11 @@ if (typeof renderSidebar === "function") {
     }
     const productLineGroup = document.getElementById("productLineGroup");
     if (productLineGroup) {
-      productLineGroup.style.display = ["BU", "LM", "DM", "Rep", "PM"].includes(normRole)
-        ? "block"
-        : "none";
+      const showLines = ["BU", "LM", "DM", "Rep", "PM"].includes(normRole);
+      productLineGroup.style.display = showLines ? "block" : "none";
+      if (!showLines) {
+        document.querySelectorAll(".user-line-cb").forEach((cb) => { cb.checked = false; });
+      }
     }
     const pmProductsGroup = document.getElementById("pmProductsGroup");
     if (pmProductsGroup) {
@@ -1419,6 +1629,12 @@ if (typeof renderSidebar === "function") {
       return;
     }
     this.pendingUnassignedAreaIds = new Set();
+    this.selectedAreaIds = new Set();
+    const areaSearchReset = document.getElementById("uAreaSearchInput");
+    if (areaSearchReset) areaSearchReset.value = "";
+    if (window.store && window.store.areas && typeof window.store.areas.ensureAllLinesSeeded === "function") {
+      window.store.areas.ensureAllLinesSeeded();
+    }
     document.querySelectorAll(".modal-backdrop").forEach((b) => b.remove());
     if (document.getElementById("userForm"))
       document.getElementById("userForm").reset();
@@ -1447,7 +1663,7 @@ if (typeof renderSidebar === "function") {
     const hireDateInput = document.getElementById("uHireDate");
     if (hireDateInput) {
       const sysNow = (window.getSystemDate && window.getSystemDate()) || new Date();
-      hireDateInput.value = (window.getSystemTodayStr && window.getSystemTodayStr()) || sysNow.toISOString().slice(0, 10);
+      hireDateInput.value = (window.getSystemTodayStr && window.getSystemTodayStr()) || `${sysNow.getFullYear()}-${String(sysNow.getMonth() + 1).padStart(2, "0")}-${String(sysNow.getDate()).padStart(2, "0")}`;
     }
 
     this.renderAssignedAreasDisplay(null);
@@ -1466,6 +1682,12 @@ if (typeof renderSidebar === "function") {
       return;
     }
     this.pendingUnassignedAreaIds = new Set();
+    this.selectedAreaIds = new Set();
+    const areaSearchReset = document.getElementById("uAreaSearchInput");
+    if (areaSearchReset) areaSearchReset.value = "";
+    if (window.store && window.store.areas && typeof window.store.areas.ensureAllLinesSeeded === "function") {
+      window.store.areas.ensureAllLinesSeeded();
+    }
     document.querySelectorAll(".modal-backdrop").forEach((b) => b.remove());
     const user = this.users.find((u) => u.id === id);
     if (!user) return;
@@ -1482,7 +1704,12 @@ if (typeof renderSidebar === "function") {
     document.getElementById("uCode").value = user.employeeCode || user.code || "";
     const hireDateInput = document.getElementById("uHireDate");
     if (hireDateInput) {
-      hireDateInput.value = user.hireDate || "";
+      let hv = user.hireDate || "";
+      if (hv && !/^\d{4}-\d{2}-\d{2}$/.test(String(hv))) {
+        const d = new Date(hv);
+        hv = isNaN(d.getTime()) ? String(hv).slice(0, 10) : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      }
+      hireDateInput.value = hv;
     }
     if (document.getElementById("uPhone"))
       document.getElementById("uPhone").value = user.phone || "";
@@ -1541,15 +1768,15 @@ if (typeof renderSidebar === "function") {
       document.getElementById("uManager").value = user.managerId;
 
     const repAreas = window.store.areas ? window.store.areas.getByRep(user.id) : [];
-    const currentAreaId = repAreas.length > 0 ? repAreas[0].id : "";
-    this.updateAreaDropdown(currentAreaId);
+    const currentAreaIds = repAreas.map((a) => a.id);
+    this.updateAreaDropdown(currentAreaIds);
     this.renderAssignedAreasDisplay(user.id);
 
     const lb = user.leaveBalance || { annual: 21, emergency: 6, sick: 7 };
     if (document.getElementById("uAnnualLeave"))
       document.getElementById("uAnnualLeave").value = lb.annual ?? 21;
     if (document.getElementById("uCasualLeave"))
-      document.getElementById("uCasualLeave").value = lb.emergency ?? 6;
+      document.getElementById("uCasualLeave").value = lb.emergency ?? lb.casual ?? 6;
     if (document.getElementById("uSickLeave"))
       document.getElementById("uSickLeave").value = lb.sick ?? 7;
     const dtInput = document.getElementById("uDailyTarget");
@@ -1640,12 +1867,75 @@ if (typeof renderSidebar === "function") {
       ? document.getElementById("uPassword").value
       : "";
 
-    let passwordHash = rawExistingUser ? rawExistingUser.passwordHash : null;
-    if (enteredPwd) passwordHash = await window.hashPassword(enteredPwd);
-    else if (!rawExistingUser) passwordHash = await window.hashPassword("Pharma@2026");
+    const isApiPwdMode = Boolean(window.USE_SUPABASE_BACKEND && window.PHARMA_API_BASE);
+    let passwordHash = (!isApiPwdMode && rawExistingUser) ? rawExistingUser.passwordHash : null;
+    if (!isApiPwdMode) {
+      if (enteredPwd) passwordHash = await window.hashPassword(enteredPwd);
+      else if (!rawExistingUser) passwordHash = await window.hashPassword("Pharma@2026");
+    }
 
-    // When creating a new user, provision their Firebase Auth account via secondary app so Admin stays logged in
-    if (!id && !rawExistingUser && typeof firebase !== "undefined" && typeof firebase.auth === "function" && navigator.onLine !== false && window.firebaseConfig) {
+    const resolvedUserId = id || (typeof window.genId === "function" ? window.genId("u") : ("u" + Date.now() + "_" + Math.floor(Math.random() * 1000)));
+    let syncedBackendUserId = resolvedUserId;
+
+    // When creating a new user, provision their backend/auth account with matching ID
+    if (!id && !rawExistingUser && window.USE_SUPABASE_BACKEND && window.PHARMA_API_BASE && navigator.onLine !== false) {
+      const initialPassword = enteredPwd || "Pharma@2026";
+      try {
+        const jwt = (typeof sessionStorage !== "undefined" && sessionStorage.getItem("pharma_jwt")) ||
+          (typeof localStorage !== "undefined" && localStorage.getItem("pharma_jwt"));
+        if (jwt) {
+          const res = await fetch(`${window.PHARMA_API_BASE}/api/users`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
+            body: JSON.stringify({
+              id: resolvedUserId,
+              name,
+              nameAr: name,
+              email,
+              password: initialPassword,
+              role: effectiveBaseRole,
+              title: role,
+              phone: document.getElementById("uPhone") ? document.getElementById("uPhone").value.trim() : "",
+              employeeCode: code
+            })
+          });
+          if (!res.ok && res.status !== 409) {
+            const errBody = await res.json().catch(() => ({}));
+            if (typeof showToast === "function") showToast(errBody.error || "Failed to create backend user.", "error");
+            return;
+          }
+          if (res.ok) {
+            const createdBody = await res.json().catch(() => null);
+            if (createdBody && createdBody.data && createdBody.data.id) {
+              syncedBackendUserId = createdBody.data.id;
+            }
+          }
+        }
+      } catch (apiCreateErr) {
+        if (typeof showToast === "function") showToast("Failed to reach backend API to create user.", "error");
+        return;
+      }
+    } else if (id && enteredPwd && window.USE_SUPABASE_BACKEND && window.PHARMA_API_BASE && navigator.onLine !== false) {
+      try {
+        const jwt = (typeof sessionStorage !== "undefined" && sessionStorage.getItem("pharma_jwt")) ||
+          (typeof localStorage !== "undefined" && localStorage.getItem("pharma_jwt"));
+        if (jwt) {
+          const pwdRes = await fetch(`${window.PHARMA_API_BASE}/api/users/${encodeURIComponent(id)}/password`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
+            body: JSON.stringify({ password: enteredPwd, email, mustChangePassword: true })
+          });
+          if (!pwdRes.ok) {
+            const errBody = await pwdRes.json().catch(() => ({}));
+            if (typeof showToast === "function") showToast(errBody.error || "Failed to update user password on server.", "error");
+            return;
+          }
+        }
+      } catch (apiPwdErr) {
+        if (typeof showToast === "function") showToast("Failed to reach backend API to update password.", "error");
+        return;
+      }
+    } else if (!id && !rawExistingUser && typeof firebase !== "undefined" && typeof firebase.auth === "function" && navigator.onLine !== false && window.firebaseConfig) {
       const initialPassword = enteredPwd || "Pharma@2026";
       try {
         const provName = "AdminUserProvisioner";
@@ -1681,11 +1971,12 @@ if (typeof renderSidebar === "function") {
     }
 
     const sysNow = (window.getSystemDate && window.getSystemDate()) || new Date();
-    const sysTodayStr = (window.getSystemTodayStr && window.getSystemTodayStr()) || sysNow.toISOString().slice(0, 10);
+    const sysTodayStr = (window.getSystemTodayStr && window.getSystemTodayStr()) || `${sysNow.getFullYear()}-${String(sysNow.getMonth() + 1).padStart(2, "0")}-${String(sysNow.getDate()).padStart(2, "0")}`;
 
     const userData = {
-      id: id || (typeof window.genId === "function" ? window.genId("u") : ("u" + Date.now() + "_" + Math.floor(Math.random() * 1000))),
+      id: syncedBackendUserId,
       name,
+      nameAr: (rawExistingUser && rawExistingUser.nameAr) ? rawExistingUser.nameAr : name,
       email,
       code: code,
       employeeCode: code,
@@ -1694,7 +1985,7 @@ if (typeof renderSidebar === "function") {
       titleCode: role,
       level: ({"admin": 6, "general_manager": 5, "business_unit": 4, "hr": 4, "line_manager": 3, "product_manager": 3, "district_manager": 2, "medical_rep": 1}[effectiveBaseRole] || 1),
       passwordHash,
-      mustChangePassword: id ? (rawExistingUser ? Boolean(rawExistingUser.mustChangePassword) : false) : true,
+      mustChangePassword: enteredPwd ? true : (id ? (rawExistingUser ? Boolean(rawExistingUser.mustChangePassword) : false) : true),
       phone: document.getElementById("uPhone")
         ? document.getElementById("uPhone").value.trim()
         : "",
@@ -1704,6 +1995,7 @@ if (typeof renderSidebar === "function") {
         return rawExistingUser?.hireDate || sysTodayStr;
       })(),
       managerId: managerId || null,
+      previousManagerId: (rawExistingUser && rawExistingUser.managerId === (managerId || null)) ? rawExistingUser.previousManagerId : undefined,
       status: rawExistingUser ? rawExistingUser.status : "Active",
       promotionHistory: (() => {
         if (rawExistingUser) {
@@ -1724,10 +2016,10 @@ if (typeof renderSidebar === "function") {
       })(),
       dailyTarget: (() => {
         const val = parseFloat(document.getElementById("uDailyTarget")?.value);
-        return (!isNaN(val) && val > 0) ? val : 8.0;
+        return (!isNaN(val) && val >= 0) ? val : 8.0;
       })(),
-      lineIds: selectedLineIds,
-      lineId: selectedLineIds[0] || null,
+      lineIds: ["BU", "LM", "DM", "Rep", "PM"].includes(this.normalizeRole(role)) ? selectedLineIds : [],
+      lineId: ["BU", "LM", "DM", "Rep", "PM"].includes(this.normalizeRole(role)) ? (selectedLineIds[0] || null) : null,
       productIds: selectedProductIds,
       leaveBalance: {
         annual: (() => {
@@ -1758,7 +2050,7 @@ if (typeof renderSidebar === "function") {
 
     window.store.users.save(userData);
 
-    const selectedAreaId = document.getElementById("uArea")
+    const legacyAreaVal = document.getElementById("uArea")
       ? document.getElementById("uArea").value
       : null;
 
@@ -1766,38 +2058,41 @@ if (typeof renderSidebar === "function") {
       ? window.store.areas.getByRep(id)
       : [];
 
-    if (this.pendingUnassignedAreaIds && this.pendingUnassignedAreaIds.size > 0) {
-      this.pendingUnassignedAreaIds.forEach((areaId) => {
-        window.store.areas.unassignRep(areaId);
-      });
-      this.pendingUnassignedAreaIds.clear();
-    }
-
-    if (role !== "Rep") {
+    if (this.normalizeRole(role) !== "Rep") {
       previousRepAreas.forEach((a) => {
         window.store.areas.unassignRep(a.id);
       });
     } else if (window.store && window.store.areas) {
+      const selectedSet = new Set(Array.from(this.selectedAreaIds || []));
+      if (selectedSet.size === 0 && legacyAreaVal) {
+        selectedSet.add(legacyAreaVal);
+      }
+
+      const validSelectedIds = new Set();
+      selectedSet.forEach((aid) => {
+        const ao = window.store.areas.getById(aid);
+        if (ao && (!ao.lineId || selectedLineIds.includes(ao.lineId))) {
+          validSelectedIds.add(aid);
+        }
+      });
+
       previousRepAreas.forEach((a) => {
-        if (a.lineId && !selectedLineIds.includes(a.lineId)) {
+        if (!validSelectedIds.has(a.id)) {
           window.store.areas.unassignRep(a.id);
         }
       });
 
-      if (selectedAreaId && previousRepAreas.length === 1 && previousRepAreas[0].id !== selectedAreaId) {
-        window.store.areas.unassignRep(previousRepAreas[0].id);
-      }
-
-      if (selectedAreaId) {
-        const areaObj = window.store.areas.getById(selectedAreaId);
-        if (areaObj && areaObj.repId !== userData.id) {
+      validSelectedIds.forEach((aid) => {
+        const areaObj = window.store.areas.getById(aid);
+        if (areaObj && (areaObj.repId !== userData.id || areaObj.repName !== userData.name)) {
           areaObj.repId = userData.id;
           areaObj.repName = userData.name;
           window.store.areas.save(areaObj);
         }
-      }
+      });
     }
 
+    if (this.pendingUnassignedAreaIds) this.pendingUnassignedAreaIds.clear();
     window.store.users.syncAreasFromStore();
 
     this.syncAuthUser(window.store.users.getById(userData.id));
@@ -1851,12 +2146,37 @@ if (typeof renderSidebar === "function") {
       return;
     }
 
-    if (typeof firebase !== "undefined" && typeof firebase.auth === "function" && navigator.onLine !== false) {
+    let resetSuccessMsg = `Password reset initiated for ${targetEmail}.`;
+    if (window.USE_SUPABASE_BACKEND && window.PHARMA_API_BASE && navigator.onLine !== false) {
+      try {
+        const jwt = (typeof sessionStorage !== "undefined" && sessionStorage.getItem("pharma_jwt")) ||
+          (typeof localStorage !== "undefined" && localStorage.getItem("pharma_jwt"));
+        const res = await fetch(`${window.PHARMA_API_BASE}/api/users/${encodeURIComponent(targetUser.id)}/reset-password`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}) },
+          body: JSON.stringify({ email: targetEmail })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          this.closeModal("resetPwd");
+          if (typeof showToast === "function") showToast(data.error || "Failed to reset password on server.", "error");
+          return;
+        }
+        resetSuccessMsg = data.resetToken
+          ? `One-time reset token generated for ${targetEmail} (valid 30m).`
+          : `Password reset initiated for ${targetEmail} via Backend API.`;
+      } catch (apiResetErr) {
+        this.closeModal("resetPwd");
+        if (typeof showToast === "function") showToast("Network error while resetting password.", "error");
+        return;
+      }
+    } else if (typeof firebase !== "undefined" && typeof firebase.auth === "function" && navigator.onLine !== false) {
       try {
         if ((!firebase.apps || !firebase.apps.length) && window.firebaseConfig) {
           firebase.initializeApp(window.firebaseConfig);
         }
         await firebase.auth().sendPasswordResetEmail(targetEmail);
+        resetSuccessMsg = `Password reset email sent to ${targetEmail} via Firebase Auth.`;
       } catch (resetErr) {
         this.closeModal("resetPwd");
         const msg = (resetErr && resetErr.message) ? resetErr.message : "Failed to send Firebase password reset email.";
@@ -1880,7 +2200,7 @@ if (typeof renderSidebar === "function") {
     }
 
     this.closeModal("resetPwd");
-    showToast(`Password reset email sent to ${targetEmail} via Firebase Auth.`, "success");
+    showToast(resetSuccessMsg, "success");
   },
 
   openDeactivateModal(id) {
@@ -1890,7 +2210,8 @@ if (typeof renderSidebar === "function") {
       return;
     }
     this.selectedUserId = id;
-    const user = this.users.find((u) => u.id === id);
+    const storeUser = window.store && window.store.users ? window.store.users.getById(id) : null;
+    const user = storeUser || this.users.find((u) => u.id === id);
     if (!user) return;
     if (!this._isRealAdmin(authUser) && this._rawRole(user) === "admin") {
       if (typeof showToast === "function") showToast("Permission Denied: HR cannot deactivate or activate Administrator accounts.", "error");
@@ -1900,7 +2221,7 @@ if (typeof renderSidebar === "function") {
       if (typeof showToast === "function") showToast("You cannot deactivate your own active account.", "warning");
       return;
     }
-    const isActivating = user.status !== "Active";
+    const isActivating = (user.status || "Active") !== "Active";
 
     if (document.getElementById("deactivateModalTitle")) {
       document.getElementById("deactivateModalTitle").textContent = isActivating
@@ -1926,7 +2247,7 @@ if (typeof renderSidebar === "function") {
     this.showModal("deactivate");
   },
 
-  confirmDeactivate() {
+  async confirmDeactivate() {
     const authUser = (window.checkAuth && window.checkAuth()) || null;
     if (!this._isAdminOrHr(authUser)) {
       if (typeof showToast === "function") showToast("Permission Denied: Admins & HR only.", "error");
@@ -1946,7 +2267,35 @@ if (typeof renderSidebar === "function") {
         if (typeof showToast === "function") showToast("You cannot deactivate your own active account.", "warning");
         return;
       }
-      rawUser.status = willBeInactive ? "Inactive" : "Active";
+      const nextStatus = willBeInactive ? "Inactive" : "Active";
+
+      if (window.USE_SUPABASE_BACKEND && window.PHARMA_API_BASE && navigator.onLine !== false) {
+        try {
+          const jwt = (typeof sessionStorage !== "undefined" && sessionStorage.getItem("pharma_jwt")) ||
+            (typeof localStorage !== "undefined" && localStorage.getItem("pharma_jwt"));
+          if (jwt) {
+            const stRes = await fetch(`${window.PHARMA_API_BASE}/api/users/${encodeURIComponent(rawUser.id)}/status`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
+              body: JSON.stringify({ status: nextStatus, email: rawUser.email || "" })
+            });
+            if (!stRes.ok) {
+              const errBody = await stRes.json().catch(() => ({}));
+              this.closeModal("deactivate");
+              if (typeof showToast === "function") showToast(errBody.error || "Failed to update user status on server.", "error");
+              return;
+            }
+          }
+        } catch (stErr) {
+          this.closeModal("deactivate");
+          if (typeof showToast === "function") showToast("Network error while updating user status.", "error");
+          return;
+        }
+      }
+
+      rawUser.status = nextStatus;
+      const uiTarget = this.users.find((u) => u.id === rawUser.id);
+      if (uiTarget) uiTarget.status = nextStatus;
 
       const allSystemUsers = (window.DEMO_DATA && window.DEMO_DATA.users) || [];
       let hasSubordinateUpdates = false;
@@ -1969,13 +2318,16 @@ if (typeof renderSidebar === "function") {
           }
         });
 
+        const updatedSubs = [];
         allSystemUsers.forEach((u) => {
           if (u.managerId === rawUser.id) {
-            u.previousManagerId = rawUser.id;
+            if (!u.previousManagerId) u.previousManagerId = rawUser.id;
             u.managerId = rawUser.managerId || null;
             hasSubordinateUpdates = true;
+            updatedSubs.push(u);
           }
         });
+        updatedSubs.forEach((u) => window.store.users.save(u));
       } else {
         this.lines.forEach((l) => {
           if (l.previousLineManagerId === rawUser.id && !l.lineManagerId) {
@@ -1985,13 +2337,16 @@ if (typeof renderSidebar === "function") {
           }
         });
 
+        const restoredSubs = [];
         allSystemUsers.forEach((u) => {
           if (u.previousManagerId === rawUser.id) {
             u.managerId = rawUser.id;
             delete u.previousManagerId;
             hasSubordinateUpdates = true;
+            restoredSubs.push(u);
           }
         });
+        restoredSubs.forEach((u) => window.store.users.save(u));
       }
 
       window.store.users.save(rawUser);
@@ -2013,7 +2368,7 @@ if (typeof renderSidebar === "function") {
     this.closeModal("deactivate");
   },
 
-  impersonateUser(targetUserId) {
+  async impersonateUser(targetUserId) {
     const authUser = (window.checkAuth && window.checkAuth()) || {};
     const originalAdmin = sessionStorage.getItem("impersonating_admin") || localStorage.getItem("impersonating_admin");
     const isRealAdmin = this._isRealAdmin(authUser);
@@ -2038,6 +2393,46 @@ if (typeof renderSidebar === "function") {
         showToast("Target user not found.", "error");
       }
       return;
+    }
+    if (String(targetUser.status || "Active").toLowerCase() !== "active" || targetUser.isActive === false) {
+      if (typeof showToast === "function") {
+        showToast("Cannot log in as an inactive user.", "warning");
+      }
+      return;
+    }
+
+    if (window.USE_SUPABASE_BACKEND && window.PHARMA_API_BASE) {
+      const adminJwt = sessionStorage.getItem("impersonating_admin_jwt")
+        || localStorage.getItem("impersonating_admin_jwt")
+        || sessionStorage.getItem("pharma_jwt")
+        || localStorage.getItem("pharma_jwt");
+      if (!adminJwt) {
+        if (typeof showToast === "function") showToast("Admin session token missing. Please log in again.", "error");
+        return;
+      }
+      try {
+          const res = await fetch(`${window.PHARMA_API_BASE}/api/auth/impersonate`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminJwt}` },
+            body: JSON.stringify({ targetUserId })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.token) {
+            if (typeof showToast === "function") showToast(data.error || "Failed to switch session on server.", "error");
+            return;
+          }
+          if (!sessionStorage.getItem("impersonating_admin_jwt")) {
+            sessionStorage.setItem("impersonating_admin_jwt", adminJwt);
+            localStorage.setItem("impersonating_admin_jwt", adminJwt);
+          }
+          sessionStorage.setItem("pharma_jwt", data.token);
+          if (localStorage.getItem("pharma_jwt") !== null) {
+            localStorage.setItem("pharma_jwt", data.token);
+          }
+        } catch (err) {
+          if (typeof showToast === "function") showToast("Network error while switching user session.", "error");
+          return;
+        }
     }
 
     // Save the original admin session (without secrets) if not already in impersonation mode

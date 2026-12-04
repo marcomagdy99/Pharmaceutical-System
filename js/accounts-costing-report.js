@@ -12,7 +12,9 @@
   // Self-contained, robust HTML escaper to guarantee zero crashing and anti-XSS safety
   function safeEscapeHTML(str) {
     if (str === null || str === undefined) return "";
-    if (typeof window.escapeHtml === "function") return window.escapeHtml(String(str));
+    if (typeof window.escapeHtml === "function" && window.escapeHtml !== safeEscapeHTML) {
+      return window.escapeHtml(String(str));
+    }
     return String(str)
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
@@ -28,6 +30,7 @@
   const CostingState = {
     initialized: false,
     currentRows: [],
+    filteredRows: [],
     dynamicCategories: [],
     searchTerm: "",
     selectedDoctorForBreakdown: null,
@@ -63,7 +66,9 @@
 
     // Always merge with full database user record to guarantee managerId, areaId, lineId exist
     // Database record (fullUser) takes precedence over client-side authUser (fail-closed authorization)
-    const allUsers = (window.store && window.store.users && window.store.users.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.users) || [];
+    const allUsers = (window.store && window.store.users && window.store.users.getAll())
+      || (window.IS_DEMO_MODE === true && window.DEMO_DATA && window.DEMO_DATA.users)
+      || [];
     const fullUser = allUsers.find((u) => u.id === authUser.id || (authUser.email && u.email === authUser.email));
     if (fullUser) {
       return { ...authUser, ...fullUser };
@@ -72,10 +77,13 @@
   }
 
   /**
-   * Safe helper to normalize user role
+   * Safe helper to normalize user role (delegates to shared ActivitiesCore when available)
    */
   function getNormalizedRole(user) {
     if (!user) return "unknown";
+    if (window.ActivitiesCore && typeof window.ActivitiesCore.getNormalizedRole === "function") {
+      return window.ActivitiesCore.getNormalizedRole(user) || "unknown";
+    }
     if (typeof window.normalizeRole === "function") {
       return window.normalizeRole(user.role);
     }
@@ -84,6 +92,8 @@
     if (r === "lm" || r === "line_manager" || r === "line manager") return "line_manager";
     if (r === "bu" || r === "business_unit" || r === "business unit") return "business_unit";
     if (r === "rep" || r === "medical_rep" || r === "medical rep") return "medical_rep";
+    if (r === "pm" || r === "product_manager" || r === "product manager") return "product_manager";
+    if (r === "gm" || r === "general_manager" || r === "general manager") return "general_manager";
     if (r === "admin" || r === "administrator") return "admin";
     if (r === "hr") return "hr";
     return r;
@@ -125,11 +135,12 @@
     const allAreas = (window.store && window.store.areas && window.store.areas.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.areas) || [];
     const allDoctors = (window.store && window.store.doctors && window.store.doctors.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.doctors) || [];
 
-    const isAdmin = role === "admin" || role === "commercial_director";
+    const isAdmin = role === "admin" || role === "administrator";
     const isGM = role === "general_manager" || role === "gm";
     const isLM = role === "line_manager" || role === "business_unit";
     const isDM = role === "district_manager";
     const isHR = role === "hr";
+    const isPM = role === "product_manager";
     const isRep = role === "medical_rep" || role === "rep";
 
     // 1. Admin Scope: Unrestricted
@@ -182,9 +193,6 @@
         const directLine = allLines.find((l) => l.id === user.lineId);
         if (directLine) myLines.unshift(directLine);
       }
-      if (myLines.length === 0 && user.lineId) {
-        myLines = allLines.filter((l) => l.id === user.lineId);
-      }
       // If no lines assigned, fail-closed: do not grant arbitrary lines
       const myLineIds = new Set(myLines.map((l) => l.id));
 
@@ -195,10 +203,6 @@
       let myAreas = allAreas.filter((a) =>
         a.repId === user.id || repAreaIdSet.has(a.id)
       );
-      if (user.areaId && !myAreas.some((a) => a.id === user.areaId)) {
-        const directArea = allAreas.find((a) => a.id === user.areaId);
-        if (directArea) myAreas.unshift(directArea);
-      }
 
       // Check territory history for active assignment
       if (window.store && window.store.territoryHistory && typeof window.store.territoryHistory.getByUser === "function") {
@@ -242,7 +246,7 @@
           }
         }
       }
-      if (!myDM) {
+      if (!myDM && user.lineId) {
         // Find DM operating in the rep's line
         myDM = allUsers.find((u) =>
           getNormalizedRole(u) === "district_manager" &&
@@ -330,13 +334,16 @@
       const lmDMs = subUsers.filter((u) => getNormalizedRole(u) === "district_manager");
       const lmDmIds = new Set(lmDMs.map((d) => d.id));
       const lmReps = subUsers.filter((u) => getNormalizedRole(u) === "medical_rep");
-      const lmRepIds = new Set(lmReps.map((r) => r.id));
+      const lmRepIds = new Set([user.id, ...lmDmIds, ...lmReps.map((r) => r.id)]);
 
       // Flexible Single-LM vs Multi-LM dynamic detection:
       // If a line has multiple Line Managers, scope strictly to this LM's team to prevent data leakage.
       // If a line has a single Line Manager, allow line-wide fallback.
       const multiLmLines = new Set(myLines.filter((l) => {
-        const lineLms = allUsers.filter((u) => getNormalizedRole(u) === "line_manager" && ((u.lineIds && u.lineIds.includes(l.id)) || u.lineId === l.id));
+        const lineLms = allUsers.filter((u) => {
+          const ur = getNormalizedRole(u);
+          return (ur === "line_manager" || ur === "business_unit") && ((u.lineIds && u.lineIds.includes(l.id)) || u.lineId === l.id);
+        });
         return lineLms.length > 1;
       }).map((l) => l.id));
 
@@ -376,16 +383,30 @@
       };
     }
 
-    // 4b. General Manager Scope: strictly own reporting subtree (view-only)
+    // 4b. General Manager Scope: strictly own reporting subtree (view-only, sales only)
     if (isGM) {
-      const subUsers = typeof window.getAllSubordinates === "function"
+      let subUsers = typeof window.getAllSubordinates === "function"
         ? window.getAllSubordinates(user.id)
-        : [];
+        : null;
+      if (!Array.isArray(subUsers)) {
+        const subSet = new Set();
+        const q = [user.id];
+        while (q.length > 0) {
+          const cur = q.shift();
+          allUsers.forEach((u) => {
+            if (u.managerId === cur && !subSet.has(u.id)) {
+              subSet.add(u.id);
+              q.push(u.id);
+            }
+          });
+        }
+        subUsers = allUsers.filter((u) => subSet.has(u.id));
+      }
       const subIds = new Set([user.id, ...subUsers.map((u) => u.id)]);
       const gmDMs = subUsers.filter((u) => getNormalizedRole(u) === "district_manager");
       const gmDmIds = new Set(gmDMs.map((d) => d.id));
       const gmReps = subUsers.filter((u) => getNormalizedRole(u) === "medical_rep");
-      const gmRepIds = new Set(gmReps.map((r) => r.id));
+      const gmRepIds = new Set([user.id, ...gmDmIds, ...gmReps.map((r) => r.id)]);
 
       const gmAreas = allAreas.filter((a) => {
         const mgrId = typeof window.getAreaManagerId === "function" ? window.getAreaManagerId(a, allUsers) : (a.dmId || a.managerId);
@@ -406,6 +427,7 @@
         isLM: false,
         isDM: false,
         isRep: false,
+        isSalesOnly: true,
         allowedLines: gmLines,
         allowedLineIds: gmLineIds,
         allowedDMs: gmDMs,
@@ -414,6 +436,51 @@
         allowedAreas: gmAreas,
         allowedAreaIds: gmAreaIds,
         allowedDoctorIds: gmDoctorIds,
+      };
+    }
+
+    // 4c. Product Manager Scope: strictly marketing requests/activities on own assigned lines
+    if (isPM) {
+      const pmLines = typeof window.getUserLines === "function" ? window.getUserLines(user.id) : [];
+      const myLines = pmLines.length > 0
+        ? pmLines
+        : allLines.filter((l) => l.id === user.lineId || (Array.isArray(user.lineIds) && user.lineIds.includes(l.id)));
+      const myLineIds = new Set(myLines.map((l) => l.id));
+      const pmAreas = myLineIds.size > 0 ? allAreas.filter((a) => a.lineId && myLineIds.has(a.lineId)) : [];
+      const pmAreaIds = new Set(pmAreas.map((a) => a.id));
+      const pmReps = myLineIds.size > 0
+        ? allUsers.filter((u) => {
+            if (getNormalizedRole(u) !== "medical_rep") return false;
+            const uLines = typeof window.getUserLines === "function" ? window.getUserLines(u.id).map((l) => l.id) : (u.lineIds || (u.lineId ? [u.lineId] : []));
+            return uLines.some((lid) => myLineIds.has(lid));
+          })
+        : [];
+      const pmDMs = myLineIds.size > 0
+        ? allUsers.filter((u) => {
+            if (getNormalizedRole(u) !== "district_manager") return false;
+            const uLines = typeof window.getUserLines === "function" ? window.getUserLines(u.id).map((l) => l.id) : (u.lineIds || (u.lineId ? [u.lineId] : []));
+            return uLines.some((lid) => myLineIds.has(lid));
+          })
+        : [];
+      const pmDoctors = myLineIds.size > 0
+        ? allDoctors.filter((d) => myLineIds.has(d.lineId) || pmAreaIds.has(d.areaId))
+        : [];
+      return {
+        role,
+        isAdmin: false,
+        isLM: false,
+        isDM: false,
+        isRep: false,
+        isPM: true,
+        isMarketingOnly: true,
+        allowedLines: myLines,
+        allowedLineIds: myLineIds,
+        allowedDMs: pmDMs,
+        allowedReps: pmReps,
+        allowedRepIds: new Set(pmReps.map((r) => r.id)),
+        allowedAreas: pmAreas,
+        allowedAreaIds: pmAreaIds,
+        allowedDoctorIds: new Set(pmDoctors.map((d) => String(d.id))),
       };
     }
 
@@ -448,13 +515,13 @@
   /**
    * Sets default date range (Current Month)
    */
-  function setDefaultCostingDates() {
+  function setDefaultCostingDates(force = false) {
     const fromInput = document.getElementById("accountsCostingDateFrom");
     const toInput = document.getElementById("accountsCostingDateTo");
     if (!fromInput || !toInput) return;
 
-    if (!fromInput.value || !toInput.value) {
-      const now = new Date();
+    if (force || !fromInput.value || !toInput.value) {
+      const now = (window.getSystemDate && window.getSystemDate()) || new Date();
       const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
       const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0);
 
@@ -464,14 +531,15 @@
   }
 
   /**
-   * Format Date to YYYY-MM-DD
+   * Format Date strictly as ISO YYYY-MM-DD for date inputs and comparisons
    */
   function formatDateForInput(date) {
-    if (window.formatDate) return window.formatDate(date);
-    const y = date.getFullYear();
-    const m = String(date.getMonth() + 1).padStart(2, "0");
-    const d = String(date.getDate()).padStart(2, "0");
-    return `${y}-${m}-${d}`;
+    const d = date instanceof Date ? date : new Date(date);
+    if (isNaN(d.getTime())) return "";
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
   }
 
   /**
@@ -482,7 +550,7 @@
     const toInput = document.getElementById("accountsCostingDateTo");
     if (!fromInput || !toInput) return;
 
-    const now = new Date();
+    const now = (window.getSystemDate && window.getSystemDate()) || new Date();
     if (presetKey === "thisMonth") {
       const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
       const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0);
@@ -517,18 +585,23 @@
       if (scope.isRep) {
         // Medical rep: strictly show their assigned line(s)
         if (scope.allowedLines.length === 1) {
-          lineSelect.innerHTML = `<option value="${scope.allowedLines[0].id}">${window.escapeHtml(scope.allowedLines[0].name)}</option>`;
+          lineSelect.innerHTML = `<option value="${safeEscapeHTML(scope.allowedLines[0].id)}">${safeEscapeHTML(scope.allowedLines[0].name)}</option>`;
           lineSelect.value = scope.allowedLines[0].id;
           lineSelect.disabled = true;
-        } else {
-          lineSelect.innerHTML = scope.allowedLines.map((l) => `<option value="${l.id}">${window.escapeHtml(l.name)}</option>`).join("");
-          lineSelect.value = scope.allowedLines[0]?.id || "";
+        } else if (scope.allowedLines.length > 1) {
+          lineSelect.innerHTML = `<option value="all">All My Lines</option>` +
+            scope.allowedLines.map((l) => `<option value="${safeEscapeHTML(l.id)}">${safeEscapeHTML(l.name)}</option>`).join("");
+          lineSelect.value = "all";
           lineSelect.disabled = false;
+        } else {
+          lineSelect.innerHTML = `<option value="">No Assigned Lines</option>`;
+          lineSelect.value = "";
+          lineSelect.disabled = true;
         }
       } else {
         // Admin, LM, or DM
         let optionsHtml = `<option value="all">All Lines</option>` +
-          scope.allowedLines.map((l) => `<option value="${l.id}">${window.escapeHtml(l.name)}</option>`).join("");
+          scope.allowedLines.map((l) => `<option value="${safeEscapeHTML(l.id)}">${safeEscapeHTML(l.name)}</option>`).join("");
         lineSelect.innerHTML = optionsHtml;
 
         if (window.selectedReportLineId && window.selectedReportLineId !== "all" && scope.allowedLineIds.has(window.selectedReportLineId)) {
@@ -571,7 +644,7 @@
     if (dmSelect && scope.isRep) {
       const myDm = scope.allowedDMs && scope.allowedDMs[0];
       if (myDm) {
-        dmSelect.innerHTML = `<option value="${myDm.id}">${window.escapeHtml(myDm.name || myDm.username || myDm.id)}</option>`;
+        dmSelect.innerHTML = `<option value="${safeEscapeHTML(myDm.id)}">${safeEscapeHTML(myDm.name || myDm.username || myDm.id)}</option>`;
         dmSelect.value = myDm.id;
       } else {
         dmSelect.innerHTML = `<option value="">N/A</option>`;
@@ -584,7 +657,7 @@
     if (!repSelect) return;
 
     if (scope.isRep && user) {
-      repSelect.innerHTML = `<option value="${user.id}">${window.escapeHtml(user.name || user.username || user.id)}</option>`;
+      repSelect.innerHTML = `<option value="${safeEscapeHTML(user.id)}">${safeEscapeHTML(user.name || user.username || user.id)}</option>`;
       repSelect.value = user.id;
       repSelect.disabled = true;
       return;
@@ -605,7 +678,7 @@
 
     const allLabel = scope.isDM ? "All District Reps" : "All Medical Reps";
     repSelect.innerHTML = `<option value="all">${allLabel}</option>` +
-      reps.map((r) => `<option value="${r.id}">${window.escapeHtml(r.name || r.username)}</option>`).join("");
+      reps.map((r) => `<option value="${safeEscapeHTML(r.id)}">${safeEscapeHTML(r.name || r.username)}</option>`).join("");
     repSelect.disabled = false;
     repSelect.value = "all";
   }
@@ -627,12 +700,12 @@
     if (scope.isRep) {
       // Rep strictly sees only their own areas
       if (scope.allowedAreas.length === 1) {
-        areaSelect.innerHTML = `<option value="${scope.allowedAreas[0].id}">${window.escapeHtml(scope.allowedAreas[0].name)}</option>`;
+        areaSelect.innerHTML = `<option value="${safeEscapeHTML(scope.allowedAreas[0].id)}">${safeEscapeHTML(scope.allowedAreas[0].name)}</option>`;
         areaSelect.value = scope.allowedAreas[0].id;
         areaSelect.disabled = true;
       } else if (scope.allowedAreas.length > 1) {
         areaSelect.innerHTML = `<option value="all">All My Areas</option>` +
-          scope.allowedAreas.map((a) => `<option value="${a.id}">${window.escapeHtml(a.name)}</option>`).join("");
+          scope.allowedAreas.map((a) => `<option value="${safeEscapeHTML(a.id)}">${safeEscapeHTML(a.name)}</option>`).join("");
         areaSelect.value = "all";
         areaSelect.disabled = false;
       } else {
@@ -651,10 +724,13 @@
     const repVal = document.getElementById("accountsCostingRepSelect")?.value;
 
     if (lineVal && lineVal !== "all") {
-      areas = areas.filter((a) => !a.lineId || a.lineId === lineVal);
+      areas = areas.filter((a) => a.lineId === lineVal);
     }
     if (repVal && repVal !== "all") {
-      areas = areas.filter((a) => a.repId === repVal);
+      const allUsers = (window.store && window.store.users && window.store.users.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.users) || [];
+      const repUser = allUsers.find((u) => u.id === repVal);
+      const repAreaIds = new Set(repUser ? (repUser.areaIds || (repUser.areaId ? [repUser.areaId] : [])) : []);
+      areas = areas.filter((a) => a.repId === repVal || repAreaIds.has(a.id));
     } else if (dmVal && dmVal !== "all") {
       const allUsers = (window.store && window.store.users && window.store.users.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.users) || [];
       const dmSubUsers = typeof window.getAllSubordinates === "function"
@@ -668,12 +744,14 @@
         ? window.getAllSubordinates(lmVal)
         : allUsers.filter((u) => u.managerId === lmVal);
       const lmRepIds = new Set([lmVal, ...lmSubUsers.map((u) => u.id)]);
-      areas = areas.filter((a) => lmRepIds.has(a.repId));
+      const lmUser = allUsers.find((u) => u.id === lmVal);
+      const lmLineIds = lmUser ? (lmUser.lineIds || (lmUser.lineId ? [lmUser.lineId] : [])) : [];
+      areas = areas.filter((a) => (a.repId && lmRepIds.has(a.repId)) || (!a.repId && a.lineId && lmLineIds.includes(a.lineId)));
     }
 
     const allLabel = scope.isDM ? "All District Areas" : "All Territories / Areas";
     areaSelect.innerHTML = `<option value="all">${allLabel}</option>` +
-      areas.map((a) => `<option value="${a.id}">${window.escapeHtml(a.name)}</option>`).join("");
+      areas.map((a) => `<option value="${safeEscapeHTML(a.id)}">${safeEscapeHTML(a.name)}</option>`).join("");
     areaSelect.disabled = false;
     areaSelect.value = "all";
   }
@@ -756,7 +834,7 @@
   }
 
   function resetAccountsCostingFilters() {
-    setDefaultCostingDates();
+    setDefaultCostingDates(true);
     const user = getCurrentUser();
     populateCostingFilters(user);
 
@@ -776,6 +854,25 @@
     renderAccountsCostingReport();
   }
 
+  function isTxInScope(scope, { doctorId, repId, areaId, lineId, department }) {
+    if (!scope) return false;
+    const dept = String(department || "").toLowerCase();
+    if (scope.isSalesOnly && dept === "marketing") return false;
+    if (scope.isMarketingOnly) {
+      if (dept !== "marketing") return false;
+      if (!lineId || !scope.allowedLineIds.has(lineId)) return false;
+      return true;
+    }
+    if (scope.isAdmin || scope.isHR) return true;
+    if (lineId && scope.allowedLineIds && scope.allowedLineIds.size > 0 && !scope.allowedLineIds.has(lineId)) {
+      return false;
+    }
+    const matchesDoc = doctorId && scope.allowedDoctorIds.has(String(doctorId));
+    const matchesRep = repId && scope.allowedRepIds.has(repId);
+    const matchesArea = areaId && scope.allowedAreaIds.has(areaId);
+    return Boolean(matchesDoc || matchesRep || matchesArea);
+  }
+
   /**
    * Collects all approved services and activities data strictly restricted to user's hierarchy scope
    */
@@ -784,18 +881,22 @@
     const allDoctors = (window.store && window.store.doctors && window.store.doctors.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.doctors) || [];
     const doctorMap = new Map(allDoctors.map((d) => [String(d.id), d]));
 
+    const safeDateSub = (val) => {
+      if (!val) return "";
+      if (val instanceof Date) return formatDateForInput(val);
+      const str = String(val).trim();
+      if (/^\d{4}-\d{2}-\d{2}/.test(str)) return str.substring(0, 10);
+      const parsed = new Date(str);
+      return isNaN(parsed.getTime()) ? "" : formatDateForInput(parsed);
+    };
+
     const transactions = [];
 
     // Map approved services and unpack shared service allocations
     rawServices.forEach((s) => {
       const isShared = s.isShared === true && Array.isArray(s.shares) && s.shares.length > 0;
       const matchedDoc = s.targetId ? doctorMap.get(String(s.targetId)) : null;
-      const safeDateSub = (val) => {
-        if (!val) return "";
-        if (val instanceof Date) return formatDateForInput(val);
-        return String(val).substring(0, 10);
-      };
-      const sDate = s.date || s.serviceDate || (s.executionDate ? safeDateSub(s.executionDate) : "") || (s.createdAt ? safeDateSub(s.createdAt) : "") || (s.history && s.history[0]?.at ? safeDateSub(s.history[0].at) : "");
+      const sDate = safeDateSub(s.date || s.serviceDate || s.executionDate || s.createdAt || (s.history && s.history[0]?.at) || "");
 
       if (isShared) {
         // Iterate through each share allocation
@@ -804,40 +905,22 @@
           const parentStatus = String(s.status || "").toLowerCase();
           // If the parent shared service was rejected, no shares should ever be counted in costing
           if (parentStatus === "rejected") return;
-          const isApproved = shStatus === "approved" || shStatus === "accepted" || (parentStatus === "approved" && shStatus !== "rejected");
+          const isApproved = shStatus === "approved" || shStatus === "accepted" || ((parentStatus === "approved" || parentStatus === "accepted") && shStatus !== "rejected");
           if (!isApproved) return;
 
-          const totalServiceCost = Number(s.cost || s.amount || 0);
-          const rawShareCost = (sh.shareAmount !== undefined && sh.shareAmount !== null)
-            ? Number(sh.shareAmount)
-            : (sh.sharePercent ? (totalServiceCost * Number(sh.sharePercent)) / 100 : Number(sh.cost || 0));
-          const shareCost = Math.round(rawShareCost * 100) / 100;
+          const shareCost = (window.ActivitiesCore && typeof window.ActivitiesCore.getShareCost === "function")
+            ? window.ActivitiesCore.getShareCost(s, sh)
+            : Math.round(((sh.shareAmount !== undefined && sh.shareAmount !== null)
+                ? Number(sh.shareAmount)
+                : (sh.sharePercent ? (Number(s.cost || s.amount || 0) * Number(sh.sharePercent)) / 100 : Number(sh.cost || 0))) * 100) / 100;
           if (shareCost <= 0) return;
 
           const shareRepId = sh.repId || s.requesterId || null;
           const shareLineId = sh.lineId || s.lineId || (matchedDoc ? matchedDoc.lineId : null);
           const shareAreaId = sh.areaId || s.areaId || (matchedDoc ? matchedDoc.areaId : null);
 
-          // Scope check per share
-          if (!scope.isAdmin) {
-            if (scope.isRep) {
-              const isMyRep = shareRepId && scope.allowedRepIds.has(shareRepId);
-              const isMyArea = shareAreaId && scope.allowedAreaIds.has(shareAreaId);
-              if (!isMyRep && !isMyArea) return;
-            } else if (scope.isDM) {
-              const isDistrictRep = shareRepId && scope.allowedRepIds.has(shareRepId);
-              const isDistrictArea = shareAreaId && scope.allowedAreaIds.has(shareAreaId);
-              if (!isDistrictRep && !isDistrictArea) return;
-            } else if (scope.isLM) {
-              const isLmArea = shareAreaId && scope.allowedAreaIds.has(shareAreaId);
-              const isLmRep = shareRepId && scope.allowedRepIds.has(shareRepId);
-              if (!isLmArea && !isLmRep) return;
-            } else {
-              const matchesDoc = s.targetId && scope.allowedDoctorIds.has(String(s.targetId));
-              const matchesRep = shareRepId && scope.allowedRepIds.has(shareRepId);
-              const matchesArea = shareAreaId && scope.allowedAreaIds.has(shareAreaId);
-              if (!matchesDoc && !matchesRep && !matchesArea) return;
-            }
+          if (!isTxInScope(scope, { doctorId: s.targetId, repId: shareRepId, areaId: shareAreaId, lineId: shareLineId, department: s.department })) {
+            return;
           }
 
           const categoryName = determineCategoryName(s.category || s.title || s.type || "Other Requests");
@@ -874,19 +957,15 @@
       const cost = Math.round(Number(s.cost || s.amount || 0) * 100) / 100;
       if (cost <= 0) return;
 
-      // Strict role enforcement
-      if (!scope.isAdmin) {
-        const matchesDoc = s.targetId && scope.allowedDoctorIds.has(String(s.targetId));
-        const matchesRep = s.requesterId && scope.allowedRepIds.has(s.requesterId);
-        const matchesArea = s.areaId && scope.allowedAreaIds.has(s.areaId);
-        if (!matchesDoc && !matchesRep && !matchesArea) {
-          return;
-        }
+      const sLineId = s.lineId || (matchedDoc ? matchedDoc.lineId : null);
+      const sAreaId = s.areaId || (matchedDoc ? matchedDoc.areaId : null);
+      const sRepId = s.requesterId || s.repId || null;
+
+      if (!isTxInScope(scope, { doctorId: s.targetId, repId: sRepId, areaId: sAreaId, lineId: sLineId, department: s.department })) {
+        return;
       }
 
       const categoryName = determineCategoryName(s.category || s.title || s.type || "Other Requests");
-      const sLineId = s.lineId || (matchedDoc ? matchedDoc.lineId : null);
-      const sAreaId = s.areaId || (matchedDoc ? matchedDoc.areaId : null);
 
       transactions.push({
         id: s.id,
@@ -899,7 +978,7 @@
         category: categoryName,
         title: s.title || s.notes || "Service",
         cost: cost,
-        repId: s.requesterId || s.repId || null,
+        repId: sRepId,
         lineId: sLineId,
         areaId: sAreaId,
         notes: s.notes || "",
@@ -909,10 +988,10 @@
       });
     });
 
-    // Also scan activities for event activities with cost and attended doctors
+    // Also scan activities for approved event activities with cost and attended doctors
     if (window.store && window.store.activities && typeof window.store.activities.getAllForUser === "function") {
-      const allUsers = (window.store.users && window.store.users.getAll()) || [];
-      const relevantUsers = scope.isAdmin ? allUsers : allUsers.filter((u) => scope.allowedRepIds.has(u.id));
+      const allUsers = (window.store.users && window.store.users.getAll()) || (window.IS_DEMO_MODE === true && window.DEMO_DATA && window.DEMO_DATA.users) || [];
+      const relevantUsers = (scope.isAdmin || scope.isHR || scope.isMarketingOnly) ? allUsers : allUsers.filter((u) => scope.allowedRepIds.has(u.id));
 
       relevantUsers.forEach((u) => {
         const userActivities = window.store.activities.getAllForUser(u.id) || {};
@@ -921,21 +1000,27 @@
           if (!dayData) return;
           ["AM", "PM"].forEach((shift) => {
             const act = dayData[shift] || dayData[shift.toLowerCase()];
-            if (act && Number(act.cost) > 0 && Array.isArray(act.doctors) && act.doctors.length > 0) {
+            if (!act) return;
+            const actStatus = String(act.status || "").toLowerCase();
+            if (actStatus !== "approved" && actStatus !== "accepted") return;
+            if (Number(act.cost) > 0 && Array.isArray(act.doctors) && act.doctors.length > 0) {
               const perDoctorCost = Math.round((Number(act.cost) / act.doctors.length) * 100) / 100;
               const catName = determineCategoryName(act.activityType || act.type || "Event");
+              const actLineId = act.lineId || u.lineId || null;
+              const actAreaId = act.areaId || u.areaId || null;
+              const normDate = safeDateSub(dateStr);
               act.doctors.forEach((docRef) => {
                 const docId = typeof docRef === "object" ? docRef.id : docRef;
                 const docName = typeof docRef === "object" ? docRef.name : "";
 
-                if (!scope.isAdmin && !scope.allowedDoctorIds.has(String(docId))) {
+                if (!isTxInScope(scope, { doctorId: docId, repId: u.id, areaId: actAreaId, lineId: actLineId, department: act.department })) {
                   return;
                 }
 
                 transactions.push({
                   id: `act_${u.id}_${dateStr}_${shift}_${docId}`,
                   source: "activity",
-                  date: dateStr,
+                  date: normDate,
                   targetId: docId,
                   targetName: docName,
                   targetType: "doctor",
@@ -943,10 +1028,10 @@
                   title: act.notes || act.title || catName,
                   cost: perDoctorCost,
                   repId: u.id,
-                  lineId: act.lineId || u.lineId || null,
-                  areaId: act.areaId || u.areaId || null,
+                  lineId: actLineId,
+                  areaId: actAreaId,
                   notes: act.notes || "",
-                  status: "approved",
+                  status: act.status || "approved",
                 });
               });
             }
@@ -959,42 +1044,41 @@
   }
 
   /**
-   * Normalizes category names into standardized headers
+   * Normalizes category names into standardized headers using word-boundary matching
    */
   function determineCategoryName(raw) {
     if (!raw) return "Other Requests";
     const str = String(raw).trim();
     const lower = str.toLowerCase();
 
-    // Check exact canonical matches first
-    if (str === "Medical Conference" || lower.includes("conference") || lower.includes("congress") || lower.includes("symposium")) {
-      return "Medical Conference";
-    }
-    if (str === "Round Table Discussion" || lower.includes("round table") || lower.includes("rtd")) {
+    if (str === "Round Table Discussion" || /\b(round[\s-]?table|rtd)\b/i.test(lower)) {
       return "Round Table Discussion";
     }
-    if (str === "Group Meeting" || lower.includes("group meeting") || lower.includes("meeting")) {
+    if (str === "Medical Conference" || /\b(conference|congress|symposium)\b/i.test(lower)) {
+      return "Medical Conference";
+    }
+    if (str === "Group Meeting" || /\b(group[\s-]?meeting|meeting)\b/i.test(lower)) {
       return "Group Meeting";
     }
-    if (str === "Local Event" || lower.includes("local event") || lower.includes("event") || lower.includes("seminar")) {
+    if (str === "Local Event" || /\b(local[\s-]?event|event|seminar)\b/i.test(lower)) {
       return "Local Event";
     }
-    if (str === "Clinical Workshop" || lower.includes("training") || lower.includes("workshop")) {
+    if (str === "Clinical Workshop" || /\b(training|workshop)\b/i.test(lower)) {
       return "Clinical Workshop";
     }
-    if (str === "Clinic Equipment" || lower.includes("equipment") || lower.includes("device") || lower.includes("supplies")) {
+    if (str === "Clinic Equipment" || /\b(equipment|device|supplies)\b/i.test(lower)) {
       return "Clinic Equipment";
     }
-    if (str === "Patient Materials" || lower.includes("flyer") || lower.includes("booklet") || lower.includes("print") || lower.includes("brochure") || lower.includes("patient")) {
+    if (str === "Patient Materials" || /\b(flyer|booklet|print|brochure|patient)\b/i.test(lower)) {
       return "Patient Materials";
     }
     if (str === "Audio-visual (AV)" || /\b(av|audio[\s-]?visual|webinar)\b/i.test(lower)) {
       return "Audio-visual (AV)";
     }
-    if (str === "Scientific Subscriptions" || lower.includes("subscription") || lower.includes("journal")) {
+    if (str === "Scientific Subscriptions" || /\b(subscription|journal)\b/i.test(lower)) {
       return "Scientific Subscriptions";
     }
-    if (str === "Other Requests" || str === "Requests" || lower.includes("request") || lower.includes("other") || lower.includes("sample")) {
+    if (str === "Other Requests" || str === "Requests" || /\b(request|requests|other|sample|samples)\b/i.test(lower)) {
       return "Other Requests";
     }
 
@@ -1073,13 +1157,20 @@
       allowedDmAreaIds = new Set(allAreas.filter((a) => (a.repId && allowedDmRepIds.has(a.repId)) || dmUserAreaIds.includes(a.id) || a.dmId === dmVal).map((a) => a.id));
     }
 
+    let repAreaIdsForTx = null;
+    if (repVal && repVal !== "all") {
+      const repUser = allUsers.find((u) => u.id === repVal);
+      const repUserAreas = repUser ? (repUser.areaIds || (repUser.areaId ? [repUser.areaId] : [])) : [];
+      repAreaIdsForTx = new Set(allAreas.filter((a) => a.repId === repVal || repUserAreas.includes(a.id)).map((a) => a.id));
+    }
+
     // Fetch and filter raw transactions strictly within role scope
     const rawTransactions = fetchRawCostingTransactions(scope);
     const filteredTransactions = rawTransactions.filter((tx) => {
       if (fromVal && (!tx.date || tx.date < fromVal)) return false;
       if (toVal && (!tx.date || tx.date > toVal)) return false;
       if (lineVal && lineVal !== "all" && (!tx.lineId || tx.lineId !== lineVal)) return false;
-      if (repVal && repVal !== "all" && (!tx.repId || tx.repId !== repVal)) return false;
+      if (repVal && repVal !== "all" && (!tx.repId || tx.repId !== repVal) && (!tx.areaId || !repAreaIdsForTx || !repAreaIdsForTx.has(tx.areaId))) return false;
       if (allowedDmRepIds && (!tx.repId || !allowedDmRepIds.has(tx.repId)) && (!tx.areaId || !allowedDmAreaIds || !allowedDmAreaIds.has(tx.areaId))) return false;
       if (allowedLmRepIds && (!tx.repId || !allowedLmRepIds.has(tx.repId)) && (!tx.areaId || !allowedLmAreaIds || !allowedLmAreaIds.has(tx.areaId))) return false;
       if (areaVal && areaVal !== "all" && (!tx.areaId || tx.areaId !== areaVal)) return false;
@@ -1090,7 +1181,7 @@
     // NOTE: Always clone with [...allDoctors] to avoid in-memory store array mutation when pushing synthesized accounts
     let scopedDoctors = [...allDoctors];
     if (!scope.isAdmin) {
-      const txDocIds = new Set(filteredTransactions.map((tx) => String(tx.targetId)).filter(Boolean));
+      const txDocIds = new Set(filteredTransactions.map((tx) => tx.targetId).filter((id) => id !== null && id !== undefined && id !== "").map(String));
       scopedDoctors = allDoctors.filter((doc) => scope.allowedDoctorIds.has(String(doc.id)) || scope.allowedDoctorIds.has(doc.id) || txDocIds.has(String(doc.id)));
     }
 
@@ -1142,7 +1233,8 @@
         if (!txByTargetId[tId]) txByTargetId[tId] = [];
         txByTargetId[tId].push(tx);
       } else {
-        const tName = String(tx.targetName || "unknown").trim().toLowerCase();
+        const rawName = String(tx.targetName || "").trim().toLowerCase();
+        const tName = rawName || `unknown||${tx.areaId || ""}||${tx.repId || ""}`;
         if (!txByTargetName[tName]) txByTargetName[tName] = [];
         txByTargetName[tName].push(tx);
       }
@@ -1160,18 +1252,13 @@
       if (txByTargetName[docNameKey] && txByTargetName[docNameKey].length > 0) {
         const remainingSameNameDocs = scopedDoctors.filter((d) => String(d.name || "").trim().toLowerCase() === docNameKey && String(d.id) !== String(doc.id));
         if (remainingSameNameDocs.length > 0) {
-          // Disambiguate identical doctor names by prioritizing areaId and repId over general lineId
-          const hasSpecificMatch = remainingSameNameDocs.some((d) =>
-            txByTargetName[docNameKey].some((tx) => (tx.areaId && String(tx.areaId) === String(d.areaId)) || (tx.repId && String(tx.repId) === String(d.repId)))
-          ) || txByTargetName[docNameKey].some((tx) => (doc.areaId && tx.areaId && String(tx.areaId) === String(doc.areaId)) || (doc.repId && tx.repId && String(tx.repId) === String(doc.repId)));
-
+          // Disambiguate identical doctor names deterministically by areaId and repId only (never lineId)
           const matched = [];
           const remaining = [];
           txByTargetName[docNameKey].forEach((tx) => {
             const matchArea = doc.areaId && tx.areaId && String(tx.areaId) === String(doc.areaId);
             const matchRep = doc.repId && tx.repId && String(tx.repId) === String(doc.repId);
-            const matchLine = !hasSpecificMatch && doc.lineId && tx.lineId && String(tx.lineId) === String(doc.lineId);
-            if (matchArea || matchRep || matchLine) {
+            if (matchArea || matchRep) {
               matched.push(tx);
             } else {
               remaining.push(tx);
@@ -1229,8 +1316,8 @@
       unlinkedTxs.forEach((tx) => {
         const cat = tx.category || "Other Requests";
         if (categoryTotals[cat] === undefined) categoryTotals[cat] = 0;
-        categoryTotals[cat] += tx.cost;
-        grandTotal += tx.cost;
+        categoryTotals[cat] = Math.round((categoryTotals[cat] + tx.cost) * 100) / 100;
+        grandTotal = Math.round((grandTotal + tx.cost) * 100) / 100;
       });
       accountRows.push({
         id: `unlinked_${nameKey}`,
@@ -1254,7 +1341,7 @@
     // Apply Filter Bar conditions on accounts
     if (lineVal && lineVal !== "all") {
       accountRows = accountRows.filter((r) =>
-        (!r.lineId || r.lineId === lineVal) ||
+        r.lineId === lineVal ||
         (r.transactions && r.transactions.some((t) => t.lineId === lineVal))
       );
     }
@@ -1521,12 +1608,15 @@
           </tr>
         `;
       } else {
-        const users = (window.store && window.store.users && window.store.users.getAll()) || [];
+        const users = (window.store && window.store.users && window.store.users.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.users) || [];
         const uMap = {};
         users.forEach((u) => { uMap[u.id] = u.name || u.username; });
 
         tbody.innerHTML = row.transactions.map((tx, idx) => {
           const repName = uMap[tx.repId] || tx.repId || "-";
+          const isRecorded = String(tx.status || "").toLowerCase() === "recorded";
+          const statusLabel = isRecorded ? "Recorded" : "Approved";
+          const statusStyle = isRecorded ? "background: #e2e8f0; color: #334155;" : "background: #d4edda; color: #155724;";
           return `
             <tr>
               <td style="text-align: center; font-size: 0.8rem; color: var(--text-muted);">${idx + 1}</td>
@@ -1539,7 +1629,7 @@
               <td style="text-align: end; font-weight: 700; color: #004085;">${formatEGP(tx.cost)}</td>
               <td>${window.escapeHtml(repName)}</td>
               <td style="text-align: center;">
-                <span class="badge" style="background: #d4edda; color: #155724;">Approved</span>
+                <span class="badge" style="${statusStyle}">${statusLabel}</span>
                 ${tx.attachmentBase64 ? `<button type="button" class="btn btn-sm btn-outline-primary" data-receipt-tx-idx="${idx}" style="padding: 1px 7px; font-size: 0.72rem; margin-inline-start: 6px; border-radius: 4px;" title="View Attachment">📄 Receipt</button>` : ""}
               </td>
             </tr>
@@ -1559,6 +1649,39 @@
                 const previewFn = window.ActivitiesExpenses?.openReceiptPreviewModal || window.ActivitiesDecisions?.openReceiptPreviewModal;
                 if (typeof previewFn === "function") {
                   previewFn(curTx.attachmentBase64, curTx.title || "Receipt Preview");
+                } else {
+                  const safeUrl = String(curTx.attachmentBase64 || "").trim();
+                  const isSafeUrl = /^(data:image\/(jpeg|jpg|png|webp);base64,|data:application\/pdf;base64,|https?:\/\/|\/|\.\/)/i.test(safeUrl);
+                  if (!isSafeUrl || /^\s*javascript:/i.test(safeUrl)) {
+                    if (typeof window.showToast === "function") {
+                      window.showToast("Invalid or unsupported receipt attachment.", "warning");
+                    }
+                    return;
+                  }
+                  const win = window.open("", "_blank");
+                  if (win) {
+                    win.document.open();
+                    win.document.write("<!doctype html><html><head><title>Receipt Preview</title></head><body style='margin:0;'></body></html>");
+                    const docBody = win.document.body;
+                    const isPdfUrl = safeUrl.toLowerCase().startsWith("data:application/pdf") || /\.pdf(\?.*)?$/i.test(safeUrl);
+                    if (isPdfUrl) {
+                      const iframe = win.document.createElement("iframe");
+                      iframe.src = safeUrl;
+                      iframe.style.width = "100%";
+                      iframe.style.height = "100vh";
+                      iframe.style.border = "0";
+                      docBody.appendChild(iframe);
+                    } else {
+                      const img = win.document.createElement("img");
+                      img.src = safeUrl;
+                      img.style.maxWidth = "100%";
+                      img.style.height = "auto";
+                      img.style.display = "block";
+                      img.style.margin = "20px auto";
+                      docBody.appendChild(img);
+                    }
+                    win.document.close();
+                  }
                 }
               }
             }
@@ -1583,12 +1706,9 @@
         closeAccountsCostingBreakdownModal();
       }
     });
-  }
-
-  const breakdownModalEl = typeof document !== "undefined" && document.getElementById ? document.getElementById("accountsCostingBreakdownModal") : null;
-  if (breakdownModalEl && typeof breakdownModalEl.addEventListener === "function") {
-    breakdownModalEl.addEventListener("click", function (e) {
-      if (e.target === breakdownModalEl) {
+    document.addEventListener("click", function (e) {
+      const modalEl = document.getElementById("accountsCostingBreakdownModal");
+      if (modalEl && e.target === modalEl) {
         closeAccountsCostingBreakdownModal();
       }
     });
@@ -1626,7 +1746,7 @@
       return s;
     };
 
-    // Build headers
+    // Build headers (sanitize dynamic category headers too)
     const headers = [
       "#",
       "Clinic / Account Name",
@@ -1634,7 +1754,7 @@
       "Class",
       "Specialty",
       "Territory / Area",
-      ...categories,
+      ...categories.map(sanitizeExcelField),
       "Total Cost (EGP)",
     ];
 
@@ -1663,8 +1783,9 @@
     categories.forEach((cat) => {
       let sum = 0;
       rows.forEach((r) => { sum += (r.categoryTotals[cat] || 0); });
+      sum = Math.round(sum * 100) / 100;
       totalsRow.push(sum);
-      grandOverall += sum;
+      grandOverall = Math.round((grandOverall + sum) * 100) / 100;
     });
     totalsRow.push(grandOverall);
     data.push(totalsRow);

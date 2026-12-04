@@ -66,8 +66,9 @@
     const subs = isReadOnlyGm
       ? (typeof window.getAllSubordinates === "function" ? window.getAllSubordinates(Core._state.currentUser.id) : [])
       : Core.getAllUsers();
+    const normRole = (u) => (Core.getNormalizedRole ? Core.getNormalizedRole(u) : ((u && u.role) ? String(u.role).toLowerCase() : ""));
     const lmsForLine = subs.filter(
-      (u) => u.role === Core.ROLES.LM && (u.lineIds && Array.isArray(u.lineIds) ? u.lineIds.includes(lineId) : u.lineId === lineId)
+      (u) => normRole(u) === Core.ROLES.LM && (u.lineIds && Array.isArray(u.lineIds) ? u.lineIds.includes(lineId) : u.lineId === lineId)
     );
 
     const tbody = document.getElementById("buLmAllocationTableBody") || document.getElementById("buLmAllocTableBody");
@@ -187,7 +188,7 @@
     document.querySelectorAll(".bu-lm-input").forEach((inp) => {
       const lmId = inp.dataset.lmid;
       if (lmId) {
-        const val = Number(inp.value);
+        const val = parseFloat(inp.value);
         if (!Number.isFinite(val) || val < 0) {
           hasInvalidNumber = true;
           return;
@@ -299,7 +300,7 @@
           userId: lmId,
           type: "budget_update",
           title: "Line Manager Budget Updated",
-          message: `Your budget for line ${lineId} was updated from ${oldVal.toLocaleString("en-US")} to ${val.toLocaleString("en-US")} ${Core.t("currency") || "EGP"}.`,
+          message: `Your budget for line ${Core.getLineName ? Core.getLineName(lineId) : lineId} was updated from ${oldVal.toLocaleString("en-US")} to ${val.toLocaleString("en-US")} ${Core.t("currency") || "EGP"}.`,
           link: "activities.html#services",
           icon: "💰",
           badgeClass: "bg-info",
@@ -310,7 +311,8 @@
     }
 
     budgets[lineId].totalBudget = total;
-    budgets[lineId].lmAllocations = tempAllocations;
+    if (!budgets[lineId].lmAllocations) budgets[lineId].lmAllocations = {};
+    Object.assign(budgets[lineId].lmAllocations, tempAllocations);
 
     Core.StoreAdapter.saveBudgets(budgets);
     Core.safeShowToast(Core.t("savedBudgetMessage") || "Budget allocations saved successfully.", "success");
@@ -419,7 +421,7 @@
         const curAlloc = (lineBudget.dmAllocations && lineBudget.dmAllocations[dm.id]) || 0;
         const repsUnderDmIds = new Set(
           allUsers
-            .filter((u) => (u.managerId === dm.id || u.dmId === dm.id) && (u.role === Core.ROLES.REP || u.role === Core.ROLES.REP_ALT))
+            .filter((u) => (u.managerId === dm.id || u.dmId === dm.id) && (Core.getNormalizedRole ? Core.getNormalizedRole(u) === Core.ROLES.REP : (u.role === Core.ROLES.REP || u.role === Core.ROLES.REP_ALT)))
             .map((u) => u.id)
         );
         let dmUtilized = 0;
@@ -466,7 +468,8 @@
     const lineId = lineSelect?.value || (Core.getAllProductLines()[0] ? Core.getAllProductLines()[0].id : "");
     const budgets = Core.StoreAdapter.getBudgets();
     const lineBudget = budgets[lineId] || { totalBudget: 0, lmAllocations: {}, dmAllocations: {}, repAllocations: {} };
-    const myLmAlloc = (lineBudget.lmAllocations && Number(lineBudget.lmAllocations[Core._state.currentUser.id])) || 0;
+    const curUserId = Core._state.currentUser?.id;
+    const myLmAlloc = (lineBudget.lmAllocations && curUserId && Number(lineBudget.lmAllocations[curUserId])) || 0;
 
     let distributed = 0;
     document.querySelectorAll(".lm-dm-alloc-input").forEach((inp) => {
@@ -481,12 +484,13 @@
       if (s.status === Core.REQUEST_STATUS.REJECTED || s.status === "rejected" || s.status === "cancelled") return;
       if (s.isShared && Array.isArray(s.shares)) {
         s.shares.forEach((sh) => {
-          if (sh.lineId === lineId && (sh.repId === Core._state.currentUser.id || (!sh.repId && s.requesterId === Core._state.currentUser.id))) {
-            const isCommitted = sh.status === Core.REQUEST_STATUS.APPROVED || (sh.status && sh.status.startsWith("pending")) || s.status === Core.REQUEST_STATUS.APPROVED || (s.status && s.status.startsWith("pending"));
+          if (sh.lineId === lineId && curUserId && (sh.repId === curUserId || (!sh.repId && s.requesterId === curUserId))) {
+            const shRejected = sh.status === Core.REQUEST_STATUS.REJECTED || sh.status === "rejected" || sh.status === "cancelled";
+            const isCommitted = !shRejected && (sh.status === Core.REQUEST_STATUS.APPROVED || (sh.status && sh.status.startsWith("pending")) || s.status === Core.REQUEST_STATUS.APPROVED || (s.status && s.status.startsWith("pending")));
             if (isCommitted) directLmCommitted += Number(sh.shareAmount || 0);
           }
         });
-      } else if (s.lineId === lineId && s.requesterId === Core._state.currentUser.id) {
+      } else if (s.lineId === lineId && curUserId && s.requesterId === curUserId) {
         if (s.status === Core.REQUEST_STATUS.APPROVED || (s.status && s.status.startsWith("pending"))) {
           directLmCommitted += Number(s.cost || 0);
         }
@@ -497,7 +501,7 @@
     const allUsers = Core.getAllUsers();
     const directRepsUnderLm = allUsers.filter((u) => {
       const r = Core.getNormalizedRole ? Core.getNormalizedRole(u) : (u.role || "").toLowerCase();
-      return (r === Core.ROLES.REP || r === Core.ROLES.REP_ALT) && u.managerId === Core._state.currentUser.id;
+      return (r === Core.ROLES.REP || r === Core.ROLES.REP_ALT) && curUserId && u.managerId === curUserId;
     }).map((r) => r.id);
     const existingDirectRepsAlloc = directRepsUnderLm.reduce(
       (sum, repId) => sum + ((lineBudget.repAllocations && Number(lineBudget.repAllocations[repId])) || 0),
@@ -505,7 +509,7 @@
     );
 
     const committed = distributed + existingDirectRepsAlloc + directLmCommitted;
-    const remaining = Math.max(0, myLmAlloc - committed);
+    const remaining = myLmAlloc - committed;
     const spentTitle = document.getElementById("srvMetricApprovedTitle");
     const spentEl = document.getElementById("srvMetricApproved");
     const remTitle = document.getElementById("srvMetricRemainingTitle");
@@ -531,8 +535,8 @@
 
     const allUsers = Core.getAllUsers();
     const myReps = allUsers.filter((u) => {
-      const isRep = u.role === Core.ROLES.REP || u.role === Core.ROLES.REP_ALT;
-      const isMySub = u.managerId === user.id;
+      const isRep = Core.getNormalizedRole ? Core.getNormalizedRole(u) === Core.ROLES.REP : (u.role === Core.ROLES.REP || u.role === Core.ROLES.REP_ALT);
+      const isMySub = u.managerId === user.id || u.dmId === user.id;
       const uLines = u.lineIds || (u.lineId ? [u.lineId] : []);
       const matchLine = uLines.includes(lineId);
       return isRep && isMySub && matchLine;
@@ -555,9 +559,11 @@
         const curAlloc = (lineBudget.repAllocations && lineBudget.repAllocations[rep.id]) || 0;
         let repUtilized = 0;
         allServices.forEach((s) => {
+          if (s.status === Core.REQUEST_STATUS.REJECTED || s.status === "rejected" || s.status === "cancelled") return;
           if (s.isShared && Array.isArray(s.shares)) {
             s.shares.forEach((sh) => {
-              if (sh.lineId === lineId && sh.repId === rep.id && (sh.status === Core.REQUEST_STATUS.APPROVED || s.status === Core.REQUEST_STATUS.APPROVED)) {
+              const shRejected = sh.status === Core.REQUEST_STATUS.REJECTED || sh.status === "rejected" || sh.status === "cancelled";
+              if (!shRejected && sh.lineId === lineId && sh.repId === rep.id && (sh.status === Core.REQUEST_STATUS.APPROVED || s.status === Core.REQUEST_STATUS.APPROVED)) {
                 repUtilized += Number(sh.shareAmount || 0);
               }
             });
@@ -588,11 +594,12 @@
     const lineId = lineSelect?.value || (Core.getAllProductLines()[0] ? Core.getAllProductLines()[0].id : "");
     const budgets = Core.StoreAdapter.getBudgets();
     const lineBudget = budgets[lineId] || { totalBudget: 0, lmAllocations: {}, dmAllocations: {}, repAllocations: {} };
+    const curUserId = Core._state.currentUser?.id;
     const curRole = Core.getNormalizedRole ? Core.getNormalizedRole(Core._state.currentUser) : (Core._state.currentUser?.role || "").toLowerCase();
     const isLm = curRole === Core.ROLES.LM || curRole === "lm" || curRole === "line_manager";
     const myDmAlloc = isLm
-      ? ((lineBudget.lmAllocations && Number(lineBudget.lmAllocations[Core._state.currentUser.id])) || 0)
-      : ((lineBudget.dmAllocations && Number(lineBudget.dmAllocations[Core._state.currentUser.id])) || 0);
+      ? ((lineBudget.lmAllocations && curUserId && Number(lineBudget.lmAllocations[curUserId])) || 0)
+      : ((lineBudget.dmAllocations && curUserId && Number(lineBudget.dmAllocations[curUserId])) || 0);
 
     let distributed = 0;
     document.querySelectorAll(".dm-rep-alloc-input").forEach((inp) => {
@@ -605,7 +612,7 @@
       const allUsers = Core.getAllUsers();
       const dmsUnderThisLm = allUsers.filter((u) => {
         const r = Core.getNormalizedRole ? Core.getNormalizedRole(u) : (u.role || "").toLowerCase();
-        return (r === Core.ROLES.DM || r === "dm" || r === "district_manager") && u.managerId === Core._state.currentUser.id;
+        return (r === Core.ROLES.DM || r === "dm" || r === "district_manager") && curUserId && u.managerId === curUserId;
       }).map((d) => d.id);
       existingSubDmsAlloc = dmsUnderThisLm.reduce(
         (sum, dId) => sum + ((lineBudget.dmAllocations && Number(lineBudget.dmAllocations[dId])) || 0),
@@ -620,12 +627,13 @@
       if (s.status === Core.REQUEST_STATUS.REJECTED || s.status === "rejected" || s.status === "cancelled") return;
       if (s.isShared && Array.isArray(s.shares)) {
         s.shares.forEach((sh) => {
-          if (sh.lineId === lineId && (sh.repId === Core._state.currentUser.id || (!sh.repId && s.requesterId === Core._state.currentUser.id))) {
-            const isCommitted = sh.status === Core.REQUEST_STATUS.APPROVED || (sh.status && sh.status.startsWith("pending")) || s.status === Core.REQUEST_STATUS.APPROVED || (s.status && s.status.startsWith("pending"));
+          if (sh.lineId === lineId && curUserId && (sh.repId === curUserId || (!sh.repId && s.requesterId === curUserId))) {
+            const shRejected = sh.status === Core.REQUEST_STATUS.REJECTED || sh.status === "rejected" || sh.status === "cancelled";
+            const isCommitted = !shRejected && (sh.status === Core.REQUEST_STATUS.APPROVED || (sh.status && sh.status.startsWith("pending")) || s.status === Core.REQUEST_STATUS.APPROVED || (s.status && s.status.startsWith("pending")));
             if (isCommitted) directDmCommitted += Number(sh.shareAmount || 0);
           }
         });
-      } else if (s.lineId === lineId && s.requesterId === Core._state.currentUser.id) {
+      } else if (s.lineId === lineId && curUserId && s.requesterId === curUserId) {
         if (s.status === Core.REQUEST_STATUS.APPROVED || (s.status && s.status.startsWith("pending"))) {
           directDmCommitted += Number(s.cost || 0);
         }
@@ -633,7 +641,7 @@
     });
 
     const committed = distributed + existingSubDmsAlloc + directDmCommitted;
-    const remaining = Math.max(0, myDmAlloc - committed);
+    const remaining = myDmAlloc - committed;
     const spentTitle = document.getElementById("srvMetricApprovedTitle");
     const spentEl = document.getElementById("srvMetricApproved");
     const remTitle = document.getElementById("srvMetricRemainingTitle");
@@ -682,7 +690,7 @@
     let myRepIds = [];
     const curRole = _getCurRole();
     if (curRole === Core.ROLES.DM) {
-      myRepIds = allUsers.filter((u) => u.managerId === Core._state.currentUser.id).map((u) => u.id);
+      myRepIds = allUsers.filter((u) => u.managerId === Core._state.currentUser?.id || u.dmId === Core._state.currentUser?.id).map((u) => u.id);
     } else if (curRole === Core.ROLES.LM) {
       const myDms = allUsers.filter((u) => (Core.getNormalizedRole ? Core.getNormalizedRole(u) === Core.ROLES.DM : (u.role === Core.ROLES.DM || u.role === "dm")) && u.managerId === Core._state.currentUser.id).map(d => d.id);
       myRepIds = allUsers.filter((u) => {
@@ -702,7 +710,7 @@
     document.querySelectorAll(".dm-rep-alloc-input").forEach((inp) => {
       const repId = inp.dataset.repid;
       if (repId && (myRepIds.includes(repId) || _isGlobalBudgetRole(curRole))) {
-        const val = Number(inp.value);
+        const val = parseFloat(inp.value);
         if (!Number.isFinite(val) || val < 0) {
           hasInvalidRepNumber = true;
           return;
@@ -761,7 +769,8 @@
         if (s.isShared && Array.isArray(s.shares)) {
           s.shares.forEach((sh) => {
             if (sh.lineId === lineId && (sh.repId === dmId || (!sh.repId && s.requesterId === dmId))) {
-              if (sh.status === Core.REQUEST_STATUS.APPROVED || (sh.status && sh.status.startsWith("pending")) || s.status === Core.REQUEST_STATUS.APPROVED || (s.status && s.status.startsWith("pending"))) {
+              const shRejected = sh.status === Core.REQUEST_STATUS.REJECTED || sh.status === "rejected" || sh.status === "cancelled";
+              if (!shRejected && (sh.status === Core.REQUEST_STATUS.APPROVED || (sh.status && sh.status.startsWith("pending")) || s.status === Core.REQUEST_STATUS.APPROVED || (s.status && s.status.startsWith("pending")))) {
                 directDmCommitted += Number(sh.shareAmount || 0);
               }
             }
@@ -837,7 +846,7 @@
           userId: repId,
           type: "budget_update",
           title: "Medical Representative Budget Updated",
-          message: `Your budget for line ${lineId} was updated from ${oldVal.toLocaleString("en-US")} to ${val.toLocaleString("en-US")} ${Core.t("currency") || "EGP"}.`,
+          message: `Your budget for line ${Core.getLineName ? Core.getLineName(lineId) : lineId} was updated from ${oldVal.toLocaleString("en-US")} to ${val.toLocaleString("en-US")} ${Core.t("currency") || "EGP"}.`,
           link: "activities.html#services",
           icon: "💰",
           badgeClass: "bg-info",
@@ -895,7 +904,7 @@
     document.querySelectorAll(".lm-dm-alloc-input").forEach((inp) => {
       const dmId = inp.dataset.dmid;
       if (dmId && (allowedDms.includes(dmId) || _isGlobalBudgetRole(curUserRole) || curUserRole === Core.ROLES.BU)) {
-        const val = Number(inp.value);
+        const val = parseFloat(inp.value);
         if (!Number.isFinite(val) || val < 0) {
           hasInvalidDmNumber = true;
           return;
@@ -917,8 +926,9 @@
         if (s.status === Core.REQUEST_STATUS.REJECTED || s.status === "rejected" || s.status === "cancelled") return;
         if (s.isShared && Array.isArray(s.shares)) {
           s.shares.forEach((sh) => {
-            if (sh.lineId === lineId && (sh.repId === Core._state.currentUser.id || (!sh.repId && s.requesterId === Core._state.currentUser.id))) {
-              if (sh.status === Core.REQUEST_STATUS.APPROVED || (sh.status && sh.status.startsWith("pending")) || s.status === Core.REQUEST_STATUS.APPROVED || (s.status && s.status.startsWith("pending"))) {
+            if (sh.lineId === lineId && (sh.repId === Core._state.currentUser?.id || (!sh.repId && s.requesterId === Core._state.currentUser?.id))) {
+              const shRejected = sh.status === Core.REQUEST_STATUS.REJECTED || sh.status === "rejected" || sh.status === "cancelled";
+              if (!shRejected && (sh.status === Core.REQUEST_STATUS.APPROVED || (sh.status && sh.status.startsWith("pending")) || s.status === Core.REQUEST_STATUS.APPROVED || (s.status && s.status.startsWith("pending")))) {
                 directLmCommitted += Number(sh.shareAmount || 0);
               }
             }
@@ -957,11 +967,31 @@
         );
         return;
       }
+      // Also validate against each LM's allocated cap if any LM has an explicit allocation
+      const lmTotals = {};
+      for (const [dmId, val] of Object.entries(tempAlloc)) {
+        const dmUser = allUsers.find((u) => u.id === dmId);
+        const lmId = dmUser && dmUser.managerId;
+        if (lmId && budgets[lineId].lmAllocations && Number(budgets[lineId].lmAllocations[lmId]) > 0) {
+          lmTotals[lmId] = (lmTotals[lmId] || 0) + val;
+        }
+      }
+      for (const [lmId, lmSum] of Object.entries(lmTotals)) {
+        const lmCap = Number(budgets[lineId].lmAllocations[lmId]) || 0;
+        if (lmSum > lmCap) {
+          Core.safeShowToast(
+            (Core.t("budgetOverAllocated") || "Total allocated to district managers exceeds LM budget.") +
+            ` (${Core.getUserDisplayName(lmId)}: ${lmSum.toLocaleString("en-US")} / ${lmCap.toLocaleString("en-US")} ${Core.t("currency") || "EGP"})`,
+            "danger"
+          );
+          return;
+        }
+      }
     }
 
     // Sub-budget protection: Cannot reduce DM budget below what they already allocated to Reps OR what DM utilized
     for (const [dmId, val] of Object.entries(tempAlloc)) {
-      const repsUnderDm = allUsers.filter((u) => (u.managerId === dmId || u.dmId === dmId) && (u.role === Core.ROLES.REP || u.role === Core.ROLES.REP_ALT));
+      const repsUnderDm = allUsers.filter((u) => (u.managerId === dmId || u.dmId === dmId) && (Core.getNormalizedRole ? Core.getNormalizedRole(u) === Core.ROLES.REP : (u.role === Core.ROLES.REP || u.role === Core.ROLES.REP_ALT)));
       const repsUnderDmIds = new Set(repsUnderDm.map((u) => u.id));
       const existingRepSum = repsUnderDm.reduce(
         (sum, r) => sum + ((budgets[lineId].repAllocations && budgets[lineId].repAllocations[r.id]) || 0),
@@ -1023,7 +1053,7 @@
           userId: dmId,
           type: "budget_update",
           title: "District Manager Budget Updated",
-          message: `Your budget for line ${lineId} was updated from ${oldVal.toLocaleString("en-US")} to ${val.toLocaleString("en-US")} ${Core.t("currency") || "EGP"}.`,
+          message: `Your budget for line ${Core.getLineName ? Core.getLineName(lineId) : lineId} was updated from ${oldVal.toLocaleString("en-US")} to ${val.toLocaleString("en-US")} ${Core.t("currency") || "EGP"}.`,
           link: "activities.html#services",
           icon: "💰",
           badgeClass: "bg-info",

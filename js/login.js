@@ -198,14 +198,21 @@ function applyBrandSettings() {
   // Helper to validate logo URL protocol safely against XSS or invalid protocols
   const isSafeImageUrl = (url) => {
     if (!url || typeof url !== 'string') return false;
-    const trimmed = url.trim().toLowerCase();
+    const trimmed = url.trim();
+    const lower = trimmed.toLowerCase();
     return (
-      trimmed.startsWith('https://') ||
-      trimmed.startsWith('http://') ||
-      trimmed.startsWith('data:image/') ||
+      lower.startsWith('https://') ||
+      lower.startsWith('http://') ||
+      /^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+/=]+$/i.test(trimmed) ||
+      /^images\/[a-zA-Z0-9._\-\/]+$/.test(trimmed) ||
       trimmed.startsWith('/') ||
       trimmed.startsWith('./')
     );
+  };
+
+  const isSafeGradientCss = (grad) => {
+    if (!grad || typeof grad !== 'string') return false;
+    return /^linear-gradient\(\s*\d{1,3}deg(?:\s*,\s*#[0-9a-fA-F]{3,8}(?:\s+\d{1,3}%)?){2,4}\s*\)$/.test(grad.trim());
   };
 
   // 1. Update all logo instances (Right panel & Left panel logos)
@@ -229,11 +236,31 @@ function applyBrandSettings() {
     brandDesc.textContent = descText;
   }
 
-  // 4. Update Right Panel Background Gradient
+  // 4. Update Right Panel Background Gradient (only validated CSS linear-gradient)
   const loginRight = document.getElementById("loginRightPanel") || document.querySelector(".login-right");
-  if (loginRight && brand.gradient) {
+  if (loginRight && brand.gradient && isSafeGradientCss(brand.gradient)) {
     loginRight.style.background = brand.gradient;
   }
+}
+
+async function syncPublicBrandingFromBackend() {
+  if (!window.PHARMA_API_BASE) return;
+  try {
+    const res = await fetch(`${window.PHARMA_API_BASE}/api/auth/branding`, { cache: "no-store" });
+    if (!res.ok) return;
+    const data = await res.json().catch(() => null);
+    if (!data || !data.branding) return;
+    let cur = {};
+    try {
+      const raw = localStorage.getItem("pharma_company_settings");
+      if (raw) cur = JSON.parse(raw) || {};
+    } catch (_) {}
+    cur.branding = data.branding;
+    try {
+      localStorage.setItem("pharma_company_settings", JSON.stringify(cur));
+    } catch (_) {}
+    applyBrandSettings();
+  } catch (_) {}
 }
 
 window.applyBrandSettings = applyBrandSettings;
@@ -459,43 +486,90 @@ async function handleLogin() {
     const rememberCheckbox = document.getElementById('remember') || document.getElementById('rememberMe');
     const rememberMe = rememberCheckbox ? rememberCheckbox.checked : true;
 
-    const hasFirebaseAuth = typeof firebase !== 'undefined' && typeof firebase.auth === 'function';
-    if (!hasFirebaseAuth) {
-      if (loginBtn) loginBtn.classList.remove('loading');
-      showLoginError("Authentication service is not ready. Please refresh the page.");
-      return;
-    }
+    const useApiBackend = Boolean(window.USE_SUPABASE_BACKEND && window.PHARMA_API_BASE);
+    let apiLoginUser = null;
 
-    try {
-      if ((!firebase.apps || !firebase.apps.length) && window.firebaseConfig) {
-        firebase.initializeApp(window.firebaseConfig);
+    if (useApiBackend) {
+      try {
+        const res = await fetch(`${window.PHARMA_API_BASE}/api/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.token) {
+          if (loginBtn) loginBtn.classList.remove('loading');
+          let msg = data.error || (translations[currentLang] && translations[currentLang].error_invalid) || "Invalid email or password.";
+          if (res.status === 429) {
+            msg = "Too many failed login attempts. Please wait a few minutes and try again.";
+          } else if (res.status === 403) {
+            msg = data.error || (translations[currentLang] && translations[currentLang].error_inactive) || "This account has been deactivated.";
+          } else {
+            if (emailInput) emailInput.classList.add('is-invalid');
+            if (passwordInput) passwordInput.classList.add('is-invalid');
+          }
+          showLoginError(msg);
+          if (loginBox) {
+            void loginBox.offsetWidth;
+            loginBox.classList.add('shake');
+          }
+          return;
+        }
+        try {
+          localStorage.removeItem('pharma_jwt');
+          sessionStorage.removeItem('pharma_jwt');
+          if (rememberMe) localStorage.setItem('pharma_jwt', data.token);
+          else sessionStorage.setItem('pharma_jwt', data.token);
+        } catch (e) {}
+        apiLoginUser = data.user || null;
+      } catch (netErr) {
+        if (loginBtn) loginBtn.classList.remove('loading');
+        showLoginError("Network error. Please check your internet connection and try again.");
+        if (loginBox) {
+          void loginBox.offsetWidth;
+          loginBox.classList.add('shake');
+        }
+        return;
       }
-      const auth = firebase.auth();
-      const persistence = rememberMe
-        ? firebase.auth.Auth.Persistence.LOCAL
-        : firebase.auth.Auth.Persistence.SESSION;
-      await auth.setPersistence(persistence);
-      await auth.signInWithEmailAndPassword(email, password);
-    } catch (authErr) {
-      if (loginBtn) loginBtn.classList.remove('loading');
-      const code = authErr && authErr.code ? String(authErr.code) : '';
-      let msg = (translations[currentLang] && translations[currentLang].error_invalid) || "Invalid email or password.";
-      if (code === 'auth/user-disabled') {
-        msg = (translations[currentLang] && translations[currentLang].error_inactive) || "This account has been deactivated. Please contact HR or System Administrator.";
-      } else if (code === 'auth/too-many-requests') {
-        msg = "Too many failed login attempts. Please wait a few minutes and try again.";
-      } else if (code === 'auth/network-request-failed') {
-        msg = "Network error. Please check your internet connection and try again.";
-      } else {
-        if (emailInput) emailInput.classList.add('is-invalid');
-        if (passwordInput) passwordInput.classList.add('is-invalid');
+    } else {
+      const hasFirebaseAuth = typeof firebase !== 'undefined' && typeof firebase.auth === 'function';
+      if (!hasFirebaseAuth) {
+        if (loginBtn) loginBtn.classList.remove('loading');
+        showLoginError("Authentication service is not ready. Please refresh the page.");
+        return;
       }
-      showLoginError(msg);
-      if (loginBox) {
-        void loginBox.offsetWidth;
-        loginBox.classList.add('shake');
+
+      try {
+        if ((!firebase.apps || !firebase.apps.length) && window.firebaseConfig) {
+          firebase.initializeApp(window.firebaseConfig);
+        }
+        const auth = firebase.auth();
+        const persistence = rememberMe
+          ? firebase.auth.Auth.Persistence.LOCAL
+          : firebase.auth.Auth.Persistence.SESSION;
+        await auth.setPersistence(persistence);
+        await auth.signInWithEmailAndPassword(email, password);
+      } catch (authErr) {
+        if (loginBtn) loginBtn.classList.remove('loading');
+        const code = authErr && authErr.code ? String(authErr.code) : '';
+        let msg = (translations[currentLang] && translations[currentLang].error_invalid) || "Invalid email or password.";
+        if (code === 'auth/user-disabled') {
+          msg = (translations[currentLang] && translations[currentLang].error_inactive) || "This account has been deactivated. Please contact HR or System Administrator.";
+        } else if (code === 'auth/too-many-requests') {
+          msg = "Too many failed login attempts. Please wait a few minutes and try again.";
+        } else if (code === 'auth/network-request-failed') {
+          msg = "Network error. Please check your internet connection and try again.";
+        } else {
+          if (emailInput) emailInput.classList.add('is-invalid');
+          if (passwordInput) passwordInput.classList.add('is-invalid');
+        }
+        showLoginError(msg);
+        if (loginBox) {
+          void loginBox.offsetWidth;
+          loginBox.classList.add('shake');
+        }
+        return;
       }
-      return;
     }
 
     // Fetch latest company users from Firestore now that Firebase Auth JWT is active
@@ -519,12 +593,37 @@ async function handleLogin() {
           const uEmail = (u.email || '').toLowerCase().trim();
           return uEmail === email;
         });
+        if (!matchedUser && apiLoginUser) {
+          matchedUser = apiLoginUser;
+        }
+        if (matchedUser && useApiBackend && apiLoginUser) {
+          const authMustChange = Boolean(
+            apiLoginUser.must_change_password !== undefined
+              ? apiLoginUser.must_change_password
+              : apiLoginUser.mustChangePassword
+          );
+          const localInactive = ["inactive", "suspended", "disabled"].includes(String(matchedUser.status || "").toLowerCase());
+          const apiInactive = ["inactive", "suspended", "disabled"].includes(String(apiLoginUser.status || "").toLowerCase());
+          matchedUser = {
+            ...matchedUser,
+            mustChangePassword: authMustChange,
+            status: (localInactive || apiInactive) ? "Inactive" : (apiLoginUser.status || matchedUser.status)
+          };
+          delete matchedUser.password;
+        }
+
+        const clearSessionTokens = async () => {
+          try { localStorage.removeItem('pharma_jwt'); sessionStorage.removeItem('pharma_jwt'); } catch (e) {}
+          if (!useApiBackend && typeof firebase !== 'undefined' && typeof firebase.auth === 'function') {
+            try { await firebase.auth().signOut(); } catch (e) {}
+          }
+        };
 
         if (!matchedUser) {
           if (loginBtn) loginBtn.classList.remove('loading');
-          try { await firebase.auth().signOut(); } catch (e) {}
+          await clearSessionTokens();
           if (emailInput) emailInput.classList.add('is-invalid');
-          showLoginError("Your Firebase account is not linked to an employee profile. Please contact Admin.");
+          showLoginError("Your account is not linked to an employee profile. Please contact Admin.");
           if (loginBox) {
             void loginBox.offsetWidth;
             loginBox.classList.add('shake');
@@ -532,9 +631,9 @@ async function handleLogin() {
           return;
         }
 
-        // Sync local metadata hash silently if available
+        // Sync local metadata hash silently if available (legacy non-API mode only)
         let requiresPasswordUpgrade = false;
-        if (enteredHash && matchedUser.password) {
+        if (!useApiBackend && enteredHash && matchedUser.password) {
           requiresPasswordUpgrade = true;
         }
 
@@ -556,7 +655,7 @@ async function handleLogin() {
         const userStatus = String(matchedUser.status || "active").toLowerCase();
         if (userStatus === "inactive" || userStatus === "suspended" || userStatus === "disabled") {
           if (loginBtn) loginBtn.classList.remove('loading');
-          try { await firebase.auth().signOut(); } catch (e) {}
+          await clearSessionTokens();
           const inactiveMsg = (translations[currentLang] && translations[currentLang].error_inactive) || "This account has been deactivated. Please contact HR or System Administrator.";
           showLoginError(inactiveMsg);
           if (loginBox) {
@@ -570,10 +669,13 @@ async function handleLogin() {
         // Admin has full system access and can log in through any portal
         // HR can ONLY log in through 'hr' portal
         // Sales & Marketing can ONLY log in through 'sales' portal
-        const userDept = matchedUser.dept || (matchedUser.role === 'admin' ? 'admin' : (matchedUser.role === 'hr' ? 'hr' : 'sales'));
-        if (selectedDepartment && userDept !== selectedDepartment && matchedUser.role !== 'admin') {
+        const _normLoginRole = typeof window.normalizeRole === "function"
+          ? window.normalizeRole(matchedUser.role)
+          : String(matchedUser.role || "").trim().toLowerCase();
+        const userDept = matchedUser.dept || (_normLoginRole === 'admin' ? 'admin' : (_normLoginRole === 'hr' ? 'hr' : 'sales'));
+        if (selectedDepartment && userDept !== selectedDepartment && _normLoginRole !== 'admin') {
           if (loginBtn) loginBtn.classList.remove('loading');
-          try { await firebase.auth().signOut(); } catch (e) {}
+          await clearSessionTokens();
           if (emailInput) emailInput.classList.add('is-invalid');
           const deptMsg = (translations[currentLang] && translations[currentLang].error_wrong_dept) || "This account does not belong to the selected department.";
           showLoginError(deptMsg);
@@ -590,7 +692,7 @@ async function handleLogin() {
           email: matchedUser.email,
           role: matchedUser.role,
           name: matchedUser.name,
-          employeeCode: matchedUser.employeeCode || matchedUser.code,
+          employeeCode: matchedUser.employeeCode || matchedUser.employee_code || matchedUser.code || "",
           nameAr: matchedUser.nameAr || matchedUser.name,
           managerId: matchedUser.managerId || null,
           areaId: matchedUser.areaId || null,
@@ -602,7 +704,9 @@ async function handleLogin() {
           lineIds: Array.isArray(matchedUser.lineIds) ? matchedUser.lineIds : (matchedUser.lineId ? [matchedUser.lineId] : []),
           productIds: Array.isArray(matchedUser.productIds) ? matchedUser.productIds : [],
           mustChangePassword: false,
-          token: 'fb_auth_' + (firebase.auth().currentUser ? firebase.auth().currentUser.uid : Date.now()),
+          token: useApiBackend
+            ? ('api_auth_' + (matchedUser.id || Date.now()))
+            : ('fb_auth_' + (typeof firebase !== 'undefined' && firebase.apps && firebase.apps.length && firebase.auth().currentUser ? firebase.auth().currentUser.uid : Date.now())),
           _sig: (typeof window.computeSessionSignature === 'function') ? window.computeSessionSignature(matchedUser) : undefined,
           _signedAt: Date.now()
         };
@@ -611,8 +715,15 @@ async function handleLogin() {
 
         // First-Time Login / Security Reset Check
         if (matchedUser.mustChangePassword) {
+          // Clear any prior user session so browsing directly to index.html cannot reuse an older session
+          try {
+            ['pharmaUser', 'userRole', 'userId'].forEach((k) => {
+              sessionStorage.removeItem(k);
+              localStorage.removeItem(k);
+            });
+          } catch (e) {}
           if (loginBtn) loginBtn.classList.remove('loading');
-          showForcePasswordBox(matchedUser, sessionData);
+          showForcePasswordBox(matchedUser, sessionData, password);
           return;
         }
 
@@ -673,12 +784,14 @@ window.hideLoginError = hideLoginError;
 window.getAllAuthenticatableUsers = getAllAuthenticatableUsers;
 
 setLanguage(currentLang);
+syncPublicBrandingFromBackend();
 
   // ============================================================================
   // Force Password Change on First Login Engine
   // ============================================================================
   let _pendingForceUser = null;
   let _pendingForceSession = null;
+  let _pendingForceCurrentPassword = "";
 
   function toggleForcePasswordVisibility(inputId, btn) {
     const input = document.getElementById(inputId);
@@ -692,9 +805,10 @@ setLanguage(currentLang);
   }
   window.toggleForcePasswordVisibility = toggleForcePasswordVisibility;
 
-  function showForcePasswordBox(user, sessionData) {
+  function showForcePasswordBox(user, sessionData, currentPassword = "") {
     _pendingForceUser = user;
     _pendingForceSession = sessionData;
+    _pendingForceCurrentPassword = currentPassword || "";
 
     const deptView = document.getElementById("departmentView");
     const logBox = document.getElementById("loginBox");
@@ -722,13 +836,23 @@ setLanguage(currentLang);
       }
 
       updateForcePasswordChecklist();
+
+      if (!forceBox.dataset.enterBound) {
+        forceBox.dataset.enterBound = "1";
+        forceBox.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter") {
+            ev.preventDefault();
+            submitForcePasswordChange();
+          }
+        });
+      }
     }
   }
   window.showForcePasswordBox = showForcePasswordBox;
 
   function updateForcePasswordChecklist() {
-    const p1 = document.getElementById("forceNewPassword")?.value || "";
-    const p2 = document.getElementById("forceConfirmPassword")?.value || "";
+    const p1 = (document.getElementById("forceNewPassword")?.value || "").trim();
+    const p2 = (document.getElementById("forceConfirmPassword")?.value || "").trim();
 
     const hasLen = p1.length >= 8;
     const hasComplex = /[a-zA-Z]/.test(p1) && /[0-9]/.test(p1);
@@ -780,8 +904,8 @@ setLanguage(currentLang);
     const errBox = document.getElementById("forcePassError");
     const errText = document.getElementById("forcePassErrorText");
     const submitBtn = document.getElementById("btnSubmitForcePassword");
-    const p1 = document.getElementById("forceNewPassword")?.value || "";
-    const p2 = document.getElementById("forceConfirmPassword")?.value || "";
+    const p1 = (document.getElementById("forceNewPassword")?.value || "").trim();
+    const p2 = (document.getElementById("forceConfirmPassword")?.value || "").trim();
 
     const showError = (msg) => {
       if (errBox && errText) {
@@ -836,6 +960,25 @@ setLanguage(currentLang);
       }
 
       if (_pendingForceUser) {
+        const jwt = sessionStorage.getItem("pharma_jwt") || localStorage.getItem("pharma_jwt") || "";
+        if (window.PHARMA_API_BASE && jwt && _pendingForceCurrentPassword) {
+          const pwRes = await fetch(`${window.PHARMA_API_BASE}/api/auth/password`, {
+            method: "PUT",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${jwt}`
+            },
+            body: JSON.stringify({
+              currentPassword: _pendingForceCurrentPassword,
+              newPassword: p1
+            })
+          });
+          const pwData = await pwRes.json().catch(() => ({}));
+          if (!pwRes.ok) {
+            showError(pwData.error || "Failed to update password on server.");
+            return;
+          }
+        }
         if (typeof firebase !== "undefined" && typeof firebase.auth === "function" && firebase.auth().currentUser) {
           await firebase.auth().currentUser.updatePassword(p1);
         }
@@ -912,6 +1055,15 @@ setLanguage(currentLang);
           localStorage.removeItem("userId");
         }
         window.currentUser = _pendingForceSession;
+      }
+
+      if (typeof window.pushLocalToCloud === "function") {
+        try {
+          await Promise.race([
+            Promise.resolve(window.pushLocalToCloud(true)),
+            new Promise((resolve) => setTimeout(resolve, 2000))
+          ]);
+        } catch (e) {}
       }
 
       window.location.replace("index.html");

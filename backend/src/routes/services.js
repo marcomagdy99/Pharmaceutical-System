@@ -2,6 +2,7 @@ const express = require('express');
 const crypto = require('crypto');
 const { pool, query, writeAuditLog } = require('../config/db');
 const { requireAuth, requireRoles, getSubordinateIds } = require('../middleware/auth');
+const { getCompanyPolicies, resolveInitialWorkflowState } = require('../utils/policyEngine');
 
 const router = express.Router();
 
@@ -102,11 +103,11 @@ router.post(
         }
       }
 
-      const role = req.user.role;
-      let initialStatus = 'pending_dm';
-      if (role === 'district_manager') initialStatus = 'pending_lm';
-      else if (role === 'line_manager') initialStatus = 'pending_bu';
-      else if (role === 'business_unit' || role === 'admin') initialStatus = 'approved';
+      const dept = String(body.department || 'sales').toLowerCase();
+      const wfKey = dept === 'marketing' ? 'marketingServices' : 'commercialServices';
+      const policies = await getCompanyPolicies();
+      const wf = resolveInitialWorkflowState(wfKey, req.user.role, cost, policies);
+      const initialStatus = wf.initialStatus;
 
       const srvId = `srv_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
       await client.query('BEGIN');

@@ -187,7 +187,8 @@ function getSafeSystemDate() {
       lmSelect.replaceChildren();
       if (isRep || isDM) {
         const myMgr = allUsers.find((u) => u.id === user.managerId);
-        const myLm = myMgr && (myMgr.role === "line_manager" || myMgr.role === "lm") ? myMgr : (myMgr && allUsers.find((u) => u.id === myMgr.managerId));
+        const mgrRole = myMgr ? (window.normalizeRole ? window.normalizeRole(myMgr.role) : (myMgr.role || "").toLowerCase()) : "";
+        const myLm = myMgr && (mgrRole === "line_manager" || mgrRole === "lm") ? myMgr : (myMgr && allUsers.find((u) => u.id === myMgr.managerId));
         const opt = document.createElement("option");
         opt.value = myLm ? myLm.id : "";
         opt.textContent = myLm ? myLm.name : "Line Manager";
@@ -260,7 +261,15 @@ function getSafeSystemDate() {
     const isAdminOrHR = role === "admin" || role === "hr";
     
     const lineSelect = document.getElementById("missingLineSelect");
+    const lmSelect = document.getElementById("missingLmSelect");
     const dmSelect = document.getElementById("missingDmSelect");
+    if (lmSelect && !lmSelect.dataset.lmCascadeBound) {
+      lmSelect.dataset.lmCascadeBound = "1";
+      lmSelect.addEventListener("change", () => {
+        if (typeof window.onMissingDaysLineChange === "function") window.onMissingDaysLineChange();
+      });
+    }
+    const selectedLm = (lmSelect && lmSelect.value) ? lmSelect.value : "all";
 
     const selectedLine = window.selectedReportLineId || (lineSelect && lineSelect.value ? lineSelect.value : "all");
     const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
@@ -318,6 +327,12 @@ function getSafeSystemDate() {
           });
         }
 
+        if (selectedLm && selectedLm !== "all") {
+          const lmSubs = typeof window.getAllSubordinates === "function" ? window.getAllSubordinates(selectedLm) : [];
+          const lmSubIds = new Set(lmSubs.map((s) => s.id));
+          dms = dms.filter((dm) => dm.managerId === selectedLm || lmSubIds.has(dm.id));
+        }
+
         dms.forEach((dm) => {
           const opt = document.createElement("option");
           opt.value = dm.id;
@@ -352,7 +367,15 @@ function getSafeSystemDate() {
     const isAdminOrHR = role === "admin" || role === "hr";
 
     const lineSelect = document.getElementById("missingLineSelect");
+    const lmSelect = document.getElementById("missingLmSelect");
     const dmSelect = document.getElementById("missingDmSelect");
+    if (lmSelect && !lmSelect.dataset.lmCascadeBound) {
+      lmSelect.dataset.lmCascadeBound = "1";
+      lmSelect.addEventListener("change", () => {
+        if (typeof window.onMissingDaysLineChange === "function") window.onMissingDaysLineChange();
+      });
+    }
+    const selectedLm = (lmSelect && lmSelect.value) ? lmSelect.value : "all";
     const repSelect = document.getElementById("missingRepSelect");
 
     if (!repSelect) return;
@@ -408,6 +431,12 @@ function getSafeSystemDate() {
     } else {
       // Unknown role: fail closed
       reps = [];
+    }
+
+    if (selectedLm && selectedLm !== "all") {
+      const lmSubs = typeof window.getAllSubordinates === "function" ? window.getAllSubordinates(selectedLm) : [];
+      const lmSubIds = new Set(lmSubs.map((s) => s.id));
+      reps = reps.filter((r) => r.managerId === selectedLm || lmSubIds.has(r.id));
     }
 
     if (selectedLine !== "all") {
@@ -500,7 +529,15 @@ function getSafeSystemDate() {
     const fromInput = document.getElementById("missingDateFrom");
     const toInput = document.getElementById("missingDateTo");
     const lineSelect = document.getElementById("missingLineSelect");
+    const lmSelect = document.getElementById("missingLmSelect");
     const dmSelect = document.getElementById("missingDmSelect");
+    if (lmSelect && !lmSelect.dataset.lmCascadeBound) {
+      lmSelect.dataset.lmCascadeBound = "1";
+      lmSelect.addEventListener("change", () => {
+        if (typeof window.onMissingDaysLineChange === "function") window.onMissingDaysLineChange();
+      });
+    }
+    const selectedLm = (lmSelect && lmSelect.value) ? lmSelect.value : "all";
     const repSelect = document.getElementById("missingRepSelect");
 
     if (!fromInput || !toInput) return;
@@ -542,8 +579,6 @@ function getSafeSystemDate() {
     const role = window.normalizeRole ? window.normalizeRole(user.role) : (user.role || "").toLowerCase();
     const isRep = role === "medical_rep" || role === "rep";
     
-    const lmSelect = document.getElementById("missingLmSelect");
-    const selectedLm = (lmSelect && lmSelect.value) ? lmSelect.value : "all";
     const selectedLine = window.selectedReportLineId || (lineSelect && lineSelect.value ? lineSelect.value : "all");
     const selectedDm = (dmSelect && dmSelect.value) ? dmSelect.value : "all";
     const selectedRep = (repSelect && repSelect.value) ? repSelect.value : "all";
@@ -557,7 +592,6 @@ function getSafeSystemDate() {
     const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
     const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.DEMO_DATA && window.DEMO_DATA.productLines) || []);
     const companySettings = (window.store && window.store.companySettings ? window.store.companySettings.get() : {}) || {};
-    const minVisitsForFieldDay = Math.max(1, parseInt(companySettings.minPmVisitsPerDay || 4, 10));
 
     // Cap working days and expected field days calculation to today if the selected period extends into the future
     const today = (typeof window.getSystemDate === "function" ? window.getSystemDate() : new Date());
@@ -576,9 +610,6 @@ function getSafeSystemDate() {
       effectiveEndDate = endDate > todayDate ? todayDate : endDate;
       totalWorkingDays = calculateWorkingDays(startDate, effectiveEndDate, companySettings);
     }
-
-    // Target Field Days (standard is working days minus 1 buffer day for monthly meeting/admin, or min 1)
-    const defaultTargetFd = totalWorkingDays > 0 ? Math.max(1, totalWorkingDays > 20 ? totalWorkingDays - 1 : totalWorkingDays) : 0;
 
     // Filter Reps in scope
     let targetReps = allUsers.filter((u) => {
@@ -647,7 +678,8 @@ function getSafeSystemDate() {
 
     targetReps.forEach((rep) => {
       // 1. Line info
-      const repLines = rep.lineIds || (rep.lineId ? [rep.lineId] : []);
+      const resolvedLines = typeof window.getUserLines === "function" ? (window.getUserLines(rep.id) || []) : [];
+      const repLines = resolvedLines.length > 0 ? resolvedLines.map((l) => l.id) : (rep.lineIds || (rep.lineId ? [rep.lineId] : []));
       const matchedLine = allLines.find((l) => repLines.includes(l.id)) || { name: "Unassigned" };
       const lineName = matchedLine.name || matchedLine.nameAr || "Unassigned";
 
@@ -682,6 +714,7 @@ function getSafeSystemDate() {
           repWorkingDays = calculateWorkingDays(hireDate, effectiveEndDate, companySettings);
         } else if (hireDate && hireDate > effectiveEndDate) {
           // Not hired yet in this period
+          repEffectiveStart = hireDate;
           repWorkingDays = 0;
         }
       }
@@ -698,27 +731,43 @@ function getSafeSystemDate() {
         return vStat === "completed" || vStat === "executed" || !v.status;
       });
 
-      // Map visits by date
+      // Map visits by date (normalized to YYYY-MM-DD)
       const visitsByDate = {};
       repVisits.forEach((v) => {
-        const dStr = v.date || v.visitDate;
-        visitsByDate[dStr] = (visitsByDate[dStr] || 0) + 1;
+        const rawD = v.date || v.visitDate;
+        const dStr = rawD ? String(rawD).slice(0, 10) : "";
+        if (dStr) visitsByDate[dStr] = (visitsByDate[dStr] || 0) + 1;
       });
 
       // Days where rep achieved field visit activity (1 or more visits)
       const fieldDates = Object.keys(visitsByDate).filter((d) => visitsByDate[d] >= 1);
       const actualFd = fieldDates.length;
 
-      // 5. Calculate Non-Field Days (Office / Meetings / Activities)
+      // 5. Calculate Non-Field Days (Office / Meetings / Activities — excluding "Visit" type & weekends/holidays)
       let nonFd = 0;
       const nonFdDates = [];
+      const holidaysList = getPublicHolidaysList(companySettings);
+      const secDaySetting = companySettings.secondaryWeekendDay || (companySettings.isThursdayWeekend ? "thursday" : "none");
+      const secModeSetting = companySettings.secondaryWeekendMode || "full_day";
       if (effectiveEndDate) {
         const userActivitiesObj = (window.store && window.store.activities && typeof window.store.activities.getAllForUser === "function" ? window.store.activities.getAllForUser(rep.id) : {}) || {};
         Object.keys(userActivitiesObj).forEach((actDateStr) => {
           const dayActs = userActivitiesObj[actDateStr];
-          if (!dayActs || (!dayActs.AM && !dayActs.PM)) return;
+          if (!dayActs) return;
+          const hasNonVisitAct = ["AM", "PM"].some((sh) => {
+            const act = dayActs[sh] || dayActs[sh.toLowerCase()];
+            const st = (act && act.status ? String(act.status).toLowerCase() : "");
+            if (st === "rejected" || st === "cancelled") return false;
+            return act && act.type && String(act.type).toLowerCase().trim() !== "visit";
+          });
+          if (!hasNonVisitAct) return;
           const actDate = parseLocalDate(actDateStr);
           if (!actDate) return;
+          const dow = actDate.getDay();
+          const isFri = dow === 5;
+          const isSecFull = secModeSetting === "full_day" && ((secDaySetting === "saturday" && dow === 6) || (secDaySetting === "thursday" && dow === 4));
+          const isHol = holidaysList.includes(actDateStr);
+          if (isFri || isSecFull || isHol) return;
           if (actDate >= repEffectiveStart && actDate <= effectiveEndDate) {
             if (!visitsByDate[actDateStr]) {
               nonFdDates.push(actDateStr);
@@ -731,7 +780,6 @@ function getSafeSystemDate() {
       // 6. Calculate Vacations in range (deduplicated, approved only, excluding field and office days)
       let vacationDays = 0;
       const vacationDates = [];
-      const holidaysList = getPublicHolidaysList(companySettings);
 
       if (effectiveEndDate) {
         const repLeaves = allLeaves.filter((l) => (l.userId === rep.id || l.repId === rep.id) && (l.status || "").toLowerCase() === "approved");
@@ -770,6 +818,14 @@ function getSafeSystemDate() {
       sumTotalMissing += Math.max(0, missing);
       sumActualFd += actualFd;
 
+      const sMonthShort = startDate.toLocaleString("en", { month: "short" });
+      const eMonthShort = endDate.toLocaleString("en", { month: "short" });
+      const sQuarter = Math.floor(startDate.getMonth() / 3) + 1;
+      const eQuarter = Math.floor(endDate.getMonth() / 3) + 1;
+      const sameYear = startDate.getFullYear() === endDate.getFullYear();
+      const monthRangeLabel = (sameYear && sMonthShort === eMonthShort) ? sMonthShort : `${sMonthShort}–${eMonthShort}`;
+      const quarterRangeLabel = (sameYear && sQuarter === eQuarter) ? String(sQuarter) : `${sQuarter}–Q${eQuarter}`;
+
       rows.push({
         repId: rep.id,
         repName: rep.name,
@@ -778,8 +834,8 @@ function getSafeSystemDate() {
         amName,
         dmName,
         hireDate: rep.hireDate || "—",
-        monthLabel: startDate.toLocaleString("en", { month: "short" }),
-        quarter: Math.floor(startDate.getMonth() / 3) + 1,
+        monthLabel: monthRangeLabel,
+        quarter: quarterRangeLabel,
         wd: repWorkingDays,
         targetFd: repTargetFd,
         actualFd,
@@ -856,7 +912,7 @@ function getSafeSystemDate() {
         <td style="font-weight:600;"><span class="badge badge-missing-line">${escape(r.lineName)}</span></td>
         <td class="text-muted">${escape(r.amName)}</td>
         <td style="font-weight:600; color:var(--gray-800);">${escape(r.dmName)}</td>
-        <td style="font-weight:700; color:var(--primary); cursor:pointer;" class="btn-missing-details" data-rep-id="${r.repId}" title="Click to view full days breakdown">
+        <td style="font-weight:700; color:var(--primary); cursor:pointer;" class="btn-missing-details" data-rep-id="${escape(r.repId)}" title="Click to view full days breakdown">
           <svg class="header-svg-icon" viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="1.85" fill="none"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg> ${escape(r.repName)}
         </td>
         <td style="font-size:0.82rem; color:var(--gray-500);">${escape(r.hireDate)}</td>
@@ -867,15 +923,14 @@ function getSafeSystemDate() {
         <td style="text-align:center; font-weight:700; color:var(--success); background:rgba(25,135,84,0.04);">${r.actualFd}</td>
         <td style="text-align:center; font-weight:600; color:var(--info);">${r.nonFd}</td>
         <td style="text-align:center; font-weight:600; color:var(--warning);">${r.vacationDays}</td>
-        <td style="text-align:center; cursor:pointer;" class="btn-missing-details" data-rep-id="${r.repId}" title="View breakdown">
+        <td style="text-align:center; cursor:pointer;" class="btn-missing-details" data-rep-id="${escape(r.repId)}" title="View breakdown">
           ${missingBadge}
         </td>
       `;
       tbody.appendChild(tr);
     });
 
-    if (!tbody.dataset) tbody.dataset = {};
-    if (!tbody.dataset.eventsBound) {
+    if (tbody.dataset && !tbody.dataset.eventsBound) {
       tbody.dataset.eventsBound = "true";
       tbody.addEventListener("click", (e) => {
         const item = e.target.closest(".btn-missing-details");
@@ -928,6 +983,13 @@ function getSafeSystemDate() {
       let safetyModal = 0;
       const maxModalDays = 366;
 
+      if (cur > repData.endDate) {
+        const emptyItem = document.createElement("div");
+        emptyItem.className = "missing-day-item missing-day-upcoming";
+        emptyItem.innerHTML = `<span class="text-muted">Not hired yet during this period (Hire Date: ${escape(repData.hireDate)}).</span>`;
+        listEl.appendChild(emptyItem);
+      }
+
       while (cur <= repData.endDate && safetyModal < maxModalDays) {
         safetyModal++;
         const dStr = formatDateForInput(cur);
@@ -971,6 +1033,19 @@ function getSafeSystemDate() {
       }
     }
 
+    if (!modal.dataset.dismissBound) {
+      modal.dataset.dismissBound = "1";
+      modal.addEventListener("click", (ev) => {
+        if (ev.target === modal && typeof window.closeMissingDaysDetailsModal === "function") {
+          window.closeMissingDaysDetailsModal();
+        }
+      });
+      document.addEventListener("keydown", (ev) => {
+        if (ev.key === "Escape" && modal.style.display === "flex" && typeof window.closeMissingDaysDetailsModal === "function") {
+          window.closeMissingDaysDetailsModal();
+        }
+      });
+    }
     modal.style.display = "flex";
   };
 
@@ -1023,7 +1098,7 @@ function getSafeSystemDate() {
     } else {
       const escapeCsv = (val) => {
         let s = val === null || val === undefined ? "" : String(val);
-        if (/^[=@\t\r]|(^[+-](?![\d\s().-]+$))/.test(s)) {
+        if (/^\s*[=+\-@\t\r]/.test(s)) {
           s = "'" + s;
         }
         if (s.includes('"') || s.includes(",") || s.includes("\n") || s.includes("\r")) {

@@ -94,10 +94,123 @@ router.post('/', requireAuth, requireRoles(['admin', 'hr']), async (req, res) =>
   }
 });
 
+router.put('/:id/password', requireAuth, requireRoles(['admin', 'hr']), async (req, res) => {
+  try {
+    const targetId = String(req.params.id || '').trim();
+    const targetEmail = String(req.body?.email || '').trim().toLowerCase();
+    const newPassword = String(req.body?.password || '');
+    const mustChange = req.body?.mustChangePassword !== false;
+
+    if (!newPassword || newPassword.length < 6) {
+      return res.status(400).json({ error: 'Password must be at least 6 characters.' });
+    }
+
+    let uRes = await query(
+      `SELECT id, email, name, role FROM users WHERE id = $1 AND deleted_at IS NULL LIMIT 1`,
+      [targetId]
+    );
+    if (!uRes.rows[0] && targetEmail) {
+      uRes = await query(
+        `SELECT id, email, name, role FROM users WHERE LOWER(email) = $1 AND deleted_at IS NULL LIMIT 1`,
+        [targetEmail]
+      );
+    }
+
+    const targetUser = uRes.rows[0];
+    if (!targetUser) return res.status(404).json({ error: 'User not found.' });
+
+    if (req.user.role === 'hr' && targetUser.role === 'admin') {
+      return res.status(403).json({ error: 'Only Administrators can change Administrator passwords.' });
+    }
+
+    const passwordHash = await bcrypt.hash(newPassword, 12);
+    await query(
+      `UPDATE users
+       SET password_hash = $1, must_change_password = $2, updated_at = NOW()
+       WHERE id = $3`,
+      [passwordHash, mustChange, targetUser.id]
+    );
+
+    await writeAuditLog({
+      actorId: req.user.id,
+      actorEmail: req.user.email,
+      actorRole: req.user.role,
+      action: 'USER_PASSWORD_UPDATED',
+      targetType: 'user',
+      targetId: targetUser.id,
+      metadata: { email: targetUser.email, mustChangePassword: mustChange },
+      ipAddress: req.ip
+    });
+
+    return res.json({ message: 'Password updated successfully.', userId: targetUser.id });
+  } catch (err) {
+    console.error('[Users] Password update error:', err);
+    return res.status(500).json({ error: 'Failed to update password.' });
+  }
+});
+
+router.patch('/:id/status', requireAuth, requireRoles(['admin', 'hr']), async (req, res) => {
+  try {
+    const targetId = String(req.params.id || '').trim();
+    const targetEmail = String(req.body?.email || '').trim().toLowerCase();
+    const rawStatus = String(req.body?.status || '').trim().toLowerCase();
+    if (rawStatus !== 'active' && rawStatus !== 'inactive') {
+      return res.status(400).json({ error: 'Status must be Active or Inactive.' });
+    }
+    const nextStatus = rawStatus === 'inactive' ? 'Inactive' : 'Active';
+
+    let uRes = await query(
+      `SELECT id, email, name, role, status FROM users WHERE id = $1 AND deleted_at IS NULL LIMIT 1`,
+      [targetId]
+    );
+    if (!uRes.rows[0] && targetEmail) {
+      uRes = await query(
+        `SELECT id, email, name, role, status FROM users WHERE LOWER(email) = $1 AND deleted_at IS NULL LIMIT 1`,
+        [targetEmail]
+      );
+    }
+
+    const targetUser = uRes.rows[0];
+    if (!targetUser) return res.status(404).json({ error: 'User not found.' });
+
+    if (String(targetUser.id) === String(req.user.id) && nextStatus === 'Inactive') {
+      return res.status(400).json({ error: 'You cannot deactivate your own active account.' });
+    }
+    if (req.user.role === 'hr' && normalizeRole(targetUser.role) === 'admin') {
+      return res.status(403).json({ error: 'Only Administrators can change Administrator account status.' });
+    }
+
+    await query(
+      `UPDATE users SET status = $1, updated_at = NOW() WHERE id = $2`,
+      [nextStatus, targetUser.id]
+    );
+
+    await writeAuditLog({
+      actorId: req.user.id,
+      actorEmail: req.user.email,
+      actorRole: req.user.role,
+      action: 'USER_STATUS_UPDATED',
+      targetType: 'user',
+      targetId: targetUser.id,
+      metadata: { email: targetUser.email, status: nextStatus },
+      ipAddress: req.ip
+    });
+
+    return res.json({ ok: true, userId: targetUser.id, status: nextStatus });
+  } catch (err) {
+    console.error('[Users] Status update error:', err);
+    return res.status(500).json({ error: 'Failed to update user status.' });
+  }
+});
+
 router.post('/:id/reset-password', requireAuth, requireRoles(['admin']), async (req, res) => {
   try {
     const targetId = req.params.id;
-    const uRes = await query(`SELECT id, email, name FROM users WHERE id = $1 AND deleted_at IS NULL LIMIT 1`, [targetId]);
+    const targetEmail = String(req.body?.email || '').trim().toLowerCase();
+    let uRes = await query(`SELECT id, email, name FROM users WHERE id = $1 AND deleted_at IS NULL LIMIT 1`, [targetId]);
+    if (!uRes.rows[0] && targetEmail) {
+      uRes = await query(`SELECT id, email, name FROM users WHERE LOWER(email) = $1 AND deleted_at IS NULL LIMIT 1`, [targetEmail]);
+    }
     const targetUser = uRes.rows[0];
     if (!targetUser) return res.status(404).json({ error: 'User not found.' });
 
@@ -107,9 +220,9 @@ router.post('/:id/reset-password', requireAuth, requireRoles(['admin']), async (
     await query(
       `INSERT INTO password_reset_tokens (user_id, token_hash, created_by, expires_at)
        VALUES ($1, $2, $3, NOW() + INTERVAL '30 minutes')`,
-      [targetId, tokenHash, req.user.id]
+      [targetUser.id, tokenHash, req.user.id]
     );
-    await query(`UPDATE users SET must_change_password = TRUE, updated_at = NOW() WHERE id = $1`, [targetId]);
+    await query(`UPDATE users SET must_change_password = TRUE, updated_at = NOW() WHERE id = $1`, [targetUser.id]);
 
     // Optional email delivery via Resend
     let emailDispatched = false;

@@ -27,6 +27,17 @@
     return (id && LEGACY_DIST_MAP[id]) ? LEGACY_DIST_MAP[id] : id;
   }
 
+  function normArabicKey(s) {
+    return String(s || "")
+      .trim()
+      .toLowerCase()
+      .replace(/[أإآ]/g, "ا")
+      .replace(/ة/g, "ه")
+      .replace(/ى/g, "ي")
+      .replace(/[ًٌٍَُِّْـ]/g, "")
+      .replace(/\s+/g, " ");
+  }
+
   let _idSeq = 0;
   function nextStoreId(prefix) {
     if (typeof window.genId === "function") {
@@ -111,7 +122,9 @@
     return { dmId, lmId };
   }
 
+  let _suppressAutoSaveDepth = 0;
   function autoSave(entity, action, payload) {
+    if (_suppressAutoSaveDepth > 0) return;
     if (entity === "distributorSales" || entity === "sales") {
       if (typeof window.saveSalesDataToStorage === "function") {
         window.saveSalesDataToStorage();
@@ -279,7 +292,9 @@
         const syncCustomerList = (list) => {
           list.forEach((rec) => {
             if (!rec.areaId && rec.area) {
-              const matchArea = areas.find((x) => x.name && x.name.toLowerCase().trim() === rec.area.toLowerCase().trim());
+              const targetName = rec.area.toLowerCase().trim();
+              const matchArea = (rec.lineId && areas.find((x) => x.name && x.name.toLowerCase().trim() === targetName && x.lineId === rec.lineId))
+                || (!rec.lineId ? areas.find((x) => x.name && x.name.toLowerCase().trim() === targetName) : null);
               if (matchArea) rec.areaId = matchArea.id;
             }
             if (!rec.areaId && rec.repId) {
@@ -362,7 +377,7 @@
        */
       findByAliasTextForLine(distributorId, rawText, lineId) {
         if (!rawText) return null;
-        const normalized = String(rawText).trim().toLowerCase();
+        const normalized = normArabicKey(rawText);
         const defaultLine = this._defaultLineId();
         const legacyDistMap = { dist1: "dist_1790626000001", dist2: "dist_1790626000002", dist3: "dist_1790626000003" };
         const targetDist = legacyDistMap[distributorId] || distributorId;
@@ -380,7 +395,7 @@
                   const alDist = legacyDistMap[al.distributorId] || al.distributorId;
                   return (
                     (alDist === targetDist || al.distributorId === distributorId) &&
-                    String(al.rawText).trim().toLowerCase() === normalized
+                    normArabicKey(al.rawText) === normalized
                   );
                 },
               )
@@ -391,37 +406,37 @@
       /**
        * Records that `rawText` from `distributorId`'s sheets refers to
        * this area (e.g. "FAYOUM ETSA" from Ibn Sina -> the "Fayoum" area).
-       * Matching is case/whitespace-insensitive but exact otherwise; it
+       * Matching is case/whitespace/Arabic-variant insensitive; it
        * does not try to guess partial or fuzzy matches.
        */
       addAlias(areaId, distributorId, rawText) {
         const area = this.getById(areaId);
         if (!area || !rawText) return;
-        const normalized = String(rawText).trim().toLowerCase();
+        const normalized = normArabicKey(rawText);
         const targetDist = normalizeDistId(distributorId);
-        const targetNameNormalized = String(area.name).trim().toLowerCase();
+        const targetNameNormalized = normArabicKey(area.name);
 
         const allAreas = window.DEMO_DATA && Array.isArray(window.DEMO_DATA.areas) ? window.DEMO_DATA.areas : [];
         
         // 1. Remove this alias from any area with a different geographic name
         allAreas.forEach((otherArea) => {
-          if (String(otherArea.name).trim().toLowerCase() !== targetNameNormalized && Array.isArray(otherArea.aliases)) {
+          if (normArabicKey(otherArea.name) !== targetNameNormalized && Array.isArray(otherArea.aliases)) {
             otherArea.aliases = otherArea.aliases.filter(
               (al) =>
                 !((normalizeDistId(al.distributorId) === targetDist || al.distributorId === distributorId) &&
-                  String(al.rawText).trim().toLowerCase() === normalized)
+                  normArabicKey(al.rawText) === normalized)
             );
           }
         });
 
         // 2. Add alias to ALL areas matching this geographic name across all lines
         allAreas.forEach((matchingArea) => {
-          if (String(matchingArea.name).trim().toLowerCase() === targetNameNormalized) {
+          if (normArabicKey(matchingArea.name) === targetNameNormalized) {
             if (!Array.isArray(matchingArea.aliases)) matchingArea.aliases = [];
             const exists = matchingArea.aliases.some(
               (al) =>
                 (normalizeDistId(al.distributorId) === targetDist || al.distributorId === distributorId) &&
-                String(al.rawText).trim().toLowerCase() === normalized,
+                normArabicKey(al.rawText) === normalized,
             );
             if (!exists) {
               matchingArea.aliases.push({ distributorId: targetDist, rawText: String(rawText).trim() });
@@ -437,19 +452,19 @@
       removeAlias(areaId, distributorId, rawText) {
         const area = this.getById(areaId);
         if (!area || !rawText) return false;
-        const normalized = String(rawText).trim().toLowerCase();
+        const normalized = normArabicKey(rawText);
         const targetDist = normalizeDistId(distributorId);
-        const targetNameNormalized = String(area.name).trim().toLowerCase();
+        const targetNameNormalized = normArabicKey(area.name);
 
         const allAreas = window.DEMO_DATA && Array.isArray(window.DEMO_DATA.areas) ? window.DEMO_DATA.areas : [];
         let anyRemoved = false;
 
         allAreas.forEach((matchingArea) => {
-          if (String(matchingArea.name).trim().toLowerCase() === targetNameNormalized && Array.isArray(matchingArea.aliases)) {
+          if (normArabicKey(matchingArea.name) === targetNameNormalized && Array.isArray(matchingArea.aliases)) {
             const initialLen = matchingArea.aliases.length;
             matchingArea.aliases = matchingArea.aliases.filter(
               (al) =>
-                !((normalizeDistId(al.distributorId) === targetDist || al.distributorId === distributorId) && String(al.rawText).trim().toLowerCase() === normalized)
+                !((normalizeDistId(al.distributorId) === targetDist || al.distributorId === distributorId) && normArabicKey(al.rawText) === normalized)
             );
             if (matchingArea.aliases.length < initialLen) anyRemoved = true;
           }
@@ -495,7 +510,7 @@
        */
       findByAliasText(distributorId, rawText) {
         if (!rawText) return null;
-        const normalized = String(rawText).trim().toLowerCase();
+        const normalized = normArabicKey(rawText);
         const legacyDistMap = { dist1: "dist_1790626000001", dist2: "dist_1790626000002", dist3: "dist_1790626000003" };
         const targetDist = legacyDistMap[distributorId] || distributorId;
         const matches = (window.DEMO_DATA.areas || []).filter(
@@ -506,7 +521,7 @@
                 const alDist = legacyDistMap[al.distributorId] || al.distributorId;
                 return (
                   (alDist === targetDist || al.distributorId === distributorId) &&
-                  String(al.rawText).trim().toLowerCase() === normalized
+                  normArabicKey(al.rawText) === normalized
                 );
               },
             ),
@@ -515,68 +530,128 @@
         // Prefer an area that has an assigned rep over a vacant one
         return matches.find((a) => a.repId) || matches[0];
       },
+      _normBrickText(s) {
+        return String(s || "")
+          .trim()
+          .toLowerCase()
+          .replace(/[أإآ]/g, "ا")
+          .replace(/ة/g, "ه")
+          .replace(/ى/g, "ي")
+          .replace(/[ًٌٍَُِّْـ]/g, "")
+          .replace(/[-\\/,]/g, " ")
+          .replace(/\s+/g, " ")
+          .trim();
+      },
+      _getCrmBrickIndex() {
+        if (typeof window === "undefined" || !Array.isArray(window.CRM_IMS_MASTER_BRICKS)) return null;
+        if (this._crmIndex && this._crmIndexLen === window.CRM_IMS_MASTER_BRICKS.length) {
+          return this._crmIndex;
+        }
+        const byCode = new Map();
+        const byNormName = new Map();
+        const entries = window.CRM_IMS_MASTER_BRICKS.map((b) => {
+          const bNameOnly = this._normBrickText(b.name);
+          const bCrm = this._normBrickText(b.crmCode);
+          const bIms = this._normBrickText(b.imsCode);
+          const bImsName = this._normBrickText(b.imsName);
+          const nScope = b.scopeText ? this._normBrickText(b.scopeText) : "";
+          const entry = {
+            raw: b,
+            bNameOnly,
+            bNameOnlyCompact: bNameOnly.replace(/\s+/g, ""),
+            bCrm,
+            bIms,
+            bImsName,
+            bImsNameCompact: bImsName.replace(/\s+/g, ""),
+            imsRx: bIms ? new RegExp("(?:^|[^a-z0-9])" + bIms + "(?:[^a-z0-9]|$)", "i") : null,
+            subAreas: Array.isArray(b.subAreas)
+              ? b.subAreas.map((sa) => {
+                  const nsa = this._normBrickText(sa);
+                  return { nsa, compact: nsa.replace(/\s+/g, "") };
+                }).filter((x) => x.nsa)
+              : [],
+            nScope,
+            nScopeCompact: nScope.replace(/\s+/g, ""),
+          };
+          if (b.id) byCode.set(String(b.id).toUpperCase(), entry);
+          if (b.imsCode) byCode.set(String(b.imsCode).toUpperCase(), entry);
+          if (bNameOnly) byNormName.set(bNameOnly, entry);
+          if (bCrm) byNormName.set(bCrm, entry);
+          if (bIms) byNormName.set(bIms, entry);
+          return entry;
+        });
+        this._crmIndex = { byCode, byNormName, entries };
+        this._crmIndexLen = window.CRM_IMS_MASTER_BRICKS.length;
+        return this._crmIndex;
+      },
       /**
-       * Checks whether an assigned IMS brick matches the raw sheet territory text,
-       * handling Arabic normalization (hamzas, taa-marbuta, etc.) and English aliases.
+       * Scores how well an assigned IMS brick matches the raw sheet territory text (0 = no match),
+       * handling Arabic normalization, space-collapsed exact matches, word-boundary matching,
+       * and prioritizing primary brick/IMS names over sub-areas or scope text.
        */
-      _brickMatchesText(brickName, sheetText) {
-        if (!brickName || !sheetText) return false;
-        const norm = (s) =>
-          String(s || "")
-            .trim()
-            .toLowerCase()
-            .replace(/[أإآ]/g, "ا")
-            .replace(/ة/g, "ه")
-            .replace(/ى/g, "ي")
-            .replace(/[ًٌٍَُِّْـ]/g, "")
-            .replace(/[-\\/,]/g, " ")
-            .replace(/\s+/g, " ");
+      _brickMatchScore(brickName, sheetText) {
+        if (!brickName || !sheetText) return 0;
+        const hasWholePhrase = (haystack, needle) => {
+          if (!haystack || !needle || needle.length < 2) return false;
+          return (" " + haystack + " ").includes(" " + needle + " ");
+        };
 
-        const nb = norm(brickName);
-        const ns = norm(sheetText);
-        if (nb === ns) return true;
-        if (ns.length >= 3 && nb.includes(ns)) return true;
-        if (nb.length >= 3 && ns.includes(nb)) return true;
+        const nb = this._normBrickText(brickName);
+        const ns = this._normBrickText(sheetText);
+        if (!nb || !ns) return 0;
+        const nbCompact = nb.replace(/\s+/g, "");
+        const nsCompact = ns.replace(/\s+/g, "");
 
-        // CRM / IMS Bricks hierarchy matching
-        if (typeof window !== "undefined" && Array.isArray(window.CRM_IMS_MASTER_BRICKS)) {
+        let bestScore = 0;
+        if (nb === ns || (nsCompact.length >= 3 && nbCompact === nsCompact)) {
+          bestScore = Math.max(bestScore, 100);
+        } else if (hasWholePhrase(nb, ns) || hasWholePhrase(ns, nb)) {
+          bestScore = Math.max(bestScore, 80);
+        }
+
+        // CRM / IMS Bricks hierarchy matching (using pre-indexed lookup)
+        const crmIdx = this._getCrmBrickIndex();
+        if (crmIdx) {
           const codeMatch = String(brickName).match(/\[(B\d+)\]/i);
-          let crmB = null;
-          if (codeMatch) {
-            const targetCode = codeMatch[1].toUpperCase();
-            crmB = window.CRM_IMS_MASTER_BRICKS.find(
-              (b) => (b.id && b.id.toUpperCase() === targetCode) || (b.imsCode && b.imsCode.toUpperCase() === targetCode)
+          let crmEntry = codeMatch ? crmIdx.byCode.get(codeMatch[1].toUpperCase()) : null;
+          if (!crmEntry) {
+            crmEntry = crmIdx.byNormName.get(nb) || crmIdx.entries.find((e) =>
+              (e.imsRx && e.imsRx.test(brickName)) || (e.bCrm && nb.includes(e.bCrm))
             );
           }
-          if (!crmB) {
-            crmB = window.CRM_IMS_MASTER_BRICKS.find((b) => {
-              const bName = norm(b.name);
-              const bCrm = norm(b.crmCode);
-              const bIms = norm(b.imsCode);
-              if (bName === nb || bCrm === nb || bIms === nb) return true;
-              if (bIms) {
-                const imsRx = new RegExp("(?:^|[^a-z0-9])" + bIms + "(?:[^a-z0-9]|$)", "i");
-                if (imsRx.test(brickName)) return true;
-              }
-              if (bCrm && nb.includes(bCrm)) return true;
-              return false;
-            });
-          }
-          if (crmB) {
-            const bIms = norm(crmB.imsCode);
-            const bCrm = norm(crmB.crmCode);
-            const bImsName = norm(crmB.imsName);
-            if (bIms === ns || bCrm === ns || bImsName === ns) return true;
-            if (ns.length >= 3 && (bIms.includes(ns) || bCrm.includes(ns) || bImsName.includes(ns))) return true;
-            if (Array.isArray(crmB.subAreas) && crmB.subAreas.some((sa) => {
-              const nsa = norm(sa);
-              return nsa === ns || (ns.length >= 3 && nsa.includes(ns)) || (nsa.length >= 3 && ns.includes(nsa));
-            })) {
-              return true;
+          if (crmEntry) {
+            const { bIms, bCrm, bImsName, bImsNameCompact, bNameOnly, bNameOnlyCompact, subAreas, nScope, nScopeCompact } = crmEntry;
+            if (bIms === ns || bCrm === ns || bImsName === ns || bNameOnly === ns) {
+              bestScore = Math.max(bestScore, 95);
+            } else if (
+              nsCompact.length >= 3 &&
+              (bImsNameCompact === nsCompact || bNameOnlyCompact === nsCompact)
+            ) {
+              bestScore = Math.max(bestScore, 90);
+            } else if (
+              hasWholePhrase(bImsName, ns) ||
+              hasWholePhrase(bNameOnly, ns) ||
+              (bImsName.length >= 3 && hasWholePhrase(ns, bImsName))
+            ) {
+              bestScore = Math.max(bestScore, 75);
             }
-            if (crmB.scopeText) {
-              const nScope = norm(crmB.scopeText);
-              if (ns.length >= 3 && nScope.includes(ns)) return true;
+
+            for (let i = 0; i < subAreas.length; i++) {
+              const { nsa, compact } = subAreas[i];
+              if (nsa === ns || (nsCompact.length >= 3 && compact === nsCompact)) {
+                bestScore = Math.max(bestScore, 60);
+                break;
+              } else if (hasWholePhrase(nsa, ns) || hasWholePhrase(ns, nsa)) {
+                bestScore = Math.max(bestScore, 45);
+              }
+            }
+
+            if (nScope) {
+              if (hasWholePhrase(nScope, ns)) {
+                bestScore = Math.max(bestScore, 25);
+              } else if (nsCompact.length >= 5 && nScopeCompact.includes(nsCompact)) {
+                bestScore = Math.max(bestScore, 20);
+              }
             }
           }
         }
@@ -614,25 +689,50 @@
         };
 
         for (const [enKey, arVal] of Object.entries(aliases)) {
-          if (ns.includes(enKey) && nb.includes(norm(arVal))) return true;
+          const nAr = this._normBrickText(arVal);
+          if (ns.includes(enKey) && nb.includes(nAr)) {
+            bestScore = Math.max(bestScore, 50);
+          } else if (ns.includes(nAr) && nb.includes(enKey)) {
+            bestScore = Math.max(bestScore, 85);
+          }
         }
-        return false;
+        return bestScore;
+      },
+      /**
+       * Checks whether an assigned IMS brick matches the raw sheet territory text,
+       * handling Arabic normalization (hamzas, taa-marbuta, etc.) and English aliases.
+       */
+      _brickMatchesText(brickName, sheetText) {
+        return this._brickMatchScore(brickName, sheetText) > 0;
       },
       /**
        * Finds the Area that has this official IMS brick assigned.
        */
       findByBrickName(brickName) {
         if (!brickName) return null;
-        const matches = (window.DEMO_DATA.areas || []).filter(
-          (a) =>
-            Array.isArray(a.bricks) &&
-            a.bricks.some((b) => {
-              const bName = typeof b === "string" ? b : (b && b.name ? b.name : "");
-              return this._brickMatchesText(bName, brickName);
-            })
-        );
-        if (!matches.length) return null;
-        return matches.find((a) => a.repId) || matches[0];
+        const scored = [];
+        const brickScoreCache = new Map();
+        for (const a of window.DEMO_DATA.areas || []) {
+          if (!Array.isArray(a.bricks)) continue;
+          let maxS = 0;
+          for (const b of a.bricks) {
+            const bName = typeof b === "string" ? b : (b && b.name ? b.name : "");
+            if (!bName) continue;
+            let s = brickScoreCache.get(bName);
+            if (s === undefined) {
+              s = this._brickMatchScore(bName, brickName);
+              brickScoreCache.set(bName, s);
+            }
+            if (s > maxS) maxS = s;
+          }
+          if (maxS > 0) scored.push({ area: a, score: maxS });
+        }
+        if (!scored.length) return null;
+        scored.sort((x, y) => {
+          if (y.score !== x.score) return y.score - x.score;
+          return (y.area.repId ? 1 : 0) - (x.area.repId ? 1 : 0);
+        });
+        return scored[0].area;
       },
       /**
        * Finds an area by assigned IMS brick name, scoped to a specific product line.
@@ -640,21 +740,27 @@
       findByBrickNameForLine(brickName, lineId) {
         if (!brickName) return null;
         const defaultLine = this._defaultLineId();
-        const matches = (window.DEMO_DATA.areas || []).filter((a) => {
+        const scored = [];
+        for (const a of window.DEMO_DATA.areas || []) {
           if (lineId) {
             const areaLine = a.lineId || defaultLine;
-            if (areaLine !== lineId) return false;
+            if (areaLine !== lineId) continue;
           }
-          return (
-            Array.isArray(a.bricks) &&
-            a.bricks.some((b) => {
-              const bName = typeof b === "string" ? b : (b && b.name ? b.name : "");
-              return this._brickMatchesText(bName, brickName);
-            })
-          );
+          if (!Array.isArray(a.bricks)) continue;
+          let maxS = 0;
+          for (const b of a.bricks) {
+            const bName = typeof b === "string" ? b : (b && b.name ? b.name : "");
+            const s = this._brickMatchScore(bName, brickName);
+            if (s > maxS) maxS = s;
+          }
+          if (maxS > 0) scored.push({ area: a, score: maxS });
+        }
+        if (!scored.length) return null;
+        scored.sort((x, y) => {
+          if (y.score !== x.score) return y.score - x.score;
+          return (y.area.repId ? 1 : 0) - (x.area.repId ? 1 : 0);
         });
-        if (!matches.length) return null;
-        return matches.find((a) => a.repId) || matches[0];
+        return scored[0].area;
       },
       /**
        * Finds an area by its name or code (with normalization and line scoping).
@@ -699,19 +805,24 @@
         const idx = areas.findIndex((a) => a.id === areaObj.id);
 
         let oldRepId = null;
-        const newRepId = areaObj.repId || null;
+        const hasRepIdProp = Object.prototype.hasOwnProperty.call(areaObj, "repId");
+        let newRepId = areaObj.repId || null;
         let savedArea;
 
         if (idx >= 0) {
           const areaId = areaObj.id || areas[idx].id;
           oldRepId = areas[idx].repId || null;
+          newRepId = hasRepIdProp ? (areaObj.repId || null) : oldRepId;
+          const resolvedRepName = newRepId
+            ? (Object.prototype.hasOwnProperty.call(areaObj, "repName") ? (areaObj.repName || null) : (areas[idx].repName || null))
+            : null;
           areas[idx] = { 
             ...areas[idx], 
             ...areaObj, 
             id: areaId,
             lineId: areaObj.lineId || areas[idx].lineId || this._defaultLineId(),
             repId: newRepId,
-            repName: newRepId ? (areaObj.repName || null) : null
+            repName: resolvedRepName
           };
           savedArea = areas[idx];
         } else {
@@ -727,17 +838,30 @@
         }
 
         const currentAreaId = savedArea.id;
-        logTerritoryHistoryChange(currentAreaId, oldRepId, newRepId);
+        _suppressAutoSaveDepth++;
+        try {
+          logTerritoryHistoryChange(currentAreaId, oldRepId, newRepId);
 
-        // Reassign all doctors, pharmacies, and hospitals in this area if rep changed
-        if (oldRepId !== newRepId) {
-          this.reassignAreaCustomers(currentAreaId, newRepId, savedArea.name || null);
-          if (store.distributorSales && typeof store.distributorSales.rematchAreaSales === "function") {
-            store.distributorSales.rematchAreaSales(currentAreaId, newRepId);
+          // Reassign all doctors, pharmacies, hospitals, and targets in this area if rep changed
+          if (oldRepId !== newRepId) {
+            this.reassignAreaCustomers(currentAreaId, newRepId, savedArea.name || null);
+            if (Array.isArray(window.DEMO_DATA && window.DEMO_DATA.targets)) {
+              window.DEMO_DATA.targets.forEach((t) => {
+                if (t && t.areaId === currentAreaId) {
+                  t.repId = newRepId || null;
+                  if (savedArea.name) t.area = savedArea.name;
+                }
+              });
+            }
+            if (store.distributorSales && typeof store.distributorSales.rematchAreaSales === "function") {
+              store.distributorSales.rematchAreaSales(currentAreaId, newRepId);
+            }
           }
-        }
 
-        store.users.syncAreasFromStore();
+          store.users.syncAreasFromStore();
+        } finally {
+          _suppressAutoSaveDepth--;
+        }
         autoSave("areas", idx >= 0 ? "update" : "create", savedArea);
         return savedArea;
       },
@@ -826,11 +950,192 @@
         if (Array.isArray(window.DEMO_DATA.bulkWeights)) {
           window.DEMO_DATA.bulkWeights = window.DEMO_DATA.bulkWeights.filter((w) => w.areaId !== areaId);
         }
+        if (Array.isArray(window.DEMO_DATA.targets)) {
+          window.DEMO_DATA.targets = window.DEMO_DATA.targets.filter((t) => t.areaId !== areaId);
+        }
+        if (Array.isArray(window.DEMO_DATA.pharmacyOverrides)) {
+          window.DEMO_DATA.pharmacyOverrides = window.DEMO_DATA.pharmacyOverrides
+            .filter((o) => o && (o.mode === "split" || Array.isArray(o.splits) || o.areaId !== areaId))
+            .map((o) => {
+              if (Array.isArray(o.splits)) {
+                const kept = o.splits.filter((sp) => sp && sp.areaId !== areaId);
+                if (kept.length !== o.splits.length) {
+                  if (kept.length === 0) return null;
+                  if (kept.length === 1) {
+                    const single = { ...o, areaId: kept[0].areaId, mode: "single" };
+                    if (kept[0].areaName) single.areaName = kept[0].areaName;
+                    delete single.splits;
+                    return single;
+                  }
+                  return { ...o, splits: kept };
+                }
+              }
+              return o;
+            })
+            .filter(Boolean);
+        }
         window.DEMO_DATA.areas = (window.DEMO_DATA.areas || []).filter(
           (a) => a.id !== areaId,
         );
         store.users.syncAreasFromStore();
         autoSave("areas", "delete", { id: areaId });
+      },
+      /**
+       * Seeds any uncovered CRM/IMS Master Bricks (152) as initial unassigned
+       * Areas for the specified Sales Line. Keeps Area names synced with Brick
+       * CRM names initially while remaining fully editable/mergeable/splittable.
+       */
+      seedBricksForLine(lineId, options = {}) {
+        const crmBricks = (typeof window !== "undefined" && Array.isArray(window.CRM_IMS_MASTER_BRICKS))
+          ? window.CRM_IMS_MASTER_BRICKS
+          : [];
+        if (!lineId || crmBricks.length === 0) return { added: 0, total: 0 };
+
+        const lineObj = store.productLines.getById(lineId);
+        if (!lineObj || (lineObj.status && String(lineObj.status).toLowerCase() !== "active")) {
+          return { added: 0, total: 0 };
+        }
+        if (!options.force && lineObj.bricksSeeded === true) {
+          return { added: 0, total: crmBricks.length };
+        }
+
+        if (!Array.isArray(window.DEMO_DATA.areas)) window.DEMO_DATA.areas = [];
+        const allAreas = window.DEMO_DATA.areas;
+        const defaultLine = this._defaultLineId();
+        const lineAreas = allAreas.filter(
+          (a) => a.lineId === lineId || (!a.lineId && lineId === defaultLine),
+        );
+
+        const existingIds = new Set(allAreas.map((a) => a.id));
+        const coveredKeys = new Set();
+        const coveredCodes = new Set();
+        const addKey = (val) => {
+          if (val) coveredKeys.add(String(val).trim().toLowerCase());
+        };
+
+        const crmNameCounts = new Map();
+        crmBricks.forEach((b) => {
+          if (b.crmCode) {
+            const k = String(b.crmCode).trim().toLowerCase();
+            crmNameCounts.set(k, (crmNameCounts.get(k) || 0) + 1);
+          }
+        });
+
+        lineAreas.forEach((a) => {
+          if (a.code) coveredCodes.add(String(a.code).trim().toUpperCase());
+          const hasExplicitBricks = Array.isArray(a.bricks) && a.bricks.length > 0;
+          if (hasExplicitBricks) {
+            a.bricks.forEach((bn) => {
+              addKey(bn);
+              if (typeof window.findCRMBrick === "function") {
+                const mb = window.findCRMBrick(bn);
+                if (mb) {
+                  addKey(mb.id);
+                  addKey(mb.imsCode);
+                  addKey(mb.name);
+                }
+              }
+            });
+          } else if (typeof window.findCRMBrick === "function") {
+            const matchByArea = window.findCRMBrick(a.code) || window.findCRMBrick(a.name);
+            if (matchByArea) {
+              addKey(matchByArea.id);
+              addKey(matchByArea.imsCode);
+              addKey(matchByArea.name);
+            }
+          }
+        });
+
+        const sectorPrefixes = {
+          Cairo: "CAI",
+          Giza: "GZA",
+          Qalyubia: "QLY",
+          Alex: "ALX",
+          Beheira: "BHR",
+          KafrElSheikh: "KFS",
+          Gharbia: "GHB",
+          Menoufia: "MNF",
+          Dakahlia: "DKH",
+          Sharkia: "SHK",
+          Canal: "CNL",
+          BeniSuef: "BSF",
+          Minya: "MNY",
+          Assiut: "AST",
+          Sohag: "SHG",
+          UpperSouth: "UPR",
+        };
+
+        let added = 0;
+        crmBricks.forEach((b) => {
+          const prefix = sectorPrefixes[b.sector] || "EGY";
+          const areaCode = (b.imsCode ? `${prefix}-${b.imsCode}` : (b.id || "")).toUpperCase();
+          const crmKey = b.crmCode ? String(b.crmCode).trim().toLowerCase() : "";
+          const hasDuplicateCrmName = crmKey && (crmNameCounts.get(crmKey) || 0) > 1;
+          const areaName = hasDuplicateCrmName && (b.imsName || b.imsCode)
+            ? `${b.crmCode} (${b.imsName || b.imsCode})`
+            : (b.crmCode || b.name);
+
+          const alreadyCovered =
+            (b.id && coveredKeys.has(String(b.id).toLowerCase())) ||
+            (b.imsCode && coveredKeys.has(String(b.imsCode).toLowerCase())) ||
+            (b.name && coveredKeys.has(String(b.name).toLowerCase())) ||
+            (areaCode && coveredCodes.has(areaCode));
+
+          if (alreadyCovered) return;
+
+          const baseId = `area_${lineId}_${String(b.id || b.imsCode || added).toLowerCase().replace(/[^a-z0-9_-]/g, "_")}`;
+          let candId = baseId;
+          let suffix = 1;
+          while (existingIds.has(candId)) {
+            candId = `${baseId}_${suffix++}`;
+          }
+          existingIds.add(candId);
+          if (areaCode) coveredCodes.add(areaCode);
+          if (b.id) addKey(b.id);
+          if (b.imsCode) addKey(b.imsCode);
+          addKey(b.name);
+
+          allAreas.push({
+            id: candId,
+            name: areaName,
+            code: areaCode,
+            repId: null,
+            repName: null,
+            lineId,
+            bricks: [b.name],
+          });
+          added++;
+        });
+
+        const wasSeeded = lineObj.bricksSeeded === true;
+        lineObj.bricksSeeded = true;
+
+        if (added > 0 || !wasSeeded) {
+          autoSave("areas", "seedBricksForLine", { lineId, added });
+        }
+        return { added, total: crmBricks.length };
+      },
+      /**
+       * Ensures every active Sales Line has been initialized with the 152 master
+       * CRM bricks at least once (without overwriting later manual edits/merges).
+       */
+      ensureAllLinesSeeded() {
+        const crmBricks = (typeof window !== "undefined" && Array.isArray(window.CRM_IMS_MASTER_BRICKS))
+          ? window.CRM_IMS_MASTER_BRICKS
+          : [];
+        if (crmBricks.length === 0) return 0;
+
+        const lines = (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.productLines))
+          ? window.DEMO_DATA.productLines
+          : [];
+        let totalAdded = 0;
+        lines.forEach((l) => {
+          if (l && (!l.status || String(l.status).toLowerCase() === "active") && l.bricksSeeded !== true) {
+            const res = this.seedBricksForLine(l.id);
+            totalAdded += res.added || 0;
+          }
+        });
+        return totalAdded;
       },
     },
 
@@ -1140,13 +1445,23 @@
           autoApproveWithinMeters: 50
         };
 
+        const allUsersLoc = (store.users ? store.users.getAll() : (window.DEMO_DATA.users || []));
+        const repUserLoc = allUsersLoc.find((u) => u.id === req.repId);
+        const repMgrLoc = repUserLoc && repUserLoc.managerId ? allUsersLoc.find((u) => u.id === repUserLoc.managerId) : null;
+        const hasDmLoc = Boolean(
+          (repMgrLoc && normalizeRoleLocal(repMgrLoc.role) === "district_manager" && String(repMgrLoc.status || "Active").toLowerCase() === "active") ||
+          (repUserLoc && repUserLoc.dmId)
+        );
+
         let initialStatus = "pending_dm";
-        if (!wf.requireDm && wf.requireLm) {
+        if ((!wf.requireDm || !hasDmLoc) && wf.requireLm) {
           initialStatus = "pending_lm";
-        } else if (!wf.requireDm && !wf.requireLm && wf.requireBu) {
+        } else if ((!wf.requireDm || !hasDmLoc) && !wf.requireLm && wf.requireBu) {
           initialStatus = "pending_bu";
         } else if (!wf.requireDm && !wf.requireLm && !wf.requireBu) {
           initialStatus = "approved";
+        } else if (wf.requireDm && !hasDmLoc && !wf.requireLm && !wf.requireBu) {
+          initialStatus = "pending_dm";
         }
 
         if (req.distanceMeters != null && wf.autoApproveWithinMeters > 0 && req.distanceMeters <= wf.autoApproveWithinMeters) {
@@ -1187,9 +1502,17 @@
           const allUsers = (store.users ? store.users.getAll() : (window.DEMO_DATA.users || []));
           const repUser = allUsers.find((u) => u.id === item.repId);
           const fallbackAdmin = allUsers.find((u) => normalizeRoleLocal(u.role) === "admin");
-          const recipientId = (repUser && repUser.managerId)
-            ? repUser.managerId
-            : (fallbackAdmin ? fallbackAdmin.id : null);
+          let recipientId = null;
+          if (initialStatus === "pending_dm") {
+            recipientId = (repUser && (repUser.dmId || repUser.managerId)) || null;
+          } else if (initialStatus === "pending_lm") {
+            const mgr = repUser && repUser.managerId ? allUsers.find((u) => u.id === repUser.managerId) : null;
+            recipientId = (mgr && normalizeRoleLocal(mgr.role) === "line_manager") ? mgr.id : (mgr && mgr.managerId ? mgr.managerId : null);
+          } else if (initialStatus === "pending_bu") {
+            const buUser = allUsers.find((u) => normalizeRoleLocal(u.role) === "business_unit" && String(u.status || "Active").toLowerCase() === "active");
+            recipientId = buUser ? buUser.id : null;
+          }
+          if (!recipientId) recipientId = fallbackAdmin ? fallbackAdmin.id : null;
 
           if (recipientId) {
             window.addWorkflowNotification({
@@ -1208,8 +1531,11 @@
         return item;
       },
       _applyCoordinates(item) {
-        if (item.targetType === "doctor" && store.doctors) {
-          const doc = store.doctors.getById(item.targetId);
+        const targetType = item.targetType || item.accountType || "doctor";
+        const targetId = item.targetId || item.accountId;
+        const targetName = item.targetName || item.accountName || "";
+        if (targetType === "doctor" && store.doctors) {
+          const doc = store.doctors.getById(targetId);
           if (doc) {
             doc.lat = item.newLat;
             doc.lng = item.newLng;
@@ -1219,16 +1545,16 @@
             }
             store.doctors.save(doc);
           }
-        } else if (item.targetType === "hospital" && store.hospitals) {
-          const hosp = store.hospitals.getById(item.targetId);
+        } else if (targetType === "hospital" && store.hospitals) {
+          const hosp = store.hospitals.getById(targetId);
           if (hosp) {
             hosp.lat = item.newLat;
             hosp.lng = item.newLng;
             if (item.newAddress) hosp.address = item.newAddress;
             store.hospitals.save(hosp);
           }
-        } else if (item.targetType === "pharmacy" && store.pharmacies) {
-          const pharm = store.pharmacies.getById(item.targetId);
+        } else if (targetType === "pharmacy" && store.pharmacies) {
+          const pharm = store.pharmacies.getById(targetId);
           if (pharm) {
             pharm.lat = item.newLat;
             pharm.lng = item.newLng;
@@ -1251,14 +1577,14 @@
             return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
           };
           const maxDist = (store.companySettings && store.companySettings.get().gpsMaxDistanceMeters) || 200;
-          const targetNameNorm = (item.targetName || "").trim().toLowerCase();
+          const targetNameNorm = targetName.trim().toLowerCase();
 
           const updatedVisits = [];
           window.DEMO_DATA.visits.forEach((v) => {
             const vDocName = (v.doctorName || "").trim().toLowerCase();
-            const isMatch = (item.targetType === "doctor" && (v.doctorId === item.targetId || (targetNameNorm && vDocName === targetNameNorm))) ||
-                            (item.targetType === "hospital" && (v.hospitalId === item.targetId || (targetNameNorm && (vDocName === targetNameNorm || (v.hospitalName && v.hospitalName.trim().toLowerCase() === targetNameNorm))))) ||
-                            (item.targetType === "pharmacy" && (v.pharmacyId === item.targetId || (targetNameNorm && (vDocName === targetNameNorm || (v.pharmacyName && v.pharmacyName.trim().toLowerCase() === targetNameNorm)))));
+            const isMatch = (targetType === "doctor" && (v.doctorId === targetId || (!v.doctorId && targetNameNorm && vDocName === targetNameNorm))) ||
+                            (targetType === "hospital" && (v.hospitalId === targetId || v.doctorId === targetId || (!v.hospitalId && !v.doctorId && targetNameNorm && (vDocName === targetNameNorm || (v.hospitalName && v.hospitalName.trim().toLowerCase() === targetNameNorm))))) ||
+                            (targetType === "pharmacy" && (v.pharmacyId === targetId || v.doctorId === targetId || (!v.pharmacyId && !v.doctorId && targetNameNorm && (vDocName === targetNameNorm || (v.pharmacyName && v.pharmacyName.trim().toLowerCase() === targetNameNorm)))));
 
             if (isMatch) {
               v.targetLat = item.newLat;
@@ -1289,10 +1615,33 @@
       },
       _canDecide(actorUser, item) {
         if (!actorUser || !actorUser.role || !item) return false;
-        if (actorUser.id && item.repId && actorUser.id === item.repId) return false;
+        const reqRepId = item.repId || item.requesterId || item.userId;
+        if (actorUser.id && reqRepId && actorUser.id === reqRepId) return false;
         if (isRepUserLocal(actorUser)) return false;
         const role = normalizeRoleLocal(actorUser.role);
-        return ["admin", "business_unit", "line_manager", "district_manager"].includes(role);
+        if (role === "admin") return true;
+        if (!["business_unit", "line_manager", "district_manager"].includes(role)) return false;
+
+        // Enforce reporting subtree if manager helper is loaded
+        if (typeof window.isUserInSubtree === "function" && reqRepId) {
+          if (!window.isUserInSubtree(reqRepId, actorUser.id)) return false;
+        }
+
+        const wf = (store.companySettings && store.companySettings.get().approvalWorkflows && store.companySettings.get().approvalWorkflows.relocation) || {
+          requireDm: true, requireLm: false, requireBu: false
+        };
+        const st = item.status || "pending_dm";
+        if (st === "pending" || st === "pending_dm") {
+          if (role === "district_manager") return true;
+          const allU = (store.users ? store.users.getAll() : (window.DEMO_DATA.users || []));
+          const reqU = allU.find((u) => u.id === reqRepId);
+          const reqMgr = reqU && reqU.managerId ? allU.find((u) => u.id === reqU.managerId) : null;
+          const hasDm = Boolean((reqMgr && normalizeRoleLocal(reqMgr.role) === "district_manager" && String(reqMgr.status || "Active").toLowerCase() === "active") || (reqU && reqU.dmId));
+          return (!wf.requireDm || !hasDm) && (role === "line_manager" || role === "business_unit");
+        }
+        if (st === "pending_lm") return role === "line_manager";
+        if (st === "pending_bu") return role === "business_unit";
+        return false;
       },
       advanceApproval(id, actorUser, comment = "") {
         const item = this.getById(id);
@@ -1540,7 +1889,7 @@
        */
       findProductByAlias(distributorId, rawText) {
         if (!rawText) return null;
-        const normalized = String(rawText).trim().toLowerCase();
+        const normalized = normArabicKey(rawText);
         const legacyDistMap = { dist1: "dist_1790626000001", dist2: "dist_1790626000002", dist3: "dist_1790626000003" };
         const targetDist = legacyDistMap[distributorId] || distributorId;
         const lines = window.DEMO_DATA.productLines || [];
@@ -1554,7 +1903,7 @@
                   const alDist = legacyDistMap[al.distributorId] || al.distributorId;
                   return (
                     (alDist === targetDist || al.distributorId === distributorId) &&
-                    String(al.rawText).trim().toLowerCase() === normalized
+                    normArabicKey(al.rawText) === normalized
                   );
                 },
               ),
@@ -1939,6 +2288,7 @@
         window.DEMO_DATA.distributorSales = this.getAll().filter(
           (s) => s.batchId !== batchId,
         );
+        this.applyCutPointAndBulk(false);
         autoSave("distributorSales", "deleteByBatch", { batchId });
         return before - this.getAll().length;
       },
@@ -1960,17 +2310,26 @@
         const rows = this.getAll().filter((s) => !s.repId && !s.areaId && s.areaRaw);
         const seen = {};
         const pending = [];
+        const resolvedCache = new Map();
         rows.forEach((row) => {
-          if (store.areas.findByAliasText(row.distributorId, row.areaRaw)) return;
-          if (typeof store.areas.findByBrickName === "function" && store.areas.findByBrickName(row.areaRaw)) return;
-          if (typeof store.areas.findByNameOrCode === "function" && store.areas.findByNameOrCode(row.areaRaw)) return;
-          const key = row.distributorId + "||" + row.areaRaw.trim().toLowerCase();
-          if (seen[key]) {
-            seen[key].count++;
+          const normKey = normArabicKey(row.areaRaw);
+          const cacheKey = row.distributorId + "||" + normKey;
+          if (seen[cacheKey]) {
+            seen[cacheKey].count++;
             return;
           }
+          let isResolved = resolvedCache.get(cacheKey);
+          if (isResolved === undefined) {
+            isResolved = Boolean(
+              store.areas.findByAliasText(row.distributorId, row.areaRaw) ||
+              (typeof store.areas.findByBrickName === "function" && store.areas.findByBrickName(row.areaRaw)) ||
+              (typeof store.areas.findByNameOrCode === "function" && store.areas.findByNameOrCode(row.areaRaw))
+            );
+            resolvedCache.set(cacheKey, isResolved);
+          }
+          if (isResolved) return;
           const entry = { distributorId: row.distributorId, areaRaw: row.areaRaw, count: 1 };
-          seen[key] = entry;
+          seen[cacheKey] = entry;
           pending.push(entry);
         });
         return pending;
@@ -1988,24 +2347,43 @@
        */
       applyAreaMatching(forceAll = false, shouldAutoSave = true) {
         const rows = this.getAll().filter(
-          (s) => s.salesType !== "bulk" && !s.splitParentId && (forceAll || !s.repId || (s.productId && s.lineId && s.areaId)) && (s.areaRaw || s.pharmacyCode || s.pharmacyName)
+          (s) => s.salesType !== "bulk" && !s.splitParentId && (forceAll || !s.areaId || !s.repId) && (s.areaRaw || s.pharmacyCode || s.pharmacyName)
         );
         let matchedCount = 0;
+
+        // Per-invocation O(1) caches for 50k+ row sheets
+        const areaByIdCache = new Map((window.DEMO_DATA.areas || []).map((a) => [a.id, a]));
+        const productLineCache = new Map();
+        const areaTextCache = new Map();
+        const chainCache = new Map();
+        const hasOverrides = Boolean(
+          store.pharmacyOverrides &&
+          typeof store.pharmacyOverrides.getAll === "function" &&
+          store.pharmacyOverrides.getAll().length > 0
+        );
+
         rows.forEach((row) => {
           let area = null;
           const rowMonth = row.month || (row.date ? String(row.date).slice(0, 7) : null);
 
           // Synchronize row.lineId with product if productId is present
           if (row.productId) {
-            const pMatch = store.productLines.findProductById(row.productId);
-            if (pMatch && pMatch.line) {
-              row.lineId = pMatch.line.id;
+            let cachedLineId = productLineCache.get(row.productId);
+            if (cachedLineId === undefined) {
+              const pMatch = store.productLines.findProductById(row.productId);
+              cachedLineId = (pMatch && pMatch.line) ? pMatch.line.id : null;
+              productLineCache.set(row.productId, cachedLineId);
+            }
+            if (cachedLineId) {
+              row.lineId = cachedLineId;
             }
           }
           const rowLineId = row.lineId || null;
+          // Do not attribute area/rep before the product is matched to a Sales Line
+          if (!rowLineId) return;
 
           // 1. High-priority check for pharmacy override (line-aware & future_only timestamp-aware)
-          if (store.pharmacyOverrides) {
+          if (hasOverrides) {
             const override = typeof store.pharmacyOverrides.findMatchForRow === "function"
               ? store.pharmacyOverrides.findMatchForRow(row)
               : store.pharmacyOverrides.findMatch(
@@ -2016,39 +2394,43 @@
                   rowLineId
                 );
             if (override && override.areaId) {
-              const candArea = store.areas.getById(override.areaId);
+              const candArea = areaByIdCache.get(override.areaId) || store.areas.getById(override.areaId);
               if (candArea && (!rowLineId || candArea.lineId === rowLineId)) {
                 area = candArea;
               }
             }
           }
 
-          // 2. Fallback to raw sheet territory text alias matching (MUST stay within line if known)
+          // 2, 2b, 2c: Territory text matching (cached per distributor + line + normalized areaRaw)
           if (!area && row.areaRaw) {
-            if (rowLineId) {
-              area = store.areas.findByAliasTextForLine(row.distributorId, row.areaRaw, rowLineId);
+            const textKey = `${row.distributorId}||${rowLineId || ""}||${normArabicKey(row.areaRaw)}`;
+            if (areaTextCache.has(textKey)) {
+              area = areaTextCache.get(textKey);
             } else {
-              area = store.areas.findByAliasText(row.distributorId, row.areaRaw);
+              let resolved = null;
+              if (rowLineId) {
+                resolved = store.areas.findByAliasTextForLine(row.distributorId, row.areaRaw, rowLineId);
+              } else {
+                resolved = store.areas.findByAliasText(row.distributorId, row.areaRaw);
+              }
+              if (!resolved && typeof store.areas.findByBrickNameForLine === "function") {
+                if (rowLineId) {
+                  resolved = store.areas.findByBrickNameForLine(row.areaRaw, rowLineId);
+                } else {
+                  resolved = store.areas.findByBrickName(row.areaRaw);
+                }
+              }
+              if (!resolved && typeof store.areas.findByNameOrCode === "function") {
+                resolved = store.areas.findByNameOrCode(row.areaRaw, rowLineId);
+              }
+              areaTextCache.set(textKey, resolved || null);
+              area = resolved || null;
             }
-          }
-
-          // 2b. Fallback to assigned IMS Bricks matching (line-aware)
-          if (!area && row.areaRaw && typeof store.areas.findByBrickNameForLine === "function") {
-            if (rowLineId) {
-              area = store.areas.findByBrickNameForLine(row.areaRaw, rowLineId);
-            } else {
-              area = store.areas.findByBrickName(row.areaRaw);
-            }
-          }
-
-          // 2c. Fallback to Area Name or Code matching (line-aware)
-          if (!area && row.areaRaw && typeof store.areas.findByNameOrCode === "function") {
-            area = store.areas.findByNameOrCode(row.areaRaw, rowLineId);
           }
 
           // 3. Fallback: If row already has areaId, verify line match
           if (!area && row.areaId) {
-            const candArea = store.areas.getById(row.areaId);
+            const candArea = areaByIdCache.get(row.areaId) || store.areas.getById(row.areaId);
             if (candArea && (!rowLineId || candArea.lineId === rowLineId)) {
               area = candArea;
             }
@@ -2057,7 +2439,7 @@
           if (!area) {
             // Clean up any historical mismatch where row was assigned to an area of a different line
             if (row.areaId && rowLineId) {
-              const prevArea = store.areas.getById(row.areaId);
+              const prevArea = areaByIdCache.get(row.areaId) || store.areas.getById(row.areaId);
               if (prevArea && prevArea.lineId && prevArea.lineId !== rowLineId) {
                 row.areaId = null;
                 row.repId = null;
@@ -2078,7 +2460,12 @@
           if (!row.lineId && area.lineId) {
             row.lineId = area.lineId;
           }
-          const chainIds = resolveRepHierarchyChain(area.repId || null, area, row.lineId || area.lineId || null);
+          const chainKey = `${area.repId || ""}||${area.id}||${row.lineId || area.lineId || ""}`;
+          let chainIds = chainCache.get(chainKey);
+          if (!chainIds) {
+            chainIds = resolveRepHierarchyChain(area.repId || null, area, row.lineId || area.lineId || null);
+            chainCache.set(chainKey, chainIds);
+          }
           row.dmId = chainIds.dmId;
           row.lmId = chainIds.lmId;
           matchedCount++;
@@ -2262,7 +2649,7 @@
        */
       unmatchAliasRows(distributorId, rawText) {
         if (!distributorId || !rawText) return 0;
-        const normalized = String(rawText).trim().toLowerCase();
+        const normalized = normArabicKey(rawText);
         const targetDist = normalizeDistId(distributorId);
         let unlinkedCount = 0;
         this.getAll().forEach((row) => {
@@ -2270,7 +2657,7 @@
             row.salesType !== "bulk" &&
             !row.splitParentId &&
             (normalizeDistId(row.distributorId) === targetDist || row.distributorId === distributorId) &&
-            String(row.areaRaw || "").trim().toLowerCase() === normalized
+            normArabicKey(row.areaRaw) === normalized
           ) {
             row.areaId = null;
             row.repId = null;
@@ -2291,7 +2678,7 @@
        */
       unmatchProductAliasRows(distributorId, rawText) {
         if (!distributorId || !rawText) return 0;
-        const normalized = String(rawText).trim().toLowerCase();
+        const normalized = normArabicKey(rawText);
         const targetDist = normalizeDistId(distributorId);
         let unlinkedCount = 0;
         this.getAll().forEach((row) => {
@@ -2300,7 +2687,7 @@
             row.salesType !== "bulk" &&
             !row.splitParentId &&
             (normalizeDistId(row.distributorId) === targetDist || row.distributorId === distributorId) &&
-            String(rawProductText || "").trim().toLowerCase() === normalized
+            normArabicKey(rawProductText) === normalized
           ) {
             row.lineId = null;
             row.productId = null;
@@ -2325,7 +2712,7 @@
         const pending = [];
         rows.forEach((row) => {
           if (store.productLines.findProductByAlias(row.distributorId, row.product)) return;
-          const key = row.distributorId + "||" + row.product.trim().toLowerCase();
+          const key = row.distributorId + "||" + String(row.product).trim().toLowerCase();
           if (seen[key]) {
             seen[key].count++;
             return;
@@ -2345,15 +2732,22 @@
       applyProductMatching(shouldAutoSave = true) {
         const rows = this.getAll().filter((s) => (!s.productId || !s.lineId) && s.product);
         let matchedCount = 0;
+        const productCache = new Map();
+        const areaByIdCache = new Map((window.DEMO_DATA.areas || []).map((a) => [a.id, a]));
         rows.forEach((row) => {
-          const match = store.productLines.findProductByAlias(row.distributorId, row.product);
+          const cacheKey = `${row.distributorId}||${normArabicKey(row.product)}`;
+          let match = productCache.get(cacheKey);
+          if (match === undefined) {
+            match = store.productLines.findProductByAlias(row.distributorId, row.product) || null;
+            productCache.set(cacheKey, match);
+          }
           if (!match) return;
           row.lineId = match.line.id;
           row.productId = match.product.id;
 
           // If row was previously assigned to an area from a different line, clear it
           if (row.areaId) {
-            const assignedArea = store.areas.getById(row.areaId);
+            const assignedArea = areaByIdCache.get(row.areaId) || store.areas.getById(row.areaId);
             if (assignedArea && assignedArea.lineId && assignedArea.lineId !== match.line.id) {
               row.areaId = null;
               row.repId = null;
@@ -2869,6 +3263,18 @@
             }
           };
         } else {
+          if (window.DEMO_DATA.companySettings.requireGpsValidation === undefined) {
+            window.DEMO_DATA.companySettings.requireGpsValidation = true;
+          }
+          if (window.DEMO_DATA.companySettings.gpsMaxDistanceMeters === undefined) {
+            window.DEMO_DATA.companySettings.gpsMaxDistanceMeters = 200;
+          }
+          if (window.DEMO_DATA.companySettings.defaultDailyVisitsTarget === undefined) {
+            window.DEMO_DATA.companySettings.defaultDailyVisitsTarget = 8.0;
+          }
+          if (window.DEMO_DATA.companySettings.minPmVisitsPerDay === undefined) {
+            window.DEMO_DATA.companySettings.minPmVisitsPerDay = 4;
+          }
           if (window.DEMO_DATA.companySettings.allowLeaveRollover === undefined) {
             window.DEMO_DATA.companySettings.allowLeaveRollover = true;
           }
@@ -2999,6 +3405,9 @@
           action: notif.action || null,
         };
         window.DEMO_DATA.notifications.unshift(fullNotif);
+        if (window.DEMO_DATA.notifications.length > 200) {
+          window.DEMO_DATA.notifications.length = 200;
+        }
         autoSave("notifications", "create", fullNotif);
         if (typeof window.updateWorkflowNotifUI === "function") {
           window.updateWorkflowNotifUI();
@@ -3063,11 +3472,19 @@
       },
       clearAll(userId, allowBroadcasts = false) {
         if (!userId || !window.DEMO_DATA.notifications) return;
-        const curUser = typeof window.checkAuth === "function" ? window.checkAuth() : null;
-        const isAdm = Boolean(allowBroadcasts === true || (curUser && normalizeRoleLocal(curUser.role) === "admin"));
-        window.DEMO_DATA.notifications = window.DEMO_DATA.notifications.filter(
-          (n) => n.userId !== userId && !(isAdm && n.userId === "all")
-        );
+        window.DEMO_DATA.notifications = window.DEMO_DATA.notifications
+          .map((n) => {
+            if (n.userId === "all" && !allowBroadcasts) {
+              if (!Array.isArray(n.readBy)) n.readBy = [];
+              if (!n.readBy.includes(userId)) n.readBy.push(userId);
+              return n;
+            }
+            if (n.userId === userId || (allowBroadcasts && n.userId === "all")) {
+              return null;
+            }
+            return n;
+          })
+          .filter(Boolean);
         autoSave("notifications", "clearAll", { userId });
         if (typeof window.updateWorkflowNotifUI === "function") {
           window.updateWorkflowNotifUI();

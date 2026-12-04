@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en" dir="ltr">
   <head>
     <meta charset="UTF-8" />
@@ -28,24 +28,21 @@
     <!-- Bootstrap CSS -->
     
     <!-- FontAwesome -->
-    <link rel="stylesheet" href="css/fontawesome.min.css?v=v346" />
+    <link rel="stylesheet" href="css/fontawesome.min.css?v=v424" />
     <!-- Custom Styles -->
-    <link rel="stylesheet" href="css/bootstrap.min.css?v=v346" />
-    <link rel="stylesheet" href="css/style.css?v=v346" />
-    <link rel="stylesheet" href="css/users.css?v=v346" />
+    <link rel="stylesheet" href="css/bootstrap.min.css?v=v424" />
+    <link rel="stylesheet" href="css/style.css?v=v424" />
+    <link rel="stylesheet" href="css/users.css?v=v424" />
     <!-- Core Application & Store -->
-    <script src="js/auth-service.js?v=v346" defer></script>
-  <script src="js/app.js?v=v346" defer></script>
-    <script src="js/store.js?v=v346" defer></script>
-    <script src="js/chat-service.js?v=v346" defer></script>
+    <script src="js/firebase-config.js?v=v424" defer></script>
+    <script src="js/auth-service.js?v=v424" defer></script>
+  <script src="js/app.js?v=v424" defer></script>
+    <script src="js/store.js?v=v424" defer></script>
+    <script src="js/chat-service.js?v=v424" defer></script>
     <!-- Firebase SDKs for Realtime Cloud Sync -->
-    <script src="js/vendor/firebase-app-compat.js?v=v346" defer></script>
-    <script src="js/vendor/firebase-auth-compat.js?v=v346" defer></script>
-    <script src="js/vendor/firebase-firestore-compat.js?v=v346" defer></script>
-    <script src="js/firebase-config.js?v=v346" defer></script>
-    <script src="js/firebase-sync.js?v=v346" defer></script>
+    <script src="js/firebase-sync.js?v=v424" defer></script>
       <!-- Centralized Cache Invalidation & Force Reload helper -->
-    <script src="js/cache-bust.js?v=v346" defer></script>
+    <script src="js/cache-bust.js?v=v424" defer></script>
   </head>
   <body>
     <div class="app">
@@ -423,6 +420,25 @@
                   >
                   <input type="date" class="form-control" id="uHireDate" required />
                 </div>
+                <!-- Multi-Line Assignment Checkboxes Container for LM / DM / Rep / PM (must be chosen first) -->
+                <div
+                  class="col-md-6"
+                  id="productLineGroup"
+                  style="display: none"
+                >
+                  <div class="mb-1">
+                    <label class="form-label fw-bold mb-0">Assign Sales Line(s)</label>
+                  </div>
+                  <div
+                    id="uProductLinesContainer"
+                    class="p-2 border rounded u-product-lines-box"
+                    style="max-height: 120px; overflow-y: auto"
+                  ></div>
+                  <small class="text-muted" style="font-size: 0.72rem"
+                    >Select sales line(s) first to unlock managers and areas.</small
+                  >
+                </div>
+
                 <div class="col-md-6" id="managerGroup">
                   <label class="form-label fw-bold" data-i18n="manager"
                     >Assign Manager</label
@@ -434,14 +450,23 @@
                   </select>
                 </div>
                 <div class="col-md-6" id="areaGroup" style="display: none">
-                  <label class="form-label fw-bold" data-i18n="area"
-                    >Assign Area</label
-                  >
-                  <select class="form-select" id="uArea">
-                    <option value="" data-i18n="select_area">
-                      Select Area...
-                    </option>
-                  </select>
+                  <div class="d-flex align-items-center justify-content-between mb-1">
+                    <label class="form-label fw-bold mb-0" data-i18n="area"
+                      >Assign Area(s) / Brick(s)</label
+                    >
+                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle" id="uAreasSelectedBadge">0 selected</span>
+                  </div>
+                  <input
+                    type="search"
+                    class="form-control form-control-sm mb-1"
+                    id="uAreaSearchInput"
+                    placeholder="Search unassigned area or brick..."
+                  />
+                  <div
+                    id="uAreaContainer"
+                    class="p-2 border rounded u-areas-checklist-box"
+                    style="max-height: 170px; overflow-y: auto"
+                  ></div>
                   <div id="uAssignedAreasDisplay" class="mt-2"></div>
                 </div>
 
@@ -466,26 +491,6 @@
                   <small class="text-muted d-block mt-1" style="font-size: 0.72rem;" data-i18n="dailyTargetHint">
                     Daily quota for Monthly Record Analysis (SOPs). Company default: 8.0
                   </small>
-                </div>
-
-                <!-- Multi-Line Assignment Checkboxes Container for LM / DM / Rep / PM -->
-                <div
-                  class="col-md-6"
-                  id="productLineGroup"
-                  style="display: none"
-                >
-                  <div class="mb-1">
-                    <label class="form-label fw-bold mb-0">Assign Sales Line(s)</label>
-                  </div>
-                  <div
-                    id="uProductLinesContainer"
-                    class="p-2 border rounded u-product-lines-box"
-                    style="max-height: 120px; overflow-y: auto"
-                  ></div>
-                  <small class="text-muted" style="font-size: 0.72rem"
-                    >Admin can select 1 line (normal) or multiple lines (dual
-                    coverage exception).</small
-                  >
                 </div>
 
                 <!-- Product Assignment for Product Manager (PM) -->
@@ -795,7 +800,8 @@
 
     <!-- Scripts -->
     
-    <script src="js/users.js?v=v346" defer></script>
-      <script src="js/bootstrap.bundle.min.js?v=v346" defer></script>
+    <script src="js/egypt-bricks-data.js?v=v424" defer></script>
+    <script src="js/users.js?v=v424" defer></script>
+      <script src="js/bootstrap.bundle.min.js?v=v424" defer></script>
   </body>
 </html>

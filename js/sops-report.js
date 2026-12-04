@@ -258,6 +258,7 @@ function getSafeSystemDate() {
     let weekendDaysCount = 0;
     let officialHolidaysCount = 0;
     const workingDateStrings = new Set();
+    const halfWorkingDates = new Set();
 
     for (let d = 1; d <= daysInMonth; d++) {
       const cur = new Date(year, monthInt - 1, d);
@@ -273,9 +274,12 @@ function getSafeSystemDate() {
 
       if (holidayMatch) {
         officialHolidaysCount++;
-        if (holidayMatch.duration === 'half') {
+        if (holidayMatch.duration === 'half' && !isFriday && !(isSecondary && secMode === 'full_day')) {
           statutoryWorkingDays += 0.5;
           workingDateStrings.add(dateStr);
+          halfWorkingDates.add(dateStr);
+        } else if (isFriday || (isSecondary && secMode === 'full_day')) {
+          weekendDaysCount++;
         }
       } else if (isFriday) {
         weekendDaysCount++;
@@ -286,6 +290,7 @@ function getSafeSystemDate() {
           weekendDaysCount += 0.5;
           statutoryWorkingDays += 0.5;
           workingDateStrings.add(dateStr);
+          halfWorkingDates.add(dateStr);
         }
       } else {
         statutoryWorkingDays += 1;
@@ -299,6 +304,7 @@ function getSafeSystemDate() {
       weekendDaysCount,
       officialHolidaysCount,
       workingDateStrings,
+      halfWorkingDates,
       secDay,
       secMode
     };
@@ -369,20 +375,95 @@ function getSafeSystemDate() {
       }
     }
 
-    // Load leaves, activities, and visits stores
+    // Load leaves, activities, services, and visits stores once outside the rep loop
+    const companySettings = (window.store && window.store.companySettings)
+      ? window.store.companySettings.get()
+      : ((window.DEMO_DATA && window.DEMO_DATA.companySettings) || {});
+    const rawCompanyDaily = (companySettings.defaultDailyVisitsTarget !== undefined && companySettings.defaultDailyVisitsTarget !== null && companySettings.defaultDailyVisitsTarget !== '')
+      ? Number(companySettings.defaultDailyVisitsTarget)
+      : 8.0;
+    const companyDefaultDaily = Number.isFinite(rawCompanyDaily) ? rawCompanyDaily : 8.0;
+
     const allLeaves = (window.store && window.store.leaves ? window.store.leaves.getAll() : (window.DEMO_DATA && window.DEMO_DATA.leaves) || []);
     const allVisits = (window.store && window.store.visits ? window.store.visits.getAll() : (window.DEMO_DATA && window.DEMO_DATA.visits) || (window.visitsData || []));
+    const allServices = (window.store && window.store.services && typeof window.store.services.getAll === 'function')
+      ? window.store.services.getAll()
+      : (Array.isArray(window.DEMO_DATA?.services) ? window.DEMO_DATA.services : []);
+    const monthPrefixes = monthsArr.map((mStr) => `${year}-${mStr}`);
+
+    const leavesByRep = new Map();
+    for (let i = 0; i < allLeaves.length; i++) {
+      const l = allLeaves[i];
+      if (!l || (l.status || '').toLowerCase() !== 'approved') continue;
+      const uid = l.userId || l.repId;
+      if (!uid) continue;
+      let list = leavesByRep.get(uid);
+      if (!list) { list = []; leavesByRep.set(uid, list); }
+      list.push(l);
+      if (l.repId && l.repId !== l.userId) {
+        let list2 = leavesByRep.get(l.repId);
+        if (!list2) { list2 = []; leavesByRep.set(l.repId, list2); }
+        list2.push(l);
+      }
+    }
+
+    const servicesByRep = new Map();
+    for (let i = 0; i < allServices.length; i++) {
+      const srv = allServices[i];
+      if (!srv) continue;
+      const st = (srv.status || '').toLowerCase();
+      if (!st.includes('approved') && st !== 'completed') continue;
+      const uid = srv.userId || srv.repId;
+      if (!uid) continue;
+      let list = servicesByRep.get(uid);
+      if (!list) { list = []; servicesByRep.set(uid, list); }
+      list.push(srv);
+      if (srv.repId && srv.repId !== srv.userId) {
+        let list2 = servicesByRep.get(srv.repId);
+        if (!list2) { list2 = []; servicesByRep.set(srv.repId, list2); }
+        list2.push(srv);
+      }
+    }
+
+    const visitsByRep = new Map();
+    for (let i = 0; i < allVisits.length; i++) {
+      const v = allVisits[i];
+      if (!v || v.isDeleted || v.archived || v.type === 'activity' || v.source === 'activity') continue;
+      const vStatus = (v.status || '').toLowerCase();
+      if (['cancelled', 'rejected', 'planned', 'pending_approval', 'missed', 'rescheduled'].includes(vStatus)) continue;
+      if (vStatus !== 'completed' && !v.isActual && v.source !== 'actual') continue;
+      const vDate = v.date || v.visitDate || '';
+      if (!monthPrefixes.some((p) => vDate.startsWith(p))) continue;
+      const uid = v.repId || v.userId;
+      if (!uid) continue;
+      let list = visitsByRep.get(uid);
+      if (!list) { list = []; visitsByRep.set(uid, list); }
+      list.push(v);
+    }
+
+    const lineNameById = new Map();
+    for (let i = 0; i < allLines.length; i++) {
+      if (allLines[i] && allLines[i].id) lineNameById.set(allLines[i].id, allLines[i].name);
+    }
 
     const repRows = targetReps.map((rep) => {
-      const repLine = allLines.find((l) => l.id === rep.lineId || (rep.lineIds && rep.lineIds.includes(l.id)));
-      const lineName = repLine ? repLine.name : (rep.division || 'Unassigned');
+      const lineName = lineNameById.get(rep.lineId)
+        || (Array.isArray(rep.lineIds) && rep.lineIds.map((id) => lineNameById.get(id)).find(Boolean))
+        || rep.division
+        || 'Unassigned';
 
       // Daily Visits Target (Defaults to company settings default or 8.0, with rep individual override)
-      const companySettings = (window.store && window.store.companySettings)
-        ? window.store.companySettings.get()
-        : ((window.DEMO_DATA && window.DEMO_DATA.companySettings) || {});
-      const companyDefaultDaily = parseFloat(companySettings.defaultDailyVisitsTarget || 8.0);
-      const dailyTarget = parseFloat(rep.dailyTarget || rep.targetPerDay || companyDefaultDaily);
+      const rawRepDaily = (rep.dailyTarget !== undefined && rep.dailyTarget !== null && rep.dailyTarget !== '')
+        ? Number(rep.dailyTarget)
+        : ((rep.targetPerDay !== undefined && rep.targetPerDay !== null && rep.targetPerDay !== '') ? Number(rep.targetPerDay) : companyDefaultDaily);
+      const dailyTarget = Number.isFinite(rawRepDaily) ? rawRepDaily : companyDefaultDaily;
+      const userApprovedLeaves = leavesByRep.get(rep.id) || [];
+      const userApprovedServices = servicesByRep.get(rep.id) || [];
+      const userActivities = (window.store && window.store.activities && typeof window.store.activities.getAllForUser === 'function')
+        ? window.store.activities.getAllForUser(rep.id)
+        : ((window.DEMO_DATA && window.DEMO_DATA._activitiesByUser && window.DEMO_DATA._activitiesByUser[rep.id])
+           || (window.DEMO_DATA && window.DEMO_DATA.activities && window.DEMO_DATA.activities[rep.id])
+           || {});
 
       let totalPeriodVacations = 0;
       let totalPeriodActivities = 0;
@@ -391,26 +472,46 @@ function getSafeSystemDate() {
       let totalPeriodMonthlyTarget = 0;
 
       // Calculate parameters month by month, then sum
+      const repHireDateStr = rep.hireDate ? String(rep.hireDate).slice(0, 10) : '';
       monthCalendars.forEach((mCal) => {
         const mPrefix = `${year}-${mCal.monthStr}`;
         const mStartStr = `${mPrefix}-01`;
         const mEndStr = `${mPrefix}-${String(mCal.daysInMonth).padStart(2, '0')}`;
 
+        if (repHireDateStr && repHireDateStr > mEndStr) {
+          return; // Rep not hired yet in this month
+        }
+        let monthStatutoryDays = mCal.statutoryWorkingDays;
+        const effectiveStartStr = (repHireDateStr && repHireDateStr > mStartStr) ? repHireDateStr : mStartStr;
+        if (effectiveStartStr > mStartStr) {
+          monthStatutoryDays = 0;
+          mCal.workingDateStrings.forEach((dStr) => {
+            if (dStr >= effectiveStartStr) {
+              monthStatutoryDays += (mCal.halfWorkingDates && mCal.halfWorkingDates.has(dStr)) ? 0.5 : 1;
+            }
+          });
+        }
+
         // 1. Vacations in month
         let monthVacations = 0;
-        const deductedVacationDates = new Set();
-        const repLeaves = allLeaves.filter((l) => {
-          if (!l || (l.userId !== rep.id && l.repId !== rep.id)) return false;
-          const status = (l.status || '').toLowerCase();
-          if (status !== 'approved') return false;
-          return (l.startDate <= mEndStr && l.endDate >= mStartStr);
+        const deductedVacationWeights = new Map();
+        const isFullyOnLeave = (dStr) => {
+          const maxW = (mCal.halfWorkingDates && mCal.halfWorkingDates.has(dStr)) ? 0.5 : 1;
+          return (deductedVacationWeights.get(dStr) || 0) >= maxW;
+        };
+        const repLeaves = userApprovedLeaves.filter((l) => {
+          const sStr = String(l.startDate || '').slice(0, 10);
+          const eStr = String(l.endDate || l.startDate || '').slice(0, 10);
+          return sStr && eStr && sStr <= mEndStr && eStr >= effectiveStartStr;
         });
 
         repLeaves.forEach((leave) => {
-          const rawStart = leave.startDate ? new Date(leave.startDate + 'T12:00:00').getTime() : NaN;
-          const rawEnd = leave.endDate ? new Date(leave.endDate + 'T12:00:00').getTime() : NaN;
+          const sStr = String(leave.startDate || '').slice(0, 10);
+          const eStr = String(leave.endDate || leave.startDate || '').slice(0, 10);
+          const rawStart = sStr ? new Date(sStr + 'T12:00:00').getTime() : NaN;
+          const rawEnd = eStr ? new Date(eStr + 'T12:00:00').getTime() : NaN;
           if (isNaN(rawStart) || isNaN(rawEnd)) return;
-          const lStart = new Date(Math.max(rawStart, new Date(mStartStr + 'T12:00:00').getTime()));
+          const lStart = new Date(Math.max(rawStart, new Date(effectiveStartStr + 'T12:00:00').getTime()));
           const lEnd = new Date(Math.min(rawEnd, new Date(mEndStr + 'T12:00:00').getTime()));
           const isHalfLeave = leave.durationType === 'half' ||
             leave.dayDuration === 'half' ||
@@ -421,9 +522,15 @@ function getSafeSystemDate() {
           while (curL <= lEnd && iterCount < 62) {
             iterCount++;
             const dayStr = `${curL.getFullYear()}-${String(curL.getMonth() + 1).padStart(2, '0')}-${String(curL.getDate()).padStart(2, '0')}`;
-            if (mCal.workingDateStrings.has(dayStr) && !deductedVacationDates.has(dayStr)) {
-              deductedVacationDates.add(dayStr);
-              monthVacations += (isHalfLeave ? 0.5 : 1);
+            if (mCal.workingDateStrings.has(dayStr) && dayStr >= effectiveStartStr) {
+              const maxWeight = (mCal.halfWorkingDates && mCal.halfWorkingDates.has(dayStr)) ? 0.5 : 1;
+              const prevWeight = deductedVacationWeights.get(dayStr) || 0;
+              const reqWeight = isHalfLeave ? 0.5 : maxWeight;
+              const addWeight = Math.min(maxWeight - prevWeight, reqWeight);
+              if (addWeight > 0) {
+                deductedVacationWeights.set(dayStr, prevWeight + addWeight);
+                monthVacations += addWeight;
+              }
             }
             curL.setDate(curL.getDate() + 1);
           }
@@ -436,19 +543,12 @@ function getSafeSystemDate() {
         const distinctOfficeDates = new Set();
 
         try {
-          // A) Daily activities store (can be Object { "YYYY-MM-DD": { AM: {...}, PM: {...} } } or Array)
-          const userActivities = (window.store && window.store.activities && typeof window.store.activities.getAllForUser === 'function')
-            ? window.store.activities.getAllForUser(rep.id)
-            : ((window.DEMO_DATA && window.DEMO_DATA._activitiesByUser && window.DEMO_DATA._activitiesByUser[rep.id])
-               || (window.DEMO_DATA && window.DEMO_DATA.activities && window.DEMO_DATA.activities[rep.id])
-               || {});
-
           if (Array.isArray(userActivities)) {
             userActivities.forEach((act) => {
-              const actDate = act.date || act.activityDate || '';
+              const actDate = String(act.date || act.activityDate || '').slice(0, 10);
               const status = (act.status || 'approved').toLowerCase();
-              if (!actDate.startsWith(mPrefix) || (status !== 'approved' && status !== 'completed' && status !== 'logged')) return;
-              if (deductedVacationDates.has(actDate)) return; // Already deducted as approved leave
+              if (!actDate.startsWith(mPrefix) || actDate < effectiveStartStr || (status !== 'approved' && status !== 'completed' && status !== 'logged')) return;
+              if (!mCal.workingDateStrings.has(actDate) || isFullyOnLeave(actDate)) return;
               const type = (act.type || act.activityType || '').toLowerCase();
               if (type.includes('office') || type.includes('training') || type.includes('meeting')) {
                 distinctOfficeDates.add(actDate);
@@ -458,8 +558,9 @@ function getSafeSystemDate() {
             });
           } else if (userActivities && typeof userActivities === 'object') {
             Object.entries(userActivities).forEach(([dateStr, periods]) => {
-              if (!dateStr.startsWith(mPrefix)) return;
-              if (deductedVacationDates.has(dateStr)) return; // Already deducted as approved leave
+              const cleanDate = String(dateStr).slice(0, 10);
+              if (!cleanDate.startsWith(mPrefix) || cleanDate < effectiveStartStr) return;
+              if (!mCal.workingDateStrings.has(cleanDate) || isFullyOnLeave(cleanDate)) return;
               if (!periods || typeof periods !== 'object') return;
               Object.values(periods).forEach((pAct) => {
                 if (!pAct || typeof pAct !== 'object') return;
@@ -467,30 +568,20 @@ function getSafeSystemDate() {
                 if (status !== 'approved' && status !== 'completed' && status !== 'logged') return;
                 const type = (pAct.type || pAct.activityType || '').toLowerCase();
                 if (type.includes('office') || type.includes('training') || type.includes('meeting')) {
-                  distinctOfficeDates.add(dateStr);
+                  distinctOfficeDates.add(cleanDate);
                 } else if (type.includes('conference') || type.includes('symposium') || type.includes('activity') || type.includes('event')) {
-                  distinctActDates.add(dateStr);
+                  distinctActDates.add(cleanDate);
                 }
               });
             });
           }
 
           // B) Approved Medical Services / Standalone Congresses
-          const allServices = (window.store && window.store.services && typeof window.store.services.getAll === 'function')
-            ? window.store.services.getAll()
-            : (Array.isArray(window.DEMO_DATA?.services) ? window.DEMO_DATA.services : []);
-
-          if (Array.isArray(allServices)) {
-            allServices.forEach((srv) => {
-              if (!srv) return;
-              const matchesRep = srv.userId === rep.id || srv.repId === rep.id;
-              if (!matchesRep) return;
-              const srvDate = srv.date || srv.eventDate || '';
-              if (!srvDate.startsWith(mPrefix)) return;
-              if (deductedVacationDates.has(srvDate) || distinctOfficeDates.has(srvDate)) return;
-              const status = (srv.status || '').toLowerCase();
-              const isApproved = status.includes('approved') || status === 'completed';
-              if (!isApproved) return;
+          if (userApprovedServices.length > 0) {
+            userApprovedServices.forEach((srv) => {
+              const srvDate = String(srv.date || srv.eventDate || '').slice(0, 10);
+              if (!srvDate.startsWith(mPrefix) || srvDate < effectiveStartStr) return;
+              if (!mCal.workingDateStrings.has(srvDate) || isFullyOnLeave(srvDate) || distinctOfficeDates.has(srvDate)) return;
               distinctActDates.add(srvDate);
             });
           }
@@ -500,15 +591,19 @@ function getSafeSystemDate() {
             if (distinctActDates.has(d)) distinctActDates.delete(d);
           });
 
-          monthActivities = distinctActDates.size;
-          monthOffice = distinctOfficeDates.size;
+          distinctActDates.forEach((d) => {
+            monthActivities += (mCal.halfWorkingDates && mCal.halfWorkingDates.has(d)) ? 0.5 : 1;
+          });
+          distinctOfficeDates.forEach((d) => {
+            monthOffice += (mCal.halfWorkingDates && mCal.halfWorkingDates.has(d)) ? 0.5 : 1;
+          });
         } catch (actErr) {
           console.warn('[SOPs Activities Warning]:', actErr);
         }
 
         // Net working days in this month
         const monthDeductions = monthVacations + monthOffice + monthActivities;
-        const monthNetDays = Math.max(0, mCal.statutoryWorkingDays - monthDeductions);
+        const monthNetDays = Math.max(0, monthStatutoryDays - monthDeductions);
         const monthTarget = Math.round(monthNetDays * dailyTarget * 10) / 10;
 
         totalPeriodVacations += monthVacations;
@@ -519,28 +614,10 @@ function getSafeSystemDate() {
       });
 
       // Actual Executed Visits across all selected months
-      const repVisits = allVisits.filter((v) => {
-        if (!v) return false;
-        const matchesRep = (v.repId === rep.id || v.userId === rep.id);
-        if (!matchesRep) return false;
-
-        // Exclude activities if mixed into visits array
-        if (v.type === 'activity' || v.source === 'activity') return false;
-
-        // Exclude non-executed / non-completed statuses
-        const vStatus = (v.status || '').toLowerCase();
-        if (['cancelled', 'rejected', 'planned', 'pending_approval', 'missed', 'rescheduled'].includes(vStatus)) return false;
-
-        // Must be executed/completed visit
-        const isExecuted = vStatus === 'completed' || Boolean(v.isActual) || v.source === 'actual';
-        if (!isExecuted) return false;
-
-        const vDate = v.date || v.visitDate || '';
-        return monthsArr.some((mStr) => vDate.startsWith(`${year}-${mStr}`));
-      });
+      const repVisits = visitsByRep.get(rep.id) || [];
 
       const actualVisits = repVisits.length;
-      const distinctReportDays = new Set(repVisits.map((v) => v.date || v.visitDate)).size;
+      const distinctReportDays = new Set(repVisits.map((v) => String(v.date || v.visitDate || "").slice(0, 10)).filter(Boolean)).size;
 
       // SOPs Compliance %
       const sopsPercentage = totalPeriodMonthlyTarget > 0
@@ -649,7 +726,8 @@ function getSafeSystemDate() {
       return;
     }
 
-    // Render Table Rows (Territory / Brick column REMOVED per user request)
+    // Render Table Rows using a single DocumentFragment batch (Territory / Brick column REMOVED per user request)
+    const frag = document.createDocumentFragment();
     repRows.forEach((r) => {
       const tr = document.createElement('tr');
       tr.className = 'sops-data-row';
@@ -684,7 +762,7 @@ function getSafeSystemDate() {
         <td class="text-center fw-semibold text-dark">${r.dailyReportDays}</td>
         <td class="text-center fw-bold text-primary">${r.avgVisitsPerDay.toFixed(2)}</td>
       `;
-      tbody.appendChild(tr);
+      frag.appendChild(tr);
     });
 
     // If Manager / Multiple Reps, render Team Summary Totals row
@@ -711,8 +789,9 @@ function getSafeSystemDate() {
         <td class="text-center fw-bold">${sumReportDays}</td>
         <td class="text-center fw-bold text-primary fs-6">${avgVelocity.toFixed(2)}</td>
       `;
-      tbody.appendChild(totalTr);
+      frag.appendChild(totalTr);
     }
+    tbody.appendChild(frag);
 
     if (!tbody.dataset.sopsDelegated) {
       tbody.dataset.sopsDelegated = 'true';
@@ -769,8 +848,27 @@ function getSafeSystemDate() {
   window.viewSopsRepVisits = function (repId) {
     if (typeof window.switchReportTab === 'function') {
       window.switchReportTab('timeline');
+      const timelineLmSelect = document.getElementById('timelineLmSelect');
+      const timelineDmSelect = document.getElementById('timelineDmSelect');
+      if (timelineLmSelect && !timelineLmSelect.disabled) timelineLmSelect.value = 'all';
+      if (timelineDmSelect && !timelineDmSelect.disabled) timelineDmSelect.value = 'all';
+      if (typeof window.onReportLmChange === 'function') {
+        window.onReportLmChange('timeline');
+      } else if (typeof window.onTimelineLineChange === 'function') {
+        window.onTimelineLineChange();
+      } else if (typeof window.onReportDmChange === 'function') {
+        window.onReportDmChange('timeline');
+      } else if (typeof window.onTimelineDmChange === 'function') {
+        window.onTimelineDmChange();
+      }
       const timelineRepSelect = document.getElementById('timelineRepSelect');
       if (timelineRepSelect) {
+        if (!Array.from(timelineRepSelect.options).some((o) => o.value === repId)) {
+          const opt = document.createElement('option');
+          opt.value = repId;
+          opt.textContent = repId;
+          timelineRepSelect.appendChild(opt);
+        }
         timelineRepSelect.value = repId;
       }
 
@@ -853,7 +951,7 @@ function getSafeSystemDate() {
 
     const escapeCsv = (val) => {
       let s = val === null || val === undefined ? '' : String(val);
-      if (/^[=@\t\r]|(^[+-](?![\d\s().-]+$))/.test(s)) {
+      if (/^\s*[=+\-@\t\r]/.test(s)) {
         s = "'" + s;
       }
       return `"${s.replace(/"/g, '""')}"`;

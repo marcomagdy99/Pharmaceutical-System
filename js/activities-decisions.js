@@ -29,21 +29,21 @@
     let amount = "";
 
     if (type === "expense") {
-      item = Core.StoreAdapter.getExpenses().find((e) => e.id === requestId);
-      if (!item) return;
+      item = Core.StoreAdapter.getExpenses().find((e) => String(e.id) === String(requestId));
+      if (!item) { Core._state.pendingDecision = null; return; }
       requesterName = Core.getUserDisplayName(item.requesterId);
       amount = Number(item.amount || 0).toLocaleString("en-US");
     } else if (type === "service") {
-      item = Core.StoreAdapter.getServices().find((s) => s.id === requestId);
-      if (!item) return;
+      item = Core.StoreAdapter.getServices().find((s) => String(s.id) === String(requestId));
+      if (!item) { Core._state.pendingDecision = null; return; }
       requesterName = Core.getUserDisplayName(item.requesterId);
       amount = Number(item.cost || 0).toLocaleString("en-US");
     } else if (type === "location") {
       const reqs = (window.store && window.store.accountLocationRequests && typeof window.store.accountLocationRequests.getAll === "function")
         ? window.store.accountLocationRequests.getAll() : [];
-      item = reqs.find((r) => r.id === requestId);
-      if (!item) return;
-      requesterName = item.repName || Core.getUserDisplayName(item.userId || item.repId);
+      item = reqs.find((r) => String(r.id) === String(requestId));
+      if (!item) { Core._state.pendingDecision = null; return; }
+      requesterName = item.repName || item.requesterName || Core.getUserDisplayName(item.userId || item.repId || item.requesterId);
     } else if (type === "activity") {
       titleEl.textContent = Core.t("confirmDeleteTitle") || "Confirm Deletion";
       msgEl.textContent = Core.t("confirmDeleteActivity") || "Are you sure you want to delete this activity?";
@@ -54,7 +54,7 @@
       return;
     }
 
-    if (!item) return;
+    if (!item) { Core._state.pendingDecision = null; return; }
 
     // If shared service, clarify the manager's line share if applicable
     if (type === "service" && item.isShared && Array.isArray(item.shares)) {
@@ -64,8 +64,16 @@
         const normRole = typeof window.normalizeRole === "function" ? window.normalizeRole(rawRole) : rawRole;
         const isUserDM = normRole === Core.ROLES.DM || normRole === "dm" || normRole === "district_manager";
         const isUserLM = normRole === Core.ROLES.LM || normRole === "lm" || normRole === "line_manager";
+        const isUserBU = normRole === Core.ROLES.BU || normRole === "bu" || normRole === "business_unit";
+        const isUserPM = normRole === Core.ROLES.PM || normRole === "pm" || normRole === "product_manager";
+        const userLines = (isUserBU || isUserPM)
+          ? (Core.getUserAssignedLines ? Core.getUserAssignedLines(user).map((l) => l.id) : (user.lineIds || (user.lineId ? [user.lineId] : [])))
+          : [];
         const myShares = item.shares.filter(
-          (sh) => (isUserDM && sh.dmId === user.id) || (isUserLM && sh.lmId === user.id)
+          (sh) =>
+            (isUserDM && sh.dmId === user.id) ||
+            (isUserLM && sh.lmId === user.id) ||
+            ((isUserBU || isUserPM) && userLines.includes(sh.lineId))
         );
         if (myShares.length > 0) {
           const myTotal = myShares.reduce((sum, sh) => sum + (sh.shareAmount || 0), 0);
@@ -78,14 +86,15 @@
     }
 
     if (type === "location") {
+      const locTarget = item.targetName || item.accountName || "";
       if (decision === "approve") {
         titleEl.textContent = Core.t("confirmApprovalTitle") || "Confirm Approval";
-        msgEl.textContent = `Are you sure you want to approve the GPS coordinates request submitted by ${requesterName} for "${item.targetName || ""}"?`;
+        msgEl.textContent = `Are you sure you want to approve the GPS coordinates request submitted by ${requesterName} for "${locTarget}"?`;
         confirmBtn.className = "btn btn-primary";
         confirmBtn.textContent = Core.t("btnApprove") || "Approve";
       } else {
         titleEl.textContent = Core.t("confirmRejectionTitle") || "Confirm Rejection";
-        msgEl.textContent = `Are you sure you want to reject the GPS coordinates request submitted by ${requesterName} for "${item.targetName || ""}"?`;
+        msgEl.textContent = `Are you sure you want to reject the GPS coordinates request submitted by ${requesterName} for "${locTarget}"?`;
         confirmBtn.className = "btn btn-danger";
         confirmBtn.textContent = Core.t("btnReject") || "Reject";
       }
@@ -132,6 +141,18 @@
 
   function executeDecisionConfirm() {
     if (!Core._state.pendingDecision) return;
+    const confirmBtn = document.getElementById("decisionConfirmBtn");
+    if (confirmBtn && confirmBtn.disabled) return;
+    if (confirmBtn) confirmBtn.disabled = true;
+    try {
+      executeDecisionConfirmInner();
+    } finally {
+      if (confirmBtn) confirmBtn.disabled = false;
+    }
+  }
+
+  function executeDecisionConfirmInner() {
+    if (!Core._state.pendingDecision) return;
     Core._state.currentUser = Core.getAuthUser();
     if (!Core._state.currentUser) {
       Core.safeShowToast(Core.t("sessionExpired") || "Session expired or user not authenticated. Please sign in again.", "danger");
@@ -152,7 +173,7 @@
         return;
       }
       const reqs = window.store.accountLocationRequests.getAll();
-      const req = reqs.find((r) => r.id === requestId);
+      const req = reqs.find((r) => String(r.id) === String(requestId));
       if (!req) {
         closeDecisionModal();
         return;
@@ -167,8 +188,13 @@
         window.store.accountLocationRequests.reject(requestId, Core._state.currentUser, comment);
         Core.safeShowToast("Location request rejected.", "info");
       } else {
-        window.store.accountLocationRequests.approve(requestId, Core._state.currentUser);
-        Core.safeShowToast("Location coordinates approved and updated successfully!", "success");
+        const updatedLoc = window.store.accountLocationRequests.approve(requestId, Core._state.currentUser);
+        if (updatedLoc && updatedLoc.status && updatedLoc.status !== "approved") {
+          const nextSt = String(updatedLoc.status).replace("pending_", "").toUpperCase();
+          Core.safeShowToast(`Stage approved! Location request forwarded to ${nextSt} review.`, "success");
+        } else {
+          Core.safeShowToast("Location coordinates approved and updated successfully!", "success");
+        }
       }
       closeDecisionModal();
       if (typeof window.renderLocationRequestsTable === "function") window.renderLocationRequestsTable();
@@ -198,7 +224,7 @@
 
     if (type === "expense") {
       const expenses = Core.StoreAdapter.getExpenses();
-      const exp = expenses.find((e) => e.id === requestId);
+      const exp = expenses.find((e) => String(e.id) === String(requestId));
       if (!exp) {
         closeDecisionModal();
         return;
@@ -257,7 +283,7 @@
             const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users)) || [];
             const requester = allUsers.find((u) => u.id === exp.requesterId);
             const dm = requester && requester.managerId ? allUsers.find((u) => u.id === requester.managerId) : Core._state.currentUser;
-            nextApproverId = (dm && dm.managerId) || (requester && requester.managerId) || null;
+            nextApproverId = (dm && dm.managerId) || null;
           } else if (exp.status === Core.REQUEST_STATUS.PENDING_LM) {
             nextStatus = Core.REQUEST_STATUS.PENDING_HR;
             const hr = Core.getHrUser();
@@ -303,12 +329,25 @@
             type: "expense_approval",
             title: stepTitle,
             message: `${actorName} approved expense claim of ${(exp.amount || 0).toLocaleString("en-US")} EGP submitted by ${Core.getUserDisplayName(exp.requesterId)}, awaiting your approval.`,
-            link: "activities.html",
+            link: "activities.html#expenses",
             icon: "⏳",
             badgeClass: "bg-warning",
             actorName: actorName,
             action: "pending_approval",
           });
+          if (exp.requesterId && exp.requesterId !== Core._state.currentUser.id && exp.requesterId !== nextApproverId) {
+            Core.dispatchWorkflowNotification({
+              userId: exp.requesterId,
+              type: "expense_forwarded",
+              title: "Expense Claim Forwarded",
+              message: `${actorName} approved your expense claim of ${(exp.amount || 0).toLocaleString("en-US")} EGP and forwarded it to ${Core.getUserDisplayName(nextApproverId)}.`,
+              link: "activities.html#expenses",
+              icon: "➡️",
+              badgeClass: "bg-info",
+              actorName: actorName,
+              action: "forwarded",
+            });
+          }
         }
       }
 
@@ -317,7 +356,7 @@
       }
     } else if (type === "service") {
       const services = Core.StoreAdapter.getServices();
-      const rawSrv = services.find((s) => s.id === requestId);
+      const rawSrv = services.find((s) => String(s.id) === String(requestId));
       if (!rawSrv) {
         closeDecisionModal();
         return;
@@ -334,23 +373,65 @@
       const actorName = Core.getUserDisplayName(Core._state.currentUser.id);
 
       if (srv.isShared && Array.isArray(srv.shares) && srv.shares.length > 0) {
+        const userRole = Core.getNormalizedRole ? Core.getNormalizedRole(Core._state.currentUser) : String(Core._state.currentUser.role || "").toLowerCase().trim();
+        const userId = Core._state.currentUser.id;
+        const userLines = Core.getUserAssignedLines
+          ? Core.getUserAssignedLines(Core._state.currentUser).map((l) => l.id)
+          : (Core._state.currentUser.lineIds || (Core._state.currentUser.lineId ? [Core._state.currentUser.lineId] : []));
+
+        const isAdminActor = Core.isAdminRole ? Core.isAdminRole(userRole) : userRole === Core.ROLES.ADMIN;
+        const shareMatcherForRole = (sh) => {
+          const st = String(sh && sh.status ? sh.status : "").toLowerCase();
+          if (isAdminActor) {
+            return decision === "reject"
+              ? (st !== "rejected" && st !== "cancelled")
+              : st.startsWith("pending");
+          }
+          if (!st.startsWith("pending")) return false;
+          if (userRole === Core.ROLES.BU) return userLines.includes(sh.lineId) && sh.status === Core.REQUEST_STATUS.PENDING_BU;
+          if (userRole === Core.ROLES.DM) return sh.dmId === userId && sh.status === Core.REQUEST_STATUS.PENDING_DM;
+          if (userRole === Core.ROLES.LM) return sh.lmId === userId && sh.status === Core.REQUEST_STATUS.PENDING_LM;
+          if (userRole === Core.ROLES.PM) return userLines.includes(sh.lineId) && sh.status === Core.REQUEST_STATUS.PENDING_PM;
+          return false;
+        };
+
         if (decision === "reject") {
+          const hasAuthorizedShare = (srv.shares || []).some((sh) => shareMatcherForRole(sh));
+          if (!hasAuthorizedShare) {
+            Core.safeShowToast(Core.t("noPendingSharesForYou") || "No pending shares matched your authorization scope.", "warning");
+            closeDecisionModal();
+            return;
+          }
+
           srv.status = Core.REQUEST_STATUS.REJECTED;
-          srv.shares.forEach((sh) => {
+          srv.nextApproverId = null;
+          srv.rejectedBy = userId;
+          srv.rejectedByName = actorName;
+          srv.rejectedByRole = Core._state.currentUser.role;
+          srv.rejectedAt = new Date().toISOString();
+          srv.rejectionComment = comment || "";
+          (srv.shares || []).forEach((sh) => {
+            if (shareMatcherForRole(sh)) {
+              sh.rejectedBy = userId;
+              sh.rejectedByName = actorName;
+            }
             sh.status = Core.REQUEST_STATUS.REJECTED;
+            sh.nextApproverId = null;
           });
+
           if (!srv.history) srv.history = [];
           srv.history.push({
             action: Core.REQUEST_STATUS.REJECTED,
             at: new Date().toISOString(),
-            by: Core._state.currentUser.id,
+            by: userId,
+            byName: actorName,
             role: Core._state.currentUser.role,
             comment: comment || "",
           });
           Core.StoreAdapter.updateService(srv);
 
           const notifiedRejectUsers = new Set();
-          if (srv.requesterId && srv.requesterId !== Core._state.currentUser.id) {
+          if (srv.requesterId && srv.requesterId !== userId) {
             notifiedRejectUsers.add(srv.requesterId);
             Core.dispatchWorkflowNotification({
               userId: srv.requesterId,
@@ -364,136 +445,71 @@
               action: "rejected",
             });
           }
-          if (srv.shares) {
-            srv.shares.forEach((sh) => {
-              if (sh.repId && sh.repId !== Core._state.currentUser.id && !notifiedRejectUsers.has(sh.repId)) {
-                notifiedRejectUsers.add(sh.repId);
-                Core.dispatchWorkflowNotification({
-                  userId: sh.repId,
-                  type: "service_rejected",
-                  title: "Shared Service Request Rejected",
-                  message: `Shared service request (${srv.title}) was rejected by ${actorName}.${comment ? " Reason: " + comment : ""}`,
-                  link: "activities.html",
-                  icon: "❌",
-                  badgeClass: "bg-danger",
-                  actorName: actorName,
-                  action: "rejected",
-                });
-              }
-            });
-          }
+          (srv.shares || []).forEach((sh) => {
+            if (sh.repId && sh.repId !== userId && !notifiedRejectUsers.has(sh.repId)) {
+              notifiedRejectUsers.add(sh.repId);
+              Core.dispatchWorkflowNotification({
+                userId: sh.repId,
+                type: "service_rejected",
+                title: "Shared Service Request Rejected",
+                message: `Shared service request (${srv.title}) was rejected by ${actorName}.${comment ? " Reason: " + comment : ""}`,
+                link: "activities.html",
+                icon: "❌",
+                badgeClass: "bg-danger",
+                actorName: actorName,
+                action: "rejected",
+              });
+            }
+          });
         } else if (decision === "approve") {
-          const rawRole = (Core._state.currentUser.role || "").toLowerCase().trim();
-          const userRole = typeof window.normalizeRole === "function"
-            ? window.normalizeRole(rawRole)
-            : (rawRole === "dm" ? Core.ROLES.DM : rawRole === "lm" ? Core.ROLES.LM : rawRole === "bu" ? Core.ROLES.BU : rawRole === "admin" ? Core.ROLES.ADMIN : rawRole);
-          const userId = Core._state.currentUser.id;
           let hasModifiedShare = false;
+          const isAdminActor = Core.isAdminRole ? Core.isAdminRole(userRole) : userRole === Core.ROLES.ADMIN;
 
-          if (userRole === Core.ROLES.ADMIN || rawRole === "admin") {
-            srv.shares.forEach((sh) => {
-              if (sh.status !== Core.REQUEST_STATUS.APPROVED) {
-                sh.status = Core.REQUEST_STATUS.APPROVED;
-                sh.nextApproverId = null;
-                if (!sh.approvedBy) sh.approvedBy = [];
-                if (!sh.approvedBy.includes(userId)) sh.approvedBy.push(userId);
-                hasModifiedShare = true;
+          const getDefaultNextForShare = (sh) => {
+            if (userRole === Core.ROLES.DM) return { nextStatus: Core.REQUEST_STATUS.PENDING_LM, nextApproverId: sh.lmId || null };
+            return { nextStatus: Core.REQUEST_STATUS.APPROVED, nextApproverId: null };
+          };
+
+          (srv.shares || []).forEach((sh) => {
+            if (!shareMatcherForRole(sh)) return;
+            let nextStatus = Core.REQUEST_STATUS.APPROVED;
+            let nextApproverId = null;
+
+            if (!isAdminActor) {
+              const fallbackNext = getDefaultNextForShare(sh);
+              nextStatus = fallbackNext.nextStatus;
+              nextApproverId = fallbackNext.nextApproverId;
+              if (window.WorkflowEngine && typeof window.WorkflowEngine.advanceServiceApproval === "function") {
+                const shareCost = Core.getShareCost ? Core.getShareCost(srv, sh) : Number(sh.shareAmount || sh.cost || 0);
+                const adv = window.WorkflowEngine.advanceServiceApproval({
+                  department: srv.department,
+                  cost: shareCost,
+                  lineId: sh.lineId,
+                  areaId: sh.areaId || srv.areaId,
+                  requesterId: srv.requesterId,
+                  status: sh.status
+                }, Core._state.currentUser);
+                nextStatus = adv.nextStatus;
+                nextApproverId = adv.nextApproverId;
               }
-            });
-          } else if (userRole === Core.ROLES.BU || rawRole === "bu" || rawRole === "business_unit") {
-            const userLines = Core.getUserAssignedLines ? Core.getUserAssignedLines(Core._state.currentUser).map((l) => l.id) : (Core._state.currentUser.lineIds || (Core._state.currentUser.lineId ? [Core._state.currentUser.lineId] : []));
-            srv.shares.forEach((sh) => {
-              if (sh.status === Core.REQUEST_STATUS.PENDING_BU && userLines.includes(sh.lineId)) {
-                if (window.WorkflowEngine && typeof window.WorkflowEngine.advanceServiceApproval === "function") {
-                  const adv = window.WorkflowEngine.advanceServiceApproval({
-                    department: srv.department,
-                    cost: (sh.shareAmount !== undefined && sh.shareAmount !== null) ? Number(sh.shareAmount) : (sh.sharePercent ? (Number(srv.cost || 0) * Number(sh.sharePercent)) / 100 : Number(sh.cost || 0)),
-                    lineId: sh.lineId,
-                    areaId: sh.areaId || srv.areaId,
-                    requesterId: srv.requesterId,
-                    status: sh.status
-                  }, Core._state.currentUser);
-                  sh.status = adv.nextStatus;
-                  sh.nextApproverId = adv.nextApproverId;
-                } else {
-                  sh.status = Core.REQUEST_STATUS.APPROVED;
-                  sh.nextApproverId = null;
-                }
-                if (!sh.approvedBy) sh.approvedBy = [];
-                if (!sh.approvedBy.includes(userId)) sh.approvedBy.push(userId);
-                hasModifiedShare = true;
+              if (String(nextStatus || "").startsWith("pending_") && !nextApproverId) {
+                sh._missingApprover = true;
+                return;
               }
-            });
-          } else if (userRole === Core.ROLES.DM || rawRole === "dm" || rawRole === "district_manager") {
-            srv.shares.forEach((sh) => {
-              if (sh.dmId === userId && sh.status === Core.REQUEST_STATUS.PENDING_DM) {
-                if (window.WorkflowEngine && typeof window.WorkflowEngine.advanceServiceApproval === "function") {
-                  const adv = window.WorkflowEngine.advanceServiceApproval({
-                    department: srv.department,
-                    cost: (sh.shareAmount !== undefined && sh.shareAmount !== null) ? Number(sh.shareAmount) : (sh.sharePercent ? (Number(srv.cost || 0) * Number(sh.sharePercent)) / 100 : Number(sh.cost || 0)),
-                    lineId: sh.lineId,
-                    areaId: sh.areaId || srv.areaId,
-                    requesterId: srv.requesterId,
-                    status: sh.status
-                  }, Core._state.currentUser);
-                  sh.status = adv.nextStatus;
-                  sh.nextApproverId = adv.nextApproverId;
-                } else {
-                  sh.status = Core.REQUEST_STATUS.PENDING_LM;
-                  sh.nextApproverId = sh.lmId;
-                }
-                if (!sh.approvedBy) sh.approvedBy = [];
-                sh.approvedBy.push(userId);
-                hasModifiedShare = true;
-              }
-            });
-          } else if (userRole === Core.ROLES.LM || rawRole === "lm" || rawRole === "line_manager") {
-            srv.shares.forEach((sh) => {
-              if (sh.lmId === userId && sh.status === Core.REQUEST_STATUS.PENDING_LM) {
-                if (window.WorkflowEngine && typeof window.WorkflowEngine.advanceServiceApproval === "function") {
-                  const adv = window.WorkflowEngine.advanceServiceApproval({
-                    department: srv.department,
-                    cost: (sh.shareAmount !== undefined && sh.shareAmount !== null) ? Number(sh.shareAmount) : (sh.sharePercent ? (Number(srv.cost || 0) * Number(sh.sharePercent)) / 100 : Number(sh.cost || 0)),
-                    lineId: sh.lineId,
-                    areaId: sh.areaId || srv.areaId,
-                    requesterId: srv.requesterId,
-                    status: sh.status
-                  }, Core._state.currentUser);
-                  sh.status = adv.nextStatus;
-                  sh.nextApproverId = adv.nextApproverId;
-                } else {
-                  sh.status = Core.REQUEST_STATUS.APPROVED;
-                  sh.nextApproverId = null;
-                }
-                if (!sh.approvedBy) sh.approvedBy = [];
-                sh.approvedBy.push(userId);
-                hasModifiedShare = true;
-              }
-            });
-          } else if (userRole === Core.ROLES.PM || rawRole === "pm" || rawRole === "product_manager") {
-            const userLines = Core._state.currentUser.lineIds || (Core._state.currentUser.lineId ? [Core._state.currentUser.lineId] : []);
-            srv.shares.forEach((sh) => {
-              if (userLines.includes(sh.lineId) && sh.status === Core.REQUEST_STATUS.PENDING_PM) {
-                if (window.WorkflowEngine && typeof window.WorkflowEngine.advanceServiceApproval === "function") {
-                  const adv = window.WorkflowEngine.advanceServiceApproval({
-                    department: srv.department,
-                    cost: (sh.shareAmount !== undefined && sh.shareAmount !== null) ? Number(sh.shareAmount) : (sh.sharePercent ? (Number(srv.cost || 0) * Number(sh.sharePercent)) / 100 : Number(sh.cost || 0)),
-                    lineId: sh.lineId,
-                    areaId: sh.areaId || srv.areaId,
-                    requesterId: srv.requesterId,
-                    status: sh.status
-                  }, Core._state.currentUser);
-                  sh.status = adv.nextStatus;
-                  sh.nextApproverId = adv.nextApproverId;
-                } else {
-                  sh.status = Core.REQUEST_STATUS.APPROVED;
-                  sh.nextApproverId = null;
-                }
-                if (!sh.approvedBy) sh.approvedBy = [];
-                sh.approvedBy.push(userId);
-                hasModifiedShare = true;
-              }
-            });
+            }
+
+            sh.status = nextStatus;
+            sh.nextApproverId = nextApproverId;
+            if (!Array.isArray(sh.approvedBy)) sh.approvedBy = [];
+            if (!sh.approvedBy.includes(userId)) sh.approvedBy.push(userId);
+            hasModifiedShare = true;
+          });
+
+          if ((srv.shares || []).some((sh) => sh._missingApprover)) {
+            srv.shares.forEach((sh) => { delete sh._missingApprover; });
+            Core.safeShowToast(Core.t("noNextApproverFound") || "Cannot advance request: No manager found for next approval stage. Please contact admin.", "warning");
+            closeDecisionModal();
+            return;
           }
 
           if (!hasModifiedShare) {
@@ -502,12 +518,14 @@
             return;
           }
 
-          const allApproved = srv.shares.every((sh) => sh.status === Core.REQUEST_STATUS.APPROVED);
+          const allSettled = srv.shares.every((sh) => sh.status === Core.REQUEST_STATUS.APPROVED || sh.status === Core.REQUEST_STATUS.REJECTED);
+          const allApproved = allSettled && srv.shares.some((sh) => sh.status === Core.REQUEST_STATUS.APPROVED);
           if (allApproved) {
             srv.status = Core.REQUEST_STATUS.APPROVED;
             srv.nextApproverId = null;
           } else {
             srv.status = Core.REQUEST_STATUS.PENDING_SHARED;
+            srv.nextApproverId = null;
           }
 
           if (!srv.history) srv.history = [];
@@ -555,21 +573,21 @@
               });
             }
           } else {
-            const notifiedNextLms = new Set();
+            const notifiedNextApprovers = new Set();
             srv.shares.forEach((sh) => {
               if (
-                sh.status === Core.REQUEST_STATUS.PENDING_LM &&
+                String(sh.status || "").startsWith("pending_") &&
                 sh.nextApproverId &&
                 sh.nextApproverId !== Core._state.currentUser.id &&
-                !notifiedNextLms.has(sh.nextApproverId)
+                !notifiedNextApprovers.has(sh.nextApproverId)
               ) {
-                notifiedNextLms.add(sh.nextApproverId);
+                notifiedNextApprovers.add(sh.nextApproverId);
                 Core.dispatchWorkflowNotification({
                   userId: sh.nextApproverId,
                   type: "shared_service_approval",
                   title: "Shared Service Request Pending Approval",
-                  message: `Shared service request (${srv.title}) approved by DM is now awaiting your final approval.`,
-                  link: "activities.html",
+                  message: `Shared service request (${srv.title}) is now awaiting your approval.`,
+                  link: "activities.html#services",
                   icon: "⏳",
                   badgeClass: "bg-warning",
                   actorName: actorName,
@@ -618,15 +636,34 @@
             nextStatus = adv.nextStatus;
             nextApproverId = adv.nextApproverId;
           } else {
-            if (srv.status === Core.REQUEST_STATUS.PENDING_DM) {
+            const actorRole = Core.getNormalizedRole ? Core.getNormalizedRole(Core._state.currentUser) : String(Core._state.currentUser.role || "").toLowerCase();
+            if (Core.isAdminRole && Core.isAdminRole(actorRole)) {
+              nextStatus = Core.REQUEST_STATUS.APPROVED;
+              nextApproverId = null;
+            } else if (srv.status === Core.REQUEST_STATUS.PENDING_DM) {
               const requester = Core.getUserById(srv.requesterId);
               const dm = requester && requester.managerId ? Core.getUserById(requester.managerId) : Core._state.currentUser;
               const lmId = (dm && dm.managerId) || (Core._state.currentUser && Core._state.currentUser.managerId) || null;
-              nextStatus = Core.REQUEST_STATUS.PENDING_LM;
+              nextStatus = lmId ? Core.REQUEST_STATUS.PENDING_LM : Core.REQUEST_STATUS.APPROVED;
               nextApproverId = lmId;
-            } else {
+            } else if (srv.status === Core.REQUEST_STATUS.PENDING_LM || srv.status === Core.REQUEST_STATUS.PENDING_PM) {
+              const lmUser = Core._state.currentUser;
+              const buId = (lmUser && lmUser.managerId) || null;
+              const buUser = buId ? Core.getUserById(buId) : null;
+              if (buUser && Core.getNormalizedRole(buUser) === Core.ROLES.BU) {
+                nextStatus = Core.REQUEST_STATUS.PENDING_BU;
+                nextApproverId = buUser.id;
+              } else {
+                nextStatus = Core.REQUEST_STATUS.APPROVED;
+                nextApproverId = null;
+              }
+            } else if (srv.status === Core.REQUEST_STATUS.PENDING_BU) {
               nextStatus = Core.REQUEST_STATUS.APPROVED;
               nextApproverId = null;
+            } else {
+              Core.safeShowToast(Core.t("noNextApproverFound") || "Cannot advance request: WorkflowEngine unavailable for this stage.", "warning");
+              closeDecisionModal();
+              return;
             }
           }
 
@@ -701,14 +738,14 @@
     if (!url) return;
     const trimmedUrl = String(url).trim();
     const isSafeUrl = /^(data:image\/(jpeg|jpg|png|webp);base64,|data:application\/pdf;base64,|https?:\/\/|\/|\.\/)/i.test(trimmedUrl);
-    if (!isSafeUrl || /^\s*javascript:/i.test(trimmedUrl)) return;
+    if (!isSafeUrl) return;
     if (window.ActivitiesExpenses && typeof window.ActivitiesExpenses.openReceiptPreviewModal === "function") {
-      return window.ActivitiesExpenses.openReceiptPreviewModal(url);
+      return window.ActivitiesExpenses.openReceiptPreviewModal(trimmedUrl);
     }
     const modal = document.getElementById("receiptPreviewModal");
     const img = document.getElementById("receiptModalLargeImg");
     if (!modal) return;
-    const isPdf = typeof url === "string" && (url.startsWith("data:application/pdf") || url.toLowerCase().includes(".pdf"));
+    const isPdf = trimmedUrl.startsWith("data:application/pdf") || /\.pdf(\?.*)?$/i.test(trimmedUrl);
     let iframe = document.getElementById("receiptModalPdfFrame");
     if (isPdf) {
       if (img) img.style.display = "none";
@@ -721,12 +758,12 @@
         iframe.style.borderRadius = "8px";
         if (img && img.parentNode) img.parentNode.appendChild(iframe);
       }
-      iframe.src = url;
+      iframe.src = trimmedUrl;
       iframe.style.display = "block";
     } else {
       if (iframe) iframe.style.display = "none";
       if (img) {
-        img.src = url;
+        img.src = trimmedUrl;
         img.style.display = "block";
       }
     }

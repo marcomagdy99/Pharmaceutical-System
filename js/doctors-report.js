@@ -262,8 +262,14 @@ function getScopedDoctors(respectActiveFilters = true) {
         const dmTeamRepIds = allUsers.filter((u) => dmIds.includes(u.managerId)).map((u) => u.id);
         docs = docs.filter((d) => (d.repId && (dmIds.includes(d.repId) || dmTeamRepIds.includes(d.repId))) || (d.dmId && dmIds.includes(d.dmId)));
       } else {
-        const isLM = allUsers.some((u) => u.id === repId && (u.role === "line_manager" || u.role === "lm"));
-        const isDM = allUsers.some((u) => u.id === repId && (u.role === "district_manager" || u.role === "dm"));
+        const isLM = allUsers.some((u) => {
+          const r = window.normalizeRole ? window.normalizeRole(u.role) : (u.role || "").toLowerCase();
+          return u.id === repId && (r === "line_manager" || r === "lm");
+        });
+        const isDM = allUsers.some((u) => {
+          const r = window.normalizeRole ? window.normalizeRole(u.role) : (u.role || "").toLowerCase();
+          return u.id === repId && (r === "district_manager" || r === "dm");
+        });
         if (isLM) {
           const selLmUser = allUsers.find((u) => u.id === repId);
           const dmsUnderLM = allUsers.filter((u) => u.managerId === repId).map((u) => u.id);
@@ -409,7 +415,12 @@ function renderDoctorsReport() {
   }
 
   const docs = getScopedDoctors(false);
-  const filtered = getScopedDoctors(true);
+  const hasActiveFilter = Boolean(
+    (document.getElementById("doctorSearchInput")?.value || "").trim() ||
+    ((document.getElementById("doctorClassFilter")?.value || "all") !== "all") ||
+    ((document.getElementById("doctorSpecialtyFilter")?.value || "all") !== "all")
+  );
+  const filtered = hasActiveFilter ? getScopedDoctors(true) : docs;
 
   if (countBadge) {
     countBadge.textContent = `${filtered.length} ${filtered.length === 1 ? "Doctor" : "Doctors"}`;
@@ -417,8 +428,8 @@ function renderDoctorsReport() {
 
   try {
     if (typeof window.renderDoctorClassesChart === "function") {
-      const classACount = docs.filter((d) => d.class === "A").length;
-      const classBCount = docs.filter((d) => d.class === "B").length;
+      const classACount = docs.filter((d) => String(d.class || "").toUpperCase() === "A").length;
+      const classBCount = docs.filter((d) => String(d.class || "").toUpperCase() === "B").length;
       let scopedHospitals = [];
       if (typeof window.getScopedHospitals === "function") {
         scopedHospitals = window.getScopedHospitals(false) || [];
@@ -441,12 +452,16 @@ function renderDoctorsReport() {
       }
 
       const repFilter = document.getElementById("doctorRepSelect");
+      const lmFilter = document.getElementById("doctorLmSelect");
+      const dmFilter = document.getElementById("doctorDmSelect");
       const repVal = (repFilter && repFilter.value) ? repFilter.value : "all";
+      const lmVal = (lmFilter && lmFilter.value) ? lmFilter.value : "all";
+      const dmVal = (dmFilter && dmFilter.value) ? dmFilter.value : "all";
+      const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
       let hospitalsCount = scopedHospitals.length;
       if (repVal && repVal !== "all") {
         if (repVal.startsWith("vacant:")) {
           const vacantAreaId = repVal.split(":")[1];
-          const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
           const vacantArea = allAreas.find((a) => a.id === vacantAreaId);
           const areaNameLower = vacantArea && vacantArea.name ? vacantArea.name.toLowerCase().trim() : null;
           hospitalsCount = scopedHospitals.filter((h) => {
@@ -458,8 +473,17 @@ function renderDoctorsReport() {
             return false;
           }).length;
         } else {
-          hospitalsCount = scopedHospitals.filter((h) => h.repId === repVal).length;
+          const repAreaIds = new Set(allAreas.filter((a) => a.repId === repVal).map((a) => a.id));
+          hospitalsCount = scopedHospitals.filter((h) => h.repId === repVal || (h.areaId && repAreaIds.has(h.areaId))).length;
         }
+      } else if (dmVal && dmVal !== "all" && typeof window.getAllSubordinates === "function") {
+        const dmSubs = new Set([dmVal, ...window.getAllSubordinates(dmVal).map((u) => u.id)]);
+        const dmAreaIds = new Set(allAreas.filter((a) => a.dmId === dmVal || (a.repId && dmSubs.has(a.repId))).map((a) => a.id));
+        hospitalsCount = scopedHospitals.filter((h) => (h.repId && dmSubs.has(h.repId)) || (h.areaId && dmAreaIds.has(h.areaId))).length;
+      } else if (lmVal && lmVal !== "all" && typeof window.getAllSubordinates === "function") {
+        const lmSubs = new Set([lmVal, ...window.getAllSubordinates(lmVal).map((u) => u.id)]);
+        const lmAreaIds = new Set(allAreas.filter((a) => a.repId && lmSubs.has(a.repId)).map((a) => a.id));
+        hospitalsCount = scopedHospitals.filter((h) => (h.repId && lmSubs.has(h.repId)) || (h.areaId && lmAreaIds.has(h.areaId))).length;
       }
       hospitalsCount += docs.filter((d) => d.type === "hospital" || d.class === "hospital").length;
       window.renderDoctorClassesChart("repDoctorClassesChart", classACount, classBCount, hospitalsCount);
@@ -577,7 +601,7 @@ function openDoctorModal(docId = null) {
       "doctorModalLmSelect",
       "doctorModalDmSelect",
       "doctorRepInput",
-      existingRepId || currentUser.id,
+      existingRepId,
       "doctorAreaInput",
       existingAreaId,
     );
@@ -651,7 +675,7 @@ function saveDoctor() {
 
   const id = idInput ? idInput.value : "";
   const name = nameInput.value.trim();
-  const selectedSpecVal = specialtyInput ? specialtyInput.value : "spec_internal";
+  const selectedSpecVal = specialtyInput ? specialtyInput.value : "spec_im";
   
   const allSpecs = (window.store && window.store.specialties ? window.store.specialties.getAll() : (window.DEMO_DATA && window.DEMO_DATA.specialties)) || [];
   const foundSpec = allSpecs.find((s) => s.id === selectedSpecVal || s.name === selectedSpecVal);
@@ -916,8 +940,9 @@ function exportDoctorsDirectory() {
     const phone = d.phone || "";
 
     let repName = "";
-    if (d.repId) {
-      const u = allUsers.find((x) => x.id === d.repId);
+    const resolvedRepId = d.repId || (d.areaId && (allAreas.find((x) => x.id === d.areaId) || {}).repId) || "";
+    if (resolvedRepId) {
+      const u = allUsers.find((x) => x.id === resolvedRepId);
       if (u) repName = u.name;
     }
 

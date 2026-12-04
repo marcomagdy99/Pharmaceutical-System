@@ -84,10 +84,19 @@ function populateUploadControls() {
 function getPharmSalesAllowedLineIds(user) {
   if (!user) return [];
   const role = window.normalizeRole ? window.normalizeRole(user.role) : (user.role || '').toLowerCase();
-  const isOpenRole = role === 'admin' || role === 'hr';
+  const isOpenRole = role === 'admin' || role === 'hr' || role === 'general_manager' || role === 'gm';
   if (isOpenRole) return null;
   const userLines = typeof window.getUserLines === 'function' ? window.getUserLines(user.id) : [];
-  return userLines.map((l) => l.id);
+  if (userLines.length > 0) return userLines.map((l) => l.id);
+  if ((role === 'business_unit' || role === 'bu' || role === 'line_manager' || role === 'lm') && typeof window.getAllSubordinates === 'function') {
+    const subLineIds = new Set();
+    window.getAllSubordinates(user.id).forEach((s) => {
+      const sLines = typeof window.getUserLines === 'function' ? window.getUserLines(s.id) : [];
+      sLines.forEach((l) => subLineIds.add(l.id));
+    });
+    if (subLineIds.size > 0) return Array.from(subLineIds);
+  }
+  return [];
 }
 
 window.togglePharmSalesMonthDropdown = function(e) {
@@ -121,6 +130,17 @@ window.onPharmSalesMonthCheckboxChange = function() {
   updatePharmSalesMonthDropdownLabel();
 };
 
+function syncPharmSalesPeriodBadge() {
+  const periodLabel = document.getElementById('salesFilterPeriodLabel');
+  if (!periodLabel) return;
+  const yearSelect = document.getElementById('pharmSalesYearSelect');
+  const yearVal = yearSelect ? yearSelect.value : '';
+  const labelEl = document.getElementById('pharmSalesMonthDropdownLabel');
+  const monthText = labelEl ? labelEl.textContent.trim() : '';
+  const periodText = monthText ? `${monthText} ${yearVal}`.trim() : 'All periods';
+  periodLabel.textContent = `Period: ${periodText}`;
+}
+
 function updatePharmSalesMonthDropdownLabel() {
   const labelEl = document.getElementById('pharmSalesMonthDropdownLabel');
   if (!labelEl) return;
@@ -141,6 +161,7 @@ function updatePharmSalesMonthDropdownLabel() {
   } else {
     labelEl.textContent = `${checkedBoxes.length} Months Selected`;
   }
+  syncPharmSalesPeriodBadge();
 }
 
 function getSelectedPharmSalesMonths() {
@@ -198,7 +219,9 @@ function initPharmSalesFilters(user) {
       yearSelect.appendChild(opt);
     });
     yearSelect.dataset.populated = 'true';
+    yearSelect.addEventListener('change', syncPharmSalesPeriodBadge);
   }
+  syncPharmSalesPeriodBadge();
 
   if (distSelect) {
     const distributors = (window.store && window.store.distributors ? window.store.distributors.getAll() : []);
@@ -251,7 +274,7 @@ window.populatePharmSalesAreas = function (filterUser) {
       allAreas = allAreasRaw.filter((a) => {
         if (a.repId && dmReps.includes(a.repId)) return true;
         const mgrId = typeof window.getAreaManagerId === 'function' ? window.getAreaManagerId(a, allUsersForScope) : null;
-        return mgrId === curUser.id || (!mgrId && (a.dmId === curUser.id || a.managerId === curUser.id));
+        return mgrId === curUser.id || (!mgrId && (a.dmId === curUser.id || a.districtManagerId === curUser.id || a.managerId === curUser.id));
       });
     } else if (curRole === 'line_manager' || curRole === 'lm') {
       const lmAreaIds = getLmScopedAreaIds(curUser, allUsersForScope, allAreasRaw);
@@ -307,7 +330,9 @@ window.populatePharmSalesAreas = function (filterUser) {
     if (effLineId !== 'all' && effLineId !== 'none') {
       areasToDisplay = allAreas.filter((a) => a.lineId === effLineId);
     } else if (allowedLineIds !== null) {
-      areasToDisplay = allAreas.filter((a) => allowedLineIds.includes(a.lineId));
+      const subs = typeof window.getAllSubordinates === 'function' ? window.getAllSubordinates(curUser.id) : [];
+      const teamRepIds = new Set([curUser.id, ...subs.map((s) => s.id)]);
+      areasToDisplay = allAreas.filter((a) => (a.lineId && allowedLineIds.includes(a.lineId)) || (!a.lineId && a.repId && teamRepIds.has(a.repId)));
     } else {
       areasToDisplay = allAreas;
     }
@@ -463,9 +488,6 @@ function getFilteredPharmSalesRows() {
 
   let rows = (window.store && window.store.distributorSales ? window.store.distributorSales.getAll() : []).slice();
 
-  // Strict Product Mapping Check: Unmapped products from distributor sheets are excluded from sales reports
-  rows = rows.filter((r) => Boolean(r.productId));
-
   if (selectedMonths.length === 0) {
     return [];
   }
@@ -485,19 +507,18 @@ function getFilteredPharmSalesRows() {
       if (prodName && r.product) return r.product.trim().toLowerCase() === prodName;
       return false;
     });
-  } else {
-    const isPM = window.isPMRole ? window.isPMRole(user) : (user?.role === 'product_manager' || user?.role === 'pm');
-    if (isPM && Array.isArray(user.productIds) && user.productIds.length > 0) {
-      const allProds = typeof getAllProductsFlat === 'function' ? getAllProductsFlat() : [];
-      const allowedNames = allProds
-        .filter((p) => user.productIds.includes(p.id))
-        .map((p) => p.name.trim().toLowerCase());
-      rows = rows.filter((r) => {
-        if (r.productId) return user.productIds.includes(r.productId);
-        if (r.product) return allowedNames.includes(r.product.trim().toLowerCase());
-        return false;
-      });
-    }
+  }
+  const isPmScopeUser = window.isPMRole ? window.isPMRole(user) : (user?.role === 'product_manager' || user?.role === 'pm');
+  if (isPmScopeUser && Array.isArray(user.productIds) && user.productIds.length > 0) {
+    const allProds = typeof getAllProductsFlat === 'function' ? getAllProductsFlat() : [];
+    const allowedNames = allProds
+      .filter((p) => user.productIds.includes(p.id))
+      .map((p) => p.name.trim().toLowerCase());
+    rows = rows.filter((r) => {
+      if (r.productId) return user.productIds.includes(r.productId);
+      if (r.product) return allowedNames.includes(r.product.trim().toLowerCase());
+      return false;
+    });
   }
   if (selectedDistributor !== 'all') {
     const legacyDistMap = { dist1: "dist_1790626000001", dist2: "dist_1790626000002", dist3: "dist_1790626000003" };
@@ -510,6 +531,8 @@ function getFilteredPharmSalesRows() {
   const allProdsList = typeof getAllProductsFlat === 'function' ? getAllProductsFlat() : [];
   const prodLineIdMap = new Map(allProdsList.map((p) => [p.id, p.lineId]));
   const prodNameLineIdMap = new Map(allProdsList.map((p) => [p.name.trim().toLowerCase(), p.lineId]));
+  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
+  const areaByIdMap = new Map(allAreas.map((a) => [a.id, a]));
 
   const getEffectiveRowLineId = (r) => {
     if (r.productId && prodLineIdMap.has(r.productId)) {
@@ -520,8 +543,8 @@ function getFilteredPharmSalesRows() {
       if (prodNameLineIdMap.has(pName)) return prodNameLineIdMap.get(pName);
     }
     if (r.lineId) return r.lineId;
-    if (r.areaId && window.store && window.store.areas) {
-      const a = window.store.areas.getById(r.areaId);
+    if (r.areaId) {
+      const a = areaByIdMap.get(r.areaId);
       if (a && a.lineId) return a.lineId;
     }
     return null;
@@ -541,8 +564,8 @@ function getFilteredPharmSalesRows() {
     rows = rows.filter((r) => {
       const rLine = getEffectiveRowLineId(r);
       if (rLine && rLine !== selectedLine) return false;
-      if (r.areaId && window.store && window.store.areas) {
-        const a = window.store.areas.getById(r.areaId);
+      if (r.areaId) {
+        const a = areaByIdMap.get(r.areaId);
         if (a && a.lineId && a.lineId !== selectedLine) return false;
       }
       return rLine === selectedLine;
@@ -556,7 +579,6 @@ function getFilteredPharmSalesRows() {
   const allUsers = typeof getSharedReportUsers === 'function'
     ? getSharedReportUsers()
     : ((window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []));
-  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
 
   if (isRep) {
     const repAreas = (window.store && window.store.areas ? window.store.areas.getByRep(user.id) : []);
@@ -568,7 +590,7 @@ function getFilteredPharmSalesRows() {
   } else if (role === 'district_manager') {
     const teamRepIds = allUsers.filter((u) => u.managerId === user.id).map((u) => u.id);
     const myAreas = (window.store && window.store.areas ? window.store.areas.getAll() : []).filter(
-      (a) => (a.repId && teamRepIds.includes(a.repId)) || a.dmId === user.id || a.districtManagerId === user.id
+      (a) => (a.repId && teamRepIds.includes(a.repId)) || a.dmId === user.id || a.districtManagerId === user.id || a.managerId === user.id
     );
     const myAreaIds = myAreas.map((a) => a.id);
     rows = rows.filter((r) =>
@@ -695,8 +717,8 @@ function getFilteredPharmSalesRows() {
     rows = rows.filter((r) => {
       if (r.areaId === selectedArea) return true;
       if (chosenName) {
-        if (r.areaId && window.store && window.store.areas) {
-          const a = window.store.areas.getById(r.areaId);
+        if (r.areaId) {
+          const a = areaByIdMap.get(r.areaId);
           if (a && a.name && a.name.trim().toLowerCase() === chosenName) return true;
         }
         if (r.area && r.area.trim().toLowerCase() === chosenName) return true;
@@ -706,13 +728,24 @@ function getFilteredPharmSalesRows() {
     });
   }
 
-  // Sales Type filter (All / Private / Bulk)
+  // Sales Type filter (All / Private / Bulk / Returns)
   const salesTypeSelect = document.getElementById('pharmSalesTypeSelect');
   const activeSalesType = salesTypeSelect ? salesTypeSelect.value : 'all';
   if (activeSalesType === "private") {
     rows = rows.filter((r) => r.salesType !== "bulk");
   } else if (activeSalesType === "bulk") {
     rows = rows.filter((r) => r.salesType === "bulk");
+  } else if (activeSalesType === "returns") {
+    rows = rows.filter((r) => (parseFloat(r.quantity) || 0) < 0 || (parseFloat(r.value) || 0) < 0);
+  }
+
+  const searchInput = document.getElementById('pharmSalesSearchInput');
+  const searchQ = searchInput ? searchInput.value.trim().toLowerCase() : '';
+  if (searchQ) {
+    rows = rows.filter((r) =>
+      String(r.pharmacyName || '').toLowerCase().includes(searchQ) ||
+      String(r.pharmacyCode || '').toLowerCase().includes(searchQ)
+    );
   }
 
   // Rows of "All Bulk" pharmacies are zeroed in place (their sales live in the bulk rows) - hide them
@@ -721,58 +754,16 @@ function getFilteredPharmSalesRows() {
   return rows;
 }
 
-function renderSalesReport() {
-  if (window.store && window.store.distributorSales && typeof window.store.distributorSales.applyAreaMatching === "function") {
-    try { window.store.distributorSales.applyAreaMatching(true, false); } catch (e) {}
-  }
-  const prompt = document.getElementById('salesPromptContainer');
-  const results = document.getElementById('salesResultsContainer');
-  if (prompt) prompt.style.display = 'none';
-  if (results) results.style.display = 'block';
+let pharmSalesCurrentPage = 1;
+const PHARM_SALES_PAGE_SIZE = 100;
+let _pharmSalesFetchSeq = 0;
 
+function renderPharmSalesRowsToDom(pageRows, totalRows, totalQuantity, totalValue, uniquePharmaciesCount, totalPages) {
   const tbody = document.getElementById('salesReportTbody');
   if (!tbody) return;
   tbody.replaceChildren();
 
-  const periodLabel = document.getElementById('salesFilterPeriodLabel');
-  const lang = getCurrentLang();
-  const yearSelect = document.getElementById('pharmSalesYearSelect');
-  const yearVal = yearSelect ? yearSelect.value : '';
-  const labelEl = document.getElementById('pharmSalesMonthDropdownLabel');
-  const monthText = labelEl ? labelEl.textContent.trim() : '';
-
-  if (periodLabel) {
-    const periodText = monthText ? `${monthText} ${yearVal}`.trim() : 'All periods';
-    periodLabel.textContent = `Period: ${periodText}`;
-  }
-
-  const selectedMonths = typeof getSelectedPharmSalesMonths === 'function' ? getSelectedPharmSalesMonths() : [];
-  if (selectedMonths.length === 0) {
-    tbody.innerHTML = `
-      <tr>
-        <td colspan="9" style="text-align: center; padding: 30px; color: var(--gray-500); font-style: italic;">
-          Please select at least one month.
-        </td>
-      </tr>
-    `;
-    const kpiRowsEl = document.getElementById('kpiTotalActual');
-    const kpiQtyEl = document.getElementById('kpiTotalTarget');
-    const kpiValueEl = document.getElementById('kpiAchievement');
-    const kpiPharmEl = document.getElementById('kpiActiveReps');
-    if (kpiRowsEl) kpiRowsEl.textContent = '0';
-    if (kpiQtyEl) kpiQtyEl.textContent = '0';
-    if (kpiValueEl) kpiValueEl.textContent = '0';
-    if (kpiPharmEl) kpiPharmEl.textContent = '0';
-    return;
-  }
-
-  const rows = getFilteredPharmSalesRows();
-
-  let totalValue = 0;
-  let totalQuantity = 0;
-  const pharmacySet = new Set();
-
-  if (rows.length === 0) {
+  if (totalRows === 0 || pageRows.length === 0) {
     tbody.innerHTML = `
       <tr>
         <td colspan="9" style="text-align: center; padding: 30px; color: var(--gray-500); font-style: italic;">
@@ -784,24 +775,28 @@ function renderSalesReport() {
     const allUsers = (window.store && window.store.users ? window.store.users.getAll() : []);
     const areas = (window.store && window.store.areas ? window.store.areas.getAll() : []);
     const distributors = (window.store && window.store.distributors ? window.store.distributors.getAll() : []);
+    const allProducts = typeof getAllProductsFlat === 'function' ? getAllProductsFlat() : [];
+    const userMap = new Map(allUsers.map((u) => [u.id, u]));
+    const areaMap = new Map(areas.map((a) => [a.id, a]));
+    const distMap = new Map(distributors.map((d) => [d.id, d]));
+    const prodNameMap = new Map(allProducts.map((p) => [p.id, p.name]));
+    const legacyDistMap = { dist1: "dist_1790626000001", dist2: "dist_1790626000002", dist3: "dist_1790626000003" };
 
-    rows.sort((a, b) => (b.date || b.month || '').localeCompare(a.date || a.month || ''));
+    const startIdx = (pharmSalesCurrentPage - 1) * PHARM_SALES_PAGE_SIZE;
+    const endIdx = Math.min(startIdx + pageRows.length, totalRows);
+    const frag = document.createDocumentFragment();
 
-    rows.forEach((row) => {
+    pageRows.forEach((row) => {
       const value = parseFloat(row.value) || 0;
       const qty = parseFloat(row.quantity) || 0;
-      totalValue += value;
-      totalQuantity += qty;
-      if (row.pharmacyName) pharmacySet.add(row.pharmacyName.trim().toLowerCase());
-
-      const rep = row.repId ? allUsers.find((u) => u.id === row.repId) : null;
-      const area = row.areaId ? areas.find((a) => a.id === row.areaId) : null;
-      const legacyDistMap = { dist1: "dist_1790626000001", dist2: "dist_1790626000002", dist3: "dist_1790626000003" };
+      const rep = row.repId ? userMap.get(row.repId) : null;
+      const area = row.areaId ? areaMap.get(row.areaId) : null;
       const resolvedDistId = (row.distributorId && legacyDistMap[row.distributorId]) ? legacyDistMap[row.distributorId] : row.distributorId;
-      const dist = resolvedDistId ? (distributors.find((d) => d.id === resolvedDistId || d.id === row.distributorId) || (window.store && window.store.distributors ? window.store.distributors.getById(resolvedDistId) : null)) : null;
+      const dist = resolvedDistId ? (distMap.get(resolvedDistId) || distMap.get(row.distributorId) || (window.store && window.store.distributors ? window.store.distributors.getById(resolvedDistId) : null)) : null;
       const distName = dist ? dist.name : (row.distributorId || '—');
       const areaLabel = area ? area.name : (row.areaRaw || 'Unmatched');
       const repLabel = rep ? rep.name : 'Unassigned';
+      const systemProdName = (row.productId && prodNameMap.get(row.productId)) || row.product || 'General Product';
 
       const pharmacyDisplay = row.pharmacyName
         ? (row.pharmacyCode
@@ -809,9 +804,10 @@ function renderSalesReport() {
             : window.escapeHtml(row.pharmacyName))
         : (row.pharmacyCode ? `<small class="text-muted" style="font-family:monospace;">#${window.escapeHtml(row.pharmacyCode)}</small>` : '—');
 
-      // Build Type badge
       let typeBadge = '';
-      if (row.salesType === "bulk") {
+      if (row.isGroupedRow) {
+        typeBadge = `<span class="badge bg-primary-subtle text-primary border border-primary-subtle">Grouped (${Number(row.txCount) || 0})</span>`;
+      } else if (row.salesType === "bulk") {
         typeBadge = `<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">Bulk (${Number(row.bulkWeight) || 0}%)</span>`;
       } else {
         typeBadge = `<span class="badge bg-success-subtle text-success border border-success-subtle">Private</span>`;
@@ -824,7 +820,7 @@ function renderSalesReport() {
       tr.innerHTML = `
         <td style="white-space: nowrap;">${window.escapeHtml(row.date || row.month)}</td>
         <td>${pharmacyDisplay}</td>
-        <td><span class="sales-product-badge">${svgPill} ${window.escapeHtml(row.product || 'General Product')}</span></td>
+        <td><span class="sales-product-badge" title="${window.escapeHtml(row.product || '')}">${svgPill} ${window.escapeHtml(systemProdName)}</span></td>
         <td style="white-space: nowrap;">${window.escapeHtml(distName)}</td>
         <td style="white-space: nowrap;">${window.escapeHtml(areaLabel)}</td>
         <td style="white-space: nowrap;">${window.escapeHtml(repLabel)}</td>
@@ -832,21 +828,301 @@ function renderSalesReport() {
         <td style="font-weight: 700; color: var(--primary);">${value.toLocaleString()}</td>
         <td>${typeBadge}</td>
       `;
-      tbody.appendChild(tr);
+      frag.appendChild(tr);
     });
+
+    if (totalPages > 1) {
+      const pagTr = document.createElement('tr');
+      pagTr.innerHTML = `
+        <td colspan="9" style="padding: 12px 16px; text-align: center;">
+          <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
+            <span style="font-size: 0.85rem; color: var(--gray-500);">
+              Showing <strong>${(startIdx + 1).toLocaleString()}</strong>–<strong>${endIdx.toLocaleString()}</strong> of <strong>${totalRows.toLocaleString()}</strong> rows (Page ${pharmSalesCurrentPage} of ${totalPages})
+            </span>
+            <div style="display: flex; gap: 8px;">
+              <button type="button" class="btn btn-sm btn-outline-secondary" id="pharmSalesPrevBtn" ${pharmSalesCurrentPage <= 1 ? 'disabled' : ''}>← Previous</button>
+              <button type="button" class="btn btn-sm btn-outline-primary" id="pharmSalesNextBtn" ${pharmSalesCurrentPage >= totalPages ? 'disabled' : ''}>Next →</button>
+            </div>
+          </div>
+        </td>
+      `;
+      frag.appendChild(pagTr);
+    }
+
+    tbody.appendChild(frag);
+
+    const prevBtn = document.getElementById('pharmSalesPrevBtn');
+    const nextBtn = document.getElementById('pharmSalesNextBtn');
+    if (prevBtn) {
+      prevBtn.addEventListener('click', () => {
+        if (pharmSalesCurrentPage > 1) {
+          pharmSalesCurrentPage--;
+          renderSalesReport(true);
+        }
+      });
+    }
+    if (nextBtn) {
+      nextBtn.addEventListener('click', () => {
+        if (pharmSalesCurrentPage < totalPages) {
+          pharmSalesCurrentPage++;
+          renderSalesReport(true);
+        }
+      });
+    }
   }
 
   const kpiRowsEl = document.getElementById('kpiTotalActual');
   const kpiQtyEl = document.getElementById('kpiTotalTarget');
   const kpiValueEl = document.getElementById('kpiAchievement');
   const kpiPharmEl = document.getElementById('kpiActiveReps');
-  if (kpiRowsEl) kpiRowsEl.textContent = rows.length.toLocaleString();
+  if (kpiRowsEl) kpiRowsEl.textContent = totalRows.toLocaleString();
   if (kpiQtyEl) kpiQtyEl.textContent = totalQuantity.toLocaleString();
   if (kpiValueEl) kpiValueEl.textContent = totalValue.toLocaleString();
-  if (kpiPharmEl) kpiPharmEl.textContent = pharmacySet.size.toLocaleString();
+  if (kpiPharmEl) kpiPharmEl.textContent = uniquePharmaciesCount.toLocaleString();
+}
+
+function applyPharmSalesViewAndSort(rows) {
+  const viewModeVal = document.getElementById('pharmSalesViewMode')?.value || 'detailed';
+  const sortByVal = document.getElementById('pharmSalesSortSelect')?.value || 'date_desc';
+  let resultRows = Array.isArray(rows) ? rows.slice() : [];
+  if (viewModeVal === 'grouped') {
+    const gMap = new Map();
+    for (let i = 0; i < resultRows.length; i++) {
+      const r = resultRows[i];
+      const key = (r.pharmacyCode && String(r.pharmacyCode).trim())
+        ? `code:${String(r.pharmacyCode).trim().toLowerCase()}`
+        : `name:${String(r.pharmacyName || 'Unknown').trim().toLowerCase()}`;
+      let g = gMap.get(key);
+      if (!g) {
+        g = {
+          ...r,
+          id: `grp_${gMap.size}`,
+          product: '1 invoice',
+          productId: null,
+          quantity: 0,
+          value: 0,
+          txCount: 0,
+          isGroupedRow: true,
+          _dists: new Set(),
+          _reps: new Set(),
+          _areas: new Set(),
+          _dates: new Set(),
+          _splits: new Set(),
+          _bulks: new Set()
+        };
+        gMap.set(key, g);
+      }
+      if (r.distributorId) g._dists.add(r.distributorId);
+      if (r.repId) g._reps.add(r.repId);
+      if (r.areaId || r.areaRaw) g._areas.add(r.areaId || r.areaRaw);
+      if (r.date || r.month) g._dates.add(r.date || r.month);
+      g._splits.add(r.splitPercent ?? null);
+      g._bulks.add(r.bulkWeight ?? null);
+      g.txCount += 1;
+      g.product = `${g.txCount} invoices`;
+      g.quantity += parseFloat(r.quantity) || 0;
+      g.value += parseFloat(r.value) || 0;
+    }
+    resultRows = Array.from(gMap.values()).map((g) => {
+      if (g._dists.size > 1) g.distributorId = 'Multiple';
+      if (g._reps.size > 1) g.repId = null;
+      if (g._areas.size > 1) { g.areaId = null; g.areaRaw = 'Multiple'; }
+      if (g._dates.size > 1) { g.date = 'Multiple'; g.month = 'Multiple'; }
+      if (g._splits.size > 1) g.splitPercent = null;
+      if (g._bulks.size > 1) g.bulkWeight = null;
+      delete g._dists; delete g._reps; delete g._areas; delete g._dates; delete g._splits; delete g._bulks;
+      return g;
+    });
+  }
+  if (sortByVal === 'value_desc' || (viewModeVal === 'grouped' && sortByVal === 'date_desc')) {
+    resultRows.sort((a, b) => (parseFloat(b.value) || 0) - (parseFloat(a.value) || 0));
+  } else if (sortByVal === 'value_asc') {
+    resultRows.sort((a, b) => (parseFloat(a.value) || 0) - (parseFloat(b.value) || 0));
+  } else if (sortByVal === 'qty_desc') {
+    resultRows.sort((a, b) => (parseFloat(b.quantity) || 0) - (parseFloat(a.quantity) || 0));
+  } else {
+    resultRows.sort((a, b) => (b.date || b.month || '').localeCompare(a.date || a.month || ''));
+  }
+  return resultRows;
+}
+
+async function renderSalesReport(keepPage = false) {
+  if (!keepPage) pharmSalesCurrentPage = 1;
+  const prompt = document.getElementById('salesPromptContainer');
+  const results = document.getElementById('salesResultsContainer');
+  if (prompt) prompt.style.display = 'none';
+  if (results) results.style.display = 'block';
+
+  const tbody = document.getElementById('salesReportTbody');
+  if (!tbody) return;
+
+  const periodLabel = document.getElementById('salesFilterPeriodLabel');
+  const yearSelect = document.getElementById('pharmSalesYearSelect');
+  const yearVal = yearSelect ? yearSelect.value : '';
+  const labelEl = document.getElementById('pharmSalesMonthDropdownLabel');
+  const monthText = labelEl ? labelEl.textContent.trim() : '';
+
+  if (periodLabel) {
+    const periodText = monthText ? `${monthText} ${yearVal}`.trim() : 'All periods';
+    periodLabel.textContent = `Period: ${periodText}`;
+  }
+
+  const selectedMonths = typeof getSelectedPharmSalesMonths === 'function' ? getSelectedPharmSalesMonths() : [];
+  if (selectedMonths.length === 0) {
+    tbody.replaceChildren();
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="9" style="text-align: center; padding: 30px; color: var(--gray-500); font-style: italic;">
+          Please select at least one month.
+        </td>
+      </tr>
+    `;
+    ['kpiTotalActual', 'kpiTotalTarget', 'kpiAchievement', 'kpiActiveReps'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = '0';
+    });
+    return;
+  }
+
+  const token = (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('pharma_jwt')) || (typeof localStorage !== 'undefined' && localStorage.getItem('pharma_jwt'));
+  if (window.USE_SUPABASE_BACKEND && window.PHARMA_API_BASE && token && (typeof navigator === 'undefined' || navigator.onLine)) {
+    const seq = ++_pharmSalesFetchSeq;
+    const productSelect = document.getElementById('pharmSalesProductSelect');
+    const distSelect = document.getElementById('pharmSalesDistributorSelect');
+    const lineSelect = document.getElementById('reportLineFilter');
+    const areaSelect = document.getElementById('pharmSalesAreaSelect');
+    const salesTypeSelect = document.getElementById('pharmSalesTypeSelect');
+    const searchInput = document.getElementById('pharmSalesSearchInput');
+    const viewModeSelect = document.getElementById('pharmSalesViewMode');
+    const sortSelect = document.getElementById('pharmSalesSortSelect');
+    const lmSelect = document.getElementById('pharmSalesLmSelect');
+    const dmSelect = document.getElementById('pharmSalesDmSelect');
+    const repSelect = document.getElementById('pharmSalesRepSelect');
+    const selectedRep = (repSelect && repSelect.value !== 'all') ? repSelect.value : ((dmSelect && dmSelect.value !== 'all') ? dmSelect.value : ((lmSelect && lmSelect.value !== 'all') ? lmSelect.value : 'all'));
+    const monthKeys = yearVal ? selectedMonths.map((m) => `${yearVal}-${m}`) : [];
+    tbody.innerHTML = `<tr><td colspan="9" style="text-align:center; padding: 24px; color: var(--gray-500);">Loading report from server...</td></tr>`;
+    try {
+      const res = await fetch(`${window.PHARMA_API_BASE}/api/reports/pharmacy-sales`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+        body: JSON.stringify({
+          monthKeys,
+          selectedProduct: productSelect ? productSelect.value : 'all',
+          selectedDistributor: distSelect ? distSelect.value : 'all',
+          selectedLine: window.selectedReportLineId || (lineSelect ? lineSelect.value : 'all'),
+          selectedArea: areaSelect ? areaSelect.value : 'all',
+          selectedRep,
+          salesType: salesTypeSelect ? salesTypeSelect.value : 'all',
+          searchQuery: searchInput ? searchInput.value.trim() : '',
+          viewMode: viewModeSelect ? viewModeSelect.value : 'detailed',
+          sortBy: sortSelect ? sortSelect.value : 'date_desc',
+          page: pharmSalesCurrentPage,
+          pageSize: PHARM_SALES_PAGE_SIZE
+        })
+      });
+      if (seq !== _pharmSalesFetchSeq) return;
+      if (res.ok) {
+        const data = await res.json();
+        pharmSalesCurrentPage = data.page || 1;
+        renderPharmSalesRowsToDom(
+          Array.isArray(data.rows) ? data.rows : [],
+          Number(data.totalRows) || 0,
+          Number(data.totalQuantity) || 0,
+          Number(data.totalValue) || 0,
+          Number(data.uniquePharmacies) || 0,
+          Number(data.totalPages) || 1
+        );
+        return;
+      }
+    } catch (err) {
+      console.warn('[SalesReport] Server-side report fallback to local:', err);
+    }
+  }
+
+  const rows = getFilteredPharmSalesRows();
+  let totalValue = 0;
+  let totalQuantity = 0;
+  const pharmacySet = new Set();
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    totalValue += parseFloat(r.value) || 0;
+    totalQuantity += parseFloat(r.quantity) || 0;
+    if (r.pharmacyName) pharmacySet.add(r.pharmacyName.trim().toLowerCase());
+  }
+
+  const resultRows = applyPharmSalesViewAndSort(rows);
+  const totalPages = Math.max(1, Math.ceil(resultRows.length / PHARM_SALES_PAGE_SIZE));
+  if (pharmSalesCurrentPage > totalPages) pharmSalesCurrentPage = totalPages;
+  if (pharmSalesCurrentPage < 1) pharmSalesCurrentPage = 1;
+  const startIdx = (pharmSalesCurrentPage - 1) * PHARM_SALES_PAGE_SIZE;
+  const pageRows = resultRows.slice(startIdx, startIdx + PHARM_SALES_PAGE_SIZE);
+  renderPharmSalesRowsToDom(pageRows, resultRows.length, totalQuantity, totalValue, pharmacySet.size, totalPages);
+}
+
+let _pharmSearchTimer = null;
+window.onPharmSalesSearchInput = function () {
+  clearTimeout(_pharmSearchTimer);
+  _pharmSearchTimer = setTimeout(() => {
+    const resEl = document.getElementById('salesResultsContainer');
+    if (resEl && resEl.style.display !== 'none') {
+      renderSalesReport();
+    }
+  }, 300);
+};
+
+window.selectPharmSalesPeriodPreset = function (preset) {
+  const menu = document.getElementById('pharmSalesMonthDropdownMenu');
+  if (!menu) return;
+  const presets = {
+    Q1: new Set(['01', '02', '03']),
+    Q2: new Set(['04', '05', '06']),
+    Q3: new Set(['07', '08', '09']),
+    Q4: new Set(['10', '11', '12']),
+    YTD: null
+  };
+  const nowDate = typeof window.getSystemDate === 'function' ? window.getSystemDate() : new Date();
+  const nowMonth = nowDate.getMonth() + 1;
+  const targetSet = presets[preset];
+  const boxes = menu.querySelectorAll('input.pharm-sales-month-checkbox');
+  boxes.forEach((cb) => {
+    if (preset === 'YTD') {
+      cb.checked = Number(cb.value) <= nowMonth;
+    } else if (targetSet) {
+      cb.checked = targetSet.has(String(cb.value));
+    }
+  });
+  const selectAllCb = document.getElementById('pharmSalesSelectAllMonths');
+  if (selectAllCb) {
+    selectAllCb.checked = boxes.length > 0 && Array.from(boxes).every((cb) => cb.checked);
+  }
+  if (typeof updatePharmSalesMonthDropdownLabel === 'function') {
+    updatePharmSalesMonthDropdownLabel();
+  }
+  const resEl = document.getElementById('salesResultsContainer');
+  if (resEl && resEl.style.display !== 'none') {
+    renderSalesReport();
+  }
+};
+
+let _xlsxLoadPromise = null;
+function ensureXlsxLoaded() {
+  if (typeof window.XLSX !== 'undefined') return Promise.resolve(true);
+  if (_xlsxLoadPromise) return _xlsxLoadPromise;
+  _xlsxLoadPromise = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = 'js/xlsx.full.min.js?v=v404';
+    s.onload = () => resolve(true);
+    s.onerror = () => {
+      _xlsxLoadPromise = null;
+      reject(new Error('Failed to load Excel library.'));
+    };
+    document.head.appendChild(s);
+  });
+  return _xlsxLoadPromise;
 }
 
 function triggerExcelUpload() {
+  ensureXlsxLoaded().catch(() => {});
   const user = typeof checkAuth === 'function' ? checkAuth() : null;
   if (!isTargetsAdminUser(user)) {
     showToast('Permission Denied: Admin only.', 'error');
@@ -896,15 +1172,9 @@ function handleExcelUpload(e) {
     return;
   }
 
-  if (typeof XLSX === 'undefined') {
-    showToast('Excel reader library failed to load.', 'error');
-    e.target.value = '';
-    return;
-  }
-
   const monthKey = `${year}-${month}`;
   const existingBatch = window.store && window.store.importBatches
-    ? window.store.importBatches.find(distId, monthKey, file.name)
+    ? window.store.importBatches.find(distId, monthKey)
     : null;
   let replacingPreviousBatch = false;
 
@@ -924,6 +1194,7 @@ function handleExcelUpload(e) {
   reader.onload = async function (ev) {
     let progress = null;
     try {
+      await ensureXlsxLoaded();
       const data = new Uint8Array(ev.target.result);
       const workbook = XLSX.read(data, { type: 'array', cellDates: true });
       const firstSheetName = workbook.SheetNames && workbook.SheetNames[0];
@@ -933,15 +1204,22 @@ function handleExcelUpload(e) {
       }
       // Detect header row index to skip top banners and align object keys with mapped column names
       const rawMatrix = XLSX.utils.sheet_to_json(worksheet, { header: 1, blankrows: false, defval: "" });
+      const headerKeywords = ['product', 'item', 'value', 'amount', 'total', 'pharmacy', 'client', 'customer', 'area', 'brick', 'qty', 'quantity', 'date', 'الصنف', 'المنتج', 'الصيدلية', 'العميل', 'القيمة', 'الكمية', 'المنطقة', 'التاريخ'];
       let headerRowIndex = 0;
-      let maxColsCount = 0;
+      let bestScore = -1;
       const inspectLimit = Math.min(15, rawMatrix.length);
       for (let i = 0; i < inspectLimit; i++) {
         const row = rawMatrix[i];
         if (Array.isArray(row)) {
-          const filledCount = row.filter((c) => c !== null && c !== undefined && String(c).trim() !== "").length;
-          if (filledCount > maxColsCount) {
-            maxColsCount = filledCount;
+          const filled = row.filter((c) => c !== null && c !== undefined && String(c).trim() !== "");
+          let kwHits = 0;
+          filled.forEach((c) => {
+            const lc = String(c).trim().toLowerCase();
+            if (headerKeywords.some((kw) => lc.includes(kw))) kwHits++;
+          });
+          const score = kwHits * 100 + filled.length;
+          if (score > bestScore) {
+            bestScore = score;
             headerRowIndex = i;
           }
         }
@@ -977,10 +1255,11 @@ function handleExcelUpload(e) {
           const product = String(productRaw || '').trim();
 
           const numericValueRaw = parseSalesNumber(valueRaw);
+          const parsedQty = map.quantity && String(quantityRaw ?? '').trim() !== ''
+            ? parseSalesNumber(quantityRaw)
+            : 0;
           let numericQuantity = map.quantity
-            ? (quantityRaw !== '' && quantityRaw !== null && quantityRaw !== undefined
-                ? parseSalesNumber(quantityRaw)
-                : 0)  // column is mapped but cell is empty → 0, not null
+            ? (Number.isFinite(parsedQty) ? parsedQty : 0)
             : null;
 
           let parsedDate = null;
@@ -1089,14 +1368,52 @@ function handleExcelUpload(e) {
   reader.readAsArrayBuffer(file);
 }
 
-function exportSalesReport() {
-  const rows = getFilteredPharmSalesRows();
+async function exportSalesReport() {
+  let rows = null;
+  const token = (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('pharma_jwt')) || (typeof localStorage !== 'undefined' && localStorage.getItem('pharma_jwt')) || '';
+  if (window.USE_SUPABASE_BACKEND && window.PHARMA_API_BASE && token && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+    try {
+      const yearValExp = document.getElementById('pharmSalesYearSelect')?.value || '';
+      const selMonthsExp = typeof getSelectedPharmSalesMonths === 'function' ? getSelectedPharmSalesMonths() : [];
+      const lmVal = document.getElementById('pharmSalesLmSelect')?.value || 'all';
+      const dmVal = document.getElementById('pharmSalesDmSelect')?.value || 'all';
+      const repVal = document.getElementById('pharmSalesRepSelect')?.value || 'all';
+      const selectedRepExp = repVal !== 'all' ? repVal : (dmVal !== 'all' ? dmVal : (lmVal !== 'all' ? lmVal : 'all'));
+      const res = await fetch(`${window.PHARMA_API_BASE}/api/reports/pharmacy-sales`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          monthKeys: yearValExp ? selMonthsExp.map((m) => `${yearValExp}-${m}`) : [],
+          selectedProduct: document.getElementById('pharmSalesProductSelect')?.value || 'all',
+          selectedDistributor: document.getElementById('pharmSalesDistributorSelect')?.value || 'all',
+          selectedLine: window.selectedReportLineId || document.getElementById('reportLineFilter')?.value || 'all',
+          selectedArea: document.getElementById('pharmSalesAreaSelect')?.value || 'all',
+          selectedRep: selectedRepExp,
+          salesType: document.getElementById('pharmSalesTypeSelect')?.value || 'all',
+          searchQuery: (document.getElementById('pharmSalesSearchInput')?.value || '').trim(),
+          viewMode: document.getElementById('pharmSalesViewMode')?.value || 'detailed',
+          sortBy: document.getElementById('pharmSalesSortSelect')?.value || 'date_desc',
+          page: 1,
+          pageSize: 50000
+        })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.rows)) rows = data.rows;
+      }
+    } catch (e) {}
+  }
+  if (!Array.isArray(rows)) {
+    rows = applyPharmSalesViewAndSort(getFilteredPharmSalesRows());
+  }
   const allUsers = (window.store && window.store.users ? window.store.users.getAll() : []);
   const areas = (window.store && window.store.areas ? window.store.areas.getAll() : []);
   const distributors = (window.store && window.store.distributors ? window.store.distributors.getAll() : []);
 
   const headers = ['Date', 'Pharmacy', 'Pharmacy Code', 'Product', 'Distributor', 'Area', 'Rep', 'Quantity', 'Value', 'Type'];
   const legacyDistMap = { dist1: "dist_1790626000001", dist2: "dist_1790626000002", dist3: "dist_1790626000003" };
+  const allProducts = typeof getAllProductsFlat === 'function' ? getAllProductsFlat() : [];
+  const prodNameMap = new Map(allProducts.map((p) => [p.id, p.name]));
   const dataRows = rows.map((r) => {
     const rep = r.repId ? allUsers.find((u) => u.id === r.repId) : null;
     const area = r.areaId ? areas.find((a) => a.id === r.areaId) : null;
@@ -1105,10 +1422,13 @@ function exportSalesReport() {
     const distName = dist ? dist.name : (r.distributorId || '');
     const areaLabel = area ? area.name : (r.areaRaw || '');
     const repLabel = rep ? rep.name : '';
+    const sysProdName = (r.productId && prodNameMap.get(r.productId)) || r.product || '';
     const qty = parseFloat(r.quantity) || 0;
     const value = parseFloat(r.value) || 0;
-    const typeLabel = (r.salesType === 'bulk' ? 'Bulk' : 'Private') + (r.splitPercent ? ` (Split ${r.splitPercent}%)` : '');
-    return [r.date || r.month || '', r.pharmacyName || '', r.pharmacyCode || '', r.product || '', distName, areaLabel, repLabel, qty, value, typeLabel];
+    const typeLabel = r.isGroupedRow
+      ? `Grouped (${Number(r.txCount) || 0})`
+      : (r.salesType === 'bulk' ? 'Bulk' : 'Private') + (r.splitPercent ? ` (Split ${r.splitPercent}%)` : '');
+    return [r.date || r.month || '', r.pharmacyName || '', r.pharmacyCode || '', sysProdName, distName, areaLabel, repLabel, qty, value, typeLabel];
   });
 
   const yearSelect = document.getElementById('pharmSalesYearSelect');
@@ -1237,7 +1557,12 @@ function updateTargetProductSelect(filterLineId = 'all') {
 
 function updateTargetProductSelectForArea(selectedAreaId) {
   const lineSelect = document.getElementById('targetLineFilterSelect');
-  const filterLineId = lineSelect ? lineSelect.value : 'all';
+  let filterLineId = lineSelect ? lineSelect.value : 'all';
+  if (filterLineId === 'all' && selectedAreaId) {
+    const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
+    const areaObj = allAreas.find((a) => a.id === selectedAreaId);
+    if (areaObj && areaObj.lineId) filterLineId = areaObj.lineId;
+  }
   updateTargetProductSelect(filterLineId);
 }
 
@@ -1498,7 +1823,12 @@ function editTarget(id) {
     areaSelect.value = areaId;
   }
   updateTargetProductSelectForArea(areaId);
-  document.getElementById('targetProductSelect').value = t.productId;
+  const targetProdSel = document.getElementById('targetProductSelect');
+  if (targetProdSel && t.productId) {
+    if (Array.from(targetProdSel.options).some((o) => o.value === t.productId)) {
+      targetProdSel.value = t.productId;
+    }
+  }
   const monthParts = String(t.month || '').split('-');
   if (monthParts.length === 2) {
     document.getElementById('targetYearSelect').value = monthParts[0];
@@ -1534,18 +1864,21 @@ function saveTarget() {
     return;
   }
 
+  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
+  const area = allAreas.find((a) => a.id === areaId);
+  const repId = area ? (area.repId || null) : null;
+
   const monthKey = `${year}-${month}`;
   if (window.store && window.store.targets && typeof window.store.targets.find === 'function') {
-    const duplicate = window.store.targets.find(areaId, productId, monthKey);
+    const duplicate = window.store.targets.find(areaId, productId, monthKey)
+      || (repId && typeof window.store.targets.getAll === 'function'
+        ? window.store.targets.getAll().find((t) => !t.areaId && t.repId === repId && t.productId === productId && t.month === monthKey)
+        : null);
     if (duplicate && duplicate.id !== editId) {
       if (typeof showToast === 'function') showToast('A target already exists for this area, product, and month. Edit the existing target instead.', 'warning');
       return;
     }
   }
-
-  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
-  const area = allAreas.find((a) => a.id === areaId);
-  const repId = area ? (area.repId || null) : null;
 
   if (area && area.lineId) {
     const prod = getAllProductsFlat().find((p) => p.id === productId);

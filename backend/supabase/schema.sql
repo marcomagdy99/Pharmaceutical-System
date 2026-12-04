@@ -255,6 +255,40 @@ CREATE TABLE IF NOT EXISTS distributor_sales (
 
 CREATE INDEX IF NOT EXISTS idx_dist_sales_area_month ON distributor_sales(area_id, sales_month);
 
+-- 10b. Indexed Distributor Sales Records (Full Normalized SQL Storage for 50k-500k+ rows)
+CREATE TABLE IF NOT EXISTS distributor_sales_records (
+  id TEXT PRIMARY KEY,
+  batch_id TEXT,
+  distributor_id TEXT,
+  sales_month TEXT NOT NULL DEFAULT '',
+  tx_date TEXT,
+  product_id TEXT,
+  product TEXT,
+  line_id TEXT,
+  area_id TEXT,
+  area_raw TEXT,
+  rep_id TEXT,
+  dm_id TEXT,
+  lm_id TEXT,
+  pharmacy_code TEXT,
+  pharmacy_name TEXT,
+  quantity NUMERIC(14,2) NOT NULL DEFAULT 0,
+  value NUMERIC(16,2) NOT NULL DEFAULT 0,
+  sales_type TEXT NOT NULL DEFAULT 'private',
+  bulk_weight NUMERIC(10,4),
+  split_percent NUMERIC(10,4),
+  split_parent_id TEXT,
+  zeroed_by_bulk BOOLEAN NOT NULL DEFAULT FALSE,
+  extra JSONB NOT NULL DEFAULT '{}'::jsonb
+);
+
+CREATE INDEX IF NOT EXISTS idx_dsr_month ON distributor_sales_records(sales_month);
+CREATE INDEX IF NOT EXISTS idx_dsr_line_month ON distributor_sales_records(line_id, sales_month);
+CREATE INDEX IF NOT EXISTS idx_dsr_area_month ON distributor_sales_records(area_id, sales_month);
+CREATE INDEX IF NOT EXISTS idx_dsr_rep_month ON distributor_sales_records(rep_id, sales_month);
+CREATE INDEX IF NOT EXISTS idx_dsr_product_month ON distributor_sales_records(product_id, sales_month);
+CREATE INDEX IF NOT EXISTS idx_dsr_batch ON distributor_sales_records(batch_id);
+
 -- 11. Password Reset One-Time Tokens (Hashed SHA-256)
 CREATE TABLE IF NOT EXISTS password_reset_tokens (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -288,3 +322,42 @@ CREATE TABLE IF NOT EXISTS company_settings (
   settings JSONB NOT NULL DEFAULT '{}'::jsonb,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- 14. Enterprise Chat Messages (Cross-device Persistent Sync)
+CREATE TABLE IF NOT EXISTS chat_messages (
+  id TEXT PRIMARY KEY,
+  conversation_id TEXT NOT NULL,
+  sender_id TEXT NOT NULL,
+  sender_name TEXT NOT NULL DEFAULT '',
+  sender_role TEXT NOT NULL DEFAULT '',
+  text TEXT NOT NULL DEFAULT '',
+  timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  status TEXT NOT NULL DEFAULT 'sent',
+  read_by JSONB NOT NULL DEFAULT '[]'::jsonb,
+  shared_card JSONB
+);
+
+CREATE INDEX IF NOT EXISTS idx_chat_conv_ts ON chat_messages(conversation_id, timestamp);
+CREATE INDEX IF NOT EXISTS idx_chat_ts ON chat_messages(timestamp);
+
+-- 15. Defense-in-Depth: Enable Row-Level Security (RLS) on all tables
+-- The Express backend connects via server-side PostgreSQL / service_role and enforces
+-- granular RBAC & subtree isolation; enabling RLS blocks any direct anon/PostgREST access.
+ALTER TABLE product_lines ENABLE ROW LEVEL SECURITY;
+ALTER TABLE users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE territories ENABLE ROW LEVEL SECURITY;
+ALTER TABLE territory_history ENABLE ROW LEVEL SECURITY;
+ALTER TABLE doctors ENABLE ROW LEVEL SECURITY;
+ALTER TABLE hospitals ENABLE ROW LEVEL SECURITY;
+ALTER TABLE pharmacies ENABLE ROW LEVEL SECURITY;
+ALTER TABLE visits ENABLE ROW LEVEL SECURITY;
+ALTER TABLE expenses ENABLE ROW LEVEL SECURITY;
+ALTER TABLE services ENABLE ROW LEVEL SECURITY;
+ALTER TABLE service_shares ENABLE ROW LEVEL SECURITY;
+ALTER TABLE leaves ENABLE ROW LEVEL SECURITY;
+ALTER TABLE distributor_sales ENABLE ROW LEVEL SECURITY;
+ALTER TABLE distributor_sales_records ENABLE ROW LEVEL SECURITY;
+ALTER TABLE password_reset_tokens ENABLE ROW LEVEL SECURITY;
+ALTER TABLE audit_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE company_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE chat_messages ENABLE ROW LEVEL SECURITY;

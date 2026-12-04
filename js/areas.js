@@ -6,7 +6,11 @@
 let currentView = "table";
 let areaModal = null;
 let deleteModal = null;
+let mergeModal = null;
+let splitModal = null;
 let currentSelectedLineId = null;
+let selectedAreaIdsForMerge = new Set();
+let lastRenderedAreaIds = [];
 
 const areaTranslations = {
   en: {
@@ -407,8 +411,8 @@ function migrateLegacyAreaNames() {
 window.migrateLegacyAreaNames = migrateLegacyAreaNames;
 
 
-function populateRepDropdown(selectedRepId = "", targetLineId = null) {
-  const repSelect = document.getElementById("assignRep");
+function populateRepDropdown(selectedRepId = "", targetLineId = null, targetSelectId = "assignRep") {
+  const repSelect = document.getElementById(targetSelectId);
   if (!repSelect) return;
   const unassignedLabel = "-- Unassigned (Vacant) --";
 
@@ -492,6 +496,10 @@ function onLineChanged() {
     return;
   }
   currentSelectedLineId = nextLineId;
+  selectedAreaIdsForMerge.clear();
+  if (window.store && window.store.areas && typeof window.store.areas.ensureAllLinesSeeded === "function") {
+    window.store.areas.ensureAllLinesSeeded();
+  }
   const searchInput = document.getElementById("search-input");
   if (searchInput) searchInput.value = "";
   renderAreas();
@@ -507,20 +515,23 @@ document.addEventListener("DOMContentLoaded", () => {
     return;
   }
 
-  const addAreaBtnInit = document.getElementById("addAreaBtn");
-  if (addAreaBtnInit) {
-    if (isAreaAdmin(user)) {
-      addAreaBtnInit.classList.remove("d-none");
-    } else {
-      addAreaBtnInit.classList.add("d-none");
-    }
-  }
+  const adminAccess = isAreaAdmin(user);
+  ["addAreaBtn", "syncBricksBtn", "areaSelectAllTh"].forEach((elId) => {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    if (adminAccess) el.classList.remove("d-none");
+    else el.classList.add("d-none");
+  });
 
   if (typeof bootstrap !== "undefined" && bootstrap.Modal) {
     const elArea = document.getElementById("areaModal");
     if (elArea) areaModal = (bootstrap.Modal.getInstance && bootstrap.Modal.getInstance(elArea)) || new bootstrap.Modal(elArea);
     const elDel = document.getElementById("deleteModal");
     if (elDel) deleteModal = (bootstrap.Modal.getInstance && bootstrap.Modal.getInstance(elDel)) || new bootstrap.Modal(elDel);
+    const elMerge = document.getElementById("mergeAreasModal");
+    if (elMerge) mergeModal = (bootstrap.Modal.getInstance && bootstrap.Modal.getInstance(elMerge)) || new bootstrap.Modal(elMerge);
+    const elSplit = document.getElementById("splitAreaModal");
+    if (elSplit) splitModal = (bootstrap.Modal.getInstance && bootstrap.Modal.getInstance(elSplit)) || new bootstrap.Modal(elSplit);
   }
   if (window.translations) {
     window.translations.en = {
@@ -538,7 +549,13 @@ document.addEventListener("DOMContentLoaded", () => {
   } else if (Array.isArray(currentUser.lineIds) && currentUser.lineIds.length > 0) {
     currentSelectedLineId = currentUser.lineIds[0];
   }
-  migrateLegacyAreaNames();
+  if (window.store && window.store.areas && typeof window.store.areas.ensureAllLinesSeeded === "function") {
+    window.store.areas.ensureAllLinesSeeded();
+  }
+  const curNormRole = typeof window.normalizeRole === "function" ? window.normalizeRole(currentUser.role) : String(currentUser.role || "").toLowerCase();
+  if (curNormRole === "admin") {
+    migrateLegacyAreaNames();
+  }
   populateLineSelector();
 
   renderAreas();
@@ -546,6 +563,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Refresh UI cleanly when Firestore cloud sync finishes
   document.addEventListener("pharma:storage:synced", () => {
+    if (window.store && window.store.areas && typeof window.store.areas.ensureAllLinesSeeded === "function") {
+      window.store.areas.ensureAllLinesSeeded();
+    }
     populateLineSelector();
     const activeSearch = document.getElementById("search-input")?.value || "";
     renderAreas(activeSearch);
@@ -582,6 +602,7 @@ const englishToArabicBrickMap = {
   tanta: "طنطا",
   mansoura: "منصور",
   shubra: "شبرا",
+  shobra: "شبرا",
   faisal: "فيصل",
   haram: "هرم",
   zamalek: "زمالك",
@@ -867,6 +888,12 @@ function onBrickCheckboxChange(el) {
   const brickName = el.value;
   const parentCard = typeof el.closest === "function" ? el.closest(".brick-checkbox-card") : null;
   if (el.checked) {
+    const match = (typeof window.findCRMBrick === "function" ? window.findCRMBrick(brickName) : null)
+      || (typeof window.findMasterBrickByName === "function" ? window.findMasterBrickByName(brickName) : null);
+    if (match) {
+      if (match.crmCode && match.crmCode !== brickName) selectedBrickNames.delete(match.crmCode);
+      if (match.imsCode && match.imsCode !== brickName) selectedBrickNames.delete(match.imsCode);
+    }
     selectedBrickNames.add(brickName);
     if (parentCard) {
       parentCard.classList.add("selected");
@@ -878,13 +905,23 @@ function onBrickCheckboxChange(el) {
     const isAddingNew = !areaIdInput || !areaIdInput.value;
     const nameInput = document.getElementById("areaName");
     const codeInput = document.getElementById("areaCode");
-    if (isAddingNew && nameInput && !nameInput.value.trim()) {
-      const match = (typeof window.findCRMBrick === "function" ? window.findCRMBrick(brickName) : null)
-        || (typeof window.findMasterBrickByName === "function" ? window.findMasterBrickByName(brickName) : null);
+    if (nameInput && !nameInput.dataset.autoListenerBound) {
+      nameInput.dataset.autoListenerBound = "1";
+      nameInput.addEventListener("input", () => { delete nameInput.dataset.auto; });
+    }
+    if (codeInput && !codeInput.dataset.autoListenerBound) {
+      codeInput.dataset.autoListenerBound = "1";
+      codeInput.addEventListener("input", () => { delete codeInput.dataset.auto; });
+    }
+    if (isAddingNew && nameInput && (!nameInput.value.trim() || nameInput.dataset.auto === "1")) {
       if (match) {
-        if (match.crmCode) nameInput.value = match.crmCode;
-        if (codeInput && !codeInput.value.trim()) {
+        if (match.crmCode) {
+          nameInput.value = match.crmCode;
+          nameInput.dataset.auto = "1";
+        }
+        if (codeInput && (!codeInput.value.trim() || codeInput.dataset.auto === "1")) {
           codeInput.value = formatBrickAreaCode(match);
+          codeInput.dataset.auto = "1";
         }
       }
     }
@@ -973,6 +1010,9 @@ function bindAreaActionsDelegation(container) {
     if (action === "edit") {
       e.preventDefault();
       openEditModal(actionEl.dataset.areaId);
+    } else if (action === "split") {
+      e.preventDefault();
+      openSplitModal(actionEl.dataset.areaId);
     } else if (action === "delete") {
       e.preventDefault();
       openDeleteModal(actionEl.dataset.areaId);
@@ -980,6 +1020,16 @@ function bindAreaActionsDelegation(container) {
       e.preventDefault();
       toggleAreaStreetsDrawer(actionEl.dataset.drawerId, actionEl);
     }
+  });
+  container.addEventListener("change", (e) => {
+    const cb = e.target && typeof e.target.closest === "function"
+      ? e.target.closest(".area-merge-cb")
+      : null;
+    if (!cb) return;
+    if (cb.checked) selectedAreaIdsForMerge.add(cb.value);
+    else selectedAreaIdsForMerge.delete(cb.value);
+    syncMergeCheckboxesInDom();
+    updateMergeSelectionUI();
   });
 }
 
@@ -998,22 +1048,66 @@ function renderAreas(filterText = "") {
 
   const authUser = (typeof window.checkAuth === "function" && window.checkAuth()) || null;
   const canAdmin = isAreaAdmin(authUser);
-  const addAreaBtnRender = document.getElementById("addAreaBtn");
-  if (addAreaBtnRender) {
-    if (canAdmin) {
-      addAreaBtnRender.classList.remove("d-none");
-    } else {
-      addAreaBtnRender.classList.add("d-none");
-    }
-  }
+  ["addAreaBtn", "syncBricksBtn", "areaSelectAllTh"].forEach((elId) => {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    if (canAdmin) el.classList.remove("d-none");
+    else el.classList.add("d-none");
+  });
 
   const currentAreas = getAreasList();
-  const q = String(filterText || "").toLowerCase();
-  const filteredAreas = currentAreas.filter(
-    (a) =>
-      String(a.name || "").toLowerCase().includes(q) ||
-      String(a.code || "").toLowerCase().includes(q),
-  );
+  const validLineAreaIds = new Set(currentAreas.map((a) => a.id));
+  Array.from(selectedAreaIdsForMerge).forEach((aid) => {
+    if (!validLineAreaIds.has(aid)) selectedAreaIdsForMerge.delete(aid);
+  });
+
+  const q = String(filterText || "").toLowerCase().trim();
+  const statusFilter = document.getElementById("areaStatusFilter")?.value || "all";
+  const sortBy = document.getElementById("areaSortBy")?.value || "assigned_first";
+
+  const extractBrickSortNum = (area) => {
+    const codeMatch = String(area.code || "").match(/(?:^|-)B(\d+)$/i) || String(area.code || "").match(/B(\d+)/i);
+    if (codeMatch) return parseInt(codeMatch[1], 10);
+    if (Array.isArray(area.bricks) && area.bricks.length > 0) {
+      const brMatch = String(area.bricks[0] || "").match(/\[B(\d+)\]/i);
+      if (brMatch) return parseInt(brMatch[1], 10);
+    }
+    return 999999;
+  };
+  const compareByCode = (a, b) =>
+    (extractBrickSortNum(a) - extractBrickSortNum(b)) ||
+    String(a.code || "").localeCompare(String(b.code || "")) ||
+    String(a.name || "").localeCompare(String(b.name || ""));
+
+  const filteredAreas = currentAreas.filter((a) => {
+    if (statusFilter === "assigned" && !a.repId) return false;
+    if (statusFilter === "vacant" && a.repId) return false;
+    if (!q) return true;
+    if (String(a.name || "").toLowerCase().includes(q)) return true;
+    if (String(a.code || "").toLowerCase().includes(q)) return true;
+    if (Array.isArray(a.bricks) && a.bricks.some((b) => String(b || "").toLowerCase().includes(q))) return true;
+    const scopes = getAreaScopeInfo(a);
+    return scopes.some((s) =>
+      String(s.scopeText || "").toLowerCase().includes(q) ||
+      String(s.imsName || "").toLowerCase().includes(q) ||
+      String(s.imsCode || "").toLowerCase().includes(q)
+    );
+  });
+
+  filteredAreas.sort((a, b) => {
+    if (sortBy === "vacant_first") {
+      return ((a.repId ? 1 : 0) - (b.repId ? 1 : 0)) || compareByCode(a, b);
+    }
+    if (sortBy === "code") {
+      return compareByCode(a, b);
+    }
+    if (sortBy === "name") {
+      return String(a.name || "").localeCompare(String(b.name || "")) || compareByCode(a, b);
+    }
+    return ((a.repId ? 0 : 1) - (b.repId ? 0 : 1)) || compareByCode(a, b);
+  });
+
+  lastRenderedAreaIds = filteredAreas.map((a) => a.id);
 
   const assignedText = areaTranslations.en.assigned;
   const unassignedText = areaTranslations.en.unassigned;
@@ -1070,19 +1164,26 @@ function renderAreas(filterText = "") {
     ` : "";
 
     const buildDrawerHtml = (targetDrawerId) => hasScopes ? `
-      <div id="${_esc(targetDrawerId)}" class="area-scope-drawer mt-2 p-2 rounded-3 text-start" style="display: none;">
+      <div id="${_esc(targetDrawerId)}" class="area-scope-drawer mt-2 p-2 rounded-3 text-start" style="display: none; min-width: min(240px, 100%);">
         ${scopes.map(s => `
-          <div class="area-scope-item d-flex align-items-start gap-2 py-1">
-            ${s.imsCode ? `<span class="badge bg-primary text-white font-monospace px-1.5 py-0.5 small flex-shrink-0">${_esc(s.imsCode)}${s.imsName && s.imsName !== s.imsCode ? ` (${_esc(s.imsName)})` : ""}</span>` : ""}
-            <span class="small area-scope-streets text-wrap flex-grow-1" style="line-height: 1.45; direction: rtl; text-align: right;">${_esc(s.scopeText)}</span>
+          <div class="area-scope-item d-flex flex-column gap-1 py-1">
+            ${s.imsCode ? `<div class="d-flex align-items-center"><span class="badge bg-primary text-white font-monospace px-2 py-1 small">${_esc(s.imsCode)}${s.imsName && s.imsName !== s.imsCode ? ` (${_esc(s.imsName)})` : ""}</span></div>` : ""}
+            <div class="small area-scope-streets w-100" style="line-height: 1.65; direction: rtl; text-align: right; white-space: normal; word-break: normal;">${_esc(s.scopeText)}</div>
           </div>
         `).join("")}
       </div>
     ` : "";
 
+    const isCheckedForMerge = selectedAreaIdsForMerge.has(area.id);
+    const canSplit = bricksCount >= 2;
+
     if (tableBody) {
       const tr = document.createElement("tr");
       tr.innerHTML = `
+        ${canAdmin ? `
+        <td class="ps-4 pe-2 py-3">
+          <input type="checkbox" class="form-check-input area-merge-cb" value="${_esc(area.id)}" ${isCheckedForMerge ? "checked" : ""} aria-label="Select area for merge" />
+        </td>` : ""}
         <td class="px-4 py-3"><span class="area-code-badge">${_esc(area.code)}</span></td>
         <td class="px-4 py-3 fw-medium">
           <div class="d-flex align-items-center gap-2 flex-wrap">
@@ -1102,6 +1203,9 @@ function renderAreas(filterText = "") {
               <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>
               <path d="m15 5 4 4"/>
             </svg>
+          </button>
+          <button type="button" class="btn btn-sm btn-action-split me-1 text-warning" data-action="split" data-area-id="${_esc(area.id)}" ${canSplit ? "" : "disabled"} title="${canSplit ? "Split bricks into another area" : "Add 2+ bricks to split"}" aria-label="Split Area">
+            <i class="fas fa-code-branch"></i>
           </button>
           <button type="button" class="btn btn-sm btn-action-delete text-danger" data-action="delete" data-area-id="${_esc(area.id)}" title="Delete" aria-label="Delete Area">
             <svg class="action-svg-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;">
@@ -1127,7 +1231,10 @@ function renderAreas(filterText = "") {
         <div class="card border-0 shadow-sm area-card h-100 ${cardClass}">
           <div class="card-body d-flex flex-column">
             <div class="d-flex justify-content-between align-items-start mb-2">
-              <span class="area-code-badge fs-6">${_esc(area.code)}</span>
+              <div class="d-flex align-items-center gap-2">
+                ${canAdmin ? `<input type="checkbox" class="form-check-input area-merge-cb mt-0" value="${_esc(area.id)}" ${isCheckedForMerge ? "checked" : ""} aria-label="Select area for merge" />` : ""}
+                <span class="area-code-badge fs-6">${_esc(area.code)}</span>
+              </div>
               ${canAdmin ? `
               <div class="dropdown">
                 <button class="btn btn-sm btn-light border-0" type="button" data-bs-toggle="dropdown">
@@ -1135,6 +1242,7 @@ function renderAreas(filterText = "") {
                 </button>
                 <ul class="dropdown-menu dropdown-menu-end shadow-sm border-0">
                   <li><a class="dropdown-item" href="#" data-action="edit" data-area-id="${_esc(area.id)}"><i class="fas fa-edit me-2 text-primary"></i> <span>${areaTranslations.en.edit}</span></a></li>
+                  ${canSplit ? `<li><a class="dropdown-item" href="#" data-action="split" data-area-id="${_esc(area.id)}"><i class="fas fa-code-branch me-2 text-warning"></i> <span>Split Area</span></a></li>` : ""}
                   <li><a class="dropdown-item text-danger" href="#" data-action="delete" data-area-id="${_esc(area.id)}"><i class="fas fa-trash me-2"></i> <span>${areaTranslations.en.delete}</span></a></li>
                 </ul>
               </div>
@@ -1159,6 +1267,8 @@ function renderAreas(filterText = "") {
       cardsView.appendChild(card);
     }
   });
+
+  updateMergeSelectionUI();
 
   if (typeof applyTranslations === "function") {
     applyTranslations(document.documentElement.lang);
@@ -1706,6 +1816,8 @@ function confirmDelete() {
       h.repName = targetRepName;
     });
 
+    reassignAreaSecondaryRecords(id, destinationArea.id, destinationArea.name, destLineId);
+
     if (typeof window.saveDataToStorage === "function") {
       window.saveDataToStorage();
     }
@@ -1723,3 +1835,517 @@ function confirmDelete() {
     : "Area deleted successfully.";
   if (typeof showToast === "function") showToast(successMsg, "info");
 }
+
+// ============================================================================
+// Seed Missing Bricks + Merge & Split Territories (Adjustable Bricks/Areas)
+// ============================================================================
+
+function syncMissingBricksToLine() {
+  const user = (typeof window.checkAuth === "function" && window.checkAuth()) || null;
+  if (!isAreaAdmin(user)) {
+    if (typeof showToast === "function") showToast("Permission Denied: Admin only.", "error");
+    return;
+  }
+  const effectiveLineId = currentSelectedLineId || getDefaultLineId();
+  if (!effectiveLineId || !(window.store && window.store.areas && typeof window.store.areas.seedBricksForLine === "function")) {
+    return;
+  }
+  const res = window.store.areas.seedBricksForLine(effectiveLineId, { force: true });
+  const activeSearch = document.getElementById("search-input")?.value || "";
+  renderAreas(activeSearch);
+  updateStats();
+  if (typeof showToast === "function") {
+    const msg = res.added > 0
+      ? `Imported ${res.added} missing CRM brick(s) into this line.`
+      : "All 152 CRM bricks are already represented in this line.";
+    showToast(msg, res.added > 0 ? "success" : "info");
+  }
+}
+window.syncMissingBricksToLine = syncMissingBricksToLine;
+
+function syncMergeCheckboxesInDom() {
+  document.querySelectorAll(".area-merge-cb").forEach((cb) => {
+    cb.checked = selectedAreaIdsForMerge.has(cb.value);
+  });
+}
+
+function updateMergeSelectionUI() {
+  const bar = document.getElementById("areaSelectionBar");
+  const countBadge = document.getElementById("selectedAreasCountBadge");
+  const mergeBtn = document.getElementById("mergeSelectedAreasBtn");
+  const selectAllCb = document.getElementById("selectAllAreasCb");
+  const count = selectedAreaIdsForMerge.size;
+
+  if (bar) {
+    if (count > 0) {
+      bar.classList.remove("d-none");
+      bar.classList.add("d-flex");
+    } else {
+      bar.classList.add("d-none");
+      bar.classList.remove("d-flex");
+    }
+  }
+  if (countBadge) countBadge.textContent = `${count} selected`;
+  if (mergeBtn) mergeBtn.disabled = count < 2;
+
+  if (selectAllCb) {
+    if (lastRenderedAreaIds.length === 0) {
+      selectAllCb.checked = false;
+      selectAllCb.indeterminate = false;
+    } else {
+      const checkedCount = lastRenderedAreaIds.filter((id) => selectedAreaIdsForMerge.has(id)).length;
+      selectAllCb.checked = checkedCount === lastRenderedAreaIds.length;
+      selectAllCb.indeterminate = checkedCount > 0 && checkedCount < lastRenderedAreaIds.length;
+    }
+  }
+}
+
+function toggleSelectAllAreas(checked) {
+  lastRenderedAreaIds.forEach((id) => {
+    if (checked) selectedAreaIdsForMerge.add(id);
+    else selectedAreaIdsForMerge.delete(id);
+  });
+  syncMergeCheckboxesInDom();
+  updateMergeSelectionUI();
+}
+window.toggleSelectAllAreas = toggleSelectAllAreas;
+
+function clearSelectedAreas() {
+  selectedAreaIdsForMerge.clear();
+  syncMergeCheckboxesInDom();
+  updateMergeSelectionUI();
+}
+window.clearSelectedAreas = clearSelectedAreas;
+
+function openMergeModal() {
+  const user = (typeof window.checkAuth === "function" && window.checkAuth()) || null;
+  if (!isAreaAdmin(user)) {
+    if (typeof showToast === "function") showToast("Permission Denied: Admin only.", "error");
+    return;
+  }
+  if (selectedAreaIdsForMerge.size < 2) {
+    if (typeof showToast === "function") showToast("Select at least 2 areas to merge.", "warning");
+    return;
+  }
+
+  const defaultLineId = getDefaultLineId();
+  const allAreas = (window.store && window.store.areas && window.store.areas.getAll()) || [];
+  const selectedAreas = allAreas.filter((a) => selectedAreaIdsForMerge.has(a.id));
+  if (selectedAreas.length < 2) return;
+
+  const effectiveLineId = selectedAreas[0].lineId || currentSelectedLineId || defaultLineId;
+  if (selectedAreas.some((a) => (a.lineId || defaultLineId) !== effectiveLineId)) {
+    if (typeof showToast === "function") showToast("Please select areas from the same product line to merge.", "warning");
+    return;
+  }
+
+  const combinedBricks = Array.from(new Set(selectedAreas.flatMap((a) => Array.isArray(a.bricks) ? a.bricks : [])));
+  const activeRepIds = Array.from(new Set(selectedAreas.map((a) => {
+    if (!a.repId) return null;
+    const u = window.store && window.store.users ? window.store.users.getById(a.repId) : null;
+    return (!u || String(u.status || "").toLowerCase() === "inactive") ? null : a.repId;
+  }).filter(Boolean)));
+  const preselectedRepId = activeRepIds.length === 1 ? activeRepIds[0] : "";
+
+  const summaryEl = document.getElementById("mergeSummaryInfo");
+  if (summaryEl) {
+    summaryEl.innerHTML = `Merging <strong>${selectedAreas.length}</strong> areas will combine <strong>${combinedBricks.length} IMS Brick(s)</strong> and safely move all linked doctors, pharmacies, hospitals, visits, and aliases into one area.`;
+  }
+
+  const listEl = document.getElementById("mergeSourceAreasList");
+  if (listEl) {
+    listEl.innerHTML = selectedAreas.map((a) => `
+      <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1">
+        ${_esc(a.name)} <span class="opacity-75">(${_esc(a.code || "")})</span>
+      </span>
+    `).join("");
+  }
+
+  // Suggest smart name if sharing common prefix like "New Cairo I - Brick 1"
+  const firstParts = String(selectedAreas[0].name || "").split(/\s*-\s*Brick\s*\d+/i)[0].trim();
+  const nameInput = document.getElementById("mergeAreaName");
+  const codeInput = document.getElementById("mergeAreaCode");
+  if (nameInput) nameInput.value = firstParts || selectedAreas[0].name || "";
+  if (codeInput) codeInput.value = (selectedAreas[0].code || "").toUpperCase();
+
+  populateRepDropdown(preselectedRepId, effectiveLineId, "mergeAssignRep");
+  if (mergeModal) mergeModal.show();
+}
+window.openMergeModal = openMergeModal;
+
+function reassignAreaSecondaryRecords(oldAreaId, newAreaId, newAreaName, newLineId) {
+  const demo = window.DEMO_DATA || {};
+  if (Array.isArray(demo.targets)) {
+    demo.targets.forEach((t) => {
+      if (t.areaId === oldAreaId) {
+        t.areaId = newAreaId;
+        if (newAreaName) t.area = newAreaName;
+        if (newLineId) t.lineId = newLineId;
+      }
+    });
+  }
+  if (Array.isArray(demo.services)) {
+    demo.services.forEach((s) => {
+      if (s.areaId === oldAreaId) s.areaId = newAreaId;
+      if (Array.isArray(s.shares)) {
+        s.shares.forEach((sh) => {
+          if (sh.areaId === oldAreaId) sh.areaId = newAreaId;
+        });
+      }
+    });
+  }
+  if (Array.isArray(demo.distributorSales)) {
+    let salesChanged = false;
+    demo.distributorSales.forEach((ds) => {
+      if (ds.areaId === oldAreaId) {
+        ds.areaId = newAreaId;
+        if (newAreaName) ds.area = newAreaName;
+        salesChanged = true;
+      }
+    });
+    if (salesChanged && typeof window.saveSalesDataToStorage === "function") {
+      window.saveSalesDataToStorage();
+    }
+  }
+  if (Array.isArray(demo.bulkWeights)) {
+    demo.bulkWeights.forEach((w) => {
+      if (w.areaId === oldAreaId) w.areaId = newAreaId;
+    });
+  }
+  if (Array.isArray(demo.territoryHistory)) {
+    demo.territoryHistory.forEach((h) => {
+      if (h.areaId === oldAreaId) {
+        h.areaId = newAreaId;
+        if (newAreaName) h.areaName = newAreaName;
+      }
+    });
+  }
+}
+
+function confirmMergeAreas() {
+  const user = (typeof window.checkAuth === "function" && window.checkAuth()) || null;
+  if (!isAreaAdmin(user)) {
+    if (typeof showToast === "function") showToast("Permission Denied: Admin only.", "error");
+    return;
+  }
+  if (!(window.store && window.store.areas)) return;
+
+  const newName = (document.getElementById("mergeAreaName")?.value || "").trim();
+  const newCode = (document.getElementById("mergeAreaCode")?.value || "").trim().toUpperCase();
+  const repSelect = document.getElementById("mergeAssignRep");
+  const repId = (repSelect && repSelect.value) ? repSelect.value : null;
+
+  if (!newName || !newCode) {
+    if (typeof showToast === "function") showToast("New Area Name and Code are required.", "warning");
+    return;
+  }
+
+  const defaultLineId = getDefaultLineId();
+  const allAreas = window.store.areas.getAll() || [];
+  const selectedAreas = allAreas.filter((a) => selectedAreaIdsForMerge.has(a.id));
+  if (selectedAreas.length < 2) return;
+
+  const targetArea = selectedAreas[0];
+  const mergedAwayAreas = selectedAreas.slice(1);
+  const mergedIds = new Set(selectedAreas.map((a) => a.id));
+  const effectiveLineId = targetArea.lineId || currentSelectedLineId || defaultLineId;
+
+  const dupCode = allAreas.some((a) => {
+    if (mergedIds.has(a.id)) return false;
+    const aLine = a.lineId || defaultLineId;
+    return aLine === effectiveLineId && a.code && a.code.trim().toUpperCase() === newCode;
+  });
+  if (dupCode) {
+    if (typeof showToast === "function") showToast(`Area code "${newCode}" is already used by another area in this line.`, "warning");
+    return;
+  }
+
+  let repName = null;
+  if (repId && window.store.users) {
+    const repObj = window.store.users.getById(repId);
+    if (!repObj || String(repObj.status || "").toLowerCase() === "inactive") {
+      if (typeof showToast === "function") showToast("Selected representative is inactive or missing.", "warning");
+      return;
+    }
+    const repLines = Array.isArray(repObj.lineIds) && repObj.lineIds.length > 0
+      ? repObj.lineIds
+      : (repObj.lineId ? [repObj.lineId] : []);
+    if (repLines.length > 0 && !repLines.includes(effectiveLineId)) {
+      if (typeof showToast === "function") showToast("Selected representative does not belong to this product line.", "warning");
+      return;
+    }
+    repName = repObj.name || repObj.nameAr || null;
+  }
+
+  const combinedBricks = Array.from(new Set(selectedAreas.flatMap((a) => Array.isArray(a.bricks) ? a.bricks : [])));
+  const aliasMap = new Map();
+  selectedAreas.forEach((a) => {
+    if (Array.isArray(a.aliases)) {
+      a.aliases.forEach((al) => {
+        const key = `${al.distributorId}||${String(al.rawText || "").trim().toLowerCase()}`;
+        if (!aliasMap.has(key)) aliasMap.set(key, { ...al });
+      });
+    }
+  });
+
+  // 1. Reassign all linked records from merged-away areas into targetArea first
+  const demo = window.DEMO_DATA || {};
+  mergedAwayAreas.forEach((oldArea) => {
+    const linked = getLinkedAreaRecords(oldArea, defaultLineId);
+    linked.doctors.forEach((d) => { d.areaId = targetArea.id; d.area = newName; d.lineId = effectiveLineId; });
+    linked.pharmacies.forEach((p) => { p.areaId = targetArea.id; p.area = newName; p.lineId = effectiveLineId; });
+    linked.hospitals.forEach((h) => { h.areaId = targetArea.id; h.area = newName; h.lineId = effectiveLineId; });
+    linked.visits.forEach((v) => { v.areaId = targetArea.id; v.area = newName; });
+    reassignAreaSecondaryRecords(oldArea.id, targetArea.id, newName, effectiveLineId);
+  });
+
+  // 2. Save updated target area with combined bricks/aliases and new name/code/rep
+  targetArea.aliases = Array.from(aliasMap.values());
+  window.store.areas.save({
+    id: targetArea.id,
+    name: newName,
+    code: newCode,
+    repId,
+    repName,
+    lineId: effectiveLineId,
+    bricks: combinedBricks,
+    aliases: targetArea.aliases,
+  });
+  window.store.areas.reassignAreaCustomers(targetArea.id, repId, newName);
+
+  // 3. Remove the merged-away areas without clearing the transferred records
+  const removeIds = new Set(mergedAwayAreas.map((a) => a.id));
+  if (Array.isArray(demo.areas)) {
+    demo.areas = demo.areas.filter((a) => !removeIds.has(a.id));
+  }
+  window.store.users.syncAreasFromStore();
+
+  if (window.store.distributorSales) {
+    if (typeof window.store.distributorSales.rematchAreaSales === "function") {
+      window.store.distributorSales.rematchAreaSales(targetArea.id, repId);
+    }
+    if (typeof window.store.distributorSales.applyAreaMatching === "function") {
+      window.store.distributorSales.applyAreaMatching(false, false);
+    }
+  }
+  if (typeof window.saveDataToStorage === "function") window.saveDataToStorage();
+
+  selectedAreaIdsForMerge.clear();
+  if (mergeModal) mergeModal.hide();
+  const activeSearch = document.getElementById("search-input")?.value || "";
+  renderAreas(activeSearch);
+  updateStats();
+  if (typeof showToast === "function") showToast(`Merged ${selectedAreas.length} areas into "${newName}".`, "success");
+}
+window.confirmMergeAreas = confirmMergeAreas;
+
+function openSplitModal(areaId) {
+  const user = (typeof window.checkAuth === "function" && window.checkAuth()) || null;
+  if (!isAreaAdmin(user)) {
+    if (typeof showToast === "function") showToast("Permission Denied: Admin only.", "error");
+    return;
+  }
+  const allAreas = (window.store && window.store.areas && window.store.areas.getAll()) || [];
+  const area = allAreas.find((a) => a.id === areaId);
+  if (!area) return;
+
+  const bricks = Array.isArray(area.bricks) ? area.bricks : [];
+  if (bricks.length < 2) {
+    if (typeof showToast === "function") showToast("An area needs at least 2 bricks before it can be split.", "info");
+    return;
+  }
+
+  document.getElementById("splitSourceAreaId").value = area.id;
+  const infoEl = document.getElementById("splitSourceInfo");
+  if (infoEl) {
+    infoEl.innerHTML = `Splitting from: <strong>${_esc(area.name)}</strong> (${_esc(area.code || "")}) • <strong>${bricks.length} Bricks</strong>`;
+  }
+
+  const listEl = document.getElementById("splitBricksChecklist");
+  if (listEl) {
+    listEl.innerHTML = bricks.map((bName, idx) => {
+      const m = (typeof window.findCRMBrick === "function" ? window.findCRMBrick(bName) : null)
+        || (typeof window.findMasterBrickByName === "function" ? window.findMasterBrickByName(bName) : null);
+      const subtitle = m && m.scopeText ? `<div class="text-muted small ps-4">${_esc(m.scopeText)}</div>` : "";
+      return `
+        <div class="form-check py-1 border-bottom border-light-subtle">
+          <input class="form-check-input split-brick-cb" type="checkbox" value="${_esc(bName)}" id="split_brk_${idx}" />
+          <label class="form-check-label fw-semibold small" for="split_brk_${idx}">
+            ${_esc(m ? (m.crmCode || m.name) : bName)}
+            ${m && m.imsCode ? `<span class="badge bg-primary-subtle text-primary ms-1 font-monospace">${_esc(m.imsCode)}</span>` : ""}
+          </label>
+          ${subtitle}
+        </div>
+      `;
+    }).join("");
+
+    listEl.onchange = () => {
+      const checked = Array.from(listEl.querySelectorAll(".split-brick-cb:checked")).map((c) => c.value);
+      const nameInput = document.getElementById("splitNewAreaName");
+      const codeInput = document.getElementById("splitNewAreaCode");
+      if (checked.length === 1) {
+        const mb = (typeof window.findCRMBrick === "function" ? window.findCRMBrick(checked[0]) : null)
+          || (typeof window.findMasterBrickByName === "function" ? window.findMasterBrickByName(checked[0]) : null);
+        if (mb) {
+          if (nameInput && (!nameInput.value.trim() || nameInput.dataset.auto === "1")) {
+            nameInput.value = mb.crmCode || mb.name;
+            nameInput.dataset.auto = "1";
+          }
+          if (codeInput && (!codeInput.value.trim() || codeInput.dataset.auto === "1")) {
+            codeInput.value = formatBrickAreaCode(mb);
+            codeInput.dataset.auto = "1";
+          }
+        }
+      }
+    };
+  }
+
+  const nameInput = document.getElementById("splitNewAreaName");
+  const codeInput = document.getElementById("splitNewAreaCode");
+  if (nameInput) {
+    nameInput.value = `${area.name} - Part 2`;
+    nameInput.dataset.auto = "1";
+    nameInput.oninput = () => { nameInput.dataset.auto = "0"; };
+  }
+  if (codeInput) {
+    codeInput.value = `${String(area.code || "AREA").toUpperCase()}-2`;
+    codeInput.dataset.auto = "1";
+    codeInput.oninput = () => { codeInput.dataset.auto = "0"; };
+  }
+
+  const defaultLineId = getDefaultLineId();
+  populateRepDropdown("", area.lineId || currentSelectedLineId || defaultLineId, "splitNewAssignRep");
+  if (splitModal) splitModal.show();
+}
+window.openSplitModal = openSplitModal;
+
+function confirmSplitArea() {
+  const user = (typeof window.checkAuth === "function" && window.checkAuth()) || null;
+  if (!isAreaAdmin(user)) {
+    if (typeof showToast === "function") showToast("Permission Denied: Admin only.", "error");
+    return;
+  }
+  if (!(window.store && window.store.areas)) return;
+
+  const sourceId = document.getElementById("splitSourceAreaId")?.value || "";
+  const sourceArea = window.store.areas.getById(sourceId);
+  if (!sourceArea) return;
+
+  const allBricks = Array.isArray(sourceArea.bricks) ? sourceArea.bricks : [];
+  const movedSet = new Set(
+    Array.from(document.querySelectorAll("#splitBricksChecklist .split-brick-cb:checked")).map((c) => c.value),
+  );
+  const movedBricks = allBricks.filter((b) => movedSet.has(b));
+  const remainingBricks = allBricks.filter((b) => !movedSet.has(b));
+
+  if (movedBricks.length === 0) {
+    if (typeof showToast === "function") showToast("Select at least 1 brick to move to the new area.", "warning");
+    return;
+  }
+  if (remainingBricks.length === 0) {
+    if (typeof showToast === "function") showToast("Keep at least 1 brick in the original area.", "warning");
+    return;
+  }
+
+  const newName = (document.getElementById("splitNewAreaName")?.value || "").trim();
+  const newCode = (document.getElementById("splitNewAreaCode")?.value || "").trim().toUpperCase();
+  const repSelect = document.getElementById("splitNewAssignRep");
+  const newRepId = (repSelect && repSelect.value) ? repSelect.value : null;
+
+  if (!newName || !newCode) {
+    if (typeof showToast === "function") showToast("New Area Name and Code are required.", "warning");
+    return;
+  }
+
+  const defaultLineId = getDefaultLineId();
+  const effectiveLineId = sourceArea.lineId || currentSelectedLineId || defaultLineId;
+  const dupCode = (window.store.areas.getAll() || []).some((a) => {
+    const aLine = a.lineId || defaultLineId;
+    return aLine === effectiveLineId && a.code && a.code.trim().toUpperCase() === newCode;
+  });
+  if (dupCode) {
+    if (typeof showToast === "function") showToast(`Area code "${newCode}" is already used in this line.`, "warning");
+    return;
+  }
+
+  let newRepName = null;
+  if (newRepId && window.store.users) {
+    const repObj = window.store.users.getById(newRepId);
+    if (!repObj || String(repObj.status || "").toLowerCase() === "inactive") {
+      if (typeof showToast === "function") showToast("Selected representative is inactive or missing.", "warning");
+      return;
+    }
+    const repLines = Array.isArray(repObj.lineIds) && repObj.lineIds.length > 0
+      ? repObj.lineIds
+      : (repObj.lineId ? [repObj.lineId] : []);
+    if (repLines.length > 0 && !repLines.includes(effectiveLineId)) {
+      if (typeof showToast === "function") showToast("Selected representative does not belong to this product line.", "warning");
+      return;
+    }
+    newRepName = repObj.name || repObj.nameAr || null;
+  }
+
+  const newAreaId = typeof window.genId === "function"
+    ? window.genId(`area_${effectiveLineId}_`)
+    : `area_${effectiveLineId}_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+
+  // 1. Update source area with remaining bricks
+  window.store.areas.save({
+    ...sourceArea,
+    bricks: remainingBricks,
+  });
+
+  // 2. Create new split area
+  window.store.areas.save({
+    id: newAreaId,
+    name: newName,
+    code: newCode,
+    repId: newRepId,
+    repName: newRepName,
+    lineId: effectiveLineId,
+    bricks: movedBricks,
+  });
+
+  // 3. Optionally transfer customers whose brick/subArea/address matches any moved brick
+  const shouldMoveCustomers = Boolean(document.getElementById("splitMoveCustomersCb")?.checked);
+  if (shouldMoveCustomers && typeof window.store.areas._brickMatchesText === "function") {
+    const linked = getLinkedAreaRecords(sourceArea, defaultLineId);
+    const matchesMovedBrick = (rec) => {
+      const textFields = [rec.brick, rec.subArea, rec.address].filter(Boolean);
+      if (textFields.length === 0) return false;
+      return textFields.some((txt) => movedBricks.some((mb) => window.store.areas._brickMatchesText(mb, txt)));
+    };
+    const movedDoctorIds = new Set();
+    const moveCustomer = (rec, isDoctor) => {
+      if (matchesMovedBrick(rec)) {
+        rec.areaId = newAreaId;
+        rec.area = newName;
+        if (isDoctor && rec.id) movedDoctorIds.add(String(rec.id));
+      }
+    };
+    linked.doctors.forEach((d) => moveCustomer(d, true));
+    linked.pharmacies.forEach((p) => moveCustomer(p, false));
+    linked.hospitals.forEach((h) => moveCustomer(h, false));
+    if (movedDoctorIds.size > 0) {
+      linked.visits.forEach((v) => {
+        if (v.doctorId && movedDoctorIds.has(String(v.doctorId))) {
+          v.areaId = newAreaId;
+          v.area = newName;
+        }
+      });
+    }
+    window.store.areas.reassignAreaCustomers(newAreaId, newRepId || null, newName);
+    if (typeof window.saveDataToStorage === "function") window.saveDataToStorage();
+  }
+
+  if (window.store.distributorSales && typeof window.store.distributorSales.applyAreaMatching === "function") {
+    window.store.distributorSales.applyAreaMatching(false, false);
+  }
+
+  if (splitModal) splitModal.hide();
+  const activeSearch = document.getElementById("search-input")?.value || "";
+  renderAreas(activeSearch);
+  updateStats();
+  if (typeof showToast === "function") showToast(`Split ${movedBricks.length} brick(s) into "${newName}".`, "success");
+}
+window.confirmSplitArea = confirmSplitArea;

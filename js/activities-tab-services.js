@@ -27,7 +27,7 @@
     // 2. Employee filter in table controls
     const empSelect = document.getElementById("serviceFilterEmployee");
     if (empSelect) {
-      const role = (user?.role || "").toLowerCase();
+      const role = Core.getNormalizedRole ? Core.getNormalizedRole(user) : (user?.role || "").toLowerCase();
       if (role === Core.ROLES.REP || role === Core.ROLES.REP_ALT) {
         empSelect.style.display = "none";
       } else {
@@ -47,7 +47,7 @@
             )
             .join("")}
         `;
-        if (curVal && empSelect.querySelector(`option[value="${curVal}"]`)) {
+        if (curVal && Array.from(empSelect.options).some((opt) => opt.value === curVal)) {
           empSelect.value = curVal;
         } else {
           empSelect.value = "all";
@@ -117,7 +117,10 @@
       // Flexible Single-LM vs Multi-LM team scoping:
       // In single LM lines, myTeamUserIds covers the entire line team.
       // In multi LM lines, myTeamUserIds isolates this LM's team from other LMs on the same line.
-      const myReps = allUsers.filter(u => (u.role === Core.ROLES.REP || u.role === Core.ROLES.REP_ALT) && (u.managerId === user.id || dmIds.has(u.managerId)));
+      const myReps = allUsers.filter((u) => {
+        const r = Core.getNormalizedRole ? Core.getNormalizedRole(u) : (u.role || "").toLowerCase();
+        return (r === Core.ROLES.REP || r === Core.ROLES.REP_ALT) && (u.managerId === user.id || dmIds.has(u.managerId));
+      });
       const myTeamUserIds = new Set([user.id, ...dmIds, ...myReps.map(r => r.id)]);
 
       let directUtilized = 0;
@@ -130,7 +133,7 @@
             if (item.status === Core.REQUEST_STATUS.APPROVED) directUtilized += item.cost;
             if (item.status && item.status.startsWith("pending")) directPending += item.cost;
           }
-          if (myTeamUserIds.has(item.repId) || myTeamUserIds.has(s.requesterId)) {
+          if (myTeamUserIds.has(item.repId) || (!s.isShared && myTeamUserIds.has(s.requesterId))) {
             if (item.status === Core.REQUEST_STATUS.APPROVED) utilized += item.cost;
             if (item.status && item.status.startsWith("pending")) pending += item.cost;
           }
@@ -142,7 +145,8 @@
       allocated = (lineBudget.dmAllocations && Number(lineBudget.dmAllocations[user.id])) || 0;
       const allUsers = Core.getAllUsers();
       const myReps = allUsers.filter((u) => {
-        const isRep = u.role === Core.ROLES.REP || u.role === Core.ROLES.REP_ALT;
+        const r = Core.getNormalizedRole ? Core.getNormalizedRole(u) : (u.role || "").toLowerCase();
+        const isRep = r === Core.ROLES.REP || r === Core.ROLES.REP_ALT;
         const isSub = u.managerId === user.id;
         const uLines = u.lineIds || (u.lineId ? [u.lineId] : []);
         return isRep && isSub && uLines.includes(lineId);
@@ -340,7 +344,7 @@
 
     if (role === Core.ROLES.DM) {
       const requester = Core.getUserById(srv.requesterId);
-      return requester && requester.managerId === user.id;
+      return requester && (requester.managerId === user.id || requester.dmId === user.id);
     }
     if (role === Core.ROLES.LM) {
       const requester = Core.getUserById(srv.requesterId);
@@ -375,15 +379,32 @@
     renderServicesTable(filtered);
   }
 
+  function formatPendingLabel(prefixKey, fallbackPrefix, approverId) {
+    const rawPrefix = (Core.t(prefixKey) || fallbackPrefix || "Pending").trim();
+    const approverName = approverId ? Core.getUserDisplayName(approverId) : "";
+    const hasName = Boolean(approverName && approverName !== "-" && approverName !== "Unknown User");
+    const cleanPrefix = rawPrefix.replace(/[:\s]+$/, "");
+    return hasName ? `${cleanPrefix}: ${Core.escapeHTML(approverName)}` : cleanPrefix;
+  }
+
   function renderServicesTable(list) {
     const tbody = document.getElementById("servicesTableBody");
     if (!tbody) return;
     tbody.innerHTML = "";
 
+    const countBadge = document.getElementById("servicesCountBadge");
+    if (countBadge) {
+      const lang = (typeof window.getCurrentLang === "function" && window.getCurrentLang()) || "en";
+      const label = lang === "ar" ? "طلب" : (list.length === 1 ? "Request" : "Requests");
+      countBadge.textContent = `${list.length} ${label}`;
+    }
+
     if (list.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="10" class="table-empty-row">${Core.t("noServicesFound")}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="6" class="table-empty-row">${Core.t("noServicesFound")}</td></tr>`;
       return;
     }
+
+    const pinSvg = `<svg class="badge-svg-icon" viewBox="0 0 24 24"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>`;
 
     tbody.innerHTML = list
       .map((srv) => {
@@ -391,7 +412,7 @@
         if (!reqName || reqName === "-" || reqName === "Unknown User") {
           if (srv.requesterName) reqName = srv.requesterName;
           else if (srv.shares && srv.shares[0] && srv.shares[0].repId) reqName = Core.getUserDisplayName(srv.shares[0].repId);
-          else reqName = Core.t("unknownUser") || "Unknown"; // Display clean translated label without leaking raw internal IDs
+          else reqName = Core.t("unknownUser") || "Unknown";
         }
 
         const actionsHtml = getServiceActionButtons(srv, Core._state.currentUser);
@@ -399,7 +420,7 @@
           ? `<span class="svc-dept-pill marketing">Marketing</span>`
           : `<span class="svc-dept-pill sales">Sales</span>`;
 
-        let lineCell = `<div class="svc-line-badge single"><span class="svc-line-dot"></span><span>${Core.escapeHTML(Core.getLineName(srv.lineId))}</span></div>`;
+        let territoryHtml = `<div class="svc-meta-row"><span class="svc-meta-line">${Core.escapeHTML(Core.getLineName(srv.lineId))}</span><span class="svc-meta-sep">&bull;</span><span class="svc-meta-area">${pinSvg} ${Core.escapeHTML(Core.getAreaName(srv.areaId))}</span></div>`;
         if (srv.isShared && Array.isArray(srv.shares) && srv.shares.length > 0) {
           const uniqueLines = Array.from(new Set(srv.shares.map(sh => sh.lineId)));
           const isIntraLine = uniqueLines.length === 1;
@@ -409,21 +430,26 @@
           const badgeLabel = isIntraLine
             ? (Core.t("intraLineSplit") || "Intra-Line")
             : `${srv.shares.length} ${Core.t("multiLineSplit") || "Lines Split"}`;
-          const linesBreakdown = srv.shares.map(sh => `<span class="svc-mini-line-chip">${Core.escapeHTML(Core.getLineName(sh.lineId))}</span>`).join("<span class='svc-plus'>+</span>");
-          lineCell = `
-            <div class="svc-shared-line-cell">
+          const linesText = srv.shares.map(sh => Core.escapeHTML(Core.getLineName(sh.lineId))).join(" + ");
+          const uniqueAreas = Array.from(new Set(srv.shares.map(sh => Core.getAreaName(sh.areaId))));
+          territoryHtml = `
+            <div class="svc-meta-row">
               <span class="svc-split-tag ${isIntraLine ? 'intra' : 'multi'}">${badgeSvg} ${Core.escapeHTML(badgeLabel)}</span>
-              <div class="svc-lines-breakdown">${linesBreakdown}</div>
+              <span class="svc-meta-line">${linesText}</span>
             </div>
+            <div class="svc-meta-row"><span class="svc-meta-area">${pinSvg} ${Core.escapeHTML(uniqueAreas.join(" / "))}</span></div>
           `;
         }
 
-        let areaCell = `<div class="svc-area-chip"><svg class="badge-svg-icon text-danger" viewBox="0 0 24 24"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg><span>${Core.escapeHTML(Core.getAreaName(srv.areaId))}</span></div>`;
-        if (srv.isShared && Array.isArray(srv.shares) && srv.shares.length > 0) {
-          const uniqueAreaIds = Array.from(new Set(srv.shares.map(sh => sh.areaId)));
-          const areasChips = uniqueAreaIds.map(aId => `<div class="svc-area-chip"><svg class="badge-svg-icon text-danger" viewBox="0 0 24 24"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg><span>${Core.escapeHTML(Core.getAreaName(aId))}</span></div>`).join("");
-          areaCell = `<div class="svc-areas-stack">${areasChips}</div>`;
-        }
+        const requesterCell = `
+          <div class="svc-requester-cell">
+            <div class="svc-requester-top">
+              <span class="svc-requester-name">${Core.escapeHTML(reqName)}</span>
+              <span class="svc-date-muted">${Core.escapeHTML(srv.date || '-')}</span>
+            </div>
+            ${territoryHtml}
+          </div>
+        `;
 
         let targetName = srv.targetName;
         if (!targetName || targetName === srv.targetId || String(targetName).startsWith("doc_") || String(targetName).startsWith("hosp_")) {
@@ -444,11 +470,11 @@
         const isAM = srv.shift === Core.PERIODS.AM;
         const targetCell = `
           <div class="svc-target-cell">
+            <div class="svc-target-name">${Core.escapeHTML(targetName)}</div>
             <div class="svc-target-type">
-              <span class="svc-shift-badge ${isAM ? 'am' : 'pm'}">${isAM ? '<svg class="badge-svg-icon" viewBox="0 0 24 24"><path d="M3 21h18M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16M9 9h6M12 6v6"/></svg> AM' : '<svg class="badge-svg-icon" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M20 8v6a2 2 0 0 1-2 2h-1"/></svg> PM'}</span>
+              <span class="svc-shift-badge ${isAM ? 'am' : 'pm'}">${isAM ? 'AM' : 'PM'}</span>
               <span class="svc-type-text">${isAM ? 'Hospital' : 'Doctor'}</span>
             </div>
-            <div class="svc-target-name">${Core.escapeHTML(targetName)}</div>
           </div>
         `;
 
@@ -477,43 +503,33 @@
         let attachmentHtml = "";
         if (srv.attachmentBase64) {
           attachmentHtml = `
-            <div class="table-attachment-wrapper mt-1">
-              <button type="button" class="btn btn-sm btn-outline preview-srv-attachment-btn" data-service-id="${Core.escapeHTML(srv.id)}" title="${Core.escapeHTML(Core.t("viewAttachment") || "View Attachment")}">
-                <svg class="badge-svg-icon" viewBox="0 0 24 24"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg> ${Core.escapeHTML(Core.t("attachmentLabel") || "Attachment")}
-              </button>
-            </div>
+            <button type="button" class="btn btn-sm btn-outline preview-srv-attachment-btn" data-service-id="${Core.escapeHTML(srv.id)}" title="${Core.escapeHTML(Core.t("viewAttachment") || "View Attachment")}">
+              <svg class="badge-svg-icon" viewBox="0 0 24 24"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg> ${Core.escapeHTML(Core.t("attachmentLabel") || "Attachment")}
+            </button>
           `;
         }
 
+        const catBadge = srv.category ? `<span class="svc-cat-badge">${Core.escapeHTML(srv.category)}</span>` : "";
+        const supplierSvg = `<svg class="badge-svg-icon" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>`;
+        const supplierMeta = (srv.supplierName || srv.invoiceRefNo)
+          ? `<div class="svc-supplier-sub">${supplierSvg}${srv.supplierName ? `<span><strong>Supplier:</strong> ${Core.escapeHTML(srv.supplierName)}</span>` : ""}${srv.supplierName && srv.invoiceRefNo ? `<span class="svc-meta-sep">&bull;</span>` : ""}${srv.invoiceRefNo ? `<span><strong>Ref:</strong> <code>${Core.escapeHTML(srv.invoiceRefNo)}</code></span>` : ""}</div>`
+          : "";
+
         return `
           <tr>
-            <td class="table-date-cell">
-              <div class="svc-date-pill">
-                <span class="svc-date-val">${Core.escapeHTML(srv.date || '-')}</span>
-              </div>
-            </td>
-            <td>
-              <div class="svc-user-chip">
-                <span class="svc-user-avatar"><svg class="badge-svg-icon" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
-                <span class="svc-user-name">${Core.escapeHTML(reqName)}</span>
-              </div>
-            </td>
-            <td>${lineCell}</td>
-            <td>${deptBadge}</td>
-            <td>${areaCell}</td>
-            <td>${targetCell}</td>
+            <td>${requesterCell}</td>
             <td>
               <div class="svc-title-cell">
-                ${srv.category ? `<span class="svc-cat-badge" style="display:inline-block; font-size:0.75rem; background:#e0f2fe; color:#0369a1; padding:2px 8px; border-radius:10px; margin-bottom:4px; font-weight:700; border:1px solid #bae6fd;">${Core.escapeHTML(srv.category)}</span>` : ""}
+                <div class="svc-service-head">${deptBadge}${catBadge}${attachmentHtml}</div>
                 <div class="svc-title-text">${Core.escapeHTML(srv.title)}</div>
-                ${srv.notes ? `<div class="svc-notes-sub"><svg class="badge-svg-icon" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> ${Core.escapeHTML(srv.notes)}</div>` : ""}
-                ${srv.supplierName ? `<div class="svc-supplier-sub" style="font-size: 0.76rem; color: #475569; margin-top: 3px;"><i class="fas fa-truck-field" style="font-size: 0.72rem; color: #0284c7; margin-inline-end: 4px;"></i><strong>Supplier:</strong> ${Core.escapeHTML(srv.supplierName)}${srv.invoiceRefNo ? ` &bull; <strong>Ref:</strong> <code style="font-size: 0.72rem; background: #f1f5f9; padding: 1px 4px; border-radius: 4px;">${Core.escapeHTML(srv.invoiceRefNo)}</code>` : ""}</div>` : (srv.invoiceRefNo ? `<div class="svc-supplier-sub" style="font-size: 0.76rem; color: #475569; margin-top: 3px;"><i class="fas fa-file-invoice" style="font-size: 0.72rem; color: #0284c7; margin-inline-end: 4px;"></i><strong>Ref:</strong> <code style="font-size: 0.72rem; background: #f1f5f9; padding: 1px 4px; border-radius: 4px;">${Core.escapeHTML(srv.invoiceRefNo)}</code></div>` : "")}
-                ${attachmentHtml}
+                ${srv.notes ? `<div class="svc-notes-sub">${Core.escapeHTML(srv.notes)}</div>` : ""}
+                ${supplierMeta}
               </div>
             </td>
+            <td>${targetCell}</td>
             <td class="table-amount-cell">${costCell}</td>
-            <td>${renderServiceStatusBadge(srv)}</td>
-            <td class="table-actions-cell">${actionsHtml}</td>
+            <td class="svc-status-td">${renderServiceStatusBadge(srv)}</td>
+            <td class="table-actions-cell"><div class="svc-actions-wrap">${actionsHtml}</div></td>
           </tr>
         `;
       })
@@ -531,7 +547,7 @@
         const srvId = btn.dataset.serviceId;
         if (!srvId) return;
         const allSrv = Core.StoreAdapter.getServices();
-        const srv = allSrv.find((s) => s.id === srvId);
+        const srv = allSrv.find((s) => String(s.id) === String(srvId));
         if (srv && srv.attachmentBase64) {
           const previewFn = window.ActivitiesExpenses?.openReceiptPreviewModal || window.ActivitiesModule?.openReceiptPreviewModal;
           if (typeof previewFn === "function") {
@@ -557,7 +573,8 @@
         return `<div class="svc-status-pill approved"><span class="status-icon"><svg class="badge-svg-icon" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></span> <span>${Core.t("approvedLabel")}</span></div>`;
       }
       if (srv.status === Core.REQUEST_STATUS.REJECTED) {
-        return `<div class="svc-status-pill rejected"><span class="status-icon"><svg class="badge-svg-icon" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></span> <span>${Core.t("rejectedLabel")}</span></div>`;
+        const rejectorLabel = srv.rejectedByName ? ` <small class="opacity-75">(by ${Core.escapeHTML(srv.rejectedByName)})</small>` : "";
+        return `<div class="svc-status-pill rejected"><span class="status-icon"><svg class="badge-svg-icon" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></span> <span>${Core.t("rejectedLabel")}${rejectorLabel}</span></div>`;
       }
       const sharesBadges = srv.shares.map((sh) => {
         const lineName = Core.getLineName(sh.lineId);
@@ -580,6 +597,14 @@
           sTxt = "Pending LM";
           sClass = "pending";
           sIcon = "⏳";
+        } else if (sh.status === Core.REQUEST_STATUS.PENDING_BU || sh.status === "pending_bu") {
+          sTxt = "Pending BU";
+          sClass = "pending";
+          sIcon = "⏳";
+        } else if (sh.status === Core.REQUEST_STATUS.PENDING_PM || sh.status === "pending_pm") {
+          sTxt = "Pending PM";
+          sClass = "pending";
+          sIcon = "⏳";
         }
         return `
           <div class="svc-share-status-card ${sClass}">
@@ -596,24 +621,26 @@
     let css = "pending";
     let icon = '<svg class="badge-svg-icon" viewBox="0 0 24 24"><path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></svg>';
 
+    const clockSvg = '<svg class="badge-svg-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>';
+
     if (s === Core.REQUEST_STATUS.PENDING_DM) {
-      label = `${Core.t("waitingDmPrefix")}${Core.escapeHTML(Core.getUserDisplayName(srv.nextApproverId))}`;
+      label = formatPendingLabel("waitingDmPrefix", "Pending DM", srv.nextApproverId);
       css = "pending";
-      icon = "⏳";
+      icon = clockSvg;
     } else if (s === Core.REQUEST_STATUS.PENDING_LM) {
-      label = `${Core.t("waitingLmPrefix")}${Core.escapeHTML(Core.getUserDisplayName(srv.nextApproverId))}`;
+      label = formatPendingLabel("waitingLmPrefix", "Pending LM", srv.nextApproverId);
       css = "pending";
-      icon = "⏳";
+      icon = clockSvg;
     } else if (s === Core.REQUEST_STATUS.PENDING_BU || s === "pending_bu") {
-      label = `${Core.t("waitingBuPrefix") || "Pending BU: "}${Core.escapeHTML(Core.getUserDisplayName(srv.nextApproverId))}`;
+      label = formatPendingLabel("waitingBuPrefix", "Pending BU", srv.nextApproverId);
       css = "pending pending-bu";
       icon = '<svg class="badge-svg-icon" viewBox="0 0 24 24"><rect width="16" height="20" x="4" y="2" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="10" x2="16" y2="10"/><line x1="8" y1="14" x2="16" y2="14"/><line x1="8" y1="18" x2="16" y2="18"/></svg>';
     } else if (s === Core.REQUEST_STATUS.PENDING_PM || s === "pending_pm") {
-      label = `${Core.t("waitingPmPrefix") || "Pending PM: "}${Core.escapeHTML(Core.getUserDisplayName(srv.nextApproverId))}`;
+      label = formatPendingLabel("waitingPmPrefix", "Pending PM", srv.nextApproverId);
       css = "pending pending-pm";
       icon = '<svg class="badge-svg-icon" viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>';
     } else if (s === Core.REQUEST_STATUS.PENDING_GM || s === "pending_gm") {
-      label = `${Core.t("waitingGmPrefix") || "Pending GM: "}${Core.escapeHTML(Core.getUserDisplayName(srv.nextApproverId))}`;
+      label = formatPendingLabel("waitingGmPrefix", "Pending GM", srv.nextApproverId);
       css = "pending pending-gm";
       icon = '<svg class="badge-svg-icon" viewBox="0 0 24 24"><circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/></svg>';
     } else if (s === Core.REQUEST_STATUS.APPROVED) {
@@ -1104,6 +1131,13 @@
   }
 
   function recalculateSharedBalances() {
+    const isShared = !!document.getElementById("serviceFormSharedToggle")?.checked;
+    const submitBtn = document.getElementById("btnSubmitService");
+    if (!isShared) {
+      if (submitBtn) submitBtn.disabled = false;
+      return;
+    }
+
     const costInp = document.getElementById("serviceFormCostInput");
     const totalCost = parseFloat(costInp?.value) || 0;
     const primaryInput = document.getElementById("sharedPrimaryPercentInput");
@@ -1146,7 +1180,6 @@
     if (allocText) allocText.textContent = `${totalAllocatedPercent}% (${totalAllocatedAmount.toLocaleString()} EGP)`;
 
     const badgeContainer = document.getElementById("sharedValidatorStatusBadge");
-    const submitBtn = document.getElementById("btnSubmitService");
 
     if (badgeContainer) {
       if (totalAllocatedPercent === 100) {
@@ -1360,8 +1393,11 @@
         // Direct rep to LM (no DM on this line)
         primaryShareStatus = Core.REQUEST_STATUS.PENDING_LM;
       }
-      if (userRole === Core.ROLES.DM) primaryShareStatus = Core.REQUEST_STATUS.PENDING_LM;
-      else if (userRole === Core.ROLES.LM) {
+      let primaryNextApproverId = null;
+      if (userRole === Core.ROLES.DM) {
+        primaryShareStatus = Core.REQUEST_STATUS.PENDING_LM;
+        primaryNextApproverId = primaryLmId;
+      } else if (userRole === Core.ROLES.LM) {
         if (window.WorkflowEngine && typeof window.WorkflowEngine.resolveInitialServiceStatus === "function") {
           const initRes = window.WorkflowEngine.resolveInitialServiceStatus({
             department: department,
@@ -1370,11 +1406,15 @@
             areaId: areaId
           }, Core._state.currentUser);
           primaryShareStatus = initRes.status;
+          primaryNextApproverId = initRes.nextApproverId || null;
         } else {
           primaryShareStatus = Core.REQUEST_STATUS.PENDING_BU;
         }
       } else if (userRole === Core.ROLES.BU && assignedLines.includes(lineId)) primaryShareStatus = Core.REQUEST_STATUS.APPROVED;
       else if (userRole === Core.ROLES.ADMIN) primaryShareStatus = Core.REQUEST_STATUS.APPROVED;
+
+      if (primaryShareStatus === Core.REQUEST_STATUS.PENDING_DM) primaryNextApproverId = primaryDmId;
+      else if (primaryShareStatus === Core.REQUEST_STATUS.PENDING_LM) primaryNextApproverId = primaryLmId;
 
       if (primaryShareStatus === Core.REQUEST_STATUS.PENDING_DM && !primaryDmId) {
         Core.safeShowToast(Core.t("noApproverConfigured") || "Cannot submit shared service: Primary line has no DM configured to approve. Please contact administrator.", "danger");
@@ -1396,7 +1436,7 @@
         sharePercent: primaryPercent,
         shareAmount: Math.round((cost * primaryPercent) / 100),
         status: primaryShareStatus,
-        nextApproverId: primaryShareStatus === Core.REQUEST_STATUS.PENDING_DM ? primaryDmId : (primaryShareStatus === Core.REQUEST_STATUS.PENDING_LM ? primaryLmId : null),
+        nextApproverId: primaryNextApproverId,
         approvedBy: primaryShareStatus === Core.REQUEST_STATUS.APPROVED ? [Core._state.currentUser.id] : []
       });
 
@@ -1418,8 +1458,10 @@
           // Direct rep to LM (no DM on this line)
           rowShareStatus = Core.REQUEST_STATUS.PENDING_LM;
         }
+        let rowNextApproverId = null;
         if (userRole === Core.ROLES.DM && rowDmId === Core._state.currentUser.id) {
           rowShareStatus = Core.REQUEST_STATUS.PENDING_LM;
+          rowNextApproverId = rowLmId;
         } else if (userRole === Core.ROLES.LM && rowLmId === Core._state.currentUser.id) {
           if (window.WorkflowEngine && typeof window.WorkflowEngine.resolveInitialServiceStatus === "function") {
             const initRow = window.WorkflowEngine.resolveInitialServiceStatus({
@@ -1429,6 +1471,7 @@
               areaId: row.areaId
             }, Core._state.currentUser);
             rowShareStatus = initRow.status;
+            rowNextApproverId = initRow.nextApproverId || null;
           } else {
             rowShareStatus = Core.REQUEST_STATUS.PENDING_BU;
           }
@@ -1437,6 +1480,8 @@
         } else if (userRole === Core.ROLES.ADMIN) {
           rowShareStatus = Core.REQUEST_STATUS.APPROVED;
         }
+        if (rowShareStatus === Core.REQUEST_STATUS.PENDING_DM) rowNextApproverId = rowDmId;
+        else if (rowShareStatus === Core.REQUEST_STATUS.PENDING_LM) rowNextApproverId = rowLmId;
 
         if (rowShareStatus === Core.REQUEST_STATUS.PENDING_DM && !rowDmId) {
           Core.safeShowToast(Core.t("noApproverConfigured") || "Cannot submit shared service: One of the shared lines has no DM assigned. Please contact administrator.", "danger");
@@ -1472,9 +1517,12 @@
               if (submitBtn) submitBtn.disabled = false;
               return;
             }
-            if (shareAmt > partnerMetrics.remaining) {
+            const cumulativeSameLineShareAmt = shares
+              .filter((s) => s.lineId === row.lineId && s.repId === rowRepId)
+              .reduce((sum, s) => sum + Number(s.shareAmount || 0), 0) + shareAmt;
+            if (cumulativeSameLineShareAmt > partnerMetrics.remaining) {
               Core.safeShowToast(
-                `Requested share (${shareAmt.toLocaleString("en-US")} EGP) exceeds available budget for ${roleName} ${Core.getUserDisplayName(rowRepId)} (${Math.max(0, partnerMetrics.remaining).toLocaleString("en-US")} EGP remaining).`,
+                `Requested share (${cumulativeSameLineShareAmt.toLocaleString("en-US")} EGP) exceeds available budget for ${roleName} ${Core.getUserDisplayName(rowRepId)} (${Math.max(0, partnerMetrics.remaining).toLocaleString("en-US")} EGP remaining).`,
                 "danger"
               );
               if (submitBtn) submitBtn.disabled = false;
@@ -1492,7 +1540,7 @@
           sharePercent: row.sharePercent,
           shareAmount: shareAmt,
           status: rowShareStatus,
-          nextApproverId: rowShareStatus === Core.REQUEST_STATUS.PENDING_DM ? rowDmId : (rowShareStatus === Core.REQUEST_STATUS.PENDING_LM ? rowLmId : null),
+          nextApproverId: rowNextApproverId,
           approvedBy: rowShareStatus === Core.REQUEST_STATUS.APPROVED ? [Core._state.currentUser.id] : []
         });
       }
@@ -1516,7 +1564,7 @@
         globalStatus = initRes.status;
         nextApprover = initRes.nextApproverId;
       } else {
-        if (Core._state.currentUser.role === Core.ROLES.REP || Core._state.currentUser.role === Core.ROLES.REP_ALT) {
+        if (userRole === Core.ROLES.REP || userRole === Core.ROLES.REP_ALT) {
           const directMgr = Core.getUserById(Core._state.currentUser.managerId);
           const directMgrRole = directMgr ? (Core.getNormalizedRole ? Core.getNormalizedRole(directMgr) : (directMgr.role || "").toLowerCase()) : "";
           if (directMgrRole === Core.ROLES.LM || directMgrRole === "lm" || directMgrRole === "line_manager") {
@@ -1525,17 +1573,17 @@
             globalStatus = Core.REQUEST_STATUS.PENDING_DM;
           }
           nextApprover = Core._state.currentUser.managerId || null;
-        } else if (Core._state.currentUser.role === Core.ROLES.DM) {
+        } else if (userRole === Core.ROLES.DM) {
           globalStatus = Core.REQUEST_STATUS.PENDING_LM;
           nextApprover = Core._state.currentUser.managerId || null;
-        } else if (Core._state.currentUser.role === Core.ROLES.LM) {
+        } else if (userRole === Core.ROLES.LM) {
           globalStatus = Core.REQUEST_STATUS.PENDING_BU;
-          const buUser = Core.getAllUsers().find(u => u.role === Core.ROLES.BU && (u.lineIds && u.lineIds.includes(lineId) || u.lineId === lineId));
+          const buUser = Core.getAllUsers().find((u) => (Core.getNormalizedRole ? Core.getNormalizedRole(u) : (u.role || "").toLowerCase()) === Core.ROLES.BU && (u.lineIds && u.lineIds.includes(lineId) || u.lineId === lineId));
           nextApprover = buUser ? buUser.id : (Core._state.currentUser.managerId || null);
         } else {
           // BU, PM, HR, GM, Admin route to Admin (or approve immediately for Admin)
           const adminUser = Core.getAllUsers().find((u) => (Core.getNormalizedRole ? Core.getNormalizedRole(u) : u.role) === Core.ROLES.ADMIN);
-          if (Core._state.currentUser.role === Core.ROLES.ADMIN || !adminUser || adminUser.id === Core._state.currentUser.id) {
+          if (userRole === Core.ROLES.ADMIN || !adminUser || adminUser.id === Core._state.currentUser.id) {
             globalStatus = Core.REQUEST_STATUS.APPROVED;
             nextApprover = null;
           } else {

@@ -7710,7 +7710,7 @@ window.CRM_IMS_MASTER_BRICKS = [
   },
   {
     "id": "B06",
-    "crmCode": "El Nozha / Ain Shams",
+    "crmCode": "El Nozha / Ain Shams 1",
     "imsCode": "B06",
     "imsName": "Ain Shams 1",
     "name": "[B06] El Nozha / Ain Shams (Ain Shams 1)",
@@ -7726,7 +7726,7 @@ window.CRM_IMS_MASTER_BRICKS = [
   },
   {
     "id": "B07",
-    "crmCode": "El Nozha / Ain Shams",
+    "crmCode": "El Nozha / Ain Shams 2",
     "imsCode": "B07",
     "imsName": "Ain Shams 2",
     "name": "[B07] El Nozha / Ain Shams (Ain Shams 2)",
@@ -7915,7 +7915,7 @@ window.CRM_IMS_MASTER_BRICKS = [
   },
   {
     "id": "B19",
-    "crmCode": "New Cairo / Tagamoa",
+    "crmCode": "New Cairo / Tagamoa 1",
     "imsCode": "B19",
     "imsName": "New Cairo 1",
     "name": "[B19] New Cairo / Tagamoa (New Cairo 1)",
@@ -7932,7 +7932,7 @@ window.CRM_IMS_MASTER_BRICKS = [
   },
   {
     "id": "B20",
-    "crmCode": "New Cairo / Tagamoa",
+    "crmCode": "New Cairo / Tagamoa 2",
     "imsCode": "B20",
     "imsName": "New Cairo 2",
     "name": "[B20] New Cairo / Tagamoa (New Cairo 2)",
@@ -10202,15 +10202,18 @@ window.findMasterBrickByName = function(query) {
   if (!query) return null;
   const q = String(query).trim().toLowerCase();
   const crmList = window.CRM_IMS_MASTER_BRICKS || [];
-  const crmMatch = crmList.find(function(b) {
+  const exactCrm = crmList.find(function(b) {
     return b.name.toLowerCase() === q ||
       b.crmCode.toLowerCase() === q ||
       b.imsCode.toLowerCase() === q ||
-      (b.imsName && b.imsName.toLowerCase() === q) ||
-      (b.scopeText && b.scopeText.toLowerCase().includes(q));
+      (b.imsName && b.imsName.toLowerCase() === q);
   });
-  if (crmMatch) return crmMatch;
-  return (window.EGYPT_MASTER_BRICKS || []).find(function(b) {
+  if (exactCrm) return exactCrm;
+  const exactEgypt = (window.EGYPT_MASTER_BRICKS || []).find(function(b) {
     return b.name.toLowerCase() === q;
+  });
+  if (exactEgypt) return exactEgypt;
+  return crmList.find(function(b) {
+    return b.scopeText && b.scopeText.toLowerCase().includes(q);
   }) || null;
 };

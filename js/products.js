@@ -22,6 +22,10 @@ function canManageLineOrProduct(lineId) {
   if (isAdmin) return true;
   const isPM = window.isPMRole ? window.isPMRole(user) : (String(user.role || "").toLowerCase() === "product_manager" || String(user.role || "").toLowerCase() === "pm");
   if (!isPM || !lineId) return false;
+  if (typeof window.getUserLines === "function") {
+    const resolved = window.getUserLines(user.id) || [];
+    if (resolved.some((l) => l && l.id === lineId)) return true;
+  }
   const userLines = user.lineIds || (user.lineId ? [user.lineId] : []);
   return userLines.includes(lineId);
 }
@@ -560,6 +564,10 @@ function saveLine() {
 
   window.store.productLines.save(lineObj);
 
+  if (!existing && window.store && window.store.areas && typeof window.store.areas.seedBricksForLine === "function") {
+    window.store.areas.seedBricksForLine(lineIdToUse);
+  }
+
   if (window.store && window.store.users) {
     const allUsers = window.store.users.getAll();
     allUsers.forEach((u) => {
@@ -666,7 +674,9 @@ function saveProduct() {
   }
   const targetLineId = document.getElementById("targetLineId").value;
   if (isPM && !isAdmin) {
-    const userLines = user.lineIds || (user.lineId ? [user.lineId] : []);
+    const userLines = typeof window.getUserLines === "function"
+      ? window.getUserLines(user.id).map((l) => l.id)
+      : (user.lineIds || (user.lineId ? [user.lineId] : []));
     if (!targetLineId || !userLines.includes(targetLineId)) {
       if (typeof showToast === "function") showToast("Permission Denied: You can only manage your line.", "error");
       return;
@@ -770,7 +780,9 @@ function openCampaignFocusModal(lineId) {
     return;
   }
   if (isPM && !isAdmin) {
-    const userLines = user.lineIds || (user.lineId ? [user.lineId] : []);
+    const userLines = typeof window.getUserLines === "function"
+      ? window.getUserLines(user.id).map((l) => l.id)
+      : (user.lineIds || (user.lineId ? [user.lineId] : []));
     if (!userLines.includes(lineId)) {
       if (typeof showToast === "function") showToast("Permission Denied: You can only configure your assigned line.", "error");
       return;
@@ -809,7 +821,9 @@ function saveCampaignFocus() {
     return;
   }
   if (isPM && !isAdmin) {
-    const userLines = user.lineIds || (user.lineId ? [user.lineId] : []);
+    const userLines = typeof window.getUserLines === "function"
+      ? window.getUserLines(user.id).map((l) => l.id)
+      : (user.lineIds || (user.lineId ? [user.lineId] : []));
     if (!lineId || !userLines.includes(lineId)) {
       if (typeof showToast === "function") showToast("Permission Denied: You can only configure your assigned line.", "error");
       return;
@@ -876,8 +890,7 @@ function confirmDelete() {
     return;
   }
   if (isPM && !isAdmin && type === "product") {
-    const userLines = user.lineIds || (user.lineId ? [user.lineId] : []);
-    if (!lineId || !userLines.includes(lineId)) {
+    if (!canManageLineOrProduct(lineId)) {
       if (typeof showToast === "function") showToast("Permission Denied: You can only delete products in your line.", "error");
       return;
     }
@@ -911,13 +924,23 @@ function confirmDelete() {
       });
     }
 
+    // Clean up bulkWeights belonging to this deleted line
+    if (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.bulkWeights)) {
+      window.DEMO_DATA.bulkWeights = window.DEMO_DATA.bulkWeights.filter((w) => w.lineId !== targetId);
+      if (typeof window.saveDataToStorage === "function") window.saveDataToStorage();
+    }
+
     // Clean up deleted line assignment from areas to prevent orphaned areas
     if (window.store && window.store.areas) {
-      const defaultLineId = (typeof window.store.areas._defaultLineId === "function" && window.store.areas._defaultLineId()) || null;
+      let fallbackLineId = (typeof window.store.areas._defaultLineId === "function" && window.store.areas._defaultLineId()) || null;
+      if (fallbackLineId === targetId) {
+        const remLines = window.store.productLines ? window.store.productLines.getAll().filter((l) => l.id !== targetId) : [];
+        fallbackLineId = remLines.length > 0 ? remLines[0].id : null;
+      }
       const allAreas = window.store.areas.getAll();
       allAreas.forEach((a) => {
         if (a.lineId === targetId) {
-          a.lineId = defaultLineId;
+          a.lineId = fallbackLineId;
           window.store.areas.save(a);
         }
       });
@@ -1007,6 +1030,9 @@ function confirmTransferProduct() {
   if (prodIndex === -1) return;
 
   const [productToMove] = sourceLine.products.splice(prodIndex, 1);
+  if (sourceLine.cycleCampaignFocus && sourceLine.cycleCampaignFocus.targetProductId === productId) {
+    sourceLine.cycleCampaignFocus.targetProductId = "";
+  }
   if (!Array.isArray(targetLine.products)) targetLine.products = [];
   targetLine.products.push(productToMove);
 
@@ -1029,7 +1055,8 @@ function confirmTransferProduct() {
 
   // Update or clean up target quotas for transferred product
   if (window.store && window.store.targets) {
-    const currentMonth = (typeof window.getSystemTodayStr === "function" ? window.getSystemTodayStr() : new Date().toISOString().split("T")[0]).slice(0, 7);
+    const _pNow = (window.getSystemDate && window.getSystemDate()) || new Date();
+    const currentMonth = (typeof window.getSystemTodayStr === "function" ? window.getSystemTodayStr() : `${_pNow.getFullYear()}-${String(_pNow.getMonth() + 1).padStart(2, "0")}-${String(_pNow.getDate()).padStart(2, "0")}`).slice(0, 7);
     const allTargets = window.store.targets.getAll();
     const activeTargetsForOldReps = allTargets.filter((t) => t.productId === productId && (!t.month || t.month >= currentMonth));
     if (activeTargetsForOldReps.length > 0) {
@@ -1120,7 +1147,8 @@ function populateBrickWeightsTable(lineId, productId) {
     const existing = existingWeights.find((w) => w.areaId === area.id);
     const weight = existing ? existing.weight : 0;
     const rep = area.repId ? (window.store.users.getById(area.repId)) : null;
-    const repName = rep ? rep.name : "Vacant";
+    const isRepInactive = !rep || ["inactive", "suspended", "disabled"].includes(String(rep.status || "").toLowerCase().trim());
+    const repName = isRepInactive ? "Vacant" : rep.name;
 
     const tr = document.createElement("tr");
     tr.innerHTML = `

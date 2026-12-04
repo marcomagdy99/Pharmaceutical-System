@@ -265,10 +265,11 @@
     background: var(--white);
     padding: 1.75rem;
     border-radius: 14px;
-    width: 90%;
-    max-width: 500px;
+    width: min(92vw, 500px);
+    max-width: calc(100vw - 24px);
     max-height: 90vh;
     overflow-y: auto;
+    box-sizing: border-box;
     box-shadow: 0 10px 30px rgba(0,0,0,0.25);
 }
 
@@ -545,6 +546,9 @@
     height: 38px;
     padding: 6px 10px;
     font-size: 0.88rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     border-radius: 8px;
     border: 1px solid var(--gray-300);
     background-color: var(--white);
@@ -643,6 +647,9 @@
     height: 38px;
     padding: 6px 10px;
     font-size: 0.88rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     border-radius: 8px;
     border: 1px solid var(--gray-300);
     background-color: var(--white);
@@ -1220,22 +1227,22 @@
     .visits-header {
         flex-direction: column;
         align-items: stretch;
-        gap: 12px;
-        margin-bottom: 1rem;
+        gap: 14px;
+        margin-bottom: 1.15rem;
     }
     .visits-header > div {
         width: 100%;
     }
     .header-actions-row {
         display: grid;
-        grid-template-columns: repeat(3, 1fr);
-        gap: 8px;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
         width: 100%;
     }
     .header-actions-row #addActualVisitBtn {
         grid-column: 1 / -1;
         order: -1;
-        height: 42px;
+        height: 44px;
         font-size: 0.95rem;
         font-weight: 700;
         display: flex;
@@ -1244,18 +1251,19 @@
         gap: 6px;
     }
     .header-actions-row .btn:not(#addActualVisitBtn) {
-        font-size: 0.8rem;
-        padding: 8px 6px;
-        height: 38px;
+        font-size: 0.82rem;
+        padding: 8px 10px;
+        height: 40px;
         display: flex;
         align-items: center;
         justify-content: center;
-        gap: 4px;
+        gap: 6px;
         white-space: nowrap;
+        min-width: 0;
+        overflow: hidden;
     }
-    .header-actions-row #adminGpsPolicyBtn:not(.d-none) {
+    .header-actions-row #adminGpsPolicyBtn.d-none ~ #planVisitBtn {
         grid-column: 1 / -1;
-        margin-bottom: 2px;
     }
     .am-pm-sections {
         grid-template-columns: 1fr;
@@ -1282,8 +1290,9 @@
     .manager-rep-filter-container {
         flex-direction: column;
         align-items: stretch;
-        gap: 10px;
-        padding: 12px 14px;
+        gap: 14px;
+        padding: 16px;
+        margin-bottom: 16px;
     }
     .manager-filter-field {
         width: 100%;
@@ -1295,13 +1304,13 @@
         width: 100%;
         max-width: 100%;
         min-width: 0;
-        font-size: 0.85rem;
+        font-size: 0.88rem;
     }
 
     /* Timeline Filters & Stats on Mobile/Tablet */
     .timeline-filter-form-grid {
         grid-template-columns: 1fr 1fr;
-        gap: 10px 8px;
+        gap: 14px 10px;
     }
     .timeline-filter-field.col-btn {
         grid-column: 1 / -1;
@@ -1331,16 +1340,15 @@
 
 @media (max-width: 576px) {
     .timeline-filter-card {
-        padding: 12px;
+        padding: 16px;
+        margin-bottom: 16px;
     }
     .timeline-filter-form-grid {
-        grid-template-columns: 1fr 1fr;
-        gap: 8px;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 14px 10px;
     }
-    .timeline-filter-field.col-date {
-        grid-column: 1 / -1;
-    }
-    .timeline-filter-field.col-status {
+    .timeline-filter-field.col-date,
+    .timeline-filter-field.col-area {
         grid-column: 1 / -1;
     }
     .timeline-filter-field.col-btn {
@@ -1400,7 +1408,7 @@
 
 @media (max-width: 440px) {
     .header-actions-row {
-        grid-template-columns: repeat(3, 1fr);
+        grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: 5px;
     }
     .header-actions-row .btn:not(#addActualVisitBtn) {
@@ -1416,7 +1424,8 @@
 }
 
 .modal-content-lg {
-    max-width: 600px;
+    width: min(94vw, 600px);
+    max-width: min(600px, calc(100vw - 24px));
 }
 
 .modal-header-title {
@@ -2000,5 +2009,154 @@
     font-size: 0.82rem;
     color: var(--gray-500);
     font-style: italic;
+}
+
+/* Progressive enhancement: customizable Area brick select with right-aligned Vacant badge */
+@supports (appearance: base-select) {
+    select.area-brick-select,
+    select.area-brick-select::picker(select) {
+        appearance: base-select;
+    }
+
+    select.area-brick-select {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        width: 100%;
+        height: 38px;
+        padding: 0 10px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        cursor: pointer;
+    }
+
+    .bulk-area-select.area-brick-select {
+        width: 160px;
+        max-width: 160px;
+        flex: 0 0 160px;
+    }
+
+    select.area-brick-select > button {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        width: 100%;
+        min-width: 0;
+        background: transparent;
+        border: 0;
+        padding: 0;
+        color: inherit;
+        font: inherit;
+        text-align: start;
+        cursor: pointer;
+    }
+
+    select.area-brick-select selectedcontent {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+    }
+
+    select.area-brick-select selectedcontent .area-opt-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    select.area-brick-select::picker-icon {
+        color: var(--gray-500, #94a3b8);
+        flex: 0 0 auto;
+    }
+
+    select.area-brick-select::picker(select) {
+        background-color: var(--white, #ffffff);
+        color: var(--gray-900, #0f172a);
+        border: 1px solid var(--gray-300, #cbd5e1);
+        border-radius: 10px;
+        padding: 4px;
+        box-shadow: 0 12px 30px rgba(15, 23, 42, 0.18);
+        min-width: anchor-size(width);
+        width: max-content;
+        max-width: min(92vw, 440px);
+        max-height: 340px;
+        overflow-y: auto;
+    }
+
+    [data-theme="dark"] select.area-brick-select::picker(select) {
+        background-color: #1e2430;
+        color: #f1f5f9;
+        border-color: #334155;
+        box-shadow: 0 16px 36px rgba(0, 0, 0, 0.55);
+    }
+
+    select.area-brick-select option {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 10px;
+        border-radius: 6px;
+        font-size: 0.86rem;
+        cursor: pointer;
+        white-space: nowrap;
+    }
+
+    select.area-brick-select option:hover {
+        background-color: rgba(59, 130, 246, 0.12);
+    }
+
+    select.area-brick-select option:checked {
+        background-color: #2563eb;
+        color: #ffffff;
+        font-weight: 600;
+    }
+
+    select.area-brick-select option::checkmark {
+        flex: 0 0 auto;
+        font-size: 0.8em;
+    }
+
+    select.area-brick-select .area-opt-spacer {
+        display: none;
+    }
+
+    select.area-brick-select .area-opt-name {
+        flex: 1 1 auto;
+        min-width: 0;
+    }
+
+    select.area-brick-select .area-opt-vacant {
+        margin-inline-start: auto;
+        flex: 0 0 auto;
+        display: inline-flex;
+        align-items: center;
+        padding: 1px 8px;
+        border-radius: 999px;
+        font-size: 0.7rem;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+        line-height: 1.45;
+        background: rgba(245, 158, 11, 0.16);
+        color: #b45309;
+        border: 1px solid rgba(245, 158, 11, 0.45);
+    }
+
+    [data-theme="dark"] select.area-brick-select .area-opt-vacant {
+        background: rgba(245, 158, 11, 0.22);
+        color: #fbbf24;
+        border-color: rgba(251, 191, 36, 0.45);
+    }
+
+    select.area-brick-select option:checked .area-opt-vacant {
+        background: rgba(255, 255, 255, 0.22);
+        color: #fef3c7;
+        border-color: rgba(255, 255, 255, 0.45);
+    }
 }
 

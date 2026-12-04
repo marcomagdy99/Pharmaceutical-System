@@ -43,9 +43,18 @@
     }
 
     // Listen for live updates
-    window.ChatService.addListener(({ conversationId }) => {
+    window.ChatService.addListener(({ conversationId, message }) => {
+      if (
+        activeConversationId &&
+        (!conversationId || activeConversationId === conversationId) &&
+        message &&
+        message.senderId !== currentUser.id &&
+        (typeof document === "undefined" || !document.hidden)
+      ) {
+        window.ChatService.markAsRead(activeConversationId, currentUser.id);
+      }
       renderConversations();
-      if (activeConversationId && activeConversationId === conversationId) {
+      if (activeConversationId && (!conversationId || activeConversationId === conversationId)) {
         renderMessages(activeConversationId);
       }
     });
@@ -224,7 +233,7 @@
       avatarEl.className = `pharma-chat-avatar-circle ${conv.type === "group" ? "bg-info text-white" : conv.type === "announcement" ? "bg-warning text-dark" : "bg-primary text-white"}`;
     }
     if (subEl) {
-      subEl.textContent = conv.type === "group" ? `${conv.participantIds.length} members` : "Available online";
+      subEl.textContent = (conv.type === "group" || conv.type === "announcement") ? `${conv.participantIds.length} members` : "Available online";
     }
 
     // Handle canPost: hide message form & action buttons, show readonly banner if false
@@ -249,11 +258,12 @@
       if (shareBtn) shareBtn.classList.remove("d-none");
     }
 
-    // Mark as read
+    // Mark as read (ChatService dispatches change if unread messages were updated)
     window.ChatService.markAsRead(conversationId, currentUser.id);
-
-    renderConversations();
-    renderMessages(conversationId);
+    if (!window.ChatService._lastMarkUpdated) {
+      renderConversations();
+      renderMessages(conversationId);
+    }
 
     // Focus input
     const input = document.getElementById("chatFullTextInput");
@@ -298,11 +308,12 @@
 
       const isMe = m.senderId === currentUser.id;
       const timeStr = formatTime(m.timestamp);
+      const roleLabel = String(m.senderRole || "Rep").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
       html += `
         <div class="d-flex mb-2 ${isMe ? "justify-content-end" : "justify-content-start"}">
           <div class="pharma-chat-bubble ${isMe ? "outgoing" : "incoming"}">
-            ${!isMe ? `<div class="pharma-chat-sender-name">${escapeHtml(m.senderName)} <span class="text-muted fw-normal" style="font-size:0.68rem;">(${escapeHtml(m.senderRole || "Rep")})</span></div>` : ""}
+            ${!isMe ? `<div class="pharma-chat-sender-name">${escapeHtml(m.senderName)} <span class="text-muted fw-normal" style="font-size:0.68rem;">(${escapeHtml(roleLabel)})</span></div>` : ""}
             <div class="pharma-chat-text">${escapeHtml(m.text)}</div>
             ${renderCardOrAttachment(m)}
             <div class="pharma-chat-time d-flex align-items-center justify-content-end gap-1">
@@ -337,7 +348,7 @@
     if (typeof window.getScopedDoctors === "function") {
       try {
         const scoped = window.getScopedDoctors(false);
-        if (Array.isArray(scoped) && scoped.length > 0) return scoped;
+        if (Array.isArray(scoped)) return scoped;
       } catch (e) {}
     }
 
@@ -377,7 +388,13 @@
 
     // Line Manager (LM): doctors belonging to areas in LM's product lines
     if (role === "line_manager" || role === "lm") {
-      const myLineIds = user.lineIds || (user.lineId ? [user.lineId] : []);
+      let myLineIds = [];
+      if (typeof window.getUserLines === "function") {
+        myLineIds = (window.getUserLines(user.id) || []).map((l) => l.id);
+      }
+      if (myLineIds.length === 0) {
+        myLineIds = user.lineIds || (user.lineId ? [user.lineId] : []);
+      }
       const lineAreaIds = allAreas.filter((a) => a.lineId && myLineIds.includes(a.lineId)).map((a) => a.id);
       return allDoctors.filter((d) => (d.lineId && myLineIds.includes(d.lineId)) || (d.areaId && lineAreaIds.includes(d.areaId)));
     }
@@ -396,12 +413,25 @@
       return;
     }
 
-    const maxItems = Math.min(10, docs.length);
-    const docNames = docs.slice(0, maxItems).map((d, i) => `${i + 1}. ${d.name} (${d.specialty || "Doctor"})`).join("\n");
+    let filteredDocs = docs;
+    if (docs.length > 15) {
+      const q = prompt(`You have ${docs.length} doctors. Enter part of doctor name to filter (or leave empty to show first 25):`, "");
+      if (q === null) return;
+      const qt = q.trim().toLowerCase();
+      if (qt) {
+        filteredDocs = docs.filter((d) => String(d.name || "").toLowerCase().includes(qt) || String(d.specialty || "").toLowerCase().includes(qt));
+        if (filteredDocs.length === 0) {
+          alert("No matching doctors found.");
+          return;
+        }
+      }
+    }
+    const maxItems = Math.min(25, filteredDocs.length);
+    const docNames = filteredDocs.slice(0, maxItems).map((d, i) => `${i + 1}. ${d.name} (${d.specialty || "Doctor"})`).join("\n");
     const pick = prompt(`Select a doctor to share in this chat:\n\n${docNames}\n\nEnter number (1-${maxItems}):`);
     const num = parseInt(pick, 10);
     if (!isNaN(num) && num >= 1 && num <= maxItems) {
-      const selectedDoc = docs[num - 1];
+      const selectedDoc = filteredDocs[num - 1];
       try {
         window.ChatService.sendMessage(activeConversationId, `Shared doctor contact card: ${selectedDoc.name}`, {
           sharedCard: {
@@ -411,7 +441,6 @@
             subtitle: `${selectedDoc.specialty || "Specialist"} - ${selectedDoc.clinicAddress || selectedDoc.area || "Clinic"}`
           }
         });
-        renderMessages(activeConversationId);
       } catch (err) {
         alert(err.message || "Failed to share doctor card");
       }

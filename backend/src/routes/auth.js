@@ -4,16 +4,17 @@ const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const rateLimit = require('express-rate-limit');
 const { query, writeAuditLog } = require('../config/db');
-const { normalizeRole, sanitizeUser, requireAuth } = require('../middleware/auth');
+const { normalizeRole, sanitizeUser, requireAuth, requireRoles } = require('../middleware/auth');
 
 const router = express.Router();
 
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 5,
+  skipSuccessfulRequests: true,
   standardHeaders: true,
   legacyHeaders: false,
-  message: { error: 'Too many login attempts. Please try again in 15 minutes.' }
+  message: { error: 'Too many failed login attempts. Please try again in 15 minutes.' }
 });
 
 router.post('/login', loginLimiter, async (req, res) => {
@@ -67,7 +68,7 @@ router.post('/login', loginLimiter, async (req, res) => {
     const token = jwt.sign(
       { sub: user.id, email: user.email, role: canonicalRole },
       secret,
-      { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
+      { expiresIn: process.env.JWT_EXPIRES_IN || '24h' }
     );
 
     await writeAuditLog({
@@ -94,6 +95,9 @@ router.get('/me', requireAuth, (req, res) => {
 
 router.put('/password', requireAuth, async (req, res) => {
   try {
+    if (req.user && req.user.impersonatedBy) {
+      return res.status(403).json({ error: 'Password changes are not allowed while impersonating a user.' });
+    }
     const currentPassword = String(req.body?.currentPassword || '');
     const newPassword = String(req.body?.newPassword || '');
 
@@ -180,6 +184,108 @@ router.post('/confirm-reset', async (req, res) => {
   } catch (err) {
     console.error('[Auth] Confirm reset error:', err);
     return res.status(500).json({ error: 'Failed to reset password.' });
+  }
+});
+
+const SAFE_LINEAR_GRADIENT_RE = /^linear-gradient\(\s*\d{1,3}deg(?:\s*,\s*#[0-9a-fA-F]{3,8}(?:\s+\d{1,3}%)?){2,4}\s*\)$/;
+
+function sanitizePublicBranding(raw) {
+  const b = (raw && typeof raw === 'object') ? raw : {};
+  const rawLogo = typeof b.logoUrl === 'string' ? b.logoUrl.trim() : '';
+  const lowerLogo = rawLogo.toLowerCase();
+  const isSafeLogo = Boolean(
+    rawLogo &&
+    rawLogo.length <= 200000 &&
+    (
+      /^images\/[a-zA-Z0-9._\-\/]+$/.test(rawLogo) ||
+      lowerLogo.startsWith('https://') ||
+      lowerLogo.startsWith('http://') ||
+      /^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+/=]+$/.test(rawLogo)
+    )
+  );
+  const rawGrad = typeof b.gradient === 'string' ? b.gradient.trim() : '';
+  const safeGrad = SAFE_LINEAR_GRADIENT_RE.test(rawGrad)
+    ? rawGrad
+    : 'linear-gradient(135deg, #0d6efd 0%, #4dabf7 100%)';
+
+  const clipText = (v, max) => (typeof v === 'string' ? v.replace(/[<>]/g, '').trim().slice(0, max) : '');
+
+  return {
+    logoUrl: isSafeLogo ? rawLogo : 'images/pharma-icon-192.png',
+    taglineEn: clipText(b.taglineEn || b.taglineAr, 160) || 'Empowering Medical Representatives',
+    taglineAr: clipText(b.taglineAr || b.taglineEn, 160) || 'Empowering Medical Representatives',
+    descEn: clipText(b.descEn || b.descAr, 400) || 'Streamline your workflow, manage relationships, and drive performance with our comprehensive CRM solution.',
+    descAr: clipText(b.descAr || b.descEn, 400) || 'Streamline your workflow, manage relationships, and drive performance with our comprehensive CRM solution.',
+    gradient: safeGrad
+  };
+}
+
+router.get('/branding', async (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    let rawBranding = null;
+    try {
+      const st = await query(`SELECT payload->'companySettings'->'branding' AS branding FROM app_state WHERE key = 'master_data' LIMIT 1`);
+      if (st.rows[0] && st.rows[0].branding) rawBranding = st.rows[0].branding;
+    } catch (_) {}
+
+    if (!rawBranding) {
+      try {
+        const cfg = await query(`SELECT settings->'branding' AS branding FROM company_settings WHERE id = 'default' LIMIT 1`);
+        if (cfg.rows[0] && cfg.rows[0].branding) rawBranding = cfg.rows[0].branding;
+      } catch (_) {}
+    }
+
+    return res.json({ branding: sanitizePublicBranding(rawBranding) });
+  } catch (err) {
+    console.error('[Auth] GET /branding error:', err);
+    return res.json({ branding: sanitizePublicBranding(null) });
+  }
+});
+
+router.post('/impersonate', requireAuth, requireRoles(['admin']), async (req, res) => {
+  try {
+    const targetUserId = String(req.body?.targetUserId || '').trim();
+    if (!targetUserId) {
+      return res.status(400).json({ error: 'targetUserId is required.' });
+    }
+    const result = await query(
+      `SELECT * FROM users WHERE id = $1 AND deleted_at IS NULL LIMIT 1`,
+      [targetUserId]
+    );
+    const target = result.rows[0];
+    if (!target) {
+      return res.status(404).json({ error: 'Target user not found.' });
+    }
+    const status = String(target.status || 'Active').toLowerCase();
+    if (status === 'inactive' || status === 'suspended' || status === 'disabled') {
+      return res.status(403).json({ error: 'Cannot impersonate an inactive user.' });
+    }
+    const secret = process.env.JWT_SECRET;
+    if (!secret) {
+      return res.status(500).json({ error: 'Server JWT_SECRET not configured.' });
+    }
+    const canonicalRole = normalizeRole(target.role);
+    const token = jwt.sign(
+      { sub: target.id, email: target.email, role: canonicalRole, impersonatedBy: req.user.id },
+      secret,
+      { expiresIn: '2h' }
+    );
+    await writeAuditLog({
+      actorId: req.user.id,
+      actorEmail: req.user.email,
+      actorRole: req.user.role,
+      action: 'ADMIN_IMPERSONATE',
+      targetType: 'user',
+      targetId: target.id,
+      ipAddress: req.ip
+    });
+    const safeTarget = sanitizeUser(target);
+    safeTarget.role = canonicalRole;
+    return res.json({ token, user: safeTarget });
+  } catch (err) {
+    console.error('[Auth] Impersonate error:', err);
+    return res.status(500).json({ error: 'Failed to impersonate user.' });
   }
 });
 

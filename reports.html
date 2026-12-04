@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en" dir="ltr">
   <head>
     <meta charset="UTF-8" />
@@ -17,7 +17,7 @@
       })();
     </script>
     <!-- Centralized Cache Invalidation & Force Reload helper -->
-    <script src="js/cache-bust.js?v=v346" defer></script>
+    <script src="js/cache-bust.js?v=v424" defer></script>
     <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -26,20 +26,17 @@
       rel="stylesheet"
     />
     <!-- Styles -->
-    <link rel="stylesheet" href="css/style.css?v=v346" />
-    <link rel="stylesheet" href="css/reports.css?v=v346" />
+    <link rel="stylesheet" href="css/style.css?v=v424" />
+    <link rel="stylesheet" href="css/reports.css?v=v424" />
     <!-- Core configuration and topbar logic loaded in head for instant synchronous paint -->
             <!-- Core Application & Store -->
-    <script src="js/auth-service.js?v=v346" defer></script>
-  <script src="js/app.js?v=v346" defer></script>
-    <script src="js/store.js?v=v346" defer></script>
-    <script src="js/chat-service.js?v=v346" defer></script>
+    <script src="js/firebase-config.js?v=v424" defer></script>
+    <script src="js/auth-service.js?v=v424" defer></script>
+  <script src="js/app.js?v=v424" defer></script>
+    <script src="js/store.js?v=v424" defer></script>
+    <script src="js/chat-service.js?v=v424" defer></script>
     <!-- Firebase SDKs for Realtime Cloud Sync -->
-    <script src="js/vendor/firebase-app-compat.js?v=v346" defer></script>
-    <script src="js/vendor/firebase-auth-compat.js?v=v346" defer></script>
-    <script src="js/vendor/firebase-firestore-compat.js?v=v346" defer></script>
-    <script src="js/firebase-config.js?v=v346" defer></script>
-    <script src="js/firebase-sync.js?v=v346" defer></script>
+    <script src="js/firebase-sync.js?v=v424" defer></script>
   </head>
   <body>
     <div class="app">
@@ -263,7 +260,7 @@
                       onclick="togglePharmSalesMonthDropdown(event)"
                     >
                       <span id="pharmSalesMonthDropdownLabel">Current Month</span>
-                      <span class="dropdown-caret">▼</span>
+                      <span class="dropdown-caret">&#9662;</span>
                     </button>
                     <div class="multi-select-menu" id="pharmSalesMonthDropdownMenu">
                       <label class="multi-select-item select-all-item">
@@ -299,6 +296,29 @@
                     <option value="bulk" data-i18n="salesTypeBulk">Bulk</option>
                   </select>
                 </div>
+                <!-- Pharmacy Search -->
+                <div class="sales-filter-field">
+                  <label for="pharmSalesSearchInput">Pharmacy:</label>
+                  <input type="text" id="pharmSalesSearchInput" class="form-control" placeholder="Name or code..." oninput="onPharmSalesSearchInput()" />
+                </div>
+                <!-- View Mode -->
+                <div class="sales-filter-field">
+                  <label for="pharmSalesViewMode">View:</label>
+                  <select id="pharmSalesViewMode" class="form-control" onchange="if(document.getElementById('salesResultsContainer')?.style.display!=='none') renderSalesReport()">
+                    <option value="detailed">Detailed Invoices</option>
+                    <option value="grouped">Group by Pharmacy</option>
+                  </select>
+                </div>
+                <!-- Sort By -->
+                <div class="sales-filter-field">
+                  <label for="pharmSalesSortSelect">Sort:</label>
+                  <select id="pharmSalesSortSelect" class="form-control" onchange="if(document.getElementById('salesResultsContainer')?.style.display!=='none') renderSalesReport()">
+                    <option value="date_desc">Newest Date</option>
+                    <option value="value_desc">Highest Value</option>
+                    <option value="qty_desc">Highest Qty</option>
+                    <option value="value_asc">Lowest Value</option>
+                  </select>
+                </div>
                 <!-- Show Button -->
                 <div class="sales-filter-field col-btn">
                   <button
@@ -311,9 +331,10 @@
                   </button>
                 </div>
               </div>
-              <div id="salesFilterPeriodLabel" class="sales-period-pill">
-                Period: September 2026 | All Products
+              <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:8px;"><div id="salesFilterPeriodLabel" class="sales-period-pill" style="margin-top:0;">
+                Period: Current Month | All Products
               </div>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><button type="button" class="btn btn-sm btn-outline-secondary" onclick="selectPharmSalesPeriodPreset('Q1')">Q1</button><button type="button" class="btn btn-sm btn-outline-secondary" onclick="selectPharmSalesPeriodPreset('Q2')">Q2</button><button type="button" class="btn btn-sm btn-outline-secondary" onclick="selectPharmSalesPeriodPreset('Q3')">Q3</button><button type="button" class="btn btn-sm btn-outline-secondary" onclick="selectPharmSalesPeriodPreset('Q4')">Q4</button><button type="button" class="btn btn-sm btn-outline-primary" onclick="selectPharmSalesPeriodPreset('YTD')">YTD</button></div></div>
             </div>
 
             <!-- Tab 1 Prompt Placeholder (Visible until Show is clicked) -->
@@ -397,7 +418,7 @@
                     id="linkUploadDistributorSales"
                     style="display: none; font-weight: 600; text-decoration: none;"
                   >
-                    <svg class="btn-svg-icon" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg> Upload Sheets ↗
+                    <svg class="btn-svg-icon" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg> Upload Sheets &#8599;
                   </a>
                 </div>
               </div>
@@ -475,7 +496,7 @@
                         onclick="toggleAchMonthDropdown(event)"
                       >
                         <span id="achMonthDropdownLabel">Current Month</span>
-                        <span class="dropdown-caret">▼</span>
+                        <span class="dropdown-caret">&#9662;</span>
                       </button>
                       <div class="multi-select-menu" id="achMonthDropdownMenu">
                         <label class="multi-select-item select-all-item">
@@ -667,7 +688,7 @@
 
             <!-- Tab 3 Prompt Placeholder (Visible until Show is clicked) -->
             <div class="report-show-prompt" id="timelinePromptContainer">
-              <div class="report-show-prompt-icon">⏰</div>
+              <div class="report-show-prompt-icon"><svg viewBox="0 0 24 24" width="32" height="32" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div>
               <h3 class="report-show-prompt-title" data-i18n="promptShowTimelineTitle">Click Show to View Daily Timeline</h3>
               <p class="report-show-prompt-desc" data-i18n="promptShowTimelineDesc">Choose employee and date range then click Show to display visits and activities timeline.</p>
               <button type="button" class="btn btn-primary" onclick="renderDailyTimeline()">
@@ -882,7 +903,7 @@
                       onclick="toggleSopsMonthDropdown(event)"
                     >
                       <span id="sopsMonthDropdownLabel">Current Month</span>
-                      <span class="dropdown-caret">▼</span>
+                      <span class="dropdown-caret">&#9662;</span>
                     </button>
                     <div class="multi-select-menu" id="sopsMonthDropdownMenu">
                       <!-- Quick Quarter Selection Bar -->
@@ -976,7 +997,7 @@
                 </div>
                 <div class="small text-muted sops-formula-hint">
                   <svg class="badge-svg-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
-                  <span>Net Days = Working Days - (Vacations + Office Work + Activities) | Target = Net Days × Daily Target</span>
+                  <span>Net Days = Working Days - (Vacations + Office Work + Activities) | Target = Net Days &times; Daily Target</span>
                 </div>
               </div>
 
@@ -995,7 +1016,7 @@
                 <div class="sops-kpi-card">
                   <div class="sops-kpi-label">Period Visits Target</div>
                   <div class="sops-kpi-value text-primary" id="kpiSopsTotalTarget">160</div>
-                  <div class="sops-kpi-sub">Net Days × Daily Quota</div>
+                  <div class="sops-kpi-sub">Net Days &times; Daily Quota</div>
                 </div>
                 <div class="sops-kpi-card">
                   <div class="sops-kpi-label">Actual Executed Visits</div>
@@ -2027,7 +2048,7 @@
                     class="form-control modern-select"
                     required
                   >
-                    <option value="A">⭐ Class A (High Priority)</option>
+                    <option value="A">&#9733; Class A (High Priority)</option>
                     <option value="B">Class B (Standard Target)</option>
                   </select>
                 </div>
@@ -3164,7 +3185,7 @@
                       font-size: 0.78rem;
                     "
                   >
-                    (auto-filled as Units × Unit Price -- you can still edit it
+                    (auto-filled as Units &times; Unit Price -- you can still edit it
                     directly)
                   </span>
                 </label>
@@ -3326,23 +3347,23 @@
 
     <!-- Scripts -->
     <script src="js/chart.umd.min.js" defer></script>
-    <script src="js/interactive-charts.js?v=v346" defer></script>
-    <script src="js/xlsx.full.min.js?v=v346" defer></script>
-    <script src="js/excel-templates-data.js?v=v346" defer></script>
-    <script src="js/export-service.js?v=v346" defer></script>
-    <script src="js/shared-report.js?v=v346" defer></script>
-    <script src="js/sales-report.js?v=v346" defer></script>
-    <script src="js/achievements-report.js?v=v346" defer></script>
-    <script src="js/timeline-report.js?v=v346" defer></script>
-    <script src="js/coverage-report.js?v=v346" defer></script>
-    <script src="js/doctors-report.js?v=v346" defer></script>
-    <script src="js/hospitals-report.js?v=v346" defer></script>
-    <script src="js/pharmacies-report.js?v=v346" defer></script>
-    <script src="js/missing-days-report.js?v=v346" defer></script>
-    <script src="js/gps-service.js?v=v346" defer></script>
-    <script src="js/gps-tracing-report.js?v=v346" defer></script>
-    <script src="js/accounts-costing-report.js?v=v346" defer></script>
-    <script src="js/sops-report.js?v=v346" defer></script>
+    <script src="js/interactive-charts.js?v=v424" defer></script>
+    <!-- xlsx.full.min.js is lazy-loaded on demand in sales-report.js -->
+    <script src="js/excel-templates-data.js?v=v424" defer></script>
+    <script src="js/export-service.js?v=v424" defer></script>
+    <script src="js/shared-report.js?v=v424" defer></script>
+    <script src="js/sales-report.js?v=v424" defer></script>
+    <script src="js/achievements-report.js?v=v424" defer></script>
+    <script src="js/timeline-report.js?v=v424" defer></script>
+    <script src="js/coverage-report.js?v=v424" defer></script>
+    <script src="js/doctors-report.js?v=v424" defer></script>
+    <script src="js/hospitals-report.js?v=v424" defer></script>
+    <script src="js/pharmacies-report.js?v=v424" defer></script>
+    <script src="js/missing-days-report.js?v=v424" defer></script>
+    <script src="js/gps-service.js?v=v424" defer></script>
+    <script src="js/gps-tracing-report.js?v=v424" defer></script>
+    <script src="js/accounts-costing-report.js?v=v424" defer></script>
+    <script src="js/sops-report.js?v=v424" defer></script>
   </body>
 </html>
 

@@ -264,6 +264,11 @@ function buildCoverageDataset() {
 
   const role = _covNormRole(user.role);
   const isRep = _covIsRep(user);
+  const isBU = role === 'business_unit';
+  const isGM = role === 'general_manager';
+  const isLM = role === 'line_manager';
+  const isDM = role === 'district_manager';
+  const isPM = role === 'product_manager';
   const fullOrgAccess = _covHasFullOrgAccess(role);
   const allUsers = typeof getSharedReportUsers === 'function'
     ? getSharedReportUsers()
@@ -388,11 +393,14 @@ function buildCoverageDataset() {
           const selRole = _covNormRole((allUsers.find((u) => u && u.id === selectedRep) || {}).role);
           if (selRole === 'line_manager') {
             const lmSub = _covGetLmSubordinates(selectedRep, allUsers);
-            const lmTeamIds = [selectedRep, ...lmSub.dmIds, ...lmSub.repIds];
+            const lmScopedReps = isPM ? lmSub.reps.filter((r) => _covGetUserLineIds(r.id).some((lid) => userLineIds.includes(lid))) : lmSub.reps;
+            const lmScopedDms = isPM ? lmSub.dms.filter((d) => _covGetUserLineIds(d.id).some((lid) => userLineIds.includes(lid))) : lmSub.dms;
+            const lmTeamIds = [selectedRep, ...lmScopedDms.map((d) => d.id), ...lmScopedReps.map((r) => r.id)];
             targetList = targetList.filter((d) => d.repId && lmTeamIds.includes(d.repId));
-            scopedReps = lmSub.reps.length ? lmSub.reps : lmSub.dms;
+            scopedReps = lmScopedReps.length ? lmScopedReps : lmScopedDms;
           } else if (selRole === 'district_manager') {
-            const dmReps = allUsers.filter((u) => u && u.managerId === selectedRep);
+            const dmRepsAll = allUsers.filter((u) => u && u.managerId === selectedRep);
+            const dmReps = isPM ? dmRepsAll.filter((r) => _covGetUserLineIds(r.id).some((lid) => userLineIds.includes(lid))) : dmRepsAll;
             const dmTeamIds = [selectedRep, ...dmReps.map((r) => r.id)];
             targetList = targetList.filter((d) => d.repId && dmTeamIds.includes(d.repId));
             scopedReps = dmReps.length ? dmReps : [allUsers.find((u) => u && u.id === selectedRep)].filter(Boolean);
@@ -555,6 +563,7 @@ function buildCoverageDataset() {
     const matchingVisits = visits.filter((v) => {
       if (!v) return false;
       const vStatus = String(v.status || '').toLowerCase();
+      if (vStatus === 'rejected' || vStatus === 'missed' || vStatus === 'cancelled') return false;
       const vSource = String(v.source || '').toLowerCase();
       const isCompleted = vStatus === 'completed' || Boolean(v.isActual) || vSource === 'actual';
       if (!isCompleted) return false;
@@ -562,8 +571,6 @@ function buildCoverageDataset() {
         ? (v.doctorId === rawTarget.id)
         : (v.targetName && rawTarget.name && v.targetName === rawTarget.name);
       if (!matchesTarget) return false;
-      // Isolate to the representative assigned to this target
-      if (rawTarget.repId && v.repId && v.repId !== rawTarget.repId) return false;
       const vDateStr = _covNormalizeDateStr(v.date);
       return Boolean(vDateStr && vDateStr >= startDate && vDateStr <= endDate);
     });
@@ -718,9 +725,6 @@ function renderCoverageReportView() {
       repTargets = targetList.filter((d) => d.repId && dmTeamIds.has(d.repId));
     } else {
       repTargets = targetList.filter((d) => d.repId === rep.id);
-    }
-    if (!rep._isVacantGroup && scopedReps.length === 1 && repTargets.length === 0 && targetList.length > 0) {
-      repTargets = targetList;
     }
 
     const doctorsCount = repTargets.length;
@@ -926,12 +930,7 @@ function renderCoverageReportView() {
   } else if (coverageDrilldownState.type === 'unvisited') {
     detailsTargets = detailsTargets.filter((t) => t._visitsCount === 0);
   } else if (coverageDrilldownState.type === 'actual') {
-    const hasAnyExplicitActual = detailsTargets.some((t) => t._hasDirectActual);
-    if (hasAnyExplicitActual) {
-      detailsTargets = detailsTargets.filter((t) => t._hasDirectActual);
-    } else {
-      detailsTargets = detailsTargets.filter((t) => t._visitsCount > 0);
-    }
+    detailsTargets = detailsTargets.filter((t) => (t._actualVisitsCount || 0) > 0);
   }
 
   // 4. Render Details Table rows

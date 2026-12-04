@@ -2,6 +2,7 @@ const express = require('express');
 const crypto = require('crypto');
 const { query, writeAuditLog } = require('../config/db');
 const { requireAuth, requireRoles, getSubordinateIds } = require('../middleware/auth');
+const { getCompanyPolicies, resolveInitialWorkflowState } = require('../utils/policyEngine');
 
 const router = express.Router();
 
@@ -69,13 +70,9 @@ router.post(
         return res.status(400).json({ error: 'receiptUrl must be a valid HTTP/HTTPS storage URL.' });
       }
 
-      const role = req.user.role;
-      let initialStatus = 'pending_dm';
-      if (role === 'district_manager') initialStatus = 'pending_lm';
-      else if (role === 'line_manager') initialStatus = 'pending_bu';
-      else if (role === 'business_unit' || role === 'product_manager') initialStatus = 'pending_hr';
-      else if (role === 'hr') initialStatus = 'pending_bu';
-      else if (role === 'admin') initialStatus = 'pending_hr';
+      const policies = await getCompanyPolicies();
+      const wf = resolveInitialWorkflowState('expenses', req.user.role, amount, policies);
+      const initialStatus = wf.initialStatus;
 
       const id = `exp_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
       const inserted = await query(

@@ -12,3 +12,5 @@ const firebaseConfig = {
 const IS_DEMO_MODE = false;
 window.firebaseConfig = firebaseConfig;
 window.IS_DEMO_MODE = IS_DEMO_MODE;
+window.PHARMA_API_BASE = "https://pharmacare-backend-iota.vercel.app";
+window.USE_SUPABASE_BACKEND = true;

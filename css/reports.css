@@ -205,11 +205,14 @@
     text-overflow: ellipsis;
 }
 
-/* Strictly unified 40px height for all interactive filter elements */
+/* Strictly unified 40px height and constrained width for all interactive filter elements */
 .sales-filter-field select,
 .sales-filter-field input:not([type="checkbox"]),
 .sales-filter-field .multi-select-btn,
 .multi-select-btn {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
     height: 40px;
     min-height: 40px;
     max-height: 40px;
@@ -222,6 +225,8 @@
     border: 1px solid var(--gray-300);
     background-color: var(--surface-card);
     color: var(--gray-800);
+    overflow: hidden;
+    text-overflow: ellipsis;
     transition: border-color 0.2s, box-shadow 0.2s;
 }
 
@@ -338,6 +343,22 @@
     #tabPanel-missing-days .sales-filter-field.col-btn button {
         width: 100%;
         max-width: 180px;
+    }
+
+    /* Tab SOPs: 3 symmetrical columns (Month/Quarter, Year, LM / DM, Rep, Show+Export) */
+    #tabPanel-sops .sales-filter-form-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    #tabPanel-sops .sales-filter-field.col-btn {
+        flex-direction: row;
+        align-items: flex-end;
+        gap: 10px;
+    }
+    #tabPanel-sops #btnShowSopsReport,
+    #tabPanel-sops #btnExportSopsReport {
+        flex: 1 1 0;
+        width: auto;
+        max-width: none;
     }
 
     /* Tab 9: Accounts Costing - 5 columns with inline action buttons */

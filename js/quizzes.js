@@ -123,12 +123,15 @@ const quizTranslations = {
 // ============================================================================
 
 function getStoredQuizzes() {
-  if (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.quizzes) && window.DEMO_DATA.quizzes.length > 0) {
+  if (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.quizzes)) {
     return window.DEMO_DATA.quizzes;
   }
   try {
     const raw = localStorage.getItem('pharma_quizzes');
-    if (raw) return JSON.parse(raw);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
   } catch (err) {
     console.error('Error reading pharma_quizzes from localStorage:', err);
   }
@@ -150,16 +153,23 @@ function saveStoredQuizzes(quizzes) {
 
 function getStoredScores() {
   let list = [];
-  if (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.quizScores) && window.DEMO_DATA.quizScores.length > 0) {
+  if (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.quizScores)) {
     list = window.DEMO_DATA.quizScores;
   } else {
+    let foundInStorage = false;
     try {
       const raw = localStorage.getItem('pharma_quiz_scores');
-      if (raw) list = JSON.parse(raw);
+      if (raw !== null) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          list = parsed;
+          foundInStorage = true;
+        }
+      }
     } catch (err) {
       console.error('Error reading pharma_quiz_scores from localStorage:', err);
     }
-    if (!list || !list.length) list = [...demoScores];
+    if (!foundInStorage) list = [...demoScores];
   }
   return list.map((s, idx) => ({
     ...s,
@@ -290,8 +300,8 @@ function initRepView(userId) {
     tr.innerHTML = `
       <td class="fw-medium ps-3 col-quiz-name">${window.escapeHtml(score.quizTitle || "")}</td>
       <td class="text-secondary text-center col-quiz-date">${window.escapeHtml(score.date || "—")}</td>
-      <td class="fw-bold text-center col-quiz-score">${window.escapeHtml(score.score)}</td>
-      <td class="text-secondary text-center col-quiz-total">${window.escapeHtml(score.totalMarks)}</td>
+      <td class="fw-bold text-center col-quiz-score">${window.escapeHtml(String(score.score ?? ''))}</td>
+      <td class="text-secondary text-center col-quiz-total">${window.escapeHtml(String(score.totalMarks ?? ''))}</td>
       <td class="text-center col-quiz-perc"><span class="badge quiz-perc-badge border">${perc.toFixed(1)}%</span></td>
       <td class="text-center pe-3 col-quiz-grade">${getGradeBadge(perc)}</td>
     `;
@@ -332,7 +342,10 @@ function initManagerView(authUser, userRole) {
   const allBUs = users.filter((u) => getRole(u) === 'business_unit' || getRole(u) === 'bu');
   const allLMs = users.filter((u) => getRole(u) === 'line_manager' || getRole(u) === 'lm');
   const allDMs = users.filter((u) => getRole(u) === 'district_manager' || getRole(u) === 'dm');
-  const allReps = users.filter((u) => (typeof window.isRepRole === 'function' ? window.isRepRole(u) : (getRole(u) === 'medical_rep' || getRole(u) === 'rep')));
+  const allReps = users.filter((u) => {
+    const isRep = typeof window.isRepRole === 'function' ? window.isRepRole(u) : (getRole(u) === 'medical_rep' || getRole(u) === 'rep');
+    return isRep && String(u.status || '').toLowerCase() !== 'inactive' && u.isActive !== false;
+  });
 
   // Helper to get localized name
   function getUserName(u) {
@@ -452,7 +465,7 @@ function initManagerView(authUser, userRole) {
           const directLmSet = selectedLmId === 'all'
             ? [authUser.id, ...myLmIds]
             : (myLmIds.includes(selectedLmId) ? [selectedLmId] : []);
-          repsToShow = allReps.filter((r) => activeDmIds.includes(r.managerId) || activeDmIds.includes(r.dmId) || directLmSet.includes(r.managerId));
+          repsToShow = allReps.filter((r) => activeDmIds.includes(r.managerId) || activeDmIds.includes(r.dmId) || directLmSet.includes(r.managerId) || directLmSet.includes(r.dmId));
         } else if (activeDmIds.includes(selectedDmId)) {
           repsToShow = allReps.filter((r) => r.managerId === selectedDmId || r.dmId === selectedDmId);
         }
@@ -467,6 +480,7 @@ function initManagerView(authUser, userRole) {
 
       dmSelect.onchange = handleBuFilterChange;
       _refreshQuizComparisonView = handleBuFilterChange;
+      window._syncQuizDmDropdown = updateBuDmDropdown;
 
       updateBuDmDropdown();
       handleBuFilterChange();
@@ -519,7 +533,7 @@ function initManagerView(authUser, userRole) {
           repsToShow = repsToShow.filter((r) => r.managerId === selDm || r.dmId === selDm);
         } else if (selLm !== 'all') {
           const dmsUnderLm = myDMs.filter((d) => d.managerId === selLm).map((d) => d.id);
-          repsToShow = repsToShow.filter((r) => dmsUnderLm.includes(r.managerId) || r.managerId === selLm);
+          repsToShow = repsToShow.filter((r) => dmsUnderLm.includes(r.managerId) || dmsUnderLm.includes(r.dmId) || r.managerId === selLm || r.dmId === selLm);
         }
         renderComparisonTable(repsToShow);
       };
@@ -530,6 +544,7 @@ function initManagerView(authUser, userRole) {
       };
       dmSelect.onchange = handlePmFilterChange;
       _refreshQuizComparisonView = handlePmFilterChange;
+      window._syncQuizDmDropdown = updatePmDmDropdown;
 
       updatePmDmDropdown();
       handlePmFilterChange();
@@ -612,11 +627,11 @@ function initManagerView(authUser, userRole) {
           repsToShow = scopedReps.filter((r) => r.managerId === selectedDmId || r.dmId === selectedDmId);
         } else if (selectedLmId !== 'all') {
           const dmIds = scopedDMs.filter((d) => d.managerId === selectedLmId).map((d) => d.id);
-          repsToShow = scopedReps.filter((r) => dmIds.includes(r.managerId) || r.managerId === selectedLmId);
+          repsToShow = scopedReps.filter((r) => dmIds.includes(r.managerId) || dmIds.includes(r.dmId) || r.managerId === selectedLmId || r.dmId === selectedLmId);
         } else if (selectedBuId !== 'all') {
           const lmIds = scopedLMs.filter((l) => l.managerId === selectedBuId).map((l) => l.id);
           const dmIds = scopedDMs.filter((d) => lmIds.includes(d.managerId) || d.managerId === selectedBuId).map((d) => d.id);
-          repsToShow = scopedReps.filter((r) => dmIds.includes(r.managerId) || lmIds.includes(r.managerId) || r.managerId === selectedBuId);
+          repsToShow = scopedReps.filter((r) => dmIds.includes(r.managerId) || dmIds.includes(r.dmId) || lmIds.includes(r.managerId) || lmIds.includes(r.dmId) || r.managerId === selectedBuId || r.dmId === selectedBuId);
         } else {
           repsToShow = scopedReps;
         }
@@ -637,6 +652,10 @@ function initManagerView(authUser, userRole) {
 
       dmSelect.onchange = handleAdminFilterChange;
       _refreshQuizComparisonView = handleAdminFilterChange;
+      window._syncQuizAdminDropdowns = () => {
+        updateAdminLmDropdown();
+        updateAdminDmDropdown();
+      };
 
       updateAdminLmDropdown();
       updateAdminDmDropdown();
@@ -764,7 +783,7 @@ function renderComparisonTable(repsToDisplay) {
         const perc = safeTotalMarks > 0 ? (numericScore / safeTotalMarks) * 100 : 0;
         td.innerHTML = `
           <div class="d-flex align-items-center gap-2">
-            <span class="fw-bold">${window.escapeHtml(scoreObj.score)}</span><span class="text-secondary small">/${safeTotalMarks}</span>
+            <span class="fw-bold">${window.escapeHtml(String(scoreObj.score ?? ''))}</span><span class="text-secondary small">/${safeTotalMarks}</span>
             ${getGradeBadge(perc)}
           </div>
         `;
@@ -788,14 +807,39 @@ function setupAdminQuizTools(allReps) {
     ? getCurrentLang()
     : (localStorage.getItem('pharmaLang') || 'en');
   const quizSelect = document.getElementById('score-quiz-select');
+  const deleteQuizBtn = document.getElementById('delete-quiz-btn');
   const container = document.getElementById('enter-scores-table-container');
   const tbody = document.getElementById('enter-scores-body');
   const saveBtn = document.getElementById('save-scores-btn');
   const createForm = document.getElementById('create-quiz-form');
 
+  function canDeleteQuiz(currentUser, quiz) {
+    if (!currentUser || !quiz) return false;
+    const role = window.normalizeRole ? window.normalizeRole(currentUser.role) : String(currentUser.role || '').toLowerCase();
+    if (role === 'admin') return true;
+    if (role === 'product_manager' || role === 'pm') {
+      const pmLines = getPmScopedLineIds(currentUser);
+      const qLines = getQuizLineIds(quiz);
+      return (qLines.length > 0 && qLines.some((id) => pmLines.includes(id))) || quiz.createdBy === currentUser.id;
+    }
+    return false;
+  }
+
+  function updateDeleteQuizBtnState(selectedQuizId) {
+    if (!deleteQuizBtn) return;
+    const currentUser = getAuthenticatedQuizUser();
+    const quiz = selectedQuizId ? getStoredQuizzes().find((q) => q.id === selectedQuizId) : null;
+    if (quiz && canDeleteQuiz(currentUser, quiz)) {
+      deleteQuizBtn.classList.remove('d-none');
+    } else {
+      deleteQuizBtn.classList.add('d-none');
+    }
+  }
+
   // Populate quiz selector (scoped for PM to global + their own lines)
   function refreshQuizSelect() {
     if (!quizSelect) return;
+    const prevVal = quizSelect.value;
     const langNow = (typeof getCurrentLang === 'function') ? getCurrentLang() : activeLang;
     const currentUser = getAuthenticatedQuizUser();
     const role = currentUser ? (window.normalizeRole ? window.normalizeRole(currentUser.role) : String(currentUser.role || '').toLowerCase()) : null;
@@ -812,6 +856,16 @@ function setupAdminQuizTools(allReps) {
       opt.dataset.marks = quiz.totalMarks;
       quizSelect.appendChild(opt);
     });
+    if (prevVal && quizzes.some((q) => q.id === prevVal)) {
+      quizSelect.value = prevVal;
+      updateDeleteQuizBtnState(prevVal);
+    } else {
+      if (container) {
+        container.classList.add('d-none');
+        container.style.display = '';
+      }
+      updateDeleteQuizBtnState('');
+    }
   }
 
   refreshQuizSelect();
@@ -827,6 +881,7 @@ function setupAdminQuizTools(allReps) {
 
         if (!selectedQuizId) {
           container.classList.add('d-none');
+          updateDeleteQuizBtnState('');
           return;
         }
 
@@ -834,9 +889,11 @@ function setupAdminQuizTools(allReps) {
         const currentQuiz = quizzes.find((q) => q.id === selectedQuizId);
         if (!currentQuiz) {
           if (container) container.classList.add('d-none');
+          updateDeleteQuizBtnState('');
           if (typeof showToast === 'function') showToast("Quiz not found.", "error");
           return;
         }
+        updateDeleteQuizBtnState(selectedQuizId);
         const rawMarks = Number(currentQuiz.totalMarks);
         const totalMarks = rawMarks > 0 ? rawMarks : 50;
         const quizLines = getQuizLineIds(currentQuiz);
@@ -862,7 +919,7 @@ function setupAdminQuizTools(allReps) {
             <td class="fw-medium ps-3">${safeRepName}</td>
             <td class="pe-3">
               <div class="input-group" style="max-width: 170px;">
-                <input type="number" class="form-control score-input" data-rep-id="${safeRepId}" data-rep-name="${safeRawName}" min="0" max="${totalMarks}" value="${window.escapeHtml(val)}" style="border-radius: 10px 0 0 10px;">
+                <input type="number" class="form-control score-input" data-rep-id="${safeRepId}" data-rep-name="${safeRawName}" min="0" max="${totalMarks}" value="${window.escapeHtml(val === '' || val === null || val === undefined ? '' : String(val))}" style="border-radius: 10px 0 0 10px;">
                 <span class="input-group-text quiz-input-addon" style="border-radius: 0 10px 10px 0;">/ ${totalMarks}</span>
               </div>
             </td>
@@ -871,6 +928,39 @@ function setupAdminQuizTools(allReps) {
         });
       });
     }
+  }
+
+  if (deleteQuizBtn && !deleteQuizBtn.dataset.bound) {
+    deleteQuizBtn.dataset.bound = 'true';
+    deleteQuizBtn.addEventListener('click', () => {
+      const selectedQuizId = quizSelect ? quizSelect.value : '';
+      if (!selectedQuizId) return;
+      const currentUser = getAuthenticatedQuizUser();
+      const quizzes = getStoredQuizzes();
+      const targetQuiz = quizzes.find((q) => q.id === selectedQuizId);
+      if (!targetQuiz || !canDeleteQuiz(currentUser, targetQuiz)) {
+        if (typeof showToast === 'function') showToast('Permission Denied: You cannot delete this quiz.', 'error');
+        return;
+      }
+      if (typeof confirm === 'function' && !confirm(`Delete quiz "${targetQuiz.title}" and all its recorded scores? This cannot be undone.`)) {
+        return;
+      }
+      const remainingQuizzes = quizzes.filter((q) => q.id !== selectedQuizId);
+      const remainingScores = getStoredScores().filter((s) => s.quizId !== selectedQuizId);
+      saveStoredQuizzes(remainingQuizzes);
+      saveStoredScores(remainingScores);
+
+      if (quizSelect) quizSelect.value = '';
+      if (container) container.classList.add('d-none');
+      updateDeleteQuizBtnState('');
+      refreshQuizSelect();
+      if (typeof _refreshQuizComparisonView === 'function') {
+        _refreshQuizComparisonView();
+      }
+      if (typeof showToast === 'function') {
+        showToast(`Quiz "${targetQuiz.title}" deleted.`, 'info');
+      }
+    });
   }
 
   // Save scores button (bind once, enforce Admin / PM line-scoped authorization)
@@ -926,6 +1016,21 @@ function setupAdminQuizTools(allReps) {
         let storedScores = getStoredScores();
         const inputs = tbody ? tbody.querySelectorAll('.score-input') : [];
 
+        for (const input of inputs) {
+          const valStr = input.value.trim();
+          if (valStr === '') continue;
+          const parsed = Number(valStr);
+          if (!Number.isFinite(parsed) || parsed < 0 || parsed > totalMarks) {
+            input.classList.add('is-invalid');
+            try { input.focus(); } catch (e) {}
+            if (typeof showToast === 'function') {
+              showToast(`Invalid score for "${input.dataset.repName || 'Rep'}": must be between 0 and ${totalMarks}.`, 'warning');
+            }
+            return;
+          }
+          input.classList.remove('is-invalid');
+        }
+
         inputs.forEach((input) => {
           const valStr = input.value.trim();
           const repId = input.dataset.repId;
@@ -935,9 +1040,7 @@ function setupAdminQuizTools(allReps) {
           const repName = resolveQuizUserName(repId, input.dataset.repName || '');
 
           if (valStr !== '') {
-            const parsed = parseFloat(valStr);
-            if (isNaN(parsed)) return;
-            const numVal = Math.min(Math.max(0, parsed), totalMarks);
+            const numVal = Number(valStr);
             const existingIdx = storedScores.findIndex((s) => s.quizId === selectedQuizId && s.userId === repId);
 
             if (existingIdx >= 0) {
@@ -966,6 +1069,7 @@ function setupAdminQuizTools(allReps) {
 
         if (quizSelect) quizSelect.value = '';
         if (container) container.classList.add('d-none');
+        updateDeleteQuizBtnState('');
 
         if (typeof _refreshQuizComparisonView === 'function') {
           _refreshQuizComparisonView();
@@ -1012,8 +1116,8 @@ function setupAdminQuizTools(allReps) {
         const rawMarksStr = marksInput ? String(marksInput.value || '').trim() : '';
         let marks = 50;
         if (rawMarksStr !== '') {
-          const parsedMarks = parseInt(rawMarksStr, 10);
-          if (isNaN(parsedMarks) || parsedMarks < 1) {
+          const parsedMarks = Number(rawMarksStr);
+          if (!Number.isFinite(parsedMarks) || parsedMarks < 1) {
             if (typeof showToast === 'function') showToast("Total marks must be a positive number (at least 1).", "warning");
             return;
           }
@@ -1029,6 +1133,12 @@ function setupAdminQuizTools(allReps) {
             return;
           }
           scopedLineId = scopedLineIds[0];
+        } else {
+          const lineSelectEl = document.getElementById('new-quiz-line');
+          if (lineSelectEl && lineSelectEl.value && lineSelectEl.value !== 'all') {
+            scopedLineId = lineSelectEl.value;
+            scopedLineIds = [scopedLineId];
+          }
         }
 
         const newQuizId = typeof window.genId === 'function'
@@ -1120,8 +1230,15 @@ document.addEventListener("pharma:storage:synced", () => {
     return false;
   };
   let restored = false;
-  if (restoreIfExists(buSel, prevBu)) restored = true;
-  if (restoreIfExists(lmSel, prevLm)) restored = true;
+  if (restoreIfExists(buSel, prevBu)) {
+    restored = true;
+    if (typeof window._syncQuizAdminDropdowns === 'function') window._syncQuizAdminDropdowns();
+  }
+  if (restoreIfExists(lmSel, prevLm)) {
+    restored = true;
+    if (typeof window._syncQuizAdminDropdowns === 'function') window._syncQuizAdminDropdowns();
+    else if (typeof window._syncQuizDmDropdown === 'function') window._syncQuizDmDropdown();
+  }
   if (restoreIfExists(dmSel, prevDm)) restored = true;
   if (restored && typeof _refreshQuizComparisonView === 'function') {
     _refreshQuizComparisonView();

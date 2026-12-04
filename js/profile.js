@@ -151,6 +151,8 @@ document.addEventListener("DOMContentLoaded", () => {
             canvas.width = width;
             canvas.height = height;
             const ctx = canvas.getContext("2d");
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, width, height);
             ctx.drawImage(img, 0, 0, width, height);
             const photoData = canvas.toDataURL("image/jpeg", 0.85);
 
@@ -262,8 +264,46 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
 
-    // Update password in Firebase Auth (reauthenticate with current password first)
-    if (typeof firebase !== "undefined" && typeof firebase.auth === "function" && firebase.auth().currentUser) {
+    if (currentPass && newPass === currentPass) {
+      if (typeof showToast === "function") showToast("New password must be different from your current password.", "warning");
+      return;
+    }
+
+    const newHash = await window.hashPassword(newPass);
+    if (userObj.passwordHash && newHash === userObj.passwordHash) {
+      if (typeof showToast === "function") showToast("New password must be different from your current password.", "warning");
+      return;
+    }
+
+    const isApiPwdMode = Boolean(window.USE_SUPABASE_BACKEND && window.PHARMA_API_BASE);
+    // Update password via Backend API (Supabase) or legacy Firebase Auth
+    if (isApiPwdMode) {
+      if (!currentPass) {
+        if (typeof showToast === "function") showToast("Current password is required.", "error");
+        return;
+      }
+      const jwt = (typeof sessionStorage !== "undefined" && sessionStorage.getItem("pharma_jwt")) ||
+        (typeof localStorage !== "undefined" && localStorage.getItem("pharma_jwt"));
+      if (!jwt) {
+        if (typeof showToast === "function") showToast("Session expired. Please log out and log back in.", "error");
+        return;
+      }
+      try {
+        const res = await fetch(`${window.PHARMA_API_BASE}/api/auth/password`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
+          body: JSON.stringify({ currentPassword: currentPass, newPassword: newPass })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          if (typeof showToast === "function") showToast(data.error || "Failed to update password.", "error");
+          return;
+        }
+      } catch (apiPwdErr) {
+        if (typeof showToast === "function") showToast("Network error while updating password.", "error");
+        return;
+      }
+    } else if (typeof firebase !== "undefined" && typeof firebase.auth === "function" && firebase.auth().currentUser) {
       if (!currentPass) {
         if (typeof showToast === "function") showToast("Current password is required.", "error");
         return;
@@ -284,7 +324,11 @@ document.addEventListener("DOMContentLoaded", () => {
         if (typeof showToast === "function") showToast(msg, "error");
         return;
       }
-    } else if (userObj.passwordHash || userObj.password) {
+    } else {
+      if (!userObj.passwordHash && !userObj.password) {
+        if (typeof showToast === "function") showToast("Current password verification unavailable. Please contact an administrator.", "error");
+        return;
+      }
       if (!currentPass) {
         if (typeof showToast === "function") showToast("Current password is required.", "error");
         return;
@@ -299,13 +343,11 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     }
 
-    const newHash = await window.hashPassword(newPass);
-    if (userObj.passwordHash && newHash === userObj.passwordHash) {
-      if (typeof showToast === "function") showToast("New password must be different from your current password.", "warning");
-      return;
+    if (isApiPwdMode) {
+      delete userObj.passwordHash;
+    } else {
+      userObj.passwordHash = newHash;
     }
-
-    userObj.passwordHash = newHash;
     delete userObj.password; // Never retain or re-store plaintext passwords
     userObj.mustChangePassword = false;
     window.store.users.save(userObj);
@@ -397,7 +439,10 @@ document.addEventListener("DOMContentLoaded", () => {
  * @param {number} [targetYear] - Target year.
  * @returns {object} Rollover summary and balances.
  */
-var getEmployeeLeaveRollover = (typeof window !== "undefined" && window.getEmployeeLeaveRollover) || function (userId, targetYear) {
+function _getProfileLeaveRollover(userId, targetYear) {
+  if (typeof window !== "undefined" && typeof window.getEmployeeLeaveRollover === "function") {
+    return window.getEmployeeLeaveRollover(userId, targetYear);
+  }
   return {
     initialCarriedOver: 0,
     consumedFromRollover: 0,
@@ -530,24 +575,45 @@ function loadUserProfile() {
 
   // Dynamic leave balances calculation synchronized with store leaves & rollover policy
   const sysNow = typeof window.getSystemDate === "function" ? window.getSystemDate() : new Date();
-  const currentYearStr = String(sysNow.getFullYear());
+  const currentYearNum = sysNow.getFullYear();
+  const currentYearStr = String(currentYearNum);
+  const yearStartStr = `${currentYearStr}-01-01`;
+  const yearEndStr = `${currentYearStr}-12-31`;
   const approvedLeaves = allLeaves.filter((l) => {
-    if (l.userId !== user.id || l.status !== "approved") return false;
-    const leaveYear = l.startDate ? String(l.startDate).slice(0, 4) : "";
-    return !leaveYear || leaveYear === currentYearStr;
+    if (!l || l.userId !== user.id || String(l.status || "").toLowerCase() !== "approved") return false;
+    const sStr = l.startDate ? String(l.startDate).slice(0, 10) : "";
+    const eStr = l.endDate ? String(l.endDate).slice(0, 10) : sStr;
+    if (!sStr) return true;
+    return sStr <= yearEndStr && eStr >= yearStartStr;
   });
   const used = { annual: 0, sick: 0, emergency: 0, unpaid: 0 };
   approvedLeaves.forEach((l) => {
     const parsedDays = l.days !== undefined && l.days !== null && l.days !== "" ? parseFloat(l.days) : NaN;
-    const d = !isNaN(parsedDays) ? parsedDays : (l.dayDuration === "half" || l.type === "half_day" ? 0.5 : 1);
-    if (l.type === "annual") used.annual += d;
-    else if (l.type === "sick") used.sick += d;
-    else if (l.type === "emergency" || l.type === "casual") used.emergency += d;
-    else if (l.type === "unpaid") used.unpaid += d;
+    let d = !isNaN(parsedDays) ? parsedDays : (l.dayDuration === "half" || l.type === "half_day" ? 0.5 : 1);
+    const sStr = l.startDate ? String(l.startDate).slice(0, 10) : "";
+    const eStr = l.endDate ? String(l.endDate).slice(0, 10) : sStr;
+    if (sStr && eStr && (sStr.slice(0, 4) !== currentYearStr || eStr.slice(0, 4) !== currentYearStr)) {
+      const sMs = new Date(`${sStr}T12:00:00`).getTime();
+      const eMs = new Date(`${eStr}T12:00:00`).getTime();
+      const cStart = Math.max(sMs, new Date(`${yearStartStr}T12:00:00`).getTime());
+      const cEnd = Math.min(eMs, new Date(`${yearEndStr}T12:00:00`).getTime());
+      if (!isNaN(sMs) && !isNaN(eMs) && eMs >= sMs && cEnd >= cStart) {
+        const totalSpan = Math.round((eMs - sMs) / 86400000) + 1;
+        const inYearSpan = Math.round((cEnd - cStart) / 86400000) + 1;
+        d = totalSpan > 0 ? Math.round((d * (inYearSpan / totalSpan)) * 2) / 2 : 0;
+      } else {
+        d = 0;
+      }
+    }
+    const effectiveType = l.type === "half_day" ? (l.subType || "annual") : l.type;
+    if (effectiveType === "annual") used.annual += d;
+    else if (effectiveType === "sick") used.sick += d;
+    else if (effectiveType === "emergency" || effectiveType === "casual") used.emergency += d;
+    else if (effectiveType === "unpaid") used.unpaid += d;
   });
 
   const userBalance = freshUser.leaveBalance || user.leaveBalance || {};
-  const rollover = getEmployeeLeaveRollover(user.id);
+  const rollover = _getProfileLeaveRollover(user.id);
   const isWithinGrace = rollover && rollover.isValid;
   const baseAnnual = userBalance.annual !== undefined ? Number(userBalance.annual) : 21;
   const activeAnnualTotal = isWithinGrace ? (baseAnnual + (rollover.initialCarriedOver || 0)) : baseAnnual;
@@ -647,7 +713,7 @@ function loadUserProfile() {
 
       const allowRollover = currentSettings.allowLeaveRollover !== false;
       if (rolloverToggle) rolloverToggle.checked = allowRollover;
-      if (rolloverGrace) rolloverGrace.value = String(currentSettings.leaveRolloverGraceMonths || 3);
+      if (rolloverGrace) rolloverGrace.value = String(currentSettings.leaveRolloverGraceMonths !== undefined ? currentSettings.leaveRolloverGraceMonths : 3);
       if (rolloverMax) rolloverMax.value = currentSettings.leaveRolloverMaxDays !== undefined ? currentSettings.leaveRolloverMaxDays : 5;
       if (rolloverOpts) rolloverOpts.style.display = allowRollover ? "block" : "none";
     } else {
@@ -697,6 +763,7 @@ function loadUserProfile() {
           btn.classList.remove("active");
         }
       });
+      syncCustomGradientInputsFromCss(branding.gradient || "linear-gradient(135deg, #0d6efd 0%, #4dabf7 100%)");
     } else {
       adminBrandingCard.style.display = "none";
     }
@@ -712,95 +779,6 @@ function loadUserProfile() {
       adminApprovalCard.style.display = "none";
     }
   }
-
-  // Render Direct Reports & Supervisory Team section
-  renderDirectReports(freshUser, allUsers, allAreas, allLines, roleLabels);
-}
-
-/**
- * Renders direct subordinates / team members for supervisory roles (DM, LM, BU, Admin, HR).
- */
-function renderDirectReports(activeUser, allUsers, allAreas, allLines, roleLabels) {
-  const card = document.getElementById("directReportsCard");
-  const container = document.getElementById("directReportsContainer");
-  const countBadge = document.getElementById("directReportsCountBadge");
-  if (!card || !container) return;
-
-
-
-  // Identify direct reports whose managerId matches the active user
-  const directReports = allUsers.filter((u) => {
-    if (!u || !u.id || u.id === activeUser.id) return false;
-    if (u.status === "Inactive" || u.status === "inactive") return false;
-    return u.managerId === activeUser.id;
-  });
-
-  if (!directReports.length) {
-    card.style.display = "none";
-    return;
-  }
-
-  card.style.display = "block";
-  if (countBadge) {
-    countBadge.textContent = `${directReports.length} ${directReports.length === 1 ? "Member" : "Members"}`;
-  }
-
-  container.innerHTML = directReports.map((rep) => {
-    const repName = rep.name || "Team Member";
-    const nameParts = repName.trim().split(/\s+/);
-    let inits = nameParts[0] ? nameParts[0][0] : "U";
-    if (nameParts.length > 1) inits += nameParts[nameParts.length - 1][0];
-    inits = inits.toUpperCase();
-
-    const repNormRole = window.normalizeRole ? window.normalizeRole(rep.role) : String(rep.role || "").toLowerCase();
-    const roleName = roleLabels[repNormRole] || rep.title || rep.role || "Representative";
-    const area = allAreas.find((a) => a.id === rep.areaId || a.repId === rep.id);
-    const areaName = area ? `${area.name}${area.code ? ` (${area.code})` : ""}` : "Territory Unassigned";
-    const repLines = typeof window.getUserLines === "function"
-      ? window.getUserLines(rep.id)
-      : allLines.filter((l) => l.id === rep.lineId || (Array.isArray(rep.lineIds) && rep.lineIds.includes(l.id)));
-    const lineName = repLines.length > 0 ? repLines.map((l) => l.name).filter(Boolean).join(", ") : "All Lines";
-    const code = rep.employeeCode || rep.code || "EMP";
-    const phone = rep.phone || "";
-    const email = rep.email || "";
-
-    return `
-      <div class="direct-report-card">
-        <div class="direct-report-top">
-          <div class="direct-report-avatar">${window.escapeHtml(inits)}</div>
-          <div class="direct-report-info">
-            <div class="direct-report-name" title="${window.escapeHtml(repName)}">${window.escapeHtml(repName)}</div>
-            <div class="direct-report-meta">
-              <span class="badge badge-role" style="font-size: 0.72rem; padding: 2px 7px;">${window.escapeHtml(roleName)}</span>
-              <span class="badge bg-light text-dark border" style="font-size: 0.72rem; padding: 2px 7px;">${window.escapeHtml(code)}</span>
-            </div>
-          </div>
-        </div>
-        <div class="direct-report-details">
-          <div class="direct-report-row">
-            <span>Area:</span>
-            <span style="font-weight: 500; text-align: right;">${window.escapeHtml(areaName)}</span>
-          </div>
-          <div class="direct-report-row">
-            <span>Line:</span>
-            <span style="font-weight: 500; text-align: right;">${window.escapeHtml(lineName)}</span>
-          </div>
-          ${phone ? `
-            <div class="direct-report-row">
-              <span>Phone:</span>
-              <a href="tel:${window.escapeHtml(phone)}" class="direct-report-link">${window.escapeHtml(phone)}</a>
-            </div>
-          ` : ""}
-          ${email ? `
-            <div class="direct-report-row">
-              <span>Email:</span>
-              <a href="mailto:${window.escapeHtml(email)}" class="direct-report-link" title="${window.escapeHtml(email)}">${window.escapeHtml(email)}</a>
-            </div>
-          ` : ""}
-        </div>
-      </div>
-    `;
-  }).join("");
 }
 
 function loadApprovalWorkflows() {
@@ -1066,7 +1044,10 @@ function handleSaveCompanySettings(e) {
   const parsedMaxDays = rolloverMax ? parseInt(rolloverMax.value, 10) : NaN;
   const leaveRolloverMaxDays = !isNaN(parsedMaxDays) ? Math.max(0, parsedMaxDays) : 5;
 
-  const secondaryWeekendDay = secondaryDaySelect ? secondaryDaySelect.value : "saturday";
+  const thursdayToggle = document.getElementById("toggleThursdayWeekend");
+  const secondaryWeekendDay = secondaryDaySelect
+    ? secondaryDaySelect.value
+    : (thursdayToggle ? (thursdayToggle.checked ? "thursday" : "none") : "saturday");
   const secondaryWeekendMode = secondaryModeSelect ? secondaryModeSelect.value : "full_day";
   const isThursdayWeekend = secondaryWeekendDay === "thursday";
 
@@ -1083,6 +1064,7 @@ function handleSaveCompanySettings(e) {
       requireGpsValidation,
       gpsMaxDistanceMeters,
       defaultDailyVisitsTarget,
+      dailyTarget: defaultDailyVisitsTarget,
       minPmVisitsPerDay,
       allowLeaveRollover,
       leaveRolloverGraceMonths,
@@ -1091,11 +1073,16 @@ function handleSaveCompanySettings(e) {
       secondaryWeekendDay,
       secondaryWeekendMode,
       visitBacklogLimitDays,
+      pastVisitGraceDays: visitBacklogLimitDays,
       plannedVisitExpiryDays,
+      plannedExpiryDays: plannedVisitExpiryDays,
     });
   }
+  if (typeof window.pushLocalToCloud === "function") {
+    window.pushLocalToCloud(true);
+  }
 
-  // Broadcast policy update notifications to all employees
+  // Broadcast policy update notifications to active employees
   function broadcastPolicyNotification(notifData) {
     if (typeof window.addWorkflowNotification !== "function") return;
     const userMap = new Map();
@@ -1107,6 +1094,7 @@ function handleSaveCompanySettings(e) {
       window.DEMO_DATA.users.forEach((u) => { if (u && u.id) userMap.set(u.id, u); });
     }
     userMap.forEach((u) => {
+      if (String(u.status || "").toLowerCase() === "inactive" || u.isActive === false) return;
       window.addWorkflowNotification({
         userId: u.id,
         type: "policy_update",
@@ -1115,10 +1103,25 @@ function handleSaveCompanySettings(e) {
     });
   }
 
+  const policyChanges = [];
+
+  // 0. Default Daily Visits Target Change
+  const prevDefaultDaily = prevSettings.defaultDailyVisitsTarget !== undefined
+    ? Number(prevSettings.defaultDailyVisitsTarget)
+    : (prevSettings.dailyTarget !== undefined ? Number(prevSettings.dailyTarget) : 8);
+  if (prevDefaultDaily !== defaultDailyVisitsTarget) {
+    policyChanges.push({
+      icon: "🎯",
+      badgeClass: "bg-primary",
+      title: "Daily Visits Target Policy Update",
+      message: `Default daily visits target updated to ${defaultDailyVisitsTarget} visits/day.`,
+      link: "reports.html",
+    });
+  }
+
   // 1. Visit Backlog Grace Period Change
   const prevBacklog = prevSettings.visitBacklogLimitDays !== undefined ? prevSettings.visitBacklogLimitDays : 2;
   if (prevBacklog !== visitBacklogLimitDays) {
-    const backlogLabelsAr = {};
     const backlogLabelsEn = {
       0: "Same Day Only (0 Days)",
       1: "1 Day (24 Hours)",
@@ -1129,14 +1132,12 @@ function handleSaveCompanySettings(e) {
       14: "14 Days (2 Weeks)",
       30: "30 Days (1 Month)",
     };
-    
     const bEn = backlogLabelsEn[visitBacklogLimitDays] || `${visitBacklogLimitDays} day(s)`;
-
-    broadcastPolicyNotification({
+    policyChanges.push({
       icon: "⏱️",
       badgeClass: "bg-warning",
       title: "Visit Logging Limit Policy Update",
-      message: `Notice: Past visit logging grace period is now set to: ${bEn}. Visits beyond this window cannot be logged.`,
+      message: `Past visit logging grace period: ${bEn}.`,
       link: "visits.html",
     });
   }
@@ -1144,11 +1145,11 @@ function handleSaveCompanySettings(e) {
   // 2. Planned Visit Expiry Change
   const prevExpiry = prevSettings.plannedVisitExpiryDays !== undefined ? prevSettings.plannedVisitExpiryDays : 7;
   if (prevExpiry !== plannedVisitExpiryDays) {
-    broadcastPolicyNotification({
+    policyChanges.push({
       icon: "🗓️",
       badgeClass: "bg-info",
       title: "Planned Visits Expiry Policy Update",
-      message: `Notice: Unexecuted planned visits will automatically expire after ${plannedVisitExpiryDays} days.`,
+      message: `Planned visits auto-expire after ${plannedVisitExpiryDays} days.`,
       link: "visits.html",
     });
   }
@@ -1156,13 +1157,13 @@ function handleSaveCompanySettings(e) {
   // 3. GPS Validation Change (strictly on state change)
   const prevGps = prevSettings.requireGpsValidation !== undefined ? !!prevSettings.requireGpsValidation : true;
   if (prevGps !== requireGpsValidation) {
-    broadcastPolicyNotification({
+    policyChanges.push({
       icon: "📍",
       badgeClass: requireGpsValidation ? "bg-primary" : "bg-warning",
       title: "GPS Location Policy Update",
       message: requireGpsValidation
-        ? "Notice: GPS geofence verification is now strictly required when recording field visits."
-        : "Notice: Mandatory GPS verification has been temporarily relaxed.",
+        ? "GPS geofence verification is now required."
+        : "Mandatory GPS verification has been relaxed.",
       link: "visits.html",
     });
   }
@@ -1170,11 +1171,11 @@ function handleSaveCompanySettings(e) {
   // 4. Geofence Radius Change
   const prevRadius = prevSettings.gpsMaxDistanceMeters !== undefined ? prevSettings.gpsMaxDistanceMeters : 200;
   if (prevRadius !== gpsMaxDistanceMeters) {
-    broadcastPolicyNotification({
+    policyChanges.push({
       icon: "🎯",
       badgeClass: "bg-info",
       title: "Geofence Radius Policy Update",
-      message: `Notice: Clinic geofence validation radius has been updated to: ${gpsMaxDistanceMeters} meters.`,
+      message: `Clinic geofence radius updated to ${gpsMaxDistanceMeters}m.`,
       link: "visits.html",
     });
   }
@@ -1182,11 +1183,11 @@ function handleSaveCompanySettings(e) {
   // 5. Min PM Visits Target Change
   const prevMinPm = prevSettings.minPmVisitsPerDay !== undefined ? prevSettings.minPmVisitsPerDay : 4;
   if (prevMinPm !== minPmVisitsPerDay) {
-    broadcastPolicyNotification({
+    policyChanges.push({
       icon: "🩺",
       badgeClass: "bg-primary",
       title: "Daily PM Visits Target Policy Update",
-      message: `Notice: Daily minimum required evening clinic visits has been updated to: ${minPmVisitsPerDay} visits/day.`,
+      message: `Daily minimum PM clinic visits: ${minPmVisitsPerDay}/day.`,
       link: "dashboard.html",
     });
   }
@@ -1198,13 +1199,13 @@ function handleSaveCompanySettings(e) {
     const dayLabels = { thursday: "Thursday", saturday: "Saturday", none: "None (Friday Only)" };
     const modeLabel = secondaryWeekendMode === "pm_only" ? "PM Clinic Exempted (Morning Work Allowed)" : "Full Day Off";
     const dayLabel = dayLabels[secondaryWeekendDay] || secondaryWeekendDay;
-    broadcastPolicyNotification({
+    policyChanges.push({
       icon: "📅",
       badgeClass: "bg-info",
       title: "Work Schedule Policy Update",
       message: secondaryWeekendDay === "none"
-        ? "Notice: Statutory weekend is now Friday only."
-        : `Notice: Secondary rest day updated to ${dayLabel} (${modeLabel}).`,
+        ? "Statutory weekend is now Friday only."
+        : `Secondary rest day: ${dayLabel} (${modeLabel}).`,
       link: "profile.html",
     });
   }
@@ -1213,14 +1214,26 @@ function handleSaveCompanySettings(e) {
   const prevRollover = prevSettings.allowLeaveRollover !== undefined ? !!prevSettings.allowLeaveRollover : true;
   const prevMaxDays = prevSettings.leaveRolloverMaxDays !== undefined ? prevSettings.leaveRolloverMaxDays : 5;
   if (prevRollover !== allowLeaveRollover || (allowLeaveRollover && prevMaxDays !== leaveRolloverMaxDays)) {
-    broadcastPolicyNotification({
+    policyChanges.push({
       icon: "🏖️",
       badgeClass: "bg-info",
       title: "Leave Balance Rollover Policy Update",
       message: allowLeaveRollover
-        ? `Notice: Annual leave rollover is enabled up to ${leaveRolloverMaxDays} days.`
-        : "Notice: Annual leave balance rollover to next year has been disabled.",
+        ? `Annual leave rollover enabled up to ${leaveRolloverMaxDays} days.`
+        : "Annual leave balance rollover disabled.",
       link: "leaves.html",
+    });
+  }
+
+  if (policyChanges.length === 1) {
+    broadcastPolicyNotification(policyChanges[0]);
+  } else if (policyChanges.length > 1) {
+    broadcastPolicyNotification({
+      icon: "⚙️",
+      badgeClass: "bg-info",
+      title: "Company Policies Updated",
+      message: policyChanges.map((c) => c.message).join(" • "),
+      link: "profile.html",
     });
   }
 
@@ -1240,15 +1253,21 @@ function handleBrandLogoUpload(e) {
   if (!file) return;
 
   if (!file.type.startsWith("image/")) {
-    const lang = (window.getCurrentLang && window.getCurrentLang()) || "en";
     const msg = "Please select a valid image file (PNG, JPG, SVG).";
     if (typeof showToast === "function") showToast(msg, "warning");
+    return;
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    if (typeof showToast === "function") showToast("Logo image size must be 5 MB or less.", "warning");
     return;
   }
 
   const reader = new FileReader();
   reader.onload = function(evt) {
     const img = new Image();
+    img.onerror = function() {
+      if (typeof showToast === "function") showToast("Failed to read the selected logo image.", "error");
+    };
     img.onload = function() {
       const maxDim = 256;
       let width = img.width;
@@ -1295,6 +1314,36 @@ function resetBrandLogoToDefault() {
   if (fileInput) fileInput.value = "";
 }
 
+function _extractGradientHexColors(gradStr) {
+  const tokens = String(gradStr || "").match(/#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b|rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+(?:\s*,\s*[\d.]+)?\s*\)/gi) || [];
+  const norm = tokens.map((tok) => {
+    if (tok.startsWith("#")) {
+      return tok.length === 4 ? `#${tok[1]}${tok[1]}${tok[2]}${tok[2]}${tok[3]}${tok[3]}`.toLowerCase() : tok.toLowerCase();
+    }
+    const nums = tok.match(/\d+/g);
+    if (!nums || nums.length < 3) return "#0d6efd";
+    return "#" + [0, 1, 2].map((i) => Math.min(255, Number(nums[i]) || 0).toString(16).padStart(2, "0")).join("");
+  });
+  return {
+    start: norm[0] || "#0d6efd",
+    end: norm.length > 1 ? norm[norm.length - 1] : (norm[0] || "#4dabf7")
+  };
+}
+
+function syncCustomGradientInputsFromCss(gradStr) {
+  const { start, end } = _extractGradientHexColors(gradStr);
+  const startInp = document.getElementById("brandCustomColorStart");
+  const endInp = document.getElementById("brandCustomColorEnd");
+  const startHex = document.getElementById("brandCustomStartHex");
+  const endHex = document.getElementById("brandCustomEndHex");
+  const swatch = document.getElementById("brandCustomSwatchPreview");
+  if (startInp) startInp.value = start;
+  if (endInp) endInp.value = end;
+  if (startHex) startHex.textContent = start;
+  if (endHex) endHex.textContent = end;
+  if (swatch) swatch.style.background = `linear-gradient(135deg, ${start} 0%, ${end} 100%)`;
+}
+
 function selectGradientPreset(btn) {
   document.querySelectorAll(".gradient-preset-btn").forEach((b) => b.classList.remove("active"));
   btn.classList.add("active");
@@ -1304,6 +1353,32 @@ function selectGradientPreset(btn) {
 
   const previewBox = document.getElementById("brandLogoPreviewContainer");
   if (previewBox) previewBox.style.background = grad;
+  syncCustomGradientInputsFromCss(grad);
+}
+
+function onCustomGradientColorChange() {
+  const startInp = document.getElementById("brandCustomColorStart");
+  const endInp = document.getElementById("brandCustomColorEnd");
+  const c1 = (startInp && /^#[0-9a-fA-F]{6}$/.test(startInp.value)) ? startInp.value.toLowerCase() : "#0d6efd";
+  const c2 = (endInp && /^#[0-9a-fA-F]{6}$/.test(endInp.value)) ? endInp.value.toLowerCase() : "#4dabf7";
+  const grad = `linear-gradient(135deg, ${c1} 0%, ${c2} 100%)`;
+
+  const hiddenInput = document.getElementById("brandGradientValue");
+  if (hiddenInput) hiddenInput.value = grad;
+
+  const previewBox = document.getElementById("brandLogoPreviewContainer");
+  if (previewBox) previewBox.style.background = grad;
+
+  const startHex = document.getElementById("brandCustomStartHex");
+  const endHex = document.getElementById("brandCustomEndHex");
+  const swatch = document.getElementById("brandCustomSwatchPreview");
+  if (startHex) startHex.textContent = c1;
+  if (endHex) endHex.textContent = c2;
+  if (swatch) swatch.style.background = grad;
+
+  document.querySelectorAll(".gradient-preset-btn").forEach((b) => {
+    b.classList.toggle("active", (b.getAttribute("data-gradient") || "").toLowerCase() === grad);
+  });
 }
 
 function handleSaveBrandingSettings(e) {
@@ -1317,7 +1392,11 @@ function handleSaveBrandingSettings(e) {
 
   const tagline = (document.getElementById("brandTaglineEn")?.value || "").trim();
   const desc = (document.getElementById("brandDescEn")?.value || "").trim();
-  const gradient = document.getElementById("brandGradientValue")?.value || "linear-gradient(135deg, #0d6efd 0%, #4dabf7 100%)";
+  const rawGradient = (document.getElementById("brandGradientValue")?.value || "").trim();
+  const safeGradientRe = /^linear-gradient\(\s*\d+deg\s*(,\s*#[0-9a-fA-F]{3,8}\s+\d+%\s*){2,4}\)$/i;
+  const gradient = safeGradientRe.test(rawGradient)
+    ? rawGradient
+    : "linear-gradient(135deg, #0d6efd 0%, #4dabf7 100%)";
 
   const safeLogoUrl = (typeof window._isSafeProfileAssetUrl === "function" && window._isSafeProfileAssetUrl(currentBrandLogoData))
     ? currentBrandLogoData
@@ -1358,6 +1437,7 @@ function handleSaveBrandingSettings(e) {
 window.handleBrandLogoUpload = handleBrandLogoUpload;
 window.resetBrandLogoToDefault = resetBrandLogoToDefault;
 window.selectGradientPreset = selectGradientPreset;
+window.onCustomGradientColorChange = onCustomGradientColorChange;
 window.handleSaveBrandingSettings = handleSaveBrandingSettings;
 
 // =============================================================================
@@ -1468,11 +1548,13 @@ window.exportDatabaseBackup = function () {
     } else {
       salesData = masterData.distributorSales || [];
     }
+    delete masterData.distributorSales;
 
+    const exporter = (typeof window.checkAuth === "function" ? window.checkAuth() : null) || window.currentUser;
     const fullSnapshot = {
       pharmaCareVersion: "v270",
       exportedAt: new Date().toISOString(),
-      exportedBy: (window.currentUser && (window.currentUser.email || window.currentUser.name)) || "Admin",
+      exportedBy: (exporter && (exporter.email || exporter.name)) || "Admin",
       masterData: masterData,
       salesData: salesData,
     };
@@ -1480,7 +1562,8 @@ window.exportDatabaseBackup = function () {
     const jsonString = JSON.stringify(fullSnapshot, null, 2);
     const blob = new Blob([jsonString], { type: "application/json;charset=utf-8;" });
     const now = new Date();
-    const dateStr = now.toISOString().replace(/[:.]/g, "-").slice(0, 19);
+    const pad2 = (n) => String(n).padStart(2, "0");
+    const dateStr = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}T${pad2(now.getHours())}-${pad2(now.getMinutes())}-${pad2(now.getSeconds())}`;
     const filename = `PharmaCare_Database_Backup_${dateStr}.json`;
 
     const downloadLink = document.createElement("a");
@@ -1520,7 +1603,7 @@ window.handleDatabaseRestore = function (event) {
 
   const isAr = (localStorage.getItem("pharmaLang") || "en") === "ar";
   const reader = new FileReader();
-  reader.onload = function (e) {
+  reader.onload = async function (e) {
     try {
       const parsed = JSON.parse(e.target.result);
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
@@ -1532,22 +1615,44 @@ window.handleDatabaseRestore = function (event) {
       if (!rawMaster || typeof rawMaster !== "object" || Array.isArray(rawMaster)) {
         throw new Error("Invalid masterData structure.");
       }
-      // Strip dangerous prototype pollution keys before merging
-      const restoredMaster = {};
-      Object.keys(rawMaster).forEach((k) => {
-        if (k === "__proto__" || k === "constructor" || k === "prototype") return;
-        restoredMaster[k] = rawMaster[k];
-      });
+      // Strip dangerous prototype pollution keys recursively before merging
+      const sanitizeRestoreNode = (val) => {
+        if (Array.isArray(val)) return val.map(sanitizeRestoreNode);
+        if (val && typeof val === "object") {
+          const out = {};
+          Object.keys(val).forEach((k) => {
+            if (k === "__proto__" || k === "constructor" || k === "prototype") return;
+            out[k] = sanitizeRestoreNode(val[k]);
+          });
+          return out;
+        }
+        return val;
+      };
+      const restoredMaster = sanitizeRestoreNode(rawMaster);
       const restoredSales = Array.isArray(parsed.salesData)
-        ? parsed.salesData
+        ? sanitizeRestoreNode(parsed.salesData)
         : (Array.isArray(restoredMaster.distributorSales) ? restoredMaster.distributorSales : []);
 
       if (!restoredMaster.users && !restoredMaster.doctors && !restoredMaster.companySettings) {
         throw new Error("Backup file does not contain recognized PharmaCare database tables.");
       }
+      const arrayTables = ["users", "doctors", "hospitals", "pharmacies", "areas", "productLines", "visits", "leaves"];
+      for (const tbl of arrayTables) {
+        if (restoredMaster[tbl] !== undefined && !Array.isArray(restoredMaster[tbl])) {
+          throw new Error(`Invalid backup table format for "${tbl}".`);
+        }
+      }
 
-      // Update in-memory DEMO_DATA
-      window.DEMO_DATA = Object.assign(window.DEMO_DATA || {}, restoredMaster);
+      // Reset any table keys absent from older backups and enforce array/object types AFTER merge
+      const allArrayTables = arrayTables.concat(["bulkWeights", "pharmacyOverrides", "targets", "dailyActivities", "requestExpenses", "requestServices", "services", "distributors", "specialties", "notifications", "workflowNotifications", "sales", "accountLocationRequests", "importBatches", "quizzes", "quizScores", "publicHolidays"]);
+      const mergedMaster = Object.assign({}, restoredMaster);
+      allArrayTables.forEach((tbl) => {
+        mergedMaster[tbl] = Array.isArray(restoredMaster[tbl]) ? restoredMaster[tbl] : [];
+      });
+      if (!mergedMaster.activities || typeof mergedMaster.activities !== "object" || Array.isArray(mergedMaster.activities)) mergedMaster.activities = {};
+      if (!mergedMaster._activitiesByUser || typeof mergedMaster._activitiesByUser !== "object" || Array.isArray(mergedMaster._activitiesByUser)) mergedMaster._activitiesByUser = {};
+      if (!mergedMaster.dmAccompaniments || typeof mergedMaster.dmAccompaniments !== "object" || Array.isArray(mergedMaster.dmAccompaniments)) mergedMaster.dmAccompaniments = {};
+      window.DEMO_DATA = mergedMaster;
       window.DEMO_DATA.distributorSales = restoredSales;
 
       // Update local storage
@@ -1556,14 +1661,20 @@ window.handleDatabaseRestore = function (event) {
 
       try {
         localStorage.setItem("pharma_sales_data", JSON.stringify(restoredSales));
+        localStorage.setItem("pharma_quizzes", JSON.stringify(window.DEMO_DATA.quizzes));
+        localStorage.setItem("pharma_quiz_scores", JSON.stringify(window.DEMO_DATA.quizScores));
+        localStorage.setItem("pharma_dm_accompaniments", JSON.stringify(window.DEMO_DATA.dmAccompaniments));
+        if (window.DEMO_DATA.companySettings) {
+          localStorage.setItem("pharma_company_settings", JSON.stringify(window.DEMO_DATA.companySettings));
+        }
       } catch (err) {}
 
-      // Sync to cloud
+      // Sync to cloud (await before reload)
       if (typeof window.pushLocalToCloud === "function") {
-        try { window.pushLocalToCloud(true); } catch (e) {}
+        try { await window.pushLocalToCloud(true); } catch (e) {}
       }
       if (typeof window.pushSalesToCloud === "function") {
-        try { window.pushSalesToCloud(true); } catch (e) {}
+        try { await window.pushSalesToCloud(true); } catch (e) {}
       }
 
       if (typeof showToast === "function") {
@@ -1673,15 +1784,35 @@ window.confirmAndExecuteGoLive = async function () {
     window.DEMO_DATA.notifications = [];
     window.DEMO_DATA.workflowNotifications = [];
     window.DEMO_DATA.dailyActivities = [];
+    window.DEMO_DATA.activities = {};
+    window.DEMO_DATA._activitiesByUser = {};
     window.DEMO_DATA.requestExpenses = [];
+    window.DEMO_DATA.expenses = [];
     window.DEMO_DATA.requestServices = [];
+    window.DEMO_DATA.services = [];
+    window.DEMO_DATA.salesBudgets = {};
     window.DEMO_DATA.accountLocationRequests = [];
     window.DEMO_DATA.importBatches = [];
+    window.DEMO_DATA.quizzes = [];
+    window.DEMO_DATA.quizScores = [];
+    window.DEMO_DATA.dmAccompaniments = {};
 
-    // Wipe distributor sales in memory and storage
+    // Wipe distributor sales and auxiliary localStorage caches
     window.DEMO_DATA.distributorSales = [];
     try {
       localStorage.setItem("pharma_sales_data", "[]");
+      localStorage.setItem("pharma_expenses_data", "[]");
+      localStorage.setItem("pharma_services_data", "[]");
+      localStorage.setItem("pharma_sales_budgets", "{}");
+      localStorage.removeItem("pharma_quizzes");
+      localStorage.removeItem("pharma_quiz_scores");
+      localStorage.removeItem("pharma_dm_accompaniments");
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const k = localStorage.key(i);
+        if (k && (k.startsWith("user_photo_") || k.startsWith("user_prefs_") || k.startsWith("pharma_activities_data_"))) {
+          localStorage.removeItem(k);
+        }
+      }
     } catch (e) {}
 
     if (selectedMode === "keep_setup") {
@@ -1710,7 +1841,8 @@ window.confirmAndExecuteGoLive = async function () {
           return r === "admin";
         }) || null;
       }
-      if (!activeAdmin || (!activeAdmin.passwordHash && !activeAdmin.password)) {
+      const isApiBackend = Boolean(window.USE_SUPABASE_BACKEND && window.PHARMA_API_BASE);
+      if (!activeAdmin || (!isApiBackend && !activeAdmin.passwordHash && !activeAdmin.password)) {
         throw new Error("Cannot perform Blank Slate Go-Live: active Admin record with valid credentials not found in store.");
       }
       activeAdmin = { ...activeAdmin };
@@ -1722,6 +1854,23 @@ window.confirmAndExecuteGoLive = async function () {
       activeAdmin.leaveBalance = { annual: 21, sick: 7, emergency: 6, unpaid: 0, maternity: 90 };
 
       window.DEMO_DATA.users = [activeAdmin];
+      [sessionStorage, localStorage].forEach((st) => {
+        try {
+          const rawU = st.getItem("pharmaUser");
+          if (rawU) {
+            const parsedU = JSON.parse(rawU);
+            if (parsedU && parsedU.id === activeAdmin.id) {
+              parsedU.areaIds = [];
+              parsedU.areaId = null;
+              parsedU.area = null;
+              parsedU.lineIds = [];
+              parsedU.lineId = null;
+              parsedU.leaveBalance = activeAdmin.leaveBalance;
+              st.setItem("pharmaUser", JSON.stringify(parsedU));
+            }
+          }
+        } catch (e) {}
+      });
       window.DEMO_DATA.doctors = [];
       window.DEMO_DATA.pharmacies = [];
       window.DEMO_DATA.hospitals = [];
@@ -1756,10 +1905,10 @@ window.confirmAndExecuteGoLive = async function () {
     if (typeof window.saveSalesDataToStorage === "function") window.saveSalesDataToStorage();
 
     if (typeof window.pushLocalToCloud === "function") {
-      try { window.pushLocalToCloud(true); } catch (e) {}
+      try { await window.pushLocalToCloud(true); } catch (e) {}
     }
     if (typeof window.pushSalesToCloud === "function") {
-      try { window.pushSalesToCloud(true); } catch (e) {}
+      try { await window.pushSalesToCloud(true); } catch (e) {}
     }
 
     closeGoLiveModal();

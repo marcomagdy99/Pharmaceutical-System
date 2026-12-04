@@ -88,9 +88,13 @@
    */
   function computeSessionSignature(user) {
     if (!user || !user.id) return "";
+    let codeStr = String(user.employeeCode || user.employee_code || user.code || "").trim();
+    if (normalizeRole(user.role) === "medical_rep" && /^EMP-/i.test(codeStr)) {
+      codeStr = codeStr.replace(/^EMP-/i, "REP-");
+    }
     const canonical = [
       String(user.id).trim(),
-      String(user.employeeCode || user.code || "").trim(),
+      codeStr,
       String(user.role || "").trim(),
       SESSION_SIGNATURE_SALT
     ].join("::");
@@ -122,6 +126,11 @@
         localStorage.removeItem("userRole");
         localStorage.removeItem("userId");
         localStorage.removeItem("impersonating_admin");
+        localStorage.removeItem("pharma_master_updated_at");
+        localStorage.removeItem("pharma_master_data");
+        localStorage.removeItem("pharma_sales_data");
+        localStorage.removeItem("pharma_distributor_sales");
+        localStorage.removeItem("pharma_chat_messages_v1");
       }
     } catch (e) {}
     if (typeof window !== "undefined") {
@@ -170,85 +179,92 @@
       // Lookup strictly by ID (never id OR email)
       const registered = registeredUsers.find((u) => u && u.id === parsed.id);
 
-      // Strict Anti-Impersonation:
+      // Strict Anti-Impersonation (allow pre-sync cloud sessions with valid _sig before pharma_master_data arrives)
       if (!registered) {
-        purgeTamperedSession("Unknown user identity");
-        return null;
+        const hasMasterStorage = typeof localStorage !== "undefined" && Boolean(localStorage.getItem("pharma_master_data"));
+        const isCloudBackend = typeof window !== "undefined" && window.USE_SUPABASE_BACKEND === true;
+        if (!hasMasterStorage && isCloudBackend && parsed._sig) {
+          parsed._pendingCloudUsers = true;
+        } else {
+          purgeTamperedSession("Unknown user identity");
+          return null;
+        }
+      } else {
+        delete parsed._pendingCloudUsers;
+        // Active account guard: immediately revoke sessions of deactivated/suspended users
+        if (isUserInactive(registered)) {
+          purgeTamperedSession("Account is inactive or suspended");
+          return null;
+        }
+
+        // Email/ID consistency guard
+        if (parsed.email && registered.email && String(parsed.email).toLowerCase().trim() !== String(registered.email).toLowerCase().trim()) {
+          purgeTamperedSession("Email/ID mismatch");
+          return null;
+        }
+
+        // Role Tamper Guard: Never allow client-side role elevation via localStorage!
+        // Always bind role strictly to the authoritative registered role
+        if (registered.role && parsed.role !== registered.role) {
+          console.warn("[Security Alert] Role escalation detected! Reverting to registered role:", registered.role);
+          parsed.role = registered.role;
+        }
+
+        // Synchronize authoritative organizational hierarchy, security flags, and profile details from registered user
+        if (registered.dept !== undefined) {
+          parsed.dept = registered.dept;
+        }
+        if (registered.email) {
+          parsed.email = registered.email;
+        }
+        if (registered.status !== undefined) {
+          parsed.status = registered.status;
+        }
+        if (registered.mustChangePassword !== undefined) {
+          parsed.mustChangePassword = Boolean(registered.mustChangePassword);
+        }
+        if (registered.managerId !== undefined) {
+          parsed.managerId = registered.managerId;
+        }
+        if (registered.lineId !== undefined) {
+          parsed.lineId = registered.lineId;
+        }
+        if (Array.isArray(registered.lineIds)) {
+          parsed.lineIds = registered.lineIds;
+        }
+        if (Array.isArray(registered.areaIds)) {
+          parsed.areaIds = registered.areaIds;
+        }
+        if (Array.isArray(registered.productIds)) {
+          parsed.productIds = registered.productIds;
+        }
+        if (registered.areaId !== undefined) {
+          parsed.areaId = registered.areaId;
+        }
+        if (registered.employeeCode || registered.employee_code || registered.code) {
+          parsed.employeeCode = registered.employeeCode || registered.employee_code || registered.code;
+        }
+        if (registered.name) {
+          parsed.name = registered.name;
+        }
+        if (registered.nameAr !== undefined) {
+          parsed.nameAr = registered.nameAr;
+        }
+        if (registered.hireDate !== undefined) {
+          parsed.hireDate = registered.hireDate;
+        }
+        if (registered.phone !== undefined) {
+          parsed.phone = registered.phone;
+        }
+        if (parsed._unverified) {
+          delete parsed._unverified;
+        }
       }
 
-      // Active account guard: immediately revoke sessions of deactivated/suspended users
-      if (isUserInactive(registered)) {
-        purgeTamperedSession("Account is inactive or suspended");
-        return null;
-      }
-
-      // Email/ID consistency guard
-      if (parsed.email && registered.email && String(parsed.email).toLowerCase().trim() !== String(registered.email).toLowerCase().trim()) {
-        purgeTamperedSession("Email/ID mismatch");
-        return null;
-      }
-
-      // Role Tamper Guard: Never allow client-side role elevation via localStorage!
-      // Always bind role strictly to the authoritative registered role
-      if (registered.role && parsed.role !== registered.role) {
-        console.warn("[Security Alert] Role escalation detected! Reverting to registered role:", registered.role);
-        parsed.role = registered.role;
-      }
-
-      // Synchronize authoritative organizational hierarchy, security flags, and profile details from registered user
-      if (registered.dept !== undefined) {
-        parsed.dept = registered.dept;
-      }
-      if (registered.email) {
-        parsed.email = registered.email;
-      }
-      if (registered.status !== undefined) {
-        parsed.status = registered.status;
-      }
-      if (registered.mustChangePassword !== undefined) {
-        parsed.mustChangePassword = Boolean(registered.mustChangePassword);
-      }
-      if (registered.managerId !== undefined) {
-        parsed.managerId = registered.managerId;
-      }
-      if (registered.lineId !== undefined) {
-        parsed.lineId = registered.lineId;
-      }
-      if (Array.isArray(registered.lineIds)) {
-        parsed.lineIds = registered.lineIds;
-      }
-      if (Array.isArray(registered.areaIds)) {
-        parsed.areaIds = registered.areaIds;
-      }
-      if (Array.isArray(registered.productIds)) {
-        parsed.productIds = registered.productIds;
-      }
-      if (registered.areaId !== undefined) {
-        parsed.areaId = registered.areaId;
-      }
-      if (registered.employeeCode || registered.code) {
-        parsed.employeeCode = registered.employeeCode || registered.code;
-      }
-      if (registered.name) {
-        parsed.name = registered.name;
-      }
-      if (registered.nameAr !== undefined) {
-        parsed.nameAr = registered.nameAr;
-      }
-      if (registered.hireDate !== undefined) {
-        parsed.hireDate = registered.hireDate;
-      }
-      if (registered.phone !== undefined) {
-        parsed.phone = registered.phone;
-      }
-      if (parsed._unverified) {
-        delete parsed._unverified;
-      }
-
-      // Client-side Session Signature Check (computed strictly from registered record).
+      // Client-side Session Signature Check (computed strictly from registered record, or parsed when pre-sync cloud user).
       // NOTE: Client-side signature is NOT a cryptographic security boundary (SESSION_SIGNATURE_SALT
       // is hardcoded in client JS and hash is non-cryptographic); real enforcement must be server-side.
-      const expectedSig = computeSessionSignature(registered);
+      const expectedSig = computeSessionSignature(registered || parsed);
       if (parsed._sig && parsed._sig !== expectedSig) {
         purgeTamperedSession("Cryptographic session signature mismatch");
         return null;
@@ -262,7 +278,7 @@
         if (typeof sessionStorage !== "undefined" && nextSerialized !== sessionStr) {
           sessionStorage.setItem("pharmaUser", nextSerialized);
         }
-        if (typeof localStorage !== "undefined") {
+        if (typeof localStorage !== "undefined" && localStr) {
           if (nextSerialized !== localStr) {
             localStorage.setItem("pharmaUser", nextSerialized);
           }
@@ -349,16 +365,25 @@
         localStorage.removeItem("userRole");
         localStorage.removeItem("userId");
         localStorage.removeItem("impersonating_admin");
+        localStorage.removeItem("pharma_master_updated_at");
+        localStorage.removeItem("pharma_master_data");
+        localStorage.removeItem("pharma_sales_data");
+        localStorage.removeItem("pharma_distributor_sales");
+        localStorage.removeItem("pharma_chat_messages_v1");
       }
     } catch (e) {}
     if (typeof window !== "undefined") {
       window.currentUser = null;
+      try {
+        localStorage.removeItem("pharma_jwt");
+        sessionStorage.removeItem("pharma_jwt");
+      } catch (e) {}
       const redirectToLogin = () => {
         if (window.location && typeof window.location.replace === "function") {
           window.location.replace("login.html");
         }
       };
-      if (typeof firebase !== "undefined" && typeof firebase.auth === "function") {
+      if (!window.USE_SUPABASE_BACKEND && typeof firebase !== "undefined" && typeof firebase.auth === "function") {
         try {
           if (firebase.apps && firebase.apps.length) {
             firebase.auth().signOut().catch(() => {}).finally(redirectToLogin);
@@ -370,12 +395,25 @@
     }
   }
 
-  // Enforce Firebase Auth session coherence on authenticated pages (skips login.html & non-SDK tests)
+  // Enforce Auth session coherence on authenticated pages (skips login.html & non-SDK tests)
   function initFirebaseAuthObserver() {
     if (typeof window === "undefined" || typeof document === "undefined") return;
     if (getCurrentPageName() === "login.html") return;
 
-    const attach = () => {
+    const runObserver = () => {
+      if (getCurrentPageName() === "login.html") return;
+      if (window.USE_SUPABASE_BACKEND) {
+        const active = checkAuth();
+        let jwt = null;
+        try {
+          jwt = sessionStorage.getItem("pharma_jwt") || localStorage.getItem("pharma_jwt");
+        } catch (e) {}
+        if (active && !jwt && (typeof navigator === "undefined" || navigator.onLine !== false)) {
+          purgeTamperedSession("API session token missing or signed out");
+        }
+        return;
+      }
+
       if (typeof firebase === "undefined" || typeof firebase.auth !== "function") return;
       try {
         if (!firebase.apps || !firebase.apps.length) {
@@ -415,9 +453,9 @@
     };
 
     if (document.readyState === "loading") {
-      document.addEventListener("DOMContentLoaded", attach);
+      document.addEventListener("DOMContentLoaded", runObserver);
     } else {
-      attach();
+      runObserver();
     }
   }
   initFirebaseAuthObserver();
@@ -489,8 +527,22 @@
     if (typeof window !== "undefined") window.currentUser = restoredSession;
 
     try {
-      if (typeof sessionStorage !== "undefined") sessionStorage.removeItem("impersonating_admin");
-      if (typeof localStorage !== "undefined") localStorage.removeItem("impersonating_admin");
+      const savedAdminJwt = (typeof sessionStorage !== "undefined" && sessionStorage.getItem("impersonating_admin_jwt"))
+        || (typeof localStorage !== "undefined" && localStorage.getItem("impersonating_admin_jwt"));
+      if (savedAdminJwt) {
+        if (typeof sessionStorage !== "undefined") sessionStorage.setItem("pharma_jwt", savedAdminJwt);
+        if (typeof localStorage !== "undefined" && localStorage.getItem("pharma_jwt") !== null) {
+          localStorage.setItem("pharma_jwt", savedAdminJwt);
+        }
+      }
+      if (typeof sessionStorage !== "undefined") {
+        sessionStorage.removeItem("impersonating_admin");
+        sessionStorage.removeItem("impersonating_admin_jwt");
+      }
+      if (typeof localStorage !== "undefined") {
+        localStorage.removeItem("impersonating_admin");
+        localStorage.removeItem("impersonating_admin_jwt");
+      }
     } catch (e) {}
 
     if (typeof window !== "undefined" && window.location && typeof window.location.replace === "function") {

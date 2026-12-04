@@ -1,9 +1,9 @@
-/**
+﻿/**
  * @file sw.js
  * @description Service Worker for PharmaCare PWA offline caching and reliable field performance.
  */
 
-const CACHE_VERSION = 'v346';
+const CACHE_VERSION = 'v424';
 const CACHE_NAME = `pharmacare-${CACHE_VERSION}`;
 const ASSETS_TO_CACHE = [
   './',
@@ -96,9 +96,6 @@ const ASSETS_TO_CACHE = [
   './js/profile.js',
   './manifest.json',
   // Essential External CDN Libraries for complete offline UI/functionality
-  './js/vendor/firebase-app-compat.js',
-  './js/vendor/firebase-auth-compat.js',
-  './js/vendor/firebase-firestore-compat.js',
   './js/xlsx.full.min.js'
 ];
 

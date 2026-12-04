@@ -35,6 +35,10 @@ let demoLeaves = (window.store && window.store.leaves
   ? window.store.leaves.getAll()
   : (window.DEMO_DATA && window.DEMO_DATA.leaves)) || [];
 
+const HR_ARCHIVE_PAGE_SIZE = 50;
+let hrArchiveCurrentPage = 1;
+let hrArchiveShown = false;
+
 const leaveTranslations = {
   en: {
     pageTitle: "Leaves Management",
@@ -101,6 +105,10 @@ const leaveTranslations = {
     allEmployeesLeavesSub:
       "Audit and track leave requests across all company staff",
     companyLeaveArchive: "Company Leave Archive",
+    filterByYear: "Year",
+    allYears: "All Years",
+    filterByMonth: "Month",
+    allMonths: "All Months",
     filterByEmployee: "Employee",
     allEmployees: "All Employees",
     filterByType: "Leave Type",
@@ -139,9 +147,12 @@ function formatLeaveDurationText(l, lang) {
 
 function formatLeaveDateDisplay(startDate, endDate, lang) {
   if (!startDate) return "";
+  const esc = typeof window.escapeHtml === "function" ? window.escapeHtml : (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  const safeStart = esc(startDate);
+  const safeEnd = esc(endDate);
   if (!endDate || startDate === endDate) {
     return `<div class="leave-date-single">
-      <span class="leave-date-value">${startDate}</span>
+      <span class="leave-date-value">${safeStart}</span>
     </div>`;
   }
   const fromLabel = "From:";
@@ -149,11 +160,11 @@ function formatLeaveDateDisplay(startDate, endDate, lang) {
   return `<div class="leave-date-range-block">
     <div class="leave-date-row">
       <span class="leave-date-prefix">${fromLabel}</span>
-      <span class="leave-date-value">${startDate}</span>
+      <span class="leave-date-value">${safeStart}</span>
     </div>
     <div class="leave-date-row">
       <span class="leave-date-prefix">${toLabel}</span>
-      <span class="leave-date-value">${endDate}</span>
+      <span class="leave-date-value">${safeEnd}</span>
     </div>
   </div>`;
 }
@@ -184,6 +195,17 @@ function openRejectLeaveModal(leaveId) {
     const reasonInput = document.getElementById("rejectLeaveReasonText");
     if (reasonInput) reasonInput.value = "";
     modal.classList.add("active");
+    if (!modal.dataset.closeBound) {
+      modal.dataset.closeBound = "1";
+      modal.addEventListener("click", (e) => {
+        if (e.target === modal) closeRejectLeaveModal();
+      });
+      document.addEventListener("keydown", (e) => {
+        if ((e.key === "Escape" || e.keyCode === 27) && modal.classList.contains("active")) {
+          closeRejectLeaveModal();
+        }
+      });
+    }
   }
 }
 
@@ -277,7 +299,7 @@ function setupEventListeners() {
 
   calcDays();
 
-  document.getElementById("leaveForm")?.addEventListener("submit", (e) => {
+  document.getElementById("leaveForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
 
     const type = document.getElementById("leaveType").value;
@@ -322,7 +344,8 @@ function setupEventListeners() {
       `${sysNow.getFullYear()}-${String(sysNow.getMonth() + 1).padStart(2, "0")}-${String(sysNow.getDate()).padStart(2, "0")}`;
     const diffDaysFromToday = Math.round((sDate.getTime() - new Date(sysTodayStr + "T00:00:00").getTime()) / (1000 * 60 * 60 * 24));
 
-    const isPrivilegedRole = currentUser.role === "admin" || currentUser.role === "hr";
+    const _privRole = typeof window.normalizeRole === "function" ? window.normalizeRole(currentUser.role) : String(currentUser.role || "").toLowerCase();
+    const isPrivilegedRole = _privRole === "admin" || _privRole === "hr";
     if (!isPrivilegedRole && diffDaysFromToday < -7) {
       return showToast(
         "Cannot submit backdated leaves older than 7 days. Please contact HR for retroactive registrations.",
@@ -374,14 +397,36 @@ function setupEventListeners() {
     }
 
     const attachmentInput = document.getElementById("leaveAttachment");
-    const attachmentName =
-      attachmentInput && attachmentInput.files[0]
-        ? attachmentInput.files[0].name
-        : null;
+    const attachmentFile = attachmentInput && attachmentInput.files[0] ? attachmentInput.files[0] : null;
+    const attachmentName = attachmentFile ? attachmentFile.name : null;
+    let attachmentUrl = null;
+    if (attachmentFile && window.USE_SUPABASE_BACKEND && window.PHARMA_API_BASE && navigator.onLine !== false) {
+      const jwt = (typeof sessionStorage !== "undefined" && sessionStorage.getItem("pharma_jwt")) ||
+        (typeof localStorage !== "undefined" && localStorage.getItem("pharma_jwt"));
+      if (jwt) {
+        try {
+          const fd = new FormData();
+          fd.append("file", attachmentFile);
+          const upRes = await fetch(`${window.PHARMA_API_BASE}/api/uploads/receipts`, {
+            method: "POST",
+            headers: { Authorization: `Bearer ${jwt}` },
+            body: fd
+          });
+          const upData = await upRes.json().catch(() => ({}));
+          if (!upRes.ok) {
+            return showToast(upData.error || "Failed to upload leave attachment.", "error");
+          }
+          attachmentUrl = upData.url || null;
+        } catch (upErr) {
+          return showToast("Network error while uploading leave attachment.", "error");
+        }
+      }
+    }
 
     let calculatedDays = 1;
     if (durationType === "half") {
-      calculatedDays = 0.5;
+      const fullDayCheck = resolveLeaveDays(startDate, startDate);
+      calculatedDays = fullDayCheck > 0 ? 0.5 : 0;
     } else {
       calculatedDays = resolveLeaveDays(startDate, endDate);
     }
@@ -482,7 +527,7 @@ function setupEventListeners() {
       }
     }
 
-    const userRole = (currentUser.role || "medical_rep").toLowerCase();
+    const userRole = window.normalizeRole ? window.normalizeRole(currentUser.role) : (currentUser.role || "medical_rep").toLowerCase();
     let initialApprovals = {};
 
     const lvsWf = (window.WorkflowEngine && typeof window.WorkflowEngine.getWorkflows === "function")
@@ -554,6 +599,7 @@ function setupEventListeners() {
       endDate,
       reason,
       attachmentName,
+      attachmentUrl,
       status: "pending",
       approvals: initialApprovals,
     };
@@ -567,6 +613,7 @@ function setupEventListeners() {
     if (window.DEMO_DATA) {
       window.DEMO_DATA.leaves = demoLeaves;
       if (window.saveDataToStorage) window.saveDataToStorage();
+    try { localStorage.setItem("pharma_public_holidays", JSON.stringify(window.DEMO_DATA.publicHolidays)); } catch (err) {}
     }
 
     if (typeof window.addWorkflowNotification === "function" && currentUser.managerId) {
@@ -588,7 +635,7 @@ function setupEventListeners() {
       "success",
     );
     e.target.reset();
-    document.getElementById("daysCount").value = "1 Day";
+    document.getElementById("daysCount").value = "";
     const holidayNotice = document.getElementById("leaveHolidayNotice");
     if (holidayNotice) holidayNotice.classList.add("d-none");
     renderHistory();
@@ -715,10 +762,23 @@ function resolveLeaveDaysDetailed(start, end) {
   const startD = s;
   const endD = e;
 
-  const publicHolidays =
-    window.DEMO_DATA && Array.isArray(window.DEMO_DATA.publicHolidays)
+  let publicHolidays =
+    (window.store && window.store.publicHolidays && typeof window.store.publicHolidays.getAll === "function"
+      ? window.store.publicHolidays.getAll()
+      : null) ||
+    (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.publicHolidays)
       ? window.DEMO_DATA.publicHolidays
-      : [];
+      : null);
+  if (!Array.isArray(publicHolidays) || publicHolidays.length === 0) {
+    try {
+      const rawHol = localStorage.getItem("pharma_public_holidays");
+      if (rawHol) {
+        const parsedHol = JSON.parse(rawHol);
+        if (Array.isArray(parsedHol)) publicHolidays = parsedHol;
+      }
+    } catch (e) {}
+  }
+  if (!Array.isArray(publicHolidays)) publicHolidays = [];
 
   const companySettings = (window.store && window.store.companySettings)
     ? window.store.companySettings.get()
@@ -876,9 +936,10 @@ function getEmployeeLeaveRollover(userId, targetYear) {
   const currentYear = targetYear || (window.getSystemDate ? window.getSystemDate() : new Date()).getFullYear();
   const prevYearStr = String(currentYear - 1);
   const currentYearStr = String(currentYear);
+  const _lNow = (window.getSystemDate && window.getSystemDate()) || new Date();
   const todayStr = (typeof window.getSystemTodayStr === "function")
     ? window.getSystemTodayStr()
-    : new Date().toISOString().slice(0, 10);
+    : `${_lNow.getFullYear()}-${String(_lNow.getMonth() + 1).padStart(2, "0")}-${String(_lNow.getDate()).padStart(2, "0")}`;
 
   const allLeaves = (window.store && window.store.leaves
     ? (typeof window.store.leaves.getAll === "function" ? window.store.leaves.getAll() : window.store.leaves)
@@ -887,7 +948,8 @@ function getEmployeeLeaveRollover(userId, targetYear) {
   let prevYearUsed = 0;
   allLeaves.forEach((l) => {
     if (l.userId === userId && l.status === "approved" && l.type === "annual" && l.startDate && l.startDate.startsWith(prevYearStr)) {
-      prevYearUsed += (parseFloat(l.days) || 1);
+      const pd = parseFloat(l.days);
+      prevYearUsed += Number.isFinite(pd) ? pd : 1;
     }
   });
 
@@ -1055,7 +1117,7 @@ function calculateBalances() {
     if (elUsed) elUsed.textContent = used[type];
     if (elTotal) elTotal.textContent = totals[type];
     if (elProg)
-      elProg.style.width = `${Math.min(100, (used[type] / totals[type]) * 100)}%`;
+      elProg.style.width = `${totals[type] > 0 ? Math.min(100, (used[type] / totals[type]) * 100) : 0}%`;
 
     if (elPending) {
       if (pendingCounts[type] > 0) {
@@ -1168,14 +1230,16 @@ function renderHistory() {
   tbody.replaceChildren();
 
   const lang = (window.getCurrentLang && window.getCurrentLang()) || "en";
+  const isAdminViewer = (window.normalizeRole ? window.normalizeRole(currentUser.role) : (currentUser.role || "").toLowerCase()) === "admin";
   const myLeaves = demoLeaves.filter(
     (l) =>
-      (l.userId === currentUser.id || currentUser.role === "admin") &&
+      (l.userId === currentUser.id || isAdminViewer) &&
       (filter === "all" || l.status === filter),
   );
 
   if (myLeaves.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="5" class="text-center text-muted py-4">${leaveTranslations[lang].noHistory}</td></tr>`;
+    const noHistoryTxt = leaveTranslations[lang]?.noHistory || leaveTranslations.en?.noHistory || "No leave history found.";
+    tbody.innerHTML = `<tr><td colspan="5" class="text-center text-muted py-4">${noHistoryTxt}</td></tr>`;
     return;
   }
 
@@ -1322,13 +1386,13 @@ window.deleteMyLeave = function(leaveId) {
   const l = demoLeaves[idx];
 
   const isOwner = currentUser && l.userId === currentUser.id;
-  const isAdmin = currentUser && currentUser.role === "admin";
+  const isAdmin = currentUser && (window.normalizeRole ? window.normalizeRole(currentUser.role) : (currentUser.role || "").toLowerCase()) === "admin";
   if (!isOwner && !isAdmin) {
     showToast("Permission denied: You can only delete your own leave requests.", "error");
     return;
   }
 
-  const isFuture = l.startDate && l.startDate > todayStr;
+  const isFuture = l.startDate && String(l.startDate).slice(0, 10) > todayStr;
   const canDelete = l.status === "pending" || (l.status === "approved" && isFuture) || isAdmin;
 
   if (!canDelete) {
@@ -1466,7 +1530,7 @@ function renderPendingApprovals() {
           <polyline points="22 12 16 12 14 15 10 15 8 12 2 12"></polyline>
           <path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path>
         </svg>
-        <div class="small fw-medium">${leaveTranslations[lang].noPending}</div>
+        <div class="small fw-medium">${leaveTranslations[lang]?.noPending || leaveTranslations.en?.noPending || "No pending leave requests."}</div>
       </div>
     `;
     return;
@@ -1617,7 +1681,95 @@ function renderDeclaredHolidaysList() {
   }
 }
 
+function resetHrAllLeavesToPrompt() {
+  hrArchiveShown = false;
+  hrArchiveCurrentPage = 1;
+  const lang = typeof getSysLang === "function" ? getSysLang() : "en";
+  const tbody = document.getElementById("hrAllLeavesTableBody");
+  const pagWrap = document.getElementById("hrAllLeavesPagination");
+  if (pagWrap) pagWrap.classList.add("d-none");
+
+  const statTotal = document.getElementById("hrStatTotalRequests");
+  const statApproved = document.getElementById("hrStatApprovedRequests");
+  const statPending = document.getElementById("hrStatPendingRequests");
+  if (statTotal) statTotal.textContent = "Total: —";
+  if (statApproved) statApproved.textContent = "Approved: —";
+  if (statPending) statPending.textContent = "Pending: —";
+
+  if (!tbody) return;
+  const titleText = lang === "ar"
+    ? 'اختر الفلاتر واضغط على "Show" لعرض الإجازات'
+    : 'Select filters and click "Show" to view leave records';
+  const subText = lang === "ar"
+    ? "عند تغيير أي فلتر، اضغط على زر Show لتحديث النتائج."
+    : "Choose year, month, or filters above, then click Show to load records.";
+
+  tbody.innerHTML = `
+    <tr>
+      <td colspan="6" class="text-center py-5 text-muted">
+        <div class="mb-2">
+          <svg viewBox="0 0 24 24" width="32" height="32" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" style="opacity: 0.65;"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        </div>
+        <div class="fw-semibold mb-1">${titleText}</div>
+        <small>${subText}</small>
+      </td>
+    </tr>
+  `;
+}
+
+function populateHrAllLeavesDateFilters() {
+  const yearSelect = document.getElementById("hrAllLeavesYearFilter");
+  const monthSelect = document.getElementById("hrAllLeavesMonthFilter");
+  if (!yearSelect && !monthSelect) return;
+
+  const sysNow = (typeof window.getSystemDate === "function" ? window.getSystemDate() : new Date()) || new Date();
+  const defaultYear = String(sysNow.getFullYear());
+  const defaultMonth = String(sysNow.getMonth() + 1).padStart(2, "0");
+
+  if (yearSelect) {
+    const prevYear = yearSelect.dataset.initialized === "true" ? (yearSelect.value || defaultYear) : defaultYear;
+    const leavesList =
+      window.DEMO_DATA && Array.isArray(window.DEMO_DATA.leaves)
+        ? window.DEMO_DATA.leaves
+        : demoLeaves;
+    const yearsSet = new Set([defaultYear]);
+    (leavesList || []).forEach((l) => {
+      const sY = String(l?.startDate || "").slice(0, 4);
+      const eY = String(l?.endDate || "").slice(0, 4);
+      if (/^\d{4}$/.test(sY)) yearsSet.add(sY);
+      if (/^\d{4}$/.test(eY)) yearsSet.add(eY);
+    });
+    const sortedYears = Array.from(yearsSet).sort((a, b) => Number(b) - Number(a));
+    yearSelect.innerHTML = `<option value="all">All Years</option>` + sortedYears.map((y) => `<option value="${y}">${y}</option>`).join("");
+    yearSelect.value = sortedYears.includes(prevYear) || prevYear === "all" ? prevYear : defaultYear;
+    yearSelect.dataset.initialized = "true";
+  }
+
+  if (monthSelect) {
+    const prevMonth = monthSelect.dataset.initialized === "true" ? (monthSelect.value || defaultMonth) : defaultMonth;
+    const monthNames = [
+      ["01", "01 - January"],
+      ["02", "02 - February"],
+      ["03", "03 - March"],
+      ["04", "04 - April"],
+      ["05", "05 - May"],
+      ["06", "06 - June"],
+      ["07", "07 - July"],
+      ["08", "08 - August"],
+      ["09", "09 - September"],
+      ["10", "10 - October"],
+      ["11", "11 - November"],
+      ["12", "12 - December"],
+    ];
+    monthSelect.innerHTML = `<option value="all">All Months</option>` + monthNames.map(([val, label]) => `<option value="${val}">${label}</option>`).join("");
+    monthSelect.value = (prevMonth === "all" || monthNames.some(([v]) => v === prevMonth)) ? prevMonth : defaultMonth;
+    monthSelect.dataset.initialized = "true";
+  }
+}
+
 function populateHrAllLeavesFilter() {
+  populateHrAllLeavesDateFilters();
+
   const select = document.getElementById("hrAllLeavesEmployeeFilter");
   if (!select) return;
   const currentVal = select.value || "all";
@@ -1641,41 +1793,143 @@ function populateHrAllLeavesFilter() {
 
 function initHrAllLeavesControl() {
   populateHrAllLeavesFilter();
+  const yearFilter = document.getElementById("hrAllLeavesYearFilter");
+  const monthFilter = document.getElementById("hrAllLeavesMonthFilter");
   const empFilter = document.getElementById("hrAllLeavesEmployeeFilter");
   const typeFilter = document.getElementById("hrAllLeavesTypeFilter");
   const statusFilter = document.getElementById("hrAllLeavesStatusFilter");
   const searchInput = document.getElementById("hrAllLeavesSearchInput");
+  const showBtn = document.getElementById("btnShowHrLeaves");
+  const prevBtn = document.getElementById("hrAllLeavesPrevBtn");
+  const nextBtn = document.getElementById("hrAllLeavesNextBtn");
+
+  const onFilterChanged = () => {
+    resetHrAllLeavesToPrompt();
+  };
+
+  if (yearFilter && !yearFilter.dataset.bound) {
+    yearFilter.addEventListener("change", onFilterChanged);
+    yearFilter.dataset.bound = "true";
+  }
+
+  if (monthFilter && !monthFilter.dataset.bound) {
+    monthFilter.addEventListener("change", onFilterChanged);
+    monthFilter.dataset.bound = "true";
+  }
 
   if (empFilter && !empFilter.dataset.bound) {
-    empFilter.addEventListener("change", renderHrAllLeaves);
+    empFilter.addEventListener("change", onFilterChanged);
     empFilter.dataset.bound = "true";
   }
 
   if (typeFilter && !typeFilter.dataset.bound) {
-    typeFilter.addEventListener("change", renderHrAllLeaves);
+    typeFilter.addEventListener("change", onFilterChanged);
     typeFilter.dataset.bound = "true";
   }
 
   if (statusFilter && !statusFilter.dataset.bound) {
-    statusFilter.addEventListener("change", renderHrAllLeaves);
+    statusFilter.addEventListener("change", onFilterChanged);
     statusFilter.dataset.bound = "true";
   }
 
   if (searchInput && !searchInput.dataset.bound) {
-    searchInput.addEventListener("input", renderHrAllLeaves);
+    searchInput.addEventListener("input", onFilterChanged);
+    searchInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        renderHrAllLeaves(true);
+      }
+    });
     searchInput.dataset.bound = "true";
+  }
+
+  if (showBtn && !showBtn.dataset.bound) {
+    showBtn.addEventListener("click", () => {
+      renderHrAllLeaves(true);
+    });
+    showBtn.dataset.bound = "true";
+  }
+
+  if (prevBtn && !prevBtn.dataset.bound) {
+    prevBtn.addEventListener("click", () => {
+      if (hrArchiveCurrentPage > 1) {
+        hrArchiveCurrentPage -= 1;
+        renderHrAllLeaves();
+      }
+    });
+    prevBtn.dataset.bound = "true";
+  }
+
+  if (nextBtn && !nextBtn.dataset.bound) {
+    nextBtn.addEventListener("click", () => {
+      hrArchiveCurrentPage += 1;
+      renderHrAllLeaves();
+    });
+    nextBtn.dataset.bound = "true";
   }
 }
 
-function renderHrAllLeaves() {
+function leaveMatchesYearMonth(leave, yearVal, monthVal) {
+  if (yearVal === "all" && monthVal === "all") return true;
+  const sDate = String(leave?.startDate || "").slice(0, 10);
+  const eDate = String(leave?.endDate || sDate).slice(0, 10) || sDate;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(sDate) || !/^\d{4}-\d{2}-\d{2}$/.test(eDate)) {
+    return false;
+  }
+
+  if (yearVal !== "all" && monthVal !== "all") {
+    const y = Number(yearVal);
+    const m = Number(monthVal);
+    const lastDay = String(new Date(y, m, 0).getDate()).padStart(2, "0");
+    const periodStart = `${yearVal}-${monthVal}-01`;
+    const periodEnd = `${yearVal}-${monthVal}-${lastDay}`;
+    return eDate >= periodStart && sDate <= periodEnd;
+  }
+
+  if (yearVal !== "all") {
+    return eDate >= `${yearVal}-01-01` && sDate <= `${yearVal}-12-31`;
+  }
+
+  // yearVal === "all" && monthVal !== "all"
+  const startY = Number(sDate.slice(0, 4));
+  const endY = Number(eDate.slice(0, 4));
+  const mNum = Number(monthVal);
+  for (let y = startY; y <= endY; y++) {
+    const yStr = String(y);
+    const lastDay = String(new Date(y, mNum, 0).getDate()).padStart(2, "0");
+    const periodStart = `${yStr}-${monthVal}-01`;
+    const periodEnd = `${yStr}-${monthVal}-${lastDay}`;
+    if (eDate >= periodStart && sDate <= periodEnd) return true;
+  }
+  return false;
+}
+
+function renderHrAllLeaves(forceShow = false) {
   const lang = getSysLang();
   const role = (currentUser && currentUser.role ? currentUser.role : "").toLowerCase();
   if (role !== "hr" && role !== "admin") return;
+
+  populateHrAllLeavesDateFilters();
+
+  if (forceShow === true) {
+    hrArchiveShown = true;
+    hrArchiveCurrentPage = 1;
+  }
+
+  if (!hrArchiveShown) {
+    resetHrAllLeavesToPrompt();
+    return;
+  }
 
   const tbody = document.getElementById("hrAllLeavesTableBody");
   if (!tbody) return;
   tbody.replaceChildren();
 
+  const sysNow = (typeof window.getSystemDate === "function" ? window.getSystemDate() : new Date()) || new Date();
+  const yearVal =
+    document.getElementById("hrAllLeavesYearFilter")?.value || String(sysNow.getFullYear());
+  const monthVal =
+    document.getElementById("hrAllLeavesMonthFilter")?.value || String(sysNow.getMonth() + 1).padStart(2, "0");
   const empVal =
     document.getElementById("hrAllLeavesEmployeeFilter")?.value || "all";
   const typeVal =
@@ -1693,11 +1947,13 @@ function renderHrAllLeaves() {
       ? window.DEMO_DATA.leaves
       : demoLeaves;
 
-  const totalCount = leavesList.length;
-  const approvedCount = leavesList.filter(
+  const periodLeaves = leavesList.filter((l) => leaveMatchesYearMonth(l, yearVal, monthVal));
+
+  const totalCount = periodLeaves.length;
+  const approvedCount = periodLeaves.filter(
     (l) => l.status === "approved",
   ).length;
-  const pendingCount = leavesList.filter((l) => l.status === "pending").length;
+  const pendingCount = periodLeaves.filter((l) => l.status === "pending").length;
 
   const statTotal = document.getElementById("hrStatTotalRequests");
   const statApproved = document.getElementById("hrStatApprovedRequests");
@@ -1710,7 +1966,7 @@ function renderHrAllLeaves() {
   if (statPending)
     statPending.textContent = `Pending: ${pendingCount}`;
 
-  const filtered = leavesList.filter((l) => {
+  const filtered = periodLeaves.filter((l) => {
     if (empVal !== "all" && l.userId !== empVal) return false;
     if (typeVal !== "all" && l.type !== typeVal) return false;
     if (statusVal !== "all" && l.status !== statusVal) return false;
@@ -1730,12 +1986,53 @@ function renderHrAllLeaves() {
     return true;
   });
 
+  // Sort chronologically from oldest to newest
+  filtered.sort((a, b) => {
+    const da = String(a?.startDate || a?.createdAt || "");
+    const db = String(b?.startDate || b?.createdAt || "");
+    const cmp = da.localeCompare(db);
+    if (cmp !== 0) return cmp;
+    return String(a?.createdAt || a?.id || "").localeCompare(String(b?.createdAt || b?.id || ""));
+  });
+
+  const pagWrap = document.getElementById("hrAllLeavesPagination");
+  const pageInfo = document.getElementById("hrAllLeavesPageInfo");
+  const prevBtn = document.getElementById("hrAllLeavesPrevBtn");
+  const nextBtn = document.getElementById("hrAllLeavesNextBtn");
+
   if (filtered.length === 0) {
+    if (pagWrap) pagWrap.classList.add("d-none");
     tbody.innerHTML = `<tr><td colspan="6" class="text-center text-muted py-4">${leaveTranslations[lang]?.noMatchingRecords || "No matching leave records found."}</td></tr>`;
     return;
   }
 
-  filtered.forEach((l) => {
+  const totalPages = Math.max(1, Math.ceil(filtered.length / HR_ARCHIVE_PAGE_SIZE));
+  if (hrArchiveCurrentPage > totalPages) hrArchiveCurrentPage = totalPages;
+  if (hrArchiveCurrentPage < 1) hrArchiveCurrentPage = 1;
+
+  const startIdx = (hrArchiveCurrentPage - 1) * HR_ARCHIVE_PAGE_SIZE;
+  const pageItems = filtered.slice(startIdx, startIdx + HR_ARCHIVE_PAGE_SIZE);
+
+  if (pagWrap) {
+    pagWrap.classList.remove("d-none");
+    if (pageInfo) {
+      pageInfo.textContent = lang === "ar"
+        ? `عرض ${startIdx + 1} - ${startIdx + pageItems.length} من ${filtered.length} (صفحة ${hrArchiveCurrentPage} من ${totalPages})`
+        : `Showing ${startIdx + 1}-${startIdx + pageItems.length} of ${filtered.length} (Page ${hrArchiveCurrentPage} of ${totalPages})`;
+    }
+    if (prevBtn) {
+      prevBtn.disabled = hrArchiveCurrentPage <= 1;
+      const lbl = prevBtn.querySelector("span");
+      if (lbl) lbl.textContent = lang === "ar" ? "السابق" : "Previous";
+    }
+    if (nextBtn) {
+      nextBtn.disabled = hrArchiveCurrentPage >= totalPages;
+      const lbl = nextBtn.querySelector("span");
+      if (lbl) lbl.textContent = lang === "ar" ? "التالي" : "Next";
+    }
+  }
+
+  pageItems.forEach((l) => {
     try {
       const typeKey = (l.type || "annual") + "Leave";
       const typeLabel = leaveTranslations[lang]?.[typeKey] || (l.type ? l.type.toUpperCase() : "ANNUAL");
@@ -1982,7 +2279,15 @@ Object.assign(leavesApp, {
       }
 
       if (!isHR && !isAdmin) {
-        if (typeof window.canApproveFor !== "function" || !window.canApproveFor(leave.userId)) {
+        let canApproveHierarchy = typeof window.canApproveFor === "function" && window.canApproveFor(leave.userId);
+        if (!canApproveHierarchy) {
+          const _allUsers = (window.store && window.store.users ? window.store.users.getAll() : null) || (window.DEMO_DATA && window.DEMO_DATA.users) || [];
+          const _applicant = _allUsers.find((u) => u && u.id === leave.userId);
+          if (_applicant && (_applicant.managerId === currentUser.id || _applicant.dmId === currentUser.id || _applicant.districtManagerId === currentUser.id)) {
+            canApproveHierarchy = true;
+          }
+        }
+        if (!canApproveHierarchy) {
           if (typeof showToast === "function") showToast("Access Denied: You can only approve requests within your reporting hierarchy.", "error");
           return;
         }
@@ -2136,6 +2441,41 @@ Object.assign(leavesApp, {
               actorName: currentUser.name,
               action: "approved",
             });
+            const allUsers = (window.store && window.store.users && typeof window.store.users.getAll === "function")
+              ? window.store.users.getAll()
+              : (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.users) ? window.DEMO_DATA.users : []);
+            const normRole = (r) => typeof window.normalizeRole === "function" ? window.normalizeRole(r) : String(r || "").toLowerCase();
+            if (requireLm) {
+              const lmUser = allUsers.find((u) => u.id === currentUser.managerId && u.isActive !== false)
+                || allUsers.find((u) => normRole(u.role) === "line_manager" && u.isActive !== false);
+              if (lmUser && lmUser.id !== currentUser.id) {
+                window.addWorkflowNotification({
+                  userId: lmUser.id,
+                  type: "leave_request",
+                  title: "Leave Pending LM Approval",
+                  message: `${leave.userName} (${leave.days}d ${leave.type}) was approved by ${currentUser.name} and awaits your review.`,
+                  link: "leaves.html",
+                  icon: "📋",
+                  badgeClass: "bg-warning",
+                  actorName: currentUser.name,
+                  action: "forwarded",
+                });
+              }
+            } else {
+              allUsers.filter((u) => normRole(u.role) === "hr" && u.isActive !== false && u.id !== currentUser.id).forEach((hrUser) => {
+                window.addWorkflowNotification({
+                  userId: hrUser.id,
+                  type: "leave_request",
+                  title: "Leave Pending HR Approval",
+                  message: `${leave.userName} (${leave.days}d ${leave.type}) was approved by ${currentUser.name} and awaits HR review.`,
+                  link: "leaves.html",
+                  icon: "📋",
+                  badgeClass: "bg-warning",
+                  actorName: currentUser.name,
+                  action: "forwarded",
+                });
+              });
+            }
           }
 
           const msg = requireLm
@@ -2173,6 +2513,25 @@ Object.assign(leavesApp, {
               actorName: currentUser.name,
               action: "approved",
             });
+            const allUsers = (window.store && window.store.users && typeof window.store.users.getAll === "function")
+              ? window.store.users.getAll()
+              : (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.users) ? window.DEMO_DATA.users : []);
+            const normRole = (r) => typeof window.normalizeRole === "function" ? window.normalizeRole(r) : String(r || "").toLowerCase();
+            const targetRole = requireBu ? "business_unit" : "hr";
+            const targetTitle = requireBu ? "Leave Pending BU Approval" : "Leave Pending HR Approval";
+            allUsers.filter((u) => normRole(u.role) === targetRole && u.isActive !== false && u.id !== currentUser.id).forEach((nextUser) => {
+              window.addWorkflowNotification({
+                userId: nextUser.id,
+                type: "leave_request",
+                title: targetTitle,
+                message: `${leave.userName} (${leave.days}d ${leave.type}) was approved by ${currentUser.name} and awaits your review.`,
+                link: "leaves.html",
+                icon: "📋",
+                badgeClass: "bg-warning",
+                actorName: currentUser.name,
+                action: "forwarded",
+              });
+            });
           }
 
           const msg = requireBu
@@ -2198,6 +2557,23 @@ Object.assign(leavesApp, {
               badgeClass: "bg-info",
               actorName: currentUser.name,
               action: "approved",
+            });
+            const allUsers = (window.store && window.store.users && typeof window.store.users.getAll === "function")
+              ? window.store.users.getAll()
+              : (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.users) ? window.DEMO_DATA.users : []);
+            const normRole = (r) => typeof window.normalizeRole === "function" ? window.normalizeRole(r) : String(r || "").toLowerCase();
+            allUsers.filter((u) => normRole(u.role) === "hr" && u.isActive !== false && u.id !== currentUser.id).forEach((hrUser) => {
+              window.addWorkflowNotification({
+                userId: hrUser.id,
+                type: "leave_request",
+                title: "Leave Pending HR Approval",
+                message: `${leave.userName} (${leave.days}d ${leave.type}) was approved by ${currentUser.name} and awaits HR review.`,
+                link: "leaves.html",
+                icon: "📋",
+                badgeClass: "bg-warning",
+                actorName: currentUser.name,
+                action: "forwarded",
+              });
             });
           }
 
@@ -2318,7 +2694,7 @@ Object.assign(leavesApp, {
 
   removeDeclaredHoliday(idx) {
     const user = (window.checkAuth && window.checkAuth()) || currentUser;
-    const role = (user.role || "").toLowerCase();
+    const role = window.normalizeRole ? window.normalizeRole(user?.role) : (user?.role || "").toLowerCase();
     if (role !== "hr" && role !== "admin") {
       if (typeof showToast === "function") showToast("Access Denied: HR and Admin only.", "error");
       return;
@@ -2326,6 +2702,7 @@ Object.assign(leavesApp, {
     if (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.publicHolidays)) {
       const removed = window.DEMO_DATA.publicHolidays.splice(idx, 1);
       if (window.saveDataToStorage) window.saveDataToStorage();
+      try { localStorage.setItem("pharma_public_holidays", JSON.stringify(window.DEMO_DATA.publicHolidays)); } catch (err) {}
       if (typeof showToast === "function") {
         showToast(`Holiday "${removed[0]?.title || ""}" removed.`, "info");
       }
@@ -2336,7 +2713,7 @@ Object.assign(leavesApp, {
   handleDeclareHoliday(e) {
     if (e) e.preventDefault();
     const user = (window.checkAuth && window.checkAuth()) || currentUser;
-    const role = (user.role || "").toLowerCase();
+    const role = window.normalizeRole ? window.normalizeRole(user?.role) : (user?.role || "").toLowerCase();
     if (role !== "hr" && role !== "admin") {
       if (typeof showToast === "function") showToast("Access Denied: HR and Admin only.", "error");
       return;
@@ -2369,6 +2746,7 @@ Object.assign(leavesApp, {
     }
 
     if (window.saveDataToStorage) window.saveDataToStorage();
+    try { localStorage.setItem("pharma_public_holidays", JSON.stringify(window.DEMO_DATA.publicHolidays)); } catch (err) {}
     const durationLabel = durationVal === "half" ? "Half Day" : "Full Day";
     showToast(
       `Official Public Holiday "${nameVal}" (${durationLabel}) declared! Visible in company calendar.`,
@@ -2535,6 +2913,7 @@ Object.assign(leavesApp, {
     }
 
     if (window.saveDataToStorage) window.saveDataToStorage();
+    try { localStorage.setItem("pharma_public_holidays", JSON.stringify(window.DEMO_DATA.publicHolidays)); } catch (err) {}
 
     showToast(
       `Leave balance updated for ${targetUser.name} successfully.`,

@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en" dir="ltr">
 <head>
     <meta charset="UTF-8">
@@ -27,24 +27,21 @@
     <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     
     <!-- Styles -->
-    <link rel="stylesheet" href="css/style.css?v=v346">
-    <link rel="stylesheet" href="css/chat.css?v=v346">
-    <link rel="stylesheet" href="css/activities.css?v=v346">
+    <link rel="stylesheet" href="css/style.css?v=v424">
+    <link rel="stylesheet" href="css/chat.css?v=v424">
+    <link rel="stylesheet" href="css/activities.css?v=v424">
 
     <!-- Core configuration and topbar logic loaded in head for instant synchronous paint -->
             <!-- Core Application & Store -->
-    <script src="js/auth-service.js?v=v346" defer></script>
-  <script src="js/app.js?v=v346" defer></script>
-    <script src="js/store.js?v=v346" defer></script>
-    <script src="js/chat-service.js?v=v346" defer></script>
+    <script src="js/firebase-config.js?v=v424" defer></script>
+    <script src="js/auth-service.js?v=v424" defer></script>
+  <script src="js/app.js?v=v424" defer></script>
+    <script src="js/store.js?v=v424" defer></script>
+    <script src="js/chat-service.js?v=v424" defer></script>
     <!-- Firebase SDKs for Realtime Cloud Sync -->
-    <script src="js/vendor/firebase-app-compat.js?v=v346" defer></script>
-    <script src="js/vendor/firebase-auth-compat.js?v=v346" defer></script>
-    <script src="js/vendor/firebase-firestore-compat.js?v=v346" defer></script>
-    <script src="js/firebase-config.js?v=v346" defer></script>
-    <script src="js/firebase-sync.js?v=v346" defer></script>
+    <script src="js/firebase-sync.js?v=v424" defer></script>
     <!-- Centralized Cache Invalidation & Force Reload helper -->
-    <script src="js/cache-bust.js?v=v346" defer></script>
+    <script src="js/cache-bust.js?v=v424" defer></script>
   </head>
 <body>
     <div class="app">
@@ -149,7 +146,7 @@
                                 Manage field travel, fuel, tolls, and hospitality claims with hierarchical approval.
                             </p>
                         </div>
-                        <button type="button" class="btn btn-primary" onclick="openExpenseModal()">
+                        <button type="button" class="btn btn-primary" id="btnNewExpenseClaim" onclick="openExpenseModal()">
                             <svg class="btn-svg-icon" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> <span data-i18n="btnNewExpense">New Expense Claim</span>
                         </button>
                     </div>
@@ -325,7 +322,7 @@
                     </div>
 
                     <!-- Services Table Controls -->
-                    <div class="requests-control-bar">
+                    <div class="requests-control-bar svc-toolbar-card">
                         <div class="requests-filter-group">
                             <select id="serviceFilterEmployee" onchange="renderServicesTab()">
                                 <!-- Populated dynamically by subordinates in line -->
@@ -342,23 +339,20 @@
                                 <option value="marketing" data-i18n="deptMarketing">Marketing Services</option>
                             </select>
                         </div>
+                        <span id="servicesCountBadge" class="svc-count-pill"></span>
                     </div>
 
                     <!-- Services Table -->
-                    <div class="requests-table-container">
-                        <table class="requests-table" id="servicesTable">
+                    <div class="requests-table-container svc-table-container">
+                        <table class="requests-table svc-table-modern" id="servicesTable">
                             <thead>
                                 <tr>
-                                    <th data-i18n="colDate">Date</th>
-                                    <th data-i18n="colEmployee">Requester</th>
-                                    <th data-i18n="colLine">Line</th>
-                                    <th data-i18n="colDept">Dept</th>
-                                    <th data-i18n="colArea">Area</th>
-                                    <th data-i18n="colShiftTarget">Shift & Target</th>
-                                    <th data-i18n="colService">Service Title</th>
-                                    <th data-i18n="colCost">Estimated Cost</th>
-                                    <th data-i18n="colStatus">Approval Status</th>
-                                    <th data-i18n="colActions">Actions</th>
+                                    <th data-i18n="colRequesterTerritory">Requester &amp; Territory</th>
+                                    <th data-i18n="colService">Service Details</th>
+                                    <th data-i18n="colShiftTarget">Target &amp; Shift</th>
+                                    <th data-i18n="colCost" class="svc-th-right">Estimated Cost</th>
+                                    <th data-i18n="colStatus" class="svc-th-center">Approval Status</th>
+                                    <th data-i18n="colActions" class="svc-th-center">Actions</th>
                                 </tr>
                             </thead>
                             <tbody id="servicesTableBody">
@@ -665,7 +659,7 @@
                         </div>
                         <div class="form-group">
                             <label class="form-label"><span data-i18n="colCost">Estimated Cost (EGP)</span> <span class="required-star">*</span></label>
-                            <input type="number" id="serviceFormCostInput" class="form-control" required min="1" step="10" placeholder="0.00">
+                            <input type="number" id="serviceFormCostInput" class="form-control" required min="1" step="1" placeholder="0.00">
                         </div>
                     </div>
 
@@ -695,7 +689,7 @@
                         <!-- Primary Line Share Card -->
                         <div id="sharedPrimaryShareCard" class="shared-primary-card">
                             <div>
-                                <div class="shared-tag-primary">⭐ <span data-i18n="sharedPrimaryTitle">Primary Line (Request Initiator)</span></div>
+                                <div class="shared-tag-primary">â­ <span data-i18n="sharedPrimaryTitle">Primary Line (Request Initiator)</span></div>
                                 <div class="shared-primary-title" id="sharedPrimaryInfoText">-</div>
                             </div>
                             <div class="shared-percent-control">
@@ -833,13 +827,13 @@
 
     <!-- Scripts -->
     <!-- Modular Field Activities Architecture -->
-    <script src="js/workflow-engine.js?v=v346" charset="UTF-8" defer></script>
-    <script src="js/activities-core.js?v=v346" charset="UTF-8" defer></script>
-    <script src="js/activities-tab-daily.js?v=v346" charset="UTF-8" defer></script>
-    <script src="js/activities-tab-expenses.js?v=v346" charset="UTF-8" defer></script>
-    <script src="js/activities-tab-services.js?v=v346" charset="UTF-8" defer></script>
-    <script src="js/activities-tab-budget.js?v=v346" charset="UTF-8" defer></script>
-    <script src="js/activities-decisions.js?v=v346" charset="UTF-8" defer></script>
-    <script src="js/activities-init.js?v=v346" charset="UTF-8" defer></script>
+    <script src="js/workflow-engine.js?v=v424" charset="UTF-8" defer></script>
+    <script src="js/activities-core.js?v=v424" charset="UTF-8" defer></script>
+    <script src="js/activities-tab-daily.js?v=v424" charset="UTF-8" defer></script>
+    <script src="js/activities-tab-expenses.js?v=v424" charset="UTF-8" defer></script>
+    <script src="js/activities-tab-services.js?v=v424" charset="UTF-8" defer></script>
+    <script src="js/activities-tab-budget.js?v=v424" charset="UTF-8" defer></script>
+    <script src="js/activities-decisions.js?v=v424" charset="UTF-8" defer></script>
+    <script src="js/activities-init.js?v=v424" charset="UTF-8" defer></script>
 </body>
 </html>

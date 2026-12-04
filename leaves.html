@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en" dir="ltr">
 <head>
   <meta charset="UTF-8">
@@ -25,26 +25,23 @@
   <!-- Bootstrap CSS -->
   
   <!-- Bootstrap Icons -->
-  <link rel="stylesheet" href="css/fontawesome.min.css?v=v346">
+  <link rel="stylesheet" href="css/fontawesome.min.css?v=v424">
   <!-- Custom Styles -->
-  <link rel="stylesheet" href="css/bootstrap.min.css?v=v346" />
-    <link rel="stylesheet" href="css/style.css?v=v346">
-    <link rel="stylesheet" href="css/chat.css?v=v346">
-  <link rel="stylesheet" href="css/leaves.css?v=v346">
+  <link rel="stylesheet" href="css/bootstrap.min.css?v=v424" />
+    <link rel="stylesheet" href="css/style.css?v=v424">
+    <link rel="stylesheet" href="css/chat.css?v=v424">
+  <link rel="stylesheet" href="css/leaves.css?v=v424">
   <!-- Core configuration and topbar logic loaded in head for instant synchronous paint -->
           <!-- Core Application & Store -->
-    <script src="js/auth-service.js?v=v346" defer></script>
-  <script src="js/app.js?v=v346" defer></script>
-    <script src="js/store.js?v=v346" defer></script>
-    <script src="js/chat-service.js?v=v346" defer></script>
+    <script src="js/firebase-config.js?v=v424" defer></script>
+    <script src="js/auth-service.js?v=v424" defer></script>
+  <script src="js/app.js?v=v424" defer></script>
+    <script src="js/store.js?v=v424" defer></script>
+    <script src="js/chat-service.js?v=v424" defer></script>
     <!-- Firebase SDKs for Realtime Cloud Sync -->
-    <script src="js/vendor/firebase-app-compat.js?v=v346" defer></script>
-    <script src="js/vendor/firebase-auth-compat.js?v=v346" defer></script>
-    <script src="js/vendor/firebase-firestore-compat.js?v=v346" defer></script>
-    <script src="js/firebase-config.js?v=v346" defer></script>
-    <script src="js/firebase-sync.js?v=v346" defer></script>
+    <script src="js/firebase-sync.js?v=v424" defer></script>
     <!-- Centralized Cache Invalidation & Force Reload helper -->
-    <script src="js/cache-bust.js?v=v346" defer></script>
+    <script src="js/cache-bust.js?v=v424" defer></script>
   </head>
 <body>
 
@@ -389,14 +386,26 @@
                   </div>
 
                   <!-- Filter Bar -->
-                  <div class="row g-2">
-                    <div class="col-6 col-md-3">
+                  <div class="row g-2 align-items-end">
+                    <div class="col-6 col-md-3 col-lg">
+                      <label class="form-label fw-semibold small text-muted mb-1" data-i18n="filterByYear">Year</label>
+                      <select class="form-select form-select-sm" id="hrAllLeavesYearFilter">
+                        <option value="all" data-i18n="allYears">All Years</option>
+                      </select>
+                    </div>
+                    <div class="col-6 col-md-3 col-lg">
+                      <label class="form-label fw-semibold small text-muted mb-1" data-i18n="filterByMonth">Month</label>
+                      <select class="form-select form-select-sm" id="hrAllLeavesMonthFilter">
+                        <option value="all" data-i18n="allMonths">All Months</option>
+                      </select>
+                    </div>
+                    <div class="col-6 col-md-3 col-lg">
                       <label class="form-label fw-semibold small text-muted mb-1" data-i18n="filterByEmployee">Employee</label>
                       <select class="form-select form-select-sm" id="hrAllLeavesEmployeeFilter">
                         <option value="all" data-i18n="allEmployees">All Employees</option>
                       </select>
                     </div>
-                    <div class="col-6 col-md-3">
+                    <div class="col-6 col-md-3 col-lg">
                       <label class="form-label fw-semibold small text-muted mb-1" data-i18n="filterByType">Leave Type</label>
                       <select class="form-select form-select-sm" id="hrAllLeavesTypeFilter">
                         <option value="all" data-i18n="allTypes">All Types</option>
@@ -410,7 +419,7 @@
                         <option value="maternityPaternity" data-i18n="maternityPaternity">Maternity/Paternity</option>
                       </select>
                     </div>
-                    <div class="col-6 col-md-2">
+                    <div class="col-6 col-md-3 col-lg">
                       <label class="form-label fw-semibold small text-muted mb-1" data-i18n="filterByStatus">Status</label>
                       <select class="form-select form-select-sm" id="hrAllLeavesStatusFilter">
                         <option value="all" data-i18n="allStatuses">All Statuses</option>
@@ -419,9 +428,15 @@
                         <option value="rejected" data-i18n="rejected">Rejected</option>
                       </select>
                     </div>
-                    <div class="col-6 col-md-4">
+                    <div class="col-6 col-md-5 col-lg-2">
                       <label class="form-label fw-semibold small text-muted mb-1" data-i18n="search">Search</label>
                       <input type="text" class="form-control form-control-sm" id="hrAllLeavesSearchInput" placeholder="Search by name, role, reason..." data-i18n-placeholder="searchLeavesPlaceholder">
+                    </div>
+                    <div class="col-12 col-md-auto">
+                      <button type="button" class="btn btn-primary btn-sm px-3 fw-semibold w-100 d-inline-flex align-items-center justify-content-center gap-1" id="btnShowHrLeaves" style="height: 31px;">
+                        <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                        <span data-i18n="btnShow">Show</span>
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -455,6 +470,17 @@
                       </thead>
                       <tbody id="hrAllLeavesTableBody"></tbody>
                     </table>
+                  </div>
+                  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 px-3 py-3 border-top d-none" id="hrAllLeavesPagination">
+                    <small class="text-muted fw-semibold" id="hrAllLeavesPageInfo"></small>
+                    <div class="d-flex align-items-center gap-2">
+                      <button type="button" class="btn btn-sm btn-outline-secondary" id="hrAllLeavesPrevBtn">
+                        <i class="fas fa-chevron-left me-1"></i><span>Previous</span>
+                      </button>
+                      <button type="button" class="btn btn-sm btn-outline-secondary" id="hrAllLeavesNextBtn">
+                        <span>Next</span><i class="fas fa-chevron-right ms-1"></i>
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -506,8 +532,8 @@
   </div>
 
   
-  <script src="js/workflow-engine.js?v=v346" defer></script>
-  <script src="js/leaves.js?v=v346" defer></script>
-    <script src="js/bootstrap.bundle.min.js?v=v346" defer></script>
+  <script src="js/workflow-engine.js?v=v424" defer></script>
+  <script src="js/leaves.js?v=v424" defer></script>
+    <script src="js/bootstrap.bundle.min.js?v=v424" defer></script>
   </body>
 </html>

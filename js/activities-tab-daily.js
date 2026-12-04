@@ -191,7 +191,27 @@
     const existing = (Core.StoreAdapter.getActivities(userId, d) || {})[p] || {};
 
     const periodSel = document.getElementById("activityPeriod");
-    if (periodSel) periodSel.value = p;
+    if (periodSel) {
+      periodSel.value = p;
+      if (!periodSel.dataset.shiftSwitchBound) {
+        periodSel.dataset.shiftSwitchBound = "true";
+        periodSel.addEventListener("change", () => {
+          const curD = Core._state.pendingActivityDate || d;
+          const newP = periodSel.value;
+          const curUserId = Core._state.currentUser?.id;
+          const prevAct = (Core.StoreAdapter.getActivities(curUserId, curD) || {})[newP] || {};
+          const tSel = document.getElementById("activityType");
+          const nInp = document.getElementById("activityNotes");
+          const dBtn = document.getElementById("btnDeleteActivity");
+          if (tSel) tSel.value = prevAct.type || "";
+          if (nInp) nInp.value = prevAct.notes || "";
+          if (dBtn) dBtn.style.display = prevAct.type ? "inline-flex" : "none";
+          if (prevAct.type) {
+            Core.safeShowToast(Core.t("loadedExistingShiftNotice") || `Loaded existing ${newP} activity for this date.`, "info");
+          }
+        });
+      }
+    }
     const typeSel = document.getElementById("activityType");
     if (typeSel) typeSel.value = existing.type || "";
     const notesInp = document.getElementById("activityNotes");

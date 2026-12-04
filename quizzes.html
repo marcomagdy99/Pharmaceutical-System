@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en" dir="ltr">
   <head>
     <meta charset="UTF-8" />
@@ -18,30 +18,27 @@
     <!-- Bootstrap CSS -->
     
     <!-- FontAwesome -->
-    <link rel="stylesheet" href="css/fontawesome.min.css?v=v346" />
+    <link rel="stylesheet" href="css/fontawesome.min.css?v=v424" />
     <!-- Google Fonts -->
     <link
       href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&family=Inter:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="css/bootstrap.min.css?v=v346" />
-    <link rel="stylesheet" href="css/style.css?v=v346" />
-    <link rel="stylesheet" href="css/quizzes.css?v=v346" />
+    <link rel="stylesheet" href="css/bootstrap.min.css?v=v424" />
+    <link rel="stylesheet" href="css/style.css?v=v424" />
+    <link rel="stylesheet" href="css/quizzes.css?v=v424" />
     <!-- Core configuration and topbar logic loaded in head for instant synchronous paint -->
           <!-- Core Application & Store -->
-    <script src="js/auth-service.js?v=v346" defer></script>
-  <script src="js/app.js?v=v346" defer></script>
-    <script src="js/store.js?v=v346" defer></script>
-    <script src="js/chat-service.js?v=v346" defer></script>
+    <script src="js/firebase-config.js?v=v424" defer></script>
+    <script src="js/auth-service.js?v=v424" defer></script>
+  <script src="js/app.js?v=v424" defer></script>
+    <script src="js/store.js?v=v424" defer></script>
+    <script src="js/chat-service.js?v=v424" defer></script>
     <!-- Firebase SDKs for Realtime Cloud Sync -->
-    <script src="js/vendor/firebase-app-compat.js?v=v346" defer></script>
-    <script src="js/vendor/firebase-auth-compat.js?v=v346" defer></script>
-    <script src="js/vendor/firebase-firestore-compat.js?v=v346" defer></script>
-    <script src="js/firebase-config.js?v=v346" defer></script>
-    <script src="js/firebase-sync.js?v=v346" defer></script>
+    <script src="js/firebase-sync.js?v=v424" defer></script>
     <!-- Centralized Cache Invalidation & Force Reload helper -->
-    <script src="js/cache-bust.js?v=v346" defer></script>
+    <script src="js/cache-bust.js?v=v424" defer></script>
   </head>
   <body>
     <div class="app">
@@ -218,13 +215,14 @@
                 </div>
                 <div class="card-body">
                   <div class="row mb-3">
-                    <div class="col-md-5">
+                    <div class="col-md-7">
                       <label
                         class="form-label fw-medium text-secondary"
                         data-i18n="select_quiz"
                         >Select Quiz</label
                       >
-                      <select
+                      <div class="d-flex gap-2 align-items-center">
+<select
                         class="form-select"
                         id="score-quiz-select"
                         style="border-radius: 10px"
@@ -234,6 +232,8 @@
                         </option>
                         <!-- Populated via JS -->
                       </select>
+<button type="button" id="delete-quiz-btn" class="btn btn-outline-danger d-none text-nowrap" style="border-radius: 10px" title="Delete Selected Quiz"><i class="fas fa-trash-alt me-1"></i>Delete Quiz</button>
+</div>
                     </div>
                   </div>
                   <div
@@ -422,7 +422,7 @@
     
 
     <!-- App Scripts -->
-    <script src="js/quizzes.js?v=v346" defer></script>
-      <script src="js/bootstrap.bundle.min.js?v=v346" defer></script>
+    <script src="js/quizzes.js?v=v424" defer></script>
+      <script src="js/bootstrap.bundle.min.js?v=v424" defer></script>
   </body>
 </html>

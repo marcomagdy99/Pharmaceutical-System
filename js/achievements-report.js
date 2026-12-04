@@ -120,6 +120,9 @@ function populateAchFilters() {
   const monthsList = ACH_MONTHS;
 
   if (container && (!container.dataset.populated || container.dataset.lang !== lang)) {
+    const prevChecked = container.dataset.populated
+      ? new Set(Array.from(container.querySelectorAll('.ach-month-checkbox:checked')).map((cb) => cb.value))
+      : null;
     container.textContent = '';
     const currentMonthVal = String(now.getMonth() + 1).padStart(2, '0');
     monthsList.forEach((m, idx) => {
@@ -130,7 +133,7 @@ function populateAchFilters() {
       cb.type = 'checkbox';
       cb.className = 'ach-month-checkbox';
       cb.value = val;
-      if (val === currentMonthVal) cb.checked = true;
+      if (prevChecked ? prevChecked.has(val) : val === currentMonthVal) cb.checked = true;
       cb.addEventListener('change', window.onAchMonthCheckboxChange);
       const span = document.createElement('span');
       span.textContent = m;
@@ -162,22 +165,21 @@ function populateAchFilters() {
 
   populateAchAreas();
 
-  const achRepEl = document.getElementById('achRepSelect');
-  if (achRepEl && !achRepEl.dataset.achAreaListenerBound) {
-    achRepEl.dataset.achAreaListenerBound = 'true';
-    achRepEl.addEventListener('change', () => {
-      populateAchAreas();
-    });
-  }
+  ['achLmSelect', 'achDmSelect', 'achRepSelect'].forEach((selId) => {
+    const el = document.getElementById(selId);
+    if (el && !el.dataset.achAreaListenerBound) {
+      el.dataset.achAreaListenerBound = 'true';
+      el.addEventListener('change', () => {
+        populateAchAreas();
+      });
+    }
+  });
 }
 
 function populateAchAreas(filterUser) {
   const areaSelect = document.getElementById('achAreaSelect');
   if (!areaSelect) return;
-  const lang = typeof getCurrentLang === 'function' ? getCurrentLang() : 'en';
-  const allLabel = 'All Areas';
   const prevVal = areaSelect.value;
-  areaSelect.innerHTML = `<option value="all">${allLabel}</option>`;
 
   const curUser = filterUser || (typeof checkAuth === 'function' ? checkAuth() : null);
   const isRep = window.isRepRole ? window.isRepRole(curUser) : (curUser && (curUser.role === 'medical_rep' || curUser.role === 'rep'));
@@ -191,15 +193,29 @@ function populateAchAreas(filterUser) {
   let areasToDisplay = [];
 
   if (isRep && curUser) {
-    areasToDisplay = (window.store && window.store.areas ? window.store.areas.getByRep(curUser.id) : allAreas.filter((a) => a.repId === curUser.id));
+    const histAreaIds = new Set();
+    if (window.store && window.store.territoryHistory && typeof window.store.territoryHistory.getAll === 'function') {
+      (window.store.territoryHistory.getAll() || []).forEach((h) => {
+        if ((h.repId === curUser.id || h.userId === curUser.id) && h.areaId) histAreaIds.add(h.areaId);
+      });
+    }
+    const repAreas = window.store && window.store.areas ? window.store.areas.getByRep(curUser.id) : allAreas.filter((a) => a.repId === curUser.id);
+    const repAreaSet = new Set(repAreas.map((a) => a.id));
+    areasToDisplay = allAreas.filter((a) =>
+      repAreaSet.has(a.id) ||
+      a.repId === curUser.id ||
+      (curUser.areaIds && curUser.areaIds.includes(a.id)) ||
+      histAreaIds.has(a.id)
+    );
   } else if (selectedRepVal && selectedRepVal.startsWith('vacant:')) {
     const vacantAreaId = selectedRepVal.split(':')[1];
     areasToDisplay = allAreas.filter((a) => a.id === vacantAreaId);
   } else if (selectedRepVal && selectedRepVal !== 'all' && selectedRepVal !== 'all_reps' && selectedRepVal !== 'all_dms') {
     const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
     const selUser = allUsers.find((u) => u.id === selectedRepVal);
-    const isLM = selUser && (selUser.role === 'line_manager' || selUser.role === 'lm');
-    const isDM = selUser && (selUser.role === 'district_manager' || selUser.role === 'dm');
+    const selUserRole = selUser ? (window.normalizeRole ? window.normalizeRole(selUser.role) : String(selUser.role || '').toLowerCase()) : '';
+    const isLM = selUserRole === 'line_manager' || selUserRole === 'lm';
+    const isDM = selUserRole === 'district_manager' || selUserRole === 'dm';
 
     if (isDM) {
       const repsUnderDM = allUsers.filter((u) => u.managerId === selectedRepVal).map((u) => u.id);
@@ -319,6 +335,7 @@ window.populateAchAreas = populateAchAreas;
  * reports), or Line Manager (every rep under their DMs).
  */
 function getAchievementsScopeRepIds(user) {
+  if (!user) return [];
   const role = window.normalizeRole ? window.normalizeRole(user?.role) : (user?.role || '').toLowerCase();
   const allUsers = typeof getSharedReportUsers === 'function'
     ? getSharedReportUsers()
@@ -331,7 +348,10 @@ function getAchievementsScopeRepIds(user) {
   } else if (isRep) {
     allowedRepIds = [user.id];
   } else if (role === 'district_manager') {
-    allowedRepIds = allUsers.filter((u) => u.managerId === user.id).map((u) => u.id);
+    const dmSubs = typeof window.getAllSubordinates === 'function' ? window.getAllSubordinates(user.id) : null;
+    allowedRepIds = Array.isArray(dmSubs) && dmSubs.length > 0
+      ? dmSubs.filter((u) => (window.isRepRole ? window.isRepRole(u) : (window.normalizeRole ? window.normalizeRole(u.role) === 'medical_rep' : (u.role === 'medical_rep' || u.role === 'rep')))).map((u) => u.id)
+      : allUsers.filter((u) => u.managerId === user.id).map((u) => u.id);
   } else if (role === 'line_manager') {
     const dms = allUsers.filter((u) => u.managerId === user.id && (window.normalizeRole ? window.normalizeRole(u.role) === 'district_manager' : (u.role === 'district_manager' || u.role === 'dm')));
     const dmIds = dms.map((d) => d.id);
@@ -455,9 +475,9 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
 
   // 1. Determine allowed areas based on viewer's role (Strict Fail-Closed)
   let allowedAreaIds = null;
-  const isAdminOrBU = userRole === 'admin' || userRole === 'administrator';
+  const isAdminViewer = userRole === 'admin' || userRole === 'administrator';
 
-  if (isAdminOrBU) {
+  if (isAdminViewer) {
     allowedAreaIds = new Set(allAreas.map((a) => a.id));
   } else if (userRole === 'general_manager' || userRole === 'gm' || userRole === 'business_unit' || userRole === 'bu') {
     const subs = typeof window.getAllSubordinates === 'function' ? window.getAllSubordinates(curUser.id) : [];
@@ -478,6 +498,21 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
   } else if (isRep) {
     const repAreas = allAreas.filter((a) => a.repId === curUser.id || (curUser.areaIds && curUser.areaIds.includes(a.id)));
     allowedAreaIds = new Set(repAreas.map((a) => a.id));
+    // Include historical areas this rep covered during any of the selected months (Handover support)
+    if (window.store && window.store.territoryHistory && typeof window.store.territoryHistory.getAll === 'function') {
+      const thRecords = window.store.territoryHistory.getAll() || [];
+      thRecords.forEach((h) => {
+        if ((h.repId === curUser.id || h.userId === curUser.id) && h.areaId) {
+          const s = (h.startDate || "2000-01").substring(0, 7);
+          const e = (h.endDate || "2099-12").substring(0, 7);
+          const overlaps = keys.some((mk) => {
+            const m = (mk || "").substring(0, 7);
+            return m >= s && m <= e;
+          });
+          if (overlaps) allowedAreaIds.add(h.areaId);
+        }
+      });
+    }
   } else if (userRole === 'district_manager' || userRole === 'dm') {
     const dmReps = allUsers.filter((u) => u.managerId === curUser.id).map((u) => u.id);
     const dmAreas = allAreas.filter((a) => {
@@ -543,6 +578,7 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
         if (matched && (matched.repId || matched.userId)) {
           return matched.repId || matched.userId;
         }
+        return fallbackRepId || null;
       }
     }
     return fallbackRepId || null;
@@ -615,7 +651,7 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
   }
 
   if (selectedArea && selectedArea !== 'all') {
-    filteredAreaIds = allowedAreaIds.has(selectedArea) ? new Set([selectedArea]) : new Set();
+    filteredAreaIds = filteredAreaIds.has(selectedArea) ? new Set([selectedArea]) : new Set();
   }
 
   if (selectedLineId && selectedLineId !== 'all') {
@@ -632,8 +668,8 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
     }));
   }
 
-  // Actively filter by scopeRepIds if provided
-  if (Array.isArray(scopeRepIds)) {
+  // Actively filter by scopeRepIds if provided (skip rep-owner strip for isRep so handover months stay visible as requested)
+  if (!isRep && Array.isArray(scopeRepIds)) {
     const repSet = new Set(scopeRepIds);
     filteredAreaIds = new Set(Array.from(filteredAreaIds).filter((id) => {
       const a = areasMap.get(id);
@@ -656,7 +692,7 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
     targets = targets.filter((t) => !t.salesType || t.salesType !== "bulk");
   } else if (activeAchType === "bulk") {
     salesRows = salesRows.filter((s) => s.salesType === "bulk");
-    targets = targets.filter((t) => !t.salesType || t.salesType === "bulk");
+    targets = targets.filter((t) => t.salesType === "bulk");
   }
 
   const curAllowedLineIds = (typeof getPharmSalesAllowedLineIds === 'function')
@@ -683,23 +719,33 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
     });
   }
 
-  // 4. Map Targets & Sales into cellMap keyed by (areaId + '||' + productId)
-  const areaNameToIdMap = new Map();
+  // 4. Map Targets & Sales into cellMap keyed by (areaId + '||' + repPart + '||' + productId)
+  const areaNameToAreasMap = new Map();
   allAreas.forEach((a) => {
-    if (a.name) areaNameToIdMap.set(a.name.toLowerCase().trim(), a.id);
+    if (!a || !a.name) return;
+    const key = a.name.toLowerCase().trim();
+    if (!areaNameToAreasMap.has(key)) areaNameToAreasMap.set(key, []);
+    areaNameToAreasMap.get(key).push(a);
   });
 
-  const monthlyTotals = {};
-  monthKeys.forEach((k) => {
-    monthlyTotals[k] = { target: 0, actual: 0 };
-  });
-
+  function resolveAreaIdByName(rawName, lineId) {
+    if (!rawName) return null;
+    const candidates = areaNameToAreasMap.get(String(rawName).toLowerCase().trim());
+    if (!candidates || candidates.length === 0) return null;
+    if (candidates.length === 1) return candidates[0].id;
+    if (lineId) {
+      const byLine = candidates.filter((a) => a.lineId === lineId);
+      if (byLine.length === 1) return byLine[0].id;
+    }
+    // Ambiguous across multiple lines: fail closed so it is counted as unassigned
+    return null;
+  }
 
   let unassignedSalesCount = 0;
   let unassignedSalesValue = 0;
   let unassignedTargetsCount = 0;
 
-  const canSeeUnassigned = isAdminOrBU && selectedArea === 'all' && (!selectedRepVal || selectedRepVal === 'all');
+  const canSeeUnassigned = isAdminViewer && selectedArea === 'all' && (!selectedRepVal || selectedRepVal === 'all');
   const unassignedTerritoryText = getAchTranslation("unassignedTerritory", "Unassigned Territory");
   const unassignedText = getAchTranslation("unassigned", "Unassigned");
 
@@ -708,11 +754,20 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
   }
 
   const cellMap = {};
+  const targetRepByAreaProdMonth = new Map();
+
+  function resolveRowRepId(areaId, month, explicitRepId) {
+    if (explicitRepId) return explicitRepId;
+    const area = areasMap.get(areaId);
+    const defaultRep = area ? area.repId : null;
+    return resolveHistoricalRepForMonth(areaId, month, defaultRep);
+  }
 
   targets.forEach((t) => {
+    const prod = productsMap.get(t.productId);
     let tAreaId = t.areaId;
     if (!tAreaId && t.area) {
-      tAreaId = areaNameToIdMap.get(t.area.toLowerCase().trim());
+      tAreaId = resolveAreaIdByName(t.area, t.lineId || (prod && prod.lineId));
     }
     if (!tAreaId && t.repId) {
       tAreaId = resolveRepArea(t.repId, t.lineId, t.area);
@@ -728,7 +783,7 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
     }
     if (!filteredAreaIds.has(tAreaId)) return;
 
-    const prod = productsMap.get(t.productId);
+    if (!prod && productsMap.size > 0) return;
     if (selectedLineId && selectedLineId !== 'all') {
       if (!prod || prod.lineId !== selectedLineId) return;
     } else {
@@ -738,34 +793,37 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
       }
     }
 
-    const area = areasMap.get(tAreaId);
-    const defaultRep = area ? area.repId : null;
-    const tRepId = t.repId || resolveHistoricalRepForMonth(tAreaId, t.month, defaultRep);
+    const tRepId = resolveRowRepId(tAreaId, t.month, t.repId);
+    if (tRepId && tAreaId && t.productId && t.month) {
+      targetRepByAreaProdMonth.set(`${tAreaId}||${t.productId}||${t.month}`, tRepId);
+    }
     const repPart = tRepId ? tRepId : (tAreaId === "area_unassigned" ? "unassigned" : "vacant");
     const key = tAreaId + '||' + repPart + '||' + t.productId;
     if (!cellMap[key]) {
-      cellMap[key] = { areaId: tAreaId, repId: tRepId, productId: t.productId, sUnit: 0, sValue: 0, tUnit: 0, tValue: 0 };
+      cellMap[key] = { areaId: tAreaId, repId: tRepId, productId: t.productId, sUnit: 0, sValue: 0, tUnit: 0, tValue: 0, byMonth: {} };
     }
     const parsedTarget = t.target != null && t.target !== "" ? parseFloat(t.target) : NaN;
-    const tVal = !isNaN(parsedTarget) && parsedTarget > 0 ? parsedTarget : ((parseFloat(t.targetUnits) || 0) * (parseFloat(t.unitPrice) || 0));
+    const tVal = !isNaN(parsedTarget) && parsedTarget >= 0 ? parsedTarget : ((parseFloat(t.targetUnits) || 0) * (parseFloat(t.unitPrice) || 0));
     cellMap[key].tUnit += parseFloat(t.targetUnits) || 0;
     cellMap[key].tValue += tVal;
-    if (monthlyTotals[t.month]) {
-      monthlyTotals[t.month].target += tVal;
+    if (t.month) {
+      if (!cellMap[key].byMonth[t.month]) cellMap[key].byMonth[t.month] = { target: 0, actual: 0 };
+      cellMap[key].byMonth[t.month].target += tVal;
     }
-
   });
 
   salesRows.forEach((s) => {
+    const prod = productsMap.get(s.productId);
+    const sLineId = s.lineId || (prod && prod.lineId) || null;
     let sAreaId = s.areaId;
     if (!sAreaId && s.area) {
-      sAreaId = areaNameToIdMap.get(s.area.toLowerCase().trim());
+      sAreaId = resolveAreaIdByName(s.area, sLineId);
     }
     if (!sAreaId && s.areaRaw) {
-      sAreaId = areaNameToIdMap.get(s.areaRaw.toLowerCase().trim());
+      sAreaId = resolveAreaIdByName(s.areaRaw, sLineId);
     }
     if (!sAreaId && s.repId) {
-      sAreaId = resolveRepArea(s.repId, s.lineId, s.area || s.areaRaw);
+      sAreaId = resolveRepArea(s.repId, sLineId, s.area || s.areaRaw);
     }
     if (!sAreaId) {
       unassignedSalesCount++;
@@ -779,7 +837,7 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
     }
     if (!filteredAreaIds.has(sAreaId)) return;
 
-    const prod = productsMap.get(s.productId);
+    if (!prod && productsMap.size > 0) return;
     if (selectedLineId && selectedLineId !== 'all') {
       if (!prod || prod.lineId !== selectedLineId) return;
     } else {
@@ -789,19 +847,21 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
       }
     }
 
-    const area = areasMap.get(sAreaId);
-    const defaultRep = area ? area.repId : null;
-    const sRepId = s.repId || resolveHistoricalRepForMonth(sAreaId, s.month, defaultRep);
+    const matchedTargetRep = (!s.repId && sAreaId && s.productId && s.month)
+      ? targetRepByAreaProdMonth.get(`${sAreaId}||${s.productId}||${s.month}`)
+      : null;
+    const sRepId = s.repId || matchedTargetRep || resolveRowRepId(sAreaId, s.month, null);
     const repPart = sRepId ? sRepId : (sAreaId === "area_unassigned" ? "unassigned" : "vacant");
     const key = sAreaId + '||' + repPart + '||' + s.productId;
     if (!cellMap[key]) {
-      cellMap[key] = { areaId: sAreaId, repId: sRepId, productId: s.productId, sUnit: 0, sValue: 0, tUnit: 0, tValue: 0 };
+      cellMap[key] = { areaId: sAreaId, repId: sRepId, productId: s.productId, sUnit: 0, sValue: 0, tUnit: 0, tValue: 0, byMonth: {} };
     }
     cellMap[key].sUnit += parseFloat(s.quantity) || 0;
     const sVal = parseFloat(s.value) || 0;
     cellMap[key].sValue += sVal;
-    if (monthlyTotals[s.month]) {
-      monthlyTotals[s.month].actual += sVal;
+    if (s.month) {
+      if (!cellMap[key].byMonth[s.month]) cellMap[key].byMonth[s.month] = { target: 0, actual: 0 };
+      cellMap[key].byMonth[s.month].actual += sVal;
     }
   });
 
@@ -826,10 +886,18 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
         totalSValue: 0,
         totalTUnit: 0,
         totalTValue: 0,
+        byMonth: {},
         products: [],
       };
     }
     const g = areaGroups[groupKey];
+    if (cell.byMonth) {
+      Object.keys(cell.byMonth).forEach((mKey) => {
+        if (!g.byMonth[mKey]) g.byMonth[mKey] = { target: 0, actual: 0 };
+        g.byMonth[mKey].target += cell.byMonth[mKey].target || 0;
+        g.byMonth[mKey].actual += cell.byMonth[mKey].actual || 0;
+      });
+    }
     const prod = productsMap.get(cell.productId);
     g.products.push({
       productId: cell.productId,
@@ -846,17 +914,44 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
     g.totalTValue += cell.tValue;
   });
 
-  if (isAdminOrBU && unassignedSalesCount > 0) {
+  // Ensure every brick/territory group displays all products belonging to its line (even with 0 sales/target)
+  const lineProductsListMap = new Map();
+  productsMap.forEach((p) => {
+    if (!p || !p.lineId) return;
+    if (!lineProductsListMap.has(p.lineId)) lineProductsListMap.set(p.lineId, []);
+    lineProductsListMap.get(p.lineId).push(p);
+  });
+  Object.values(areaGroups).forEach((g) => {
+    if (g.areaId === "area_unassigned") return;
+    const areaObj = areasMap.get(g.areaId);
+    const effLineId = (selectedLineId && selectedLineId !== 'all')
+      ? selectedLineId
+      : (areaObj && areaObj.lineId ? areaObj.lineId : null);
+    if (!effLineId) return;
+    const lineProds = lineProductsListMap.get(effLineId) || [];
+    const existingIds = new Set(g.products.map((p) => p.productId));
+    lineProds.forEach((p) => {
+      if (!existingIds.has(p.id)) {
+        g.products.push({
+          productId: p.id,
+          productName: p.name,
+          sUnit: 0,
+          sValue: 0,
+          tUnit: 0,
+          tValue: 0,
+          pct: null,
+        });
+      }
+    });
+    g.products.sort((a, b) => String(a.productName || '').localeCompare(String(b.productName || ''), ['en', 'ar'], { numeric: true, sensitivity: 'base' }));
+  });
+
+  if (isAdminViewer && unassignedSalesCount > 0) {
     console.warn(`[Achievements] ${unassignedSalesCount} sales transaction(s) (${unassignedSalesValue.toLocaleString("en-US")} EGP) could not be resolved to a specific territory and were grouped under '${unassignedTerritoryText}'.`);
   }
   let groups = Object.values(areaGroups);
 
-  // If a specific individual representative is filtered, retain their assigned groups
-  if (selectedRepVal && selectedRepVal !== 'all' && selectedRepVal !== 'all_reps' && selectedRepVal !== 'all_dms' && !selectedRepVal.startsWith('vacant:') && (!selRole || (selRole !== 'district_manager' && selRole !== 'dm' && selRole !== 'line_manager' && selRole !== 'lm'))) {
-    groups = groups.filter((g) => g.repId === selectedRepVal);
-  }
-
-  // Detect handover occurrences (same territory handled by multiple reps across selected months)
+  // Detect handover occurrences BEFORE single-rep filtering so badge stays accurate
   const territoryCounts = {};
   groups.forEach((g) => {
     if (g.areaId && g.areaId !== "area_unassigned") {
@@ -868,9 +963,29 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
       g.isHandover = true;
     }
   });
+
+  // If a specific individual representative is filtered, retain their assigned groups
+  if (selectedRepVal && selectedRepVal !== 'all' && selectedRepVal !== 'all_reps' && selectedRepVal !== 'all_dms' && !selectedRepVal.startsWith('vacant:') && (!selRole || (selRole !== 'district_manager' && selRole !== 'dm' && selRole !== 'line_manager' && selRole !== 'lm'))) {
+    groups = groups.filter((g) => g.repId === selectedRepVal);
+  }
+
   groups.forEach((g) => {
     g.totalPct = g.totalTValue > 0 ? (g.totalSValue / g.totalTValue) * 100 : null;
-    g.products.sort((a, b) => a.productName.localeCompare(b.productName));
+  });
+
+  // Compute monthlyTotals strictly from surviving groups
+  const monthlyTotals = {};
+  keys.forEach((k) => {
+    monthlyTotals[k] = { target: 0, actual: 0 };
+  });
+  groups.forEach((g) => {
+    if (!g.byMonth) return;
+    Object.keys(g.byMonth).forEach((mKey) => {
+      if (monthlyTotals[mKey]) {
+        monthlyTotals[mKey].target += g.byMonth[mKey].target || 0;
+        monthlyTotals[mKey].actual += g.byMonth[mKey].actual || 0;
+      }
+    });
   });
 
   // Sort: assigned reps first, then vacant areas
@@ -882,13 +997,44 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
   return groups;
 }
 
+function computeGrandProductTotals(groups) {
+  const byProd = new Map();
+  groups.forEach((g) => {
+    (g.products || []).forEach((p) => {
+      const key = p.productId || p.productName;
+      if (!byProd.has(key)) {
+        byProd.set(key, {
+          productId: p.productId,
+          productName: p.productName,
+          tUnit: 0,
+          sUnit: 0,
+          tValue: 0,
+          sValue: 0,
+          pct: null,
+        });
+      }
+      const entry = byProd.get(key);
+      entry.tUnit += p.tUnit || 0;
+      entry.sUnit += p.sUnit || 0;
+      entry.tValue += p.tValue || 0;
+      entry.sValue += p.sValue || 0;
+    });
+  });
+  const list = Array.from(byProd.values()).map((entry) => ({
+    ...entry,
+    pct: entry.tValue > 0 ? (entry.sValue / entry.tValue) * 100 : null,
+  }));
+  list.sort((a, b) => String(a.productName || '').localeCompare(String(b.productName || ''), ['en', 'ar'], { numeric: true, sensitivity: 'base' }));
+  return list;
+}
+
 function renderAchievementsReport() {
   const prompt = document.getElementById('achievementsPromptContainer');
   const results = document.getElementById('achievementsResultsContainer');
   if (prompt) prompt.style.display = 'none';
   if (results) results.style.display = 'block';
 
-  const achBtn = document.querySelector('[onclick*="renderAchievementsReport"]');
+  const achBtn = document.getElementById("achRunBtn") || document.querySelector('[onclick*="renderAchievementsReport"]');
   if (achBtn) {
     achBtn.classList.add("disabled");
     achBtn.setAttribute("aria-busy", "true");
@@ -905,35 +1051,38 @@ function renderAchievementsReport() {
     const selectedMonths = getSelectedAchMonths();
     const monthKeys = selectedMonths.map((m) => `${year}-${m}`);
 
-    const user = checkAuth();
+    tbody.replaceChildren();
+    let grandTarget = 0;
+    let grandActual = 0;
+    let grandTUnit = 0;
+    let grandSUnit = 0;
+
+    const kpiTarget = document.getElementById('kpiAchTotalTarget');
+    const kpiActual = document.getElementById('kpiAchTotalActual');
+    const kpiPct = document.getElementById('kpiAchOverallPct');
+    const kpiReps = document.getElementById('kpiAchRepsCount');
+
+    if (!selectedMonths.length) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="7" style="text-align: center; padding: 30px; color: var(--gray-500); font-style: italic;">
+            Please select at least one month.
+          </td>
+        </tr>
+      `;
+      if (kpiTarget) kpiTarget.textContent = '0';
+      if (kpiActual) kpiActual.textContent = '0';
+      if (kpiPct) kpiPct.textContent = '0%';
+      if (kpiReps) kpiReps.textContent = '0';
+      if (typeof window.renderSalesTargetTrendChart === 'function') {
+        window.renderSalesTargetTrendChart('achSalesTrendChart', { labels: [], targets: [], actuals: [] });
+      }
+      return;
+    }
+
+    const user = typeof checkAuth === 'function' ? checkAuth() : null;
     const scopeRepIds = getAchievementsScopeRepIds(user);
     const groups = buildAchievementsData(monthKeys, scopeRepIds);
-
-  tbody.replaceChildren();
-  let grandTarget = 0;
-  let grandActual = 0;
-  let grandTUnit = 0;
-  let grandSUnit = 0;
-
-  const kpiTarget = document.getElementById('kpiAchTotalTarget');
-  const kpiActual = document.getElementById('kpiAchTotalActual');
-  const kpiPct = document.getElementById('kpiAchOverallPct');
-  const kpiReps = document.getElementById('kpiAchRepsCount');
-
-  if (!selectedMonths.length) {
-    tbody.innerHTML = `
-      <tr>
-        <td colspan="7" style="text-align: center; padding: 30px; color: var(--gray-500); font-style: italic;">
-          Please select at least one month.
-        </td>
-      </tr>
-    `;
-    if (kpiTarget) kpiTarget.textContent = '0';
-    if (kpiActual) kpiActual.textContent = '0';
-    if (kpiPct) kpiPct.textContent = '0%';
-    if (kpiReps) kpiReps.textContent = '0';
-    return;
-  }
 
   if (!groups.length) {
     tbody.innerHTML = `
@@ -947,6 +1096,14 @@ function renderAchievementsReport() {
     if (kpiActual) kpiActual.textContent = '0';
     if (kpiPct) kpiPct.textContent = '0%';
     if (kpiReps) kpiReps.textContent = '0';
+    if (typeof window.renderSalesTargetTrendChart === 'function') {
+      const emptyLabels = selectedMonths.map((mVal) => ACH_MONTHS[parseInt(mVal, 10) - 1]);
+      window.renderSalesTargetTrendChart('achSalesTrendChart', {
+        labels: emptyLabels,
+        targets: selectedMonths.map(() => 0),
+        actuals: selectedMonths.map(() => 0)
+      });
+    }
     return;
   }
     groups.forEach((g) => {
@@ -1017,6 +1174,25 @@ function renderAchievementsReport() {
         <td style="color: ${overallPctColor}; font-size: 1.05rem;">${overallPctLabel}</td>
       `;
       tbody.appendChild(grandRow);
+
+      const grandProducts = computeGrandProductTotals(groups);
+      grandProducts.forEach((p) => {
+        const pctLabel = p.pct === null ? '—' : p.pct.toFixed(1) + '%';
+        const pctColor = p.pct !== null && p.pct >= 100 ? 'var(--success)' : 'var(--gray-500)';
+        const row = document.createElement('tr');
+        row.className = 'ach-grand-product-row';
+        row.style.cssText = "background: var(--gray-50, #f8fafc); font-weight: 600;";
+        row.innerHTML = `
+          <td></td>
+          <td style="padding-inline-start: 24px; color: var(--gray-700, #334155);">${window.escapeHtml(p.productName)}</td>
+          <td>${p.tUnit.toLocaleString("en-US")}</td>
+          <td>${p.sUnit.toLocaleString("en-US")}</td>
+          <td>${p.tValue.toLocaleString("en-US")}</td>
+          <td>${p.sValue.toLocaleString("en-US")}</td>
+          <td style="color: ${pctColor};">${pctLabel}</td>
+        `;
+        tbody.appendChild(row);
+      });
     }
 
   if (kpiTarget) kpiTarget.textContent = grandTarget.toLocaleString("en-US");
@@ -1025,7 +1201,7 @@ function renderAchievementsReport() {
   if (kpiReps) {
     const uniqueReps = new Set(groups.filter((g) => !g.isVacant && g.repId).map((g) => g.repId));
     const activeCount = uniqueReps.size;
-    const vacantCount = groups.filter((g) => g.isVacant).length;
+    const vacantCount = new Set(groups.filter((g) => g.isVacant && g.areaId).map((g) => g.areaId)).size;
     kpiReps.innerHTML = vacantCount > 0
       ? `${activeCount} Reps <small style="font-size: 0.72rem; color: var(--gray-500);">(+${vacantCount} Vacant)</small>`
       : `${activeCount} Reps`;
@@ -1053,6 +1229,21 @@ function renderAchievementsReport() {
       actuals: chartActuals
     });
   }
+  } catch (err) {
+    console.error('[Achievements] Failed to render achievements report:', err);
+    const tbodyErr = document.getElementById('achievementsReportTbody');
+    if (tbodyErr) {
+      tbodyErr.innerHTML = `
+        <tr>
+          <td colspan="7" style="text-align: center; padding: 30px; color: var(--danger, #dc2626);">
+            Failed to load achievements report. Please try again.
+          </td>
+        </tr>
+      `;
+    }
+    if (typeof showToast === 'function') {
+      showToast('Failed to render achievements report.', 'error');
+    }
   } finally {
     if (achBtn) {
       achBtn.classList.remove("disabled");
@@ -1068,10 +1259,9 @@ function exportAchievementsReport() {
   const selectedMonths = getSelectedAchMonths();
   const monthKeys = selectedMonths.map((m) => `${year}-${m}`);
 
-  const user = checkAuth();
+  const user = typeof checkAuth === 'function' ? checkAuth() : null;
   const scopeRepIds = getAchievementsScopeRepIds(user);
   const groups = buildAchievementsData(monthKeys, scopeRepIds);
-  const lang = getCurrentLang();
 
   if (!groups.length) {
     if (typeof showToast === 'function') {
@@ -1107,23 +1297,40 @@ function exportAchievementsReport() {
         g.totalSUnit,
         g.totalTValue,
         g.totalSValue,
-        g.totalPct !== null ? `${g.totalPct.toFixed(1)}%` : '—',
+        g.totalPct !== null ? g.totalPct / 100 : '—',
       ]);
       g.products.forEach((p) => {
         data.push([
           '',
           '',
-          p.productName,
+          _safeXlsx(p.productName),
           p.tUnit,
           p.sUnit,
           p.tValue,
           p.sValue,
-          p.pct !== null ? `${p.pct.toFixed(1)}%` : '—',
+          p.pct !== null ? p.pct / 100 : '—',
         ]);
       });
     });
+    if (groups.length > 1) {
+      const gTUnit = groups.reduce((s, g) => s + g.totalTUnit, 0);
+      const gSUnit = groups.reduce((s, g) => s + g.totalSUnit, 0);
+      const gTVal = groups.reduce((s, g) => s + g.totalTValue, 0);
+      const gSVal = groups.reduce((s, g) => s + g.totalSValue, 0);
+      const gPct = gTVal > 0 ? (gSVal / gTVal) : '—';
+      data.push(['OVERALL GRAND TOTAL', 'ALL TERRITORIES', 'ALL PRODUCTS', gTUnit, gSUnit, gTVal, gSVal, gPct]);
+      computeGrandProductTotals(groups).forEach((p) => {
+        data.push(['', '', _safeXlsx(p.productName), p.tUnit, p.sUnit, p.tValue, p.sValue, p.pct !== null ? p.pct / 100 : '—']);
+      });
+    }
     const wb = window.XLSX.utils.book_new();
     const ws = window.XLSX.utils.aoa_to_sheet(data);
+    for (let rIdx = 1; rIdx < data.length; rIdx++) {
+      const cellAddr = window.XLSX.utils.encode_cell({ r: rIdx, c: 7 });
+      if (ws[cellAddr] && typeof ws[cellAddr].v === 'number') {
+        ws[cellAddr].z = '0.0%';
+      }
+    }
     window.XLSX.utils.book_append_sheet(wb, ws, "Achievements");
     window.XLSX.writeFile(wb, `achievements_report_${year}_${selectedMonths.join('-') || 'all'}.xlsx`);
     return;
@@ -1131,7 +1338,7 @@ function exportAchievementsReport() {
 
   const escapeCsv = (val) => {
     let s = String(val ?? '');
-    if (/^[=+\-@\t\r]/.test(s)) {
+    if (/^[\s]*[=+\-@\t\r]/.test(s)) {
       s = "'" + s;
     }
     return `"${s.replace(/"/g, '""')}"`;
@@ -1165,6 +1372,36 @@ function exportAchievementsReport() {
       ].join(','));
     });
   });
+
+  if (groups.length > 1) {
+    const gTUnit = groups.reduce((s, g) => s + g.totalTUnit, 0);
+    const gSUnit = groups.reduce((s, g) => s + g.totalSUnit, 0);
+    const gTVal = groups.reduce((s, g) => s + g.totalTValue, 0);
+    const gSVal = groups.reduce((s, g) => s + g.totalSValue, 0);
+    const gPct = gTVal > 0 ? ((gSVal / gTVal) * 100).toFixed(1) + '%' : '—';
+    rows.push([
+      escapeCsv('OVERALL GRAND TOTAL'),
+      escapeCsv('ALL TERRITORIES'),
+      escapeCsv('ALL PRODUCTS'),
+      gTUnit,
+      gSUnit,
+      gTVal,
+      gSVal,
+      escapeCsv(gPct),
+    ].join(','));
+    computeGrandProductTotals(groups).forEach((p) => {
+      rows.push([
+        escapeCsv(''),
+        escapeCsv(''),
+        escapeCsv(p.productName),
+        p.tUnit,
+        p.sUnit,
+        p.tValue,
+        p.sValue,
+        escapeCsv(p.pct !== null ? p.pct.toFixed(1) + '%' : '—'),
+      ].join(','));
+    });
+  }
 
   const csv = [headers.map(escapeCsv).join(','), ...rows].join('\r\n');
   const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });

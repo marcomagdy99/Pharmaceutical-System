@@ -55,7 +55,7 @@
         Math.sin(deltaPhi / 2) * Math.sin(deltaPhi / 2) +
         Math.cos(phi1) * Math.cos(phi2) *
         Math.sin(deltaLambda / 2) * Math.sin(deltaLambda / 2);
-      const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
       return Math.round(R * c);
     },
 
@@ -64,7 +64,7 @@
      * @param {Function} callback - Callback invoked with the location payload.
      */
     captureVisitLocation(callback) {
-      const companySettings = ((window.store && window.store.companySettings && window.store.companySettings.get()) || { requireGpsValidation: true, gpsMaxDistanceMeters: 200 });
+      const companySettings = ((window.store && window.store.companySettings && window.store.companySettings.get()) || (window.DEMO_DATA && window.DEMO_DATA.companySettings) || { requireGpsValidation: true, gpsMaxDistanceMeters: 200 });
 
       const isGpsRequired = Boolean(companySettings.requireGpsValidation || companySettings.enforceGpsVerification);
       if (!isGpsRequired) {
@@ -148,7 +148,7 @@
       if (v.targetType === "pharmacy" || v.period === "pharmacy" || (v.doctorId && String(v.doctorId).startsWith("pharm"))) {
         return "";
       }
-      const companySettings = ((window.store && window.store.companySettings && window.store.companySettings.get()) || { requireGpsValidation: true, gpsMaxDistanceMeters: 200 });
+      const companySettings = ((window.store && window.store.companySettings && window.store.companySettings.get()) || (window.DEMO_DATA && window.DEMO_DATA.companySettings) || { requireGpsValidation: true, gpsMaxDistanceMeters: 200 });
 
       const isGpsRequired = Boolean(companySettings.requireGpsValidation || companySettings.enforceGpsVerification);
       if (!isGpsRequired) return "";
@@ -210,7 +210,7 @@
         }
       }
 
-      const maxDist = companySettings.gpsMaxDistanceMeters || 200;
+      const maxDist = companySettings.gpsMaxDistanceMeters ?? 200;
       let effectiveDist = parseCoord(v.distanceMeters);
       let effectiveStatus = v.gpsStatus;
 

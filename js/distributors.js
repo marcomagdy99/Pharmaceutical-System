@@ -19,7 +19,8 @@ function normalizeDistributorId(distId) {
 function isDistributorAdmin(user) {
   const u = user || (window.checkAuth && window.checkAuth());
   if (!u || !u.role) return false;
-  return String(u.role).toLowerCase() === "admin";
+  const norm = typeof window.normalizeRole === "function" ? window.normalizeRole(u.role) : String(u.role).toLowerCase().trim();
+  return norm === "admin" || norm === "administrator";
 }
 
 function detectHeaderRowIndex(rows, inspectLimit = 15) {
@@ -270,7 +271,7 @@ function renderDistributors(filterText = "") {
 
   const currentDistributors = getDistributorsList();
   const filtered = currentDistributors.filter((d) =>
-    d.name.toLowerCase().includes(filterText.toLowerCase()),
+    String(d.name || "").toLowerCase().includes(filterText.toLowerCase()),
   );
 
 
@@ -517,6 +518,12 @@ function openMappingModal(id) {
     nameEl.textContent = `Distributor: ${dist.name}`;
   }
   resetMappingUpload();
+  if (dist && Array.isArray(dist.mappingSampleHeaders) && dist.mappingSampleHeaders.length > 0 && typeof buildRolesTable === "function") {
+    mappingDetectedHeaders = dist.mappingSampleHeaders.slice();
+    buildRolesTable(mappingDetectedHeaders, dist.columnMap || {});
+    document.getElementById("mappingRolesStep").style.display = "block";
+    document.getElementById("saveMappingBtn").style.display = "inline-block";
+  }
   mappingModal.show();
 }
 
@@ -547,10 +554,10 @@ function handleMappingFileSelected(event) {
     event.target.value = "";
     return;
   }
-  const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB limit
+  const MAX_FILE_SIZE = 25 * 1024 * 1024; // 25MB limit
   if (file.size > MAX_FILE_SIZE) {
     if (typeof showToast === "function") {
-      showToast("File is too large. Maximum supported size is 10MB.", "error");
+      showToast("File is too large. Maximum supported size is 25MB.", "error");
     }
     event.target.value = "";
     return;
@@ -800,20 +807,12 @@ function buildRolesTable(headers) {
   });
 
   headers.forEach((header, idx) => {
-    // Pre-select a role if this exact header text was already mapped for
-    // this distributor before (e.g. re-configuring after the sheet
-    // layout added or removed a column).
+    // Pre-select a role ONLY if this exact header text was already mapped for
+    // this distributor before. Otherwise leave empty so the admin picks manually.
     let preselected = "";
     Object.keys(existingMap).forEach((role) => {
       if (existingMap[role] === header) preselected = role;
     });
-
-    if (!preselected) {
-      preselected = guessRoleFromHeader(header, assignedRoles, headers);
-      if (preselected) {
-        assignedRoles.add(preselected);
-      }
-    }
 
     const tr = document.createElement("tr");
     const nameTd = document.createElement("td");
@@ -919,27 +918,41 @@ function renderPendingAreas() {
 
   const distributors = getDistributorsList();
   const rawAreas = (window.store.areas && window.store.areas.getAll()) || [];
+  const allLines = (window.store && window.store.productLines && window.store.productLines.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.productLines) || [];
+  const lineNameMap = new Map(allLines.map((l) => [l.id, l.name || l.nameAr || l.id]));
 
-  // Deduplicate areas by geographic name so each territory appears exactly once
-  const uniqueAreas = [];
-  const seenAreaNames = new Set();
-  rawAreas.forEach((a) => {
-    const cleanName = String(a.name || "").trim();
-    if (cleanName && !seenAreaNames.has(cleanName.toLowerCase())) {
-      seenAreaNames.add(cleanName.toLowerCase());
-      uniqueAreas.push({ id: a.id, name: cleanName, code: a.code || "" });
-    }
-  });
-  uniqueAreas.sort((a, b) => a.name.localeCompare(b.name));
+  const uniqueAreas = rawAreas
+    .filter((a) => a && String(a.name || "").trim())
+    .map((a) => ({
+      id: a.id,
+      name: String(a.name || "").trim(),
+      code: a.code || "",
+      lineName: a.lineId ? (lineNameMap.get(a.lineId) || "") : "",
+    }));
+  uniqueAreas.sort((a, b) => a.name.localeCompare(b.name) || a.lineName.localeCompare(b.lineName));
 
   const areaOptionsHtml = uniqueAreas
-    .map((a) => `<option value="${window.escapeHtml(a.id)}">${window.escapeHtml(a.name)}${a.code ? ` (${window.escapeHtml(a.code)})` : ""}</option>`)
+    .map((a) => `<option value="${window.escapeHtml(a.id)}">${window.escapeHtml(a.name)}${a.code ? ` (${window.escapeHtml(a.code)})` : ""}${a.lineName ? ` - ${window.escapeHtml(a.lineName)}` : ""}</option>`)
     .join("");
+  window._pendingAreaOptionsHtml = areaOptionsHtml;
+
+  // Sort highest-impact territories first and cap initial DOM render to 50 rows
+  pending.sort((a, b) => (b.count || 0) - (a.count || 0));
+  const showAll = Boolean(window._showAllPendingAreas);
+  const visiblePending = showAll ? pending : pending.slice(0, 50);
 
   const mobileContainer = document.getElementById("pendingAreasMobileCards");
   if (mobileContainer) mobileContainer.replaceChildren();
 
-  pending.forEach((entry, idx) => {
+  const populateAreaSelect = (sel) => {
+    if (!sel || sel.dataset.populated === "1") return;
+    sel.dataset.populated = "1";
+    if (window._pendingAreaOptionsHtml) {
+      sel.insertAdjacentHTML("beforeend", window._pendingAreaOptionsHtml);
+    }
+  };
+
+  visiblePending.forEach((entry, idx) => {
     const dist = resolveDistributorItem(entry.distributorId, distributors);
     const rowId = `pendingArea_${idx}`;
 
@@ -951,7 +964,6 @@ function renderPendingAreas() {
       <td class="px-3 py-2">
         <select class="form-select form-select-sm" id="${rowId}_select">
           <option value="">${window.escapeHtml(t.select_area)}</option>
-          ${areaOptionsHtml}
         </select>
       </td>
       <td class="px-3 py-2">
@@ -960,6 +972,11 @@ function renderPendingAreas() {
         </button>
       </td>
     `;
+    const deskSel = tr.querySelector("select");
+    if (deskSel) {
+      deskSel.addEventListener("mousedown", () => populateAreaSelect(deskSel), { once: true });
+      deskSel.addEventListener("focus", () => populateAreaSelect(deskSel), { once: true });
+    }
     tbody.appendChild(tr);
 
     if (mobileContainer) {
@@ -976,16 +993,43 @@ function renderPendingAreas() {
         <div class="d-flex gap-2 align-items-center">
           <select class="form-select form-select-sm flex-grow-1" id="${rowId}_mobile_select">
             <option value="">${window.escapeHtml(t.select_area)}</option>
-            ${areaOptionsHtml}
           </select>
           <button type="button" class="btn btn-sm btn-primary px-3 text-nowrap" data-dist-action="link-area" data-dist-id="${window.escapeHtml(entry.distributorId)}" data-area-raw="${window.escapeHtml(entry.areaRaw)}" data-select-id="${rowId}_mobile_select">
             <i class="fas fa-link me-1"></i>${window.escapeHtml(t.link)}
           </button>
         </div>
       `;
+      const mobSel = card.querySelector("select");
+      if (mobSel) {
+        mobSel.addEventListener("mousedown", () => populateAreaSelect(mobSel), { once: true });
+        mobSel.addEventListener("focus", () => populateAreaSelect(mobSel), { once: true });
+      }
       mobileContainer.appendChild(card);
     }
   });
+
+  if (!showAll && pending.length > 50) {
+    const moreTr = document.createElement("tr");
+    moreTr.innerHTML = `<td colspan="5" class="text-center py-2"><button type="button" class="btn btn-sm btn-outline-primary" id="showAllPendingAreasBtn">Show all ${pending.length} unmatched territories</button></td>`;
+    tbody.appendChild(moreTr);
+    const btn = document.getElementById("showAllPendingAreasBtn");
+    if (btn) {
+      btn.addEventListener("click", () => {
+        window._showAllPendingAreas = true;
+        renderPendingAreas();
+      });
+    }
+    if (mobileContainer) {
+      const mobBtnWrap = document.createElement("div");
+      mobBtnWrap.className = "text-center py-2";
+      mobBtnWrap.innerHTML = `<button type="button" class="btn btn-sm btn-outline-primary" id="showAllPendingAreasMobBtn">Show all ${pending.length} unmatched territories</button>`;
+      mobileContainer.appendChild(mobBtnWrap);
+      document.getElementById("showAllPendingAreasMobBtn")?.addEventListener("click", () => {
+        window._showAllPendingAreas = true;
+        renderPendingAreas();
+      });
+    }
+  }
 }
 
 function linkAreaAlias(distributorId, areaRaw, selectId) {
@@ -1050,24 +1094,34 @@ function renderPendingProducts() {
 
   const distributors = getDistributorsList();
   const lines = window.store.productLines.getAll();
+  const optionsHtml = lines
+    .map((line) => {
+      const products = Array.isArray(line.products) ? line.products : [];
+      if (!products.length) return "";
+      const opts = products
+        .map(
+          (p) =>
+            `<option value="${window.escapeHtml(line.id)}::${window.escapeHtml(p.id)}">${window.escapeHtml(p.name)}</option>`,
+        )
+        .join("");
+      return `<optgroup label="${window.escapeHtml(line.name)}">${opts}</optgroup>`;
+    })
+    .join("");
+  window._pendingProductOptionsHtml = optionsHtml;
+
+  const populateProductSelect = (sel) => {
+    if (!sel || sel.dataset.populated === "1") return;
+    sel.dataset.populated = "1";
+    if (window._pendingProductOptionsHtml) {
+      sel.insertAdjacentHTML("beforeend", window._pendingProductOptionsHtml);
+    }
+  };
+
+  pending.sort((a, b) => (b.count || 0) - (a.count || 0));
 
   pending.forEach((entry, idx) => {
     const dist = resolveDistributorItem(entry.distributorId, distributors);
     const rowId = `pendingProduct_${idx}`;
-
-    const optionsHtml = lines
-      .map((line) => {
-        const products = Array.isArray(line.products) ? line.products : [];
-        if (!products.length) return "";
-        const opts = products
-          .map(
-            (p) =>
-              `<option value="${window.escapeHtml(line.id)}::${window.escapeHtml(p.id)}">${window.escapeHtml(p.name)}</option>`,
-          )
-          .join("");
-        return `<optgroup label="${window.escapeHtml(line.name)}">${opts}</optgroup>`;
-      })
-      .join("");
 
     const tr = document.createElement("tr");
     tr.innerHTML = `
@@ -1077,7 +1131,6 @@ function renderPendingProducts() {
       <td class="px-3 py-2">
         <select class="form-select form-select-sm" id="${rowId}_select">
           <option value="">${window.escapeHtml(t.select_product)}</option>
-          ${optionsHtml}
         </select>
       </td>
       <td class="px-3 py-2">
@@ -1086,6 +1139,11 @@ function renderPendingProducts() {
         </button>
       </td>
     `;
+    const deskSel = tr.querySelector("select");
+    if (deskSel) {
+      deskSel.addEventListener("mousedown", () => populateProductSelect(deskSel), { once: true });
+      deskSel.addEventListener("focus", () => populateProductSelect(deskSel), { once: true });
+    }
     tbody.appendChild(tr);
 
     if (mobileContainer) {
@@ -1102,13 +1160,17 @@ function renderPendingProducts() {
         <div class="d-flex gap-2 align-items-center">
           <select class="form-select form-select-sm flex-grow-1" id="${rowId}_mobile_select">
             <option value="">${window.escapeHtml(t.select_product)}</option>
-            ${optionsHtml}
           </select>
           <button type="button" class="btn btn-sm btn-primary px-3 text-nowrap" data-dist-action="link-product" data-dist-id="${window.escapeHtml(entry.distributorId)}" data-product-raw="${window.escapeHtml(entry.productRaw)}" data-select-id="${rowId}_mobile_select">
             <i class="fas fa-link me-1"></i>${window.escapeHtml(t.link)}
           </button>
         </div>
       `;
+      const mobSel = card.querySelector("select");
+      if (mobSel) {
+        mobSel.addEventListener("mousedown", () => populateProductSelect(mobSel), { once: true });
+        mobSel.addEventListener("focus", () => populateProductSelect(mobSel), { once: true });
+      }
       mobileContainer.appendChild(card);
     }
   });
@@ -1143,6 +1205,7 @@ function linkProductAlias(distributorId, productRaw, selectId) {
     window.store.distributorSales.applyAreaMatching();
   }
 
+  renderPendingAreas();
   renderPendingProducts();
   renderMappedAliases();
   if (typeof showToast === "function")
@@ -1766,10 +1829,11 @@ function openPharmacyOverrideModal(editId = null) {
   const modeRadioSplit = document.getElementById("povrModeSplit");
   const modeRadioBulk = document.getElementById("povrModeBulk");
 
+  const _now1 = (window.getSystemDate && window.getSystemDate()) || new Date();
   const currentMonth = (
     typeof window.getSystemTodayStr === "function"
       ? window.getSystemTodayStr()
-      : new Date().toISOString().split("T")[0]
+      : `${_now1.getFullYear()}-${String(_now1.getMonth() + 1).padStart(2, "0")}-${String(_now1.getDate()).padStart(2, "0")}`
   ).slice(0, 7);
   if (fromMonthInput) fromMonthInput.value = currentMonth;
 
@@ -1901,10 +1965,11 @@ function savePharmacyOverride() {
     return;
   }
 
+  const _now1 = (window.getSystemDate && window.getSystemDate()) || new Date();
   const currentMonth = (
     typeof window.getSystemTodayStr === "function"
       ? window.getSystemTodayStr()
-      : new Date().toISOString().split("T")[0]
+      : `${_now1.getFullYear()}-${String(_now1.getMonth() + 1).padStart(2, "0")}-${String(_now1.getDate()).padStart(2, "0")}`
   ).slice(0, 7);
 
   const overrideObj = {
@@ -1922,7 +1987,10 @@ function savePharmacyOverride() {
   };
   if (editId) {
     const prev = window.store.pharmacyOverrides.getById(editId);
-    if (prev && prev.createdAt) overrideObj.createdAt = prev.createdAt;
+    if (prev) {
+      if (prev.createdAt) overrideObj.createdAt = prev.createdAt;
+      if (prev.createdMonth) overrideObj.createdMonth = prev.createdMonth;
+    }
   }
 
   if (!window.store || !window.store.pharmacyOverrides) return;
@@ -1992,6 +2060,9 @@ function unlinkAreaAlias(areaId, distributorId, rawText) {
   if (window.store && window.store.areas) {
     window.store.areas.removeAlias(areaId, distributorId, rawText);
   }
+  if (window.store && window.store.distributorSales && typeof window.store.distributorSales.applyAreaMatching === "function") {
+    window.store.distributorSales.applyAreaMatching();
+  }
   renderPendingAreas();
   renderMappedAliases();
   const successMsg = `Alias "${rawText}" unlinked successfully.`;
@@ -2015,6 +2086,10 @@ function unlinkProductAlias(lineId, productId, distributorId, rawText) {
       rawText,
     );
   }
+  if (window.store && window.store.distributorSales && typeof window.store.distributorSales.applyProductMatching === "function") {
+    window.store.distributorSales.applyProductMatching();
+  }
+  renderPendingAreas();
   renderPendingProducts();
   renderMappedAliases();
   const successMsg = `Product alias "${rawText}" unlinked successfully.`;
@@ -2074,22 +2149,23 @@ function openEditAreaAlias(areaId, distributorId, rawText) {
 
   const rawAreas =
     window.store && window.store.areas ? window.store.areas.getAll() : [];
-  const uniqueAreas = [];
-  const seenAreaNames = new Set();
-  rawAreas.forEach((a) => {
-    const cleanName = String(a.name || "").trim();
-    if (cleanName && !seenAreaNames.has(cleanName.toLowerCase())) {
-      seenAreaNames.add(cleanName.toLowerCase());
-      uniqueAreas.push({ id: a.id, name: cleanName, code: a.code || "" });
-    }
-  });
-  uniqueAreas.sort((a, b) => a.name.localeCompare(b.name));
+  const allLines = (window.store && window.store.productLines && window.store.productLines.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.productLines) || [];
+  const lineNameMap = new Map(allLines.map((l) => [l.id, l.name || l.nameAr || l.id]));
+  const uniqueAreas = rawAreas
+    .filter((a) => a && String(a.name || "").trim())
+    .map((a) => ({
+      id: a.id,
+      name: String(a.name || "").trim(),
+      code: a.code || "",
+      lineName: a.lineId ? (lineNameMap.get(a.lineId) || "") : "",
+    }));
+  uniqueAreas.sort((a, b) => a.name.localeCompare(b.name) || a.lineName.localeCompare(b.lineName));
 
   uniqueAreas.forEach((a) => {
     const opt = document.createElement("option");
     opt.value = a.id;
-    opt.textContent = `${a.name}${a.code ? " (" + a.code + ")" : ""}`;
-    if (String(a.name).trim().toLowerCase() === String(currentArea.name).trim().toLowerCase()) {
+    opt.textContent = `${a.name}${a.code ? " (" + a.code + ")" : ""}${a.lineName ? " - " + a.lineName : ""}`;
+    if (a.id === currentArea.id) {
       opt.selected = true;
     }
     select.appendChild(opt);
@@ -2527,10 +2603,10 @@ function handleExcelUpload(e) {
     e.target.value = "";
     return;
   }
-  const MAX_EXCEL_FILE_SIZE = 10 * 1024 * 1024; // 10MB limit
+  const MAX_EXCEL_FILE_SIZE = 25 * 1024 * 1024; // 25MB limit
   if (file.size > MAX_EXCEL_FILE_SIZE) {
     if (typeof showToast === "function") {
-      showToast("File is too large. Maximum supported size is 10MB.", "error");
+      showToast("File is too large. Maximum supported size is 25MB.", "error");
     }
     e.target.value = "";
     return;
@@ -2637,7 +2713,7 @@ function handleExcelUpload(e) {
       });
 
       const totalRows = rows.length;
-      const MAX_ALLOWED_ROWS = 15000;
+      const MAX_ALLOWED_ROWS = 100000;
       if (totalRows > MAX_ALLOWED_ROWS) {
         if (typeof showToast === "function") {
           showToast(`Excel file contains ${totalRows} rows. Maximum allowed is ${MAX_ALLOWED_ROWS} rows per upload batch.`, "error");
@@ -2664,11 +2740,23 @@ function handleExcelUpload(e) {
       for (let i = 0; i < totalRows; i += CHUNK_SIZE) {
         const chunkEnd = Math.min(i + CHUNK_SIZE, totalRows);
         for (let idx = i; idx < chunkEnd; idx++) {
-          const row = rows[idx];
+          const rawRow = rows[idx];
+          const row = {};
+          if (rawRow && typeof rawRow === "object") {
+            Object.keys(rawRow).forEach((k) => {
+              row[String(k).trim()] = rawRow[k];
+            });
+          }
           const productRaw = map.product ? row[map.product] : "";
           const valueRaw = map.value ? row[map.value] : "";
           const quantityRaw = map.quantity ? row[map.quantity] : "";
-          const dateRaw = map.date ? row[map.date] : "";
+          let dateRaw = map.date ? row[map.date] : "";
+          if (dateRaw instanceof Date && !isNaN(dateRaw.getTime())) {
+            const dy = dateRaw.getFullYear();
+            const dm = String(dateRaw.getMonth() + 1).padStart(2, "0");
+            const dd = String(dateRaw.getDate()).padStart(2, "0");
+            dateRaw = `${dy}-${dm}-${dd}`;
+          }
           const product = String(productRaw || "").trim();
 
           const numericValueRaw = parseSalesNumber(valueRaw);
@@ -2758,6 +2846,8 @@ function handleExcelUpload(e) {
           totalRows,
           "Saving imported records...",
         );
+        // Yield briefly so browser paints the status label before synchronous store batching
+        await new Promise((resolve) => setTimeout(resolve, 20));
       }
 
       // Transactional storage write: save new batch first, delete old only on success
@@ -2849,14 +2939,19 @@ if (typeof updatePovrRepDisplay === "function") {
 }
 
 // Auto-refresh distributor views when new data syncs from Cloud Firestore
+let _distSyncRenderTimer = null;
 document.addEventListener("pharma:storage:synced", (e) => {
   if (e.detail && (e.detail.key === "pharma_sales_data" || e.detail.key === "pharma_master_data")) {
-    try { if (typeof renderImportBatches === "function") renderImportBatches(); } catch (e) {}
-    try { if (typeof renderPendingAreas === "function") renderPendingAreas(); } catch (e) {}
-    try { if (typeof renderPendingProducts === "function") renderPendingProducts(); } catch (e) {}
-    try { if (typeof renderMappedAliases === "function") renderMappedAliases(); } catch (e) {}
-    try { if (typeof renderDistributors === "function") renderDistributors(); } catch (e) {}
-    try { if (typeof updateStats === "function") updateStats(); } catch (e) {}
+    clearTimeout(_distSyncRenderTimer);
+    _distSyncRenderTimer = setTimeout(() => {
+      try { if (typeof populateUploadControls === "function") populateUploadControls(); } catch (err) {}
+      try { if (typeof renderImportBatches === "function") renderImportBatches(); } catch (err) {}
+      try { if (typeof renderPendingAreas === "function") renderPendingAreas(); } catch (err) {}
+      try { if (typeof renderPendingProducts === "function") renderPendingProducts(); } catch (err) {}
+      try { if (typeof renderMappedAliases === "function") renderMappedAliases(); } catch (err) {}
+      try { if (typeof renderDistributors === "function") renderDistributors(); } catch (err) {}
+      try { if (typeof updateStats === "function") updateStats(); } catch (err) {}
+    }, 100);
   }
 });
 

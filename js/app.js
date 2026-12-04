@@ -721,13 +721,7 @@ function loadDataFromStorage() {
             }
           });
 
-          // Strictly deduplicate users by ID and email, keeping the most complete record (with areas/lines)
-          data.users.sort((a, b) => {
-            const aScore = (a.area ? 2 : 0) + (a.lineId ? 1 : 0);
-            const bScore = (b.area ? 2 : 0) + (b.lineId ? 1 : 0);
-            return bScore - aScore;
-          });
-
+          // Strictly deduplicate users by ID and email without mutating original display order
           const uniqueUsers = [];
           const seenIds = new Set();
           const seenEmails = new Set();
@@ -849,10 +843,6 @@ function loadDataFromStorage() {
         } else {
           data.productLines = JSON.parse(JSON.stringify(DEFAULT_DEMO_DATA.productLines));
         }
-        // Ensure clean collections and purge all legacy demo data
-        const demoUserIds = ["u1790626000001", "u1790626000002", "u1790626000003", "u1790626000004", "u1790626000005", "u1790626000014", "u1790626000015", "u1790626000016", "u1790626000012", "u1790626000013", "u1790626000011", "u1790626000018", "u1790626000019", "u1790626000017"];
-
-        // Purge only ancient legacy single-digit demo mock IDs (e.g. d1, ph1, h1, v1, s1, l1).
         // NEVER purge legitimate system-generated entities (doc_*, pharm_*, hosp_*, visit_*, leave_*, etc.)!
         if (!Array.isArray(data.doctors)) data.doctors = [];
         data.doctors = data.doctors.filter((d) => d && d.id && !/^d\d{1,4}$/.test(d.id));
@@ -1151,16 +1141,84 @@ function saveDataToStorage() {
   }
 }
 
+const PharmaIDB = (() => {
+  const DB_NAME = "pharma_care_idb";
+  const STORE_NAME = "kv";
+  let dbPromise = null;
+  function openDB() {
+    if (typeof indexedDB === "undefined") return Promise.resolve(null);
+    if (dbPromise) return dbPromise;
+    dbPromise = new Promise((resolve) => {
+      try {
+        const req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(STORE_NAME)) {
+            db.createObjectStore(STORE_NAME);
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      } catch (_) {
+        resolve(null);
+      }
+    });
+    return dbPromise;
+  }
+  return {
+    async get(key) {
+      const db = await openDB();
+      if (!db) return null;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(STORE_NAME, "readonly");
+          const req = tx.objectStore(STORE_NAME).get(key);
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => resolve(null);
+        } catch (_) {
+          resolve(null);
+        }
+      });
+    },
+    async set(key, value) {
+      const db = await openDB();
+      if (!db) return false;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(STORE_NAME, "readwrite");
+          const req = tx.objectStore(STORE_NAME).put(value, key);
+          req.onsuccess = () => resolve(true);
+          req.onerror = () => resolve(false);
+        } catch (_) {
+          resolve(false);
+        }
+      });
+    },
+  };
+})();
+window.PharmaIDB = PharmaIDB;
+
 function saveSalesDataToStorage() {
+  if (!window.DEMO_DATA) return;
+  const sales = window.DEMO_DATA.distributorSales || [];
+  if (sales.length <= 5000) {
+    try {
+      localStorage.setItem("pharma_sales_data", JSON.stringify(sales));
+    } catch (err) {
+      console.warn("localStorage quota exceeded or unavailable for pharma_sales_data:", err);
+    }
+  } else {
+    try { localStorage.removeItem("pharma_sales_data"); } catch (_) {}
+  }
   try {
-    if (!window.DEMO_DATA) return;
-    const sales = window.DEMO_DATA.distributorSales || [];
-    localStorage.setItem("pharma_sales_data", JSON.stringify(sales));
+    PharmaIDB.set("distributor_sales_v1", { payload: sales, updatedAtMs: Date.now() });
+  } catch (_) {}
+  try {
     if (typeof window.pushSalesToCloud === "function" && !window._suppressCloudPush) {
       window.pushSalesToCloud();
     }
   } catch (err) {
-    console.error("Error saving pharma_sales_data to localStorage:", err);
+    console.error("Error pushing sales to cloud:", err);
   }
 }
 
@@ -1169,6 +1227,18 @@ window.DEMO_DATA = DEMO_DATA;
 window.saveDataToStorage = saveDataToStorage;
 window.saveSalesDataToStorage = saveSalesDataToStorage;
 window.loadDataFromStorage = loadDataFromStorage;
+
+// Hydrate large distributorSales (>5000 rows) from IndexedDB immediately on startup
+if (typeof PharmaIDB !== "undefined" && PharmaIDB && typeof PharmaIDB.get === "function") {
+  PharmaIDB.get("distributor_sales_v1").then((cached) => {
+    if (cached && Array.isArray(cached.payload) && cached.payload.length > 0) {
+      if (!DEMO_DATA.distributorSales || DEMO_DATA.distributorSales.length === 0) {
+        DEMO_DATA.distributorSales = cached.payload;
+        document.dispatchEvent(new CustomEvent("pharma:storage:synced", { detail: { key: "pharma_sales_data", source: "idb" } }));
+      }
+    }
+  }).catch(() => {});
+}
 
 // Cross-tab synchronization: keep in-memory DEMO_DATA in sync across multiple tabs
 window.addEventListener("storage", (e) => {
@@ -1304,7 +1374,9 @@ function checkVisitTimeConflict(repId, visitDate, visitTime, currentVisitId = nu
   const targetMinutes = parseTimeToMinutes(visitTime);
   if (targetMinutes === null) return { hasConflict: false };
 
-  const list = (window.DEMO_DATA && window.DEMO_DATA.visits) || [];
+  const list = (window.store && window.store.visits && typeof window.store.visits.getAll === "function")
+    ? window.store.visits.getAll()
+    : ((window.DEMO_DATA && window.DEMO_DATA.visits) || []);
 
   for (const v of list) {
     if (v.id === currentVisitId) continue;
@@ -1462,19 +1534,14 @@ function getUserLines(userId) {
   }
 
   if (assignedLineIds.length === 0 && user.managerId) {
-    const mgr = users.find((u) => u.id === user.managerId);
-    if (mgr) {
-      const isRep = window.isRepRole ? window.isRepRole(user) : (role === 'medical_rep' || role === 'rep');
-      if (isRep) {
+    const isRep = window.isRepRole ? window.isRepRole(user) : (role === 'medical_rep' || role === 'rep');
+    if (isRep) {
+      const mgr = users.find((u) => u.id === user.managerId);
+      if (mgr) {
         const primaryLine = mgr.lineId || (mgr.lineIds && mgr.lineIds[0]);
         if (primaryLine && !assignedLineIds.includes(primaryLine)) {
           assignedLineIds.push(primaryLine);
         }
-      } else {
-        const mgrLines = mgr.lineIds || (mgr.lineId ? [mgr.lineId] : []);
-        mgrLines.forEach((lId) => {
-          if (!assignedLineIds.includes(lId)) assignedLineIds.push(lId);
-        });
       }
     }
   }
@@ -1530,7 +1597,8 @@ function getScopedTeamForLine(lineIdOrUser, maybeUser) {
     result = candidateUsers.filter((u) => {
       if (u.id === user.id) return true;
       const isRep = window.isRepRole ? window.isRepRole(u) : (u.role === 'medical_rep' || u.role === 'rep');
-      const isDM = (u.role === 'district_manager' || u.role === 'dm');
+      const uNormRole = window.normalizeRole ? window.normalizeRole(u.role) : (u.role || '').toLowerCase();
+      const isDM = (uNormRole === 'district_manager' || uNormRole === 'dm');
       const uLineIds = typeof window.getUserLines === 'function'
         ? window.getUserLines(u.id).map((l) => l.id)
         : (u.lineIds || (u.lineId ? [u.lineId] : []));
@@ -1562,8 +1630,14 @@ function getScopedTeamForLine(lineIdOrUser, maybeUser) {
     });
   }
 
-  result.lms = result.filter((u) => u.role === 'line_manager' || u.role === 'lm');
-  result.dms = result.filter((u) => u.role === 'district_manager' || u.role === 'dm');
+  result.lms = result.filter((u) => {
+    const r = window.normalizeRole ? window.normalizeRole(u.role) : (u.role || '').toLowerCase();
+    return r === 'line_manager' || r === 'lm';
+  });
+  result.dms = result.filter((u) => {
+    const r = window.normalizeRole ? window.normalizeRole(u.role) : (u.role || '').toLowerCase();
+    return r === 'district_manager' || r === 'dm';
+  });
   result.reps = result.filter((u) => (window.isRepRole ? window.isRepRole(u) : (u.role === 'medical_rep' || u.role === 'rep')));
   return result;
 }
@@ -1667,11 +1741,15 @@ function getDoctorCallTarget(doc) {
   if (!lineId && (doc.areaId || doc.area)) {
     const allAreas = (window.DEMO_DATA && window.DEMO_DATA.areas) || [];
     const area = allAreas.find((a) => a.id === doc.areaId || a.name === doc.area);
-    if (area && area.repId) {
-      const allUsers = (window.DEMO_DATA && window.DEMO_DATA.users) || [];
-      const rep = allUsers.find((u) => u.id === area.repId);
-      if (rep) {
-        lineId = (rep.lineIds && rep.lineIds[0]) || rep.lineId;
+    if (area) {
+      if (area.lineId) {
+        lineId = area.lineId;
+      } else if (area.repId) {
+        const allUsers = (window.DEMO_DATA && window.DEMO_DATA.users) || [];
+        const rep = allUsers.find((u) => u.id === area.repId);
+        if (rep) {
+          lineId = (rep.lineIds && rep.lineIds[0]) || rep.lineId;
+        }
       }
     }
   }
@@ -1839,9 +1917,10 @@ function getEmployeeLeaveRollover(userId, targetYear) {
   const currentYear = targetYear || (window.getSystemDate ? window.getSystemDate() : new Date()).getFullYear();
   const prevYearStr = String(currentYear - 1);
   const currentYearStr = String(currentYear);
+  const _aNow = (window.getSystemDate && window.getSystemDate()) || new Date();
   const todayStr = (typeof window.getSystemTodayStr === "function")
     ? window.getSystemTodayStr()
-    : new Date().toISOString().slice(0, 10);
+    : `${_aNow.getFullYear()}-${String(_aNow.getMonth() + 1).padStart(2, "0")}-${String(_aNow.getDate()).padStart(2, "0")}`;
 
   const allLeaves = (window.store && window.store.leaves
     ? window.store.leaves.getAll()
@@ -1850,7 +1929,8 @@ function getEmployeeLeaveRollover(userId, targetYear) {
   let prevYearUsed = 0;
   allLeaves.forEach((l) => {
     if (l.userId === userId && l.status === "approved" && l.type === "annual" && l.startDate && l.startDate.startsWith(prevYearStr)) {
-      prevYearUsed += (parseFloat(l.days) || 1);
+      const parsedDays = parseFloat(l.days);
+      prevYearUsed += Number.isFinite(parsedDays) ? parsedDays : 1;
     }
   });
 
@@ -1869,7 +1949,8 @@ function getEmployeeLeaveRollover(userId, targetYear) {
   let postGraceApprovedTaken = 0;
   allLeaves.forEach((l) => {
     if (l.userId === userId && l.status === "approved" && l.type === "annual" && l.startDate && l.startDate.startsWith(currentYearStr)) {
-      const days = parseFloat(l.days) || 1;
+      const parsedDays = parseFloat(l.days);
+      const days = Number.isFinite(parsedDays) ? parsedDays : 1;
       if (l.startDate <= expiryDate) {
         gracePeriodApprovedTaken += days;
       } else {
@@ -2072,7 +2153,7 @@ window.parseSalesNumber = parseSalesNumber;
 function parseDateStrict(dateRaw) {
   if (!dateRaw && dateRaw !== 0) return null;
   if (dateRaw instanceof Date && !isNaN(dateRaw.getTime())) {
-    return dateRaw.toISOString().slice(0, 10);
+    return `${dateRaw.getFullYear()}-${String(dateRaw.getMonth() + 1).padStart(2, "0")}-${String(dateRaw.getDate()).padStart(2, "0")}`;
   }
   if (typeof dateRaw === "number") {
     const d = new Date(Math.round((dateRaw - 25569) * 86400 * 1000));
@@ -2115,7 +2196,7 @@ function parseDateStrict(dateRaw) {
   }
 
   const d = new Date(str);
-  return !isNaN(d.getTime()) ? d.toISOString().slice(0, 10) : null;
+  return !isNaN(d.getTime()) ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` : null;
 }
 window.parseDateStrict = parseDateStrict;
 
@@ -2912,10 +2993,8 @@ function getNavPendingCount(itemId, user) {
       return allLeaves.filter(
         (l) =>
           l.status === "pending" &&
-          l.approvals &&
-          l.approvals.lm &&
-          l.approvals.lm.status === "approved" &&
-          (!l.approvals.hr || l.approvals.hr.status === "pending"),
+          (!l.approvals || !l.approvals.lm || l.approvals.lm.status === "approved") &&
+          (!l.approvals || !l.approvals.hr || l.approvals.hr.status === "pending"),
       ).length;
     }
 
@@ -3111,7 +3190,7 @@ function renderTopbar(force = false) {
   const unreadNotifCount = (window.store && window.store.notifications)
     ? window.store.notifications.getUnreadCount(user.id)
     : ((window.DEMO_DATA && window.DEMO_DATA.notifications) || []).filter(
-        (n) => (n.userId === user.id || n.userId === "all") && !n.read
+        (n) => (n.userId === user.id || n.userId === "all") && !n.read && !(Array.isArray(n.readBy) && n.readBy.includes(user.id))
       ).length;
 
   const topRow = topbarEl.querySelector(".pharma-topbar-top-row");
@@ -3234,10 +3313,12 @@ function renderTopbar(force = false) {
   let topNavLinksHtml = '<div class="pharma-navbar-strip">';
   allTopNavItems.forEach((item) => {
     const isAct = item.id === activePage;
+    const pCount = getNavPendingCount(item.id, user);
     topNavLinksHtml += `
       <a href="${item.link}" class="pharma-nav-item ${isAct ? "active" : ""}">
         <span class="nav-item-icon">${getIconSymbol(item.id)}</span>
         <span class="nav-item-text">${translations[lang]?.[item.i18n] || item.id}</span>
+        ${pCount > 0 ? `<span class="nav-pending-badge">${pCount}</span>` : ""}
       </a>
     `;
   });
@@ -3432,7 +3513,7 @@ window.updateWorkflowNotifUI = function () {
     : (window.store && window.store.notifications)
       ? window.store.notifications.getUnreadCount(userId)
       : ((window.DEMO_DATA && window.DEMO_DATA.notifications) || []).filter(
-          (n) => (n.userId === userId || n.userId === "all") && !n.read
+          (n) => (n.userId === userId || n.userId === "all") && !n.read && !(Array.isArray(n.readBy) && n.readBy.includes(userId))
         ).length;
 
   document.querySelectorAll("#topbarNotifBadge").forEach((badgeEl) => {
@@ -3504,7 +3585,7 @@ window.renderWorkflowNotifContent = function (filter = "all") {
           (n) => n.userId === userId || n.userId === "all"
         );
 
-  const unreadNotifs = allNotifs.filter((n) => !n.read);
+  const unreadNotifs = allNotifs.filter((n) => !n.read && !(userId && Array.isArray(n.readBy) && n.readBy.includes(userId)));
   const unreadCount = unreadNotifs.length;
   const totalCount = allNotifs.length;
 
@@ -3524,7 +3605,7 @@ window.renderWorkflowNotifContent = function (filter = "all") {
   } else {
     itemsHtml = displayList
       .map((item) => {
-        const isUnread = !item.read;
+        const isUnread = !item.read && !(userId && Array.isArray(item.readBy) && item.readBy.includes(userId));
         const title = item.titleEn || item.title || "Notification";
         const msg = item.messageEn || item.message || "";
         const timeStr = window.formatWorkflowNotifTime(item.createdAt, lang);
@@ -3663,20 +3744,24 @@ window.handleWorkflowNotifClick = function (notifId, link) {
       (item) => item.id === notifId && (item.userId === userId || item.userId === "all")
     );
     if (n) {
-      n.read = true;
+      if (n.userId === "all") {
+        if (!Array.isArray(n.readBy)) n.readBy = [];
+        if (!n.readBy.includes(userId)) n.readBy.push(userId);
+      } else {
+        n.read = true;
+      }
       if (typeof window.saveDataToStorage === "function") window.saveDataToStorage();
     }
   }
   window.updateWorkflowNotifUI();
 
   const safe = safeNotifLink(link);
+  const dd = document.getElementById("workflowNotifDropdown");
+  if (dd) dd.style.display = "none";
   if (safe !== "#") {
     const currentPath = window.location.pathname.split("/").pop() || "index.html";
     if (currentPath !== safe) {
       window.location.href = safe;
-    } else {
-      const dd = document.getElementById("workflowNotifDropdown");
-      if (dd) dd.style.display = "none";
     }
   }
 };
@@ -3925,6 +4010,8 @@ function purgeTamperedSession(reason) {
     localStorage.removeItem("userRole");
     localStorage.removeItem("userId");
     localStorage.removeItem("impersonating_admin");
+  localStorage.removeItem("impersonating_admin_jwt");
+  try { sessionStorage.removeItem("impersonating_admin_jwt"); } catch (e) {}
   } catch (e) {}
   if (typeof window !== "undefined") {
     window.currentUser = null;
@@ -3965,36 +4052,42 @@ function checkAuth() {
     // Lookup strictly by ID (never id OR email)
     const registered = registeredUsers.find((u) => u && u.id === parsed.id);
 
-    // Strict Anti-Impersonation:
+    // Strict Anti-Impersonation (allow pre-sync cloud sessions with valid HMAC _sig when pharma_master_data hasn't synced yet)
     if (!registered) {
-      purgeTamperedSession("Unknown user identity");
-      return null;
-    }
+      const hasMasterStorage = typeof localStorage !== "undefined" && Boolean(localStorage.getItem("pharma_master_data"));
+      const isCloudBackend = typeof window !== "undefined" && window.USE_SUPABASE_BACKEND === true;
+      if (!hasMasterStorage && isCloudBackend && parsed._sig) {
+        parsed._pendingCloudUsers = true;
+      } else {
+        purgeTamperedSession("Unknown user identity");
+        return null;
+      }
+    } else {
+      delete parsed._pendingCloudUsers;
+      // Active account guard: immediately revoke sessions of deactivated/suspended users
+      if (isUserInactive(registered)) {
+        purgeTamperedSession("Account is inactive or suspended");
+        return null;
+      }
 
-    // Active account guard: immediately revoke sessions of deactivated/suspended users
-    if (isUserInactive(registered)) {
-      purgeTamperedSession("Account is inactive or suspended");
-      return null;
-    }
+      // Email/ID consistency guard
+      if (parsed.email && registered.email && String(parsed.email).toLowerCase().trim() !== String(registered.email).toLowerCase().trim()) {
+        purgeTamperedSession("Email/ID mismatch");
+        return null;
+      }
 
-    // Email/ID consistency guard
-    if (parsed.email && registered.email && String(parsed.email).toLowerCase().trim() !== String(registered.email).toLowerCase().trim()) {
-      purgeTamperedSession("Email/ID mismatch");
-      return null;
-    }
+      // Role Tamper Guard: Never allow client-side role elevation via localStorage!
+      // Always bind role strictly to the authoritative registered role
+      if (registered.role && parsed.role !== registered.role) {
+        console.warn("[Security Alert] Role escalation detected! Reverting to registered role:", registered.role);
+        parsed.role = registered.role;
+      }
 
-    // Role Tamper Guard: Never allow client-side role elevation via localStorage!
-    // Always bind role strictly to the authoritative registered role
-    if (registered.role && parsed.role !== registered.role) {
-      console.warn("[Security Alert] Role escalation detected! Reverting to registered role:", registered.role);
-      parsed.role = registered.role;
-    }
-
-    // Synchronize authoritative organizational hierarchy, security flags, and profile details from registered user
-    if (registered.dept !== undefined) {
-      parsed.dept = registered.dept;
-    }
-    if (registered.email) {
+      // Synchronize authoritative organizational hierarchy, security flags, and profile details from registered user
+      if (registered.dept !== undefined) {
+        parsed.dept = registered.dept;
+      }
+      if (registered.email) {
       parsed.email = registered.email;
     }
     if (registered.status !== undefined) {
@@ -4033,17 +4126,19 @@ function checkAuth() {
     if (registered.hireDate !== undefined) {
       parsed.hireDate = registered.hireDate;
     }
-    if (registered.phone !== undefined) {
-      parsed.phone = registered.phone;
-    }
-    if (parsed._unverified) {
-      delete parsed._unverified;
+      if (registered.phone !== undefined) {
+        parsed.phone = registered.phone;
+      }
+      if (parsed._unverified) {
+        delete parsed._unverified;
+      }
     }
 
-    // Client-side Session Signature Check (computed strictly from registered record).
+    // Client-side Session Signature Check (computed strictly from registered record, or parsed when pre-sync cloud user).
     // NOTE: Client-side signature is NOT a cryptographic security boundary (SESSION_SIGNATURE_SALT
     // is hardcoded in client JS and hash is non-cryptographic); real enforcement must be server-side.
-    const expectedSig = computeSessionSignature(registered);
+    const sigSource = registered || parsed;
+    const expectedSig = computeSessionSignature(sigSource);
     if (parsed._sig && parsed._sig !== expectedSig) {
       purgeTamperedSession("Cryptographic session signature mismatch");
       return null;
@@ -4056,7 +4151,7 @@ function checkAuth() {
     if (nextSerialized !== sessionStr) {
       sessionStorage.setItem("pharmaUser", nextSerialized);
     }
-    if (nextSerialized !== localStr) {
+    if (localStr && nextSerialized !== localStr) {
       localStorage.setItem("pharmaUser", nextSerialized);
     }
     if (parsed.role && localStorage.getItem("userRole") !== parsed.role) {
@@ -4145,6 +4240,16 @@ function logout() {
   localStorage.removeItem("userRole");
   localStorage.removeItem("userId");
   localStorage.removeItem("impersonating_admin");
+  localStorage.removeItem("impersonating_admin_jwt");
+  try { sessionStorage.removeItem("impersonating_admin_jwt"); } catch (e) {}
+  localStorage.removeItem("pharma_master_updated_at");
+  localStorage.removeItem("pharma_master_data");
+  localStorage.removeItem("pharma_sales_data");
+  localStorage.removeItem("pharma_distributor_sales");
+  localStorage.removeItem("pharma_chat_messages_v1");
+  if (typeof PharmaIDB !== "undefined" && PharmaIDB && typeof PharmaIDB.set === "function") {
+    try { PharmaIDB.set("distributor_sales_v1", null); } catch (e) {}
+  }
   sessionStorage.setItem("pharma_logged_out", "true");
   if (typeof window !== "undefined") window.currentUser = null;
   window.location.replace("login.html");
@@ -4368,6 +4473,8 @@ window.exitImpersonation = function () {
     try {
       sessionStorage.removeItem("impersonating_admin");
       localStorage.removeItem("impersonating_admin");
+  localStorage.removeItem("impersonating_admin_jwt");
+  try { sessionStorage.removeItem("impersonating_admin_jwt"); } catch (e) {}
     } catch (e) {}
     purgeTamperedSession("Invalid impersonation record");
     return;
@@ -4403,12 +4510,14 @@ window.exitImpersonation = function () {
 
   sessionStorage.removeItem("impersonating_admin");
   localStorage.removeItem("impersonating_admin");
+  localStorage.removeItem("impersonating_admin_jwt");
+  try { sessionStorage.removeItem("impersonating_admin_jwt"); } catch (e) {}
   window.location.replace("users.html");
 };
 
 // T9: Warn once on load if non-DEMO_MODE accounts still use the default demo password hash
 (function warnDefaultDemoPasswordsOnLoad() {
-  if (typeof window !== "undefined" && window.DEMO_MODE !== true) {
+  if (typeof window !== "undefined" && window.DEMO_MODE !== true && window.USE_SUPABASE_BACKEND !== true) {
     try {
       const users = getRegisteredUsers();
       const count = users.filter((u) => u && u.passwordHash === DEFAULT_DEMO_PASSWORD_HASH).length;
@@ -4456,10 +4565,18 @@ document.addEventListener("DOMContentLoaded", () => {
   ) {
     let refreshing = false;
     navigator.serviceWorker.addEventListener("controllerchange", () => {
-      if (!refreshing) {
-        refreshing = true;
-        window.location.reload();
+      if (refreshing) return;
+      const activeTag = document.activeElement && document.activeElement.tagName;
+      const isEditing = ["INPUT", "TEXTAREA", "SELECT"].includes(activeTag) ||
+        Boolean(document.querySelector(".modal.show, .modal.active, .modal-overlay.active"));
+      if (isEditing) {
+        if (typeof window.showToast === "function") {
+          window.showToast("New app version available. Please refresh when you finish editing.", "info");
+        }
+        return;
       }
+      refreshing = true;
+      window.location.reload();
     });
 
     window.addEventListener("load", () => {
@@ -4479,7 +4596,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
 // Automatically ensure Chat Engine & Styles are available enterprise-wide
 (function ensureChatEngineLoaded() {
-  if (typeof document === "undefined") return;
+  if (typeof document === "undefined" || typeof document.querySelector !== "function") return;
   let v = "v338";
   try {
     const scriptEl = document.querySelector('script[src*="cache-bust.js"]') || document.querySelector('script[src*="app.js"]');

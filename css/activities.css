@@ -39,28 +39,28 @@
 /* --- Sticky Pill Tabs Navigation --- */
 .requests-nav-tabs {
     display: flex;
-    gap: 10px;
+    gap: 6px;
     background: var(--surface-card);
-    padding: 8px 12px;
+    padding: 6px 8px;
     border-radius: 14px;
     margin-bottom: 1.75rem;
     overflow-x: auto;
+    flex-wrap: wrap;
     border: 1px solid var(--border-main);
     position: sticky;
-    top: 0;
+    top: -1px;
     z-index: 100;
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.05);
-    backdrop-filter: blur(8px);
 }
 .requests-tab-btn {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 10px 18px;
+    gap: 6px;
+    padding: 9px 13px;
     border: none;
     background: transparent;
     color: var(--text-muted);
-    font-size: 0.95rem;
+    font-size: 0.9rem;
     font-weight: 700;
     border-radius: 10px;
     cursor: pointer;
@@ -177,8 +177,12 @@
     font-size: 0.9rem;
     font-weight: 600;
     min-width: 155px;
+    max-width: 240px;
     height: 40px;
     box-sizing: border-box;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     cursor: pointer;
     transition: all 0.2s ease;
 }
@@ -341,8 +345,13 @@
     line-height: 1;
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
 }
-.action-btn-circle svg {
+.action-btn-circle svg,
+.action-btn-success svg,
+.action-btn-danger svg,
+.action-btn-disburse svg {
     display: block;
+    margin: 0;
+    vertical-align: 0;
     pointer-events: none;
 }
 .action-btn-success,
@@ -2057,6 +2066,177 @@ button.btn-add-shared-row,
     color: #f87171;
 }
 
+/* --- Redesigned Clean 6-Column Request Services Layout & Dark Mode Polish --- */
+.svc-toolbar-card {
+    background: var(--surface-card);
+    border: 1px solid var(--border-main);
+    border-radius: 12px;
+    padding: 12px 16px;
+    margin-bottom: 16px;
+}
+[data-theme="dark"] .svc-toolbar-card {
+    background: var(--surface-card);
+    border-color: #2d3340;
+}
+.svc-count-pill {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--text-secondary);
+    background: var(--surface-subtle);
+    border: 1px solid var(--border-main);
+    padding: 5px 12px;
+    border-radius: 999px;
+    white-space: nowrap;
+}
+[data-theme="dark"] .svc-count-pill {
+    background: rgba(255, 255, 255, 0.05);
+    border-color: #333b4a;
+    color: #cbd5e1;
+}
+#pane-services .budget-overview-card {
+    padding: 1.1rem 1.35rem;
+    margin-bottom: 1.1rem;
+}
+#pane-services .budget-metric-box {
+    padding: 0.85rem 1rem;
+}
+.svc-table-container {
+    margin-bottom: 84px;
+}
+.svc-table-modern th {
+    font-size: 0.76rem;
+    letter-spacing: 0.04em;
+    padding: 12px 16px;
+}
+.svc-table-modern td {
+    padding: 14px 16px;
+    vertical-align: middle;
+}
+.svc-th-right,
+#servicesTable td.table-amount-cell {
+    text-align: right;
+}
+#servicesTable td.table-amount-cell .svc-cost-container {
+    align-items: flex-end;
+}
+.svc-th-center,
+#servicesTable td.svc-status-td,
+#servicesTable td.table-actions-cell {
+    text-align: center;
+}
+.svc-requester-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 210px;
+}
+.svc-requester-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.svc-requester-name {
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+.svc-date-muted {
+    font-size: 0.74rem;
+    font-weight: 600;
+    color: var(--text-muted);
+    font-feature-settings: "tnum";
+}
+.svc-meta-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: 0.78rem;
+    color: var(--text-secondary);
+}
+.svc-meta-line {
+    font-weight: 600;
+    color: #0284c7;
+}
+[data-theme="dark"] .svc-meta-line {
+    color: #38bdf8;
+}
+.svc-meta-sep {
+    color: var(--text-muted);
+    opacity: 0.6;
+}
+.svc-meta-area {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--text-secondary);
+    font-weight: 500;
+}
+[data-theme="dark"] .svc-meta-area {
+    color: #94a3b8;
+}
+.svc-meta-area .badge-svg-icon {
+    color: #ef4444;
+    flex-shrink: 0;
+}
+.svc-service-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-bottom: 2px;
+}
+.svc-cat-badge {
+    display: inline-flex;
+    align-items: center;
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 5px;
+    background: rgba(2, 132, 199, 0.1);
+    color: #0369a1;
+    border: 1px solid rgba(2, 132, 199, 0.2);
+}
+[data-theme="dark"] .svc-cat-badge {
+    background: rgba(56, 189, 248, 0.12);
+    color: #7dd3fc;
+    border-color: rgba(56, 189, 248, 0.25);
+}
+.svc-title-cell {
+    min-width: 240px;
+}
+.svc-notes-sub {
+    font-style: normal;
+    line-height: 1.4;
+}
+.svc-supplier-sub {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    margin-top: 3px;
+}
+.svc-supplier-sub code {
+    font-size: 0.72rem;
+    background: var(--surface-subtle);
+    padding: 1px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border-main);
+}
+.svc-target-cell {
+    min-width: 155px;
+}
+.svc-actions-wrap {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+
 
 /* ==========================================================================
    Budget Tab Allocation Tables & Detail Modal (Extracted from activities-tab-budget.js)
@@ -2270,4 +2450,39 @@ button.btn-add-shared-row,
 
 [data-theme="dark"] .btn-location-reject:hover {
     background: #ef4444 !important;
+}
+
+
+/* Request Services & Expenses Table Alignment Polish */
+.table-actions-cell {
+    white-space: nowrap;
+    text-align: right;
+    min-width: 78px;
+}
+.table-actions-cell > button {
+    vertical-align: middle;
+}
+.svc-cat-badge,
+.svc-dept-pill,
+.svc-date-pill,
+.svc-line-badge.single {
+    white-space: nowrap;
+}
+.svc-title-cell {
+    min-width: 130px;
+    max-width: 210px;
+}
+.svc-user-chip {
+    min-width: 95px;
+}
+@media (max-width: 1380px) {
+    .requests-table th,
+    .requests-table td {
+        padding: 9px 6px;
+        font-size: 0.81rem;
+    }
+    .requests-table th {
+        font-size: 0.74rem;
+        letter-spacing: 0.02em;
+    }
 }

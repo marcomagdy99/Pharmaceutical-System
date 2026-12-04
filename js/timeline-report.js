@@ -105,7 +105,11 @@ function renderDailyTimeline() {
   const allowedTeamSet = new Set(allowedTeamIds);
 
   // Filter visits within the date range (only completed or actual visits)
-  let visitsInRange = REPORTS_DATA.visits.filter((v) => (v.status === 'completed' || v.isActual === true || v.source === 'actual') && v.date >= fromDate && v.date <= toDate);
+  let visitsInRange = REPORTS_DATA.visits.filter((v) => {
+    if (!(v.status === 'completed' || v.isActual === true || v.source === 'actual')) return false;
+    const dStr = v.date ? String(v.date).slice(0, 10) : '';
+    return dStr >= fromDate && dStr <= toDate;
+  });
 
   const isVacantSelected = Boolean(selectedRep && selectedRep.startsWith('vacant:'));
   if (isVacantSelected) {
@@ -182,7 +186,9 @@ function renderDailyTimeline() {
     }
   }
 
-  const selectedLineId = window.selectedReportLineId || document.getElementById('reportLineFilter')?.value || 'all';
+  const selectedLineId = (window.selectedReportLineId !== undefined && window.selectedReportLineId !== null)
+    ? window.selectedReportLineId
+    : (document.getElementById('reportLineFilter')?.value ?? 'all');
   if (isPM) {
     const pmLineIds = getUserEffectiveLinesSet(user);
     visitsInRange = visitsInRange.filter((v) => {
@@ -262,14 +268,15 @@ function renderDailyTimeline() {
       const dayActs = repStoredActivities[dateKey] || {};
       ['AM', 'PM'].forEach((period) => {
         const act = dayActs[period];
-        if (act && act.type) {
+        const actStatus = act ? String(act.status || '').toLowerCase() : '';
+        if (act && act.type && actStatus !== 'rejected' && actStatus !== 'cancelled') {
           const actTypeTrans = (window.translations && window.translations[lang] && window.translations[lang][`type${act.type}`]) || act.type;
           activityEvents.push({
             id: `act_${targetId}_${dateKey}_${period}`,
             targetName: `${actTypeTrans} (${period} Activity)`,
             activityType: actTypeTrans,
             class: 'Activity',
-            specialty: act.notes || 'Logged Daily Activity',
+            specialty: (act.notes && String(act.notes).trim()) ? String(act.notes).trim() : '',
             type: 'activity',
             date: dateKey,
             time: period === 'AM' ? '09:00' : '14:00',
@@ -297,7 +304,7 @@ function renderDailyTimeline() {
   }
 
   if (summaryBar) {
-    const esc = typeof window.escapeHtml === 'function' ? window.escapeHtml : (s) => String(s || '');
+    const esc = typeof window.escapeHtml === 'function' ? window.escapeHtml : (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     const rangeLabel = fromDate === toDate ? fromDate : `${fromDate} → ${toDate}`;
     summaryBar.innerHTML = `
       <div class="timeline-stat-chip">
@@ -357,7 +364,8 @@ function renderDailyTimeline() {
     if (dateComp !== 0) return dateComp;
     const periodA = (a.period || 'PM').toUpperCase() === 'AM' ? 0 : 1;
     const periodB = (b.period || 'PM').toUpperCase() === 'AM' ? 0 : 1;
-    return periodA - periodB;
+    if (periodA !== periodB) return periodA - periodB;
+    return (a.time || '').localeCompare(b.time || '');
   });
 
   let reportMedicalCount = 0;
@@ -385,7 +393,7 @@ function renderDailyTimeline() {
       badgeLabel = 'Planned & Executed';
     }
 
-    const esc = typeof window.escapeHtml === 'function' ? window.escapeHtml : (s) => String(s || '');
+    const esc = typeof window.escapeHtml === 'function' ? window.escapeHtml : (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     const safeTargetName = esc(v.targetName || '');
     const safeActivityType = esc(v.activityType || v.targetName || '');
     const safeSpecialty = esc(v.specialty || '');
@@ -398,6 +406,12 @@ function renderDailyTimeline() {
     const safeInsDate = esc(v.insertionDate || (v.createdAt ? String(v.createdAt).slice(0, 10) : (v.date || '')));
     const safeInsTime = esc(v.insertionTime || (v.createdAt ? new Date(v.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) : (v.time || '10:00')));
 
+    const isDoubleVisit = !isActivity && (v.visitType === 'double' || v.isAccompanied || Boolean(v.doubleWithUserId));
+    const safeDoubleWith = esc(v.doubleWithUserName || '');
+    const doubleBadgeHtml = isDoubleVisit
+      ? `<span class="badge bg-info-subtle text-info border border-info-subtle ms-1" style="font-size:0.7rem;">Joint Visit${safeDoubleWith ? ` w/ ${safeDoubleWith}` : ''}</span>`
+      : '';
+
     const card = document.createElement('div');
     card.className = 'timeline-event-card';
     card.innerHTML = `
@@ -409,7 +423,10 @@ function renderDailyTimeline() {
       <div class="timeline-content-box ${borderClass}">
         <div class="timeline-card-header">
           <strong class="timeline-target-title ${isActivity ? 'is-activity' : ''}">${safeTargetName}</strong>
-          <span class="visit-badge-pill ${badgeClass}">${badgeLabel}</span>
+          <div>
+            <span class="visit-badge-pill ${badgeClass}">${badgeLabel}</span>
+            ${doubleBadgeHtml}
+          </div>
         </div>
         ${isActivity ? `
           <div class="timeline-activity-desc">

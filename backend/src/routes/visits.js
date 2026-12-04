@@ -2,6 +2,7 @@ const express = require('express');
 const crypto = require('crypto');
 const { query } = require('../config/db');
 const { requireAuth, requireRoles, getSubordinateIds } = require('../middleware/auth');
+const { getCompanyPolicies, validateVisitAgainstPolicies } = require('../utils/policyEngine');
 
 const router = express.Router();
 
@@ -32,6 +33,18 @@ router.get('/', requireAuth, async (req, res) => {
       return res.json({ data: r.rows });
     }
 
+    if (role === 'product_manager') {
+      const pmLines = Array.isArray(req.user.line_ids) ? req.user.line_ids : (req.user.line_id ? [req.user.line_id] : []);
+      const r = await query(
+        `SELECT * FROM visits
+         WHERE rep_id = $1 OR double_with_user_id = $1 OR ($2::text[] IS NOT NULL AND line_id = ANY($2::text[]))
+         ORDER BY visit_date DESC, created_at DESC
+         LIMIT $3 OFFSET $4`,
+        [req.user.id, pmLines.length ? pmLines : null, limit, offset]
+      );
+      return res.json({ data: r.rows });
+    }
+
     if (role === 'medical_rep') {
       const r = await query(
         `SELECT * FROM visits WHERE rep_id = $1 ORDER BY visit_date DESC, created_at DESC LIMIT $2 OFFSET $3`,
@@ -51,7 +64,7 @@ router.get('/', requireAuth, async (req, res) => {
 router.post(
   '/',
   requireAuth,
-  requireRoles(['admin', 'business_unit', 'line_manager', 'district_manager', 'medical_rep']),
+  requireRoles(['admin', 'business_unit', 'line_manager', 'product_manager', 'district_manager', 'medical_rep']),
   async (req, res) => {
     try {
       const body = req.body || {};
@@ -77,6 +90,12 @@ router.post(
       const allowedStatus = ['planned', 'completed', 'missed', 'pending_approval', 'cancelled'];
       const status = allowedStatus.includes(body.status) ? body.status : 'planned';
 
+      const policies = await getCompanyPolicies();
+      const policyCheck = validateVisitAgainstPolicies({ ...body, status }, req.user.role, policies);
+      if (!policyCheck.ok) {
+        return res.status(policyCheck.statusCode || 422).json({ error: policyCheck.error });
+      }
+
       // Authoritative Server Time: created_at / updated_at set by PostgreSQL NOW(), never client clock
       const inserted = await query(
         `INSERT INTO visits (
@@ -97,8 +116,8 @@ router.post(
         [
           visitId, idempotencyKey, repId, body.doctorId || null, body.targetType || 'doctor', body.doctorName || null,
           body.lineId || null, body.areaId || null, body.date || null, body.time || null, body.period || null, body.visitType || 'single',
-          body.doubleWithUserId || null, status, body.gpsStatus || 'unverified', body.deviceLat ?? null, body.deviceLng ?? null,
-          body.targetLat ?? null, body.targetLng ?? null, body.distanceMeters ?? null,
+          body.doubleWithUserId || null, status, policyCheck.gpsStatus, body.deviceLat ?? null, body.deviceLng ?? null,
+          body.targetLat ?? null, body.targetLng ?? null, policyCheck.distanceMeters,
           JSON.stringify(body.products || []), JSON.stringify(body.productIds || []),
           JSON.stringify(body.giveawaySamples || []), body.comment || null, Boolean(body.isOffline)
         ]

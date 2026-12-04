@@ -1,0 +1,289 @@
+const { query } = require('../config/db');
+
+let salesTableEnsured = false;
+
+async function ensureSalesRecordsTable() {
+  if (salesTableEnsured) return;
+
+  await query(`
+    CREATE TABLE IF NOT EXISTS app_state (
+      key TEXT PRIMARY KEY,
+      payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_by TEXT
+    )
+  `);
+
+  await query(`
+    CREATE TABLE IF NOT EXISTS distributor_sales_records (
+      id TEXT PRIMARY KEY,
+      batch_id TEXT,
+      distributor_id TEXT,
+      sales_month TEXT NOT NULL DEFAULT '',
+      tx_date TEXT,
+      product_id TEXT,
+      product TEXT,
+      line_id TEXT,
+      area_id TEXT,
+      area_raw TEXT,
+      rep_id TEXT,
+      dm_id TEXT,
+      lm_id TEXT,
+      pharmacy_code TEXT,
+      pharmacy_name TEXT,
+      quantity NUMERIC(14,2) NOT NULL DEFAULT 0,
+      value NUMERIC(16,2) NOT NULL DEFAULT 0,
+      sales_type TEXT NOT NULL DEFAULT 'private',
+      bulk_weight NUMERIC(10,4),
+      split_percent NUMERIC(10,4),
+      split_parent_id TEXT,
+      zeroed_by_bulk BOOLEAN NOT NULL DEFAULT FALSE,
+      extra JSONB NOT NULL DEFAULT '{}'::jsonb
+    )
+  `);
+
+  await Promise.all([
+    query(`CREATE INDEX IF NOT EXISTS idx_dsr_month ON distributor_sales_records(sales_month)`),
+    query(`CREATE INDEX IF NOT EXISTS idx_dsr_line_month ON distributor_sales_records(line_id, sales_month)`),
+    query(`CREATE INDEX IF NOT EXISTS idx_dsr_area_month ON distributor_sales_records(area_id, sales_month)`),
+    query(`CREATE INDEX IF NOT EXISTS idx_dsr_rep_month ON distributor_sales_records(rep_id, sales_month)`),
+    query(`CREATE INDEX IF NOT EXISTS idx_dsr_product_month ON distributor_sales_records(product_id, sales_month)`),
+    query(`CREATE INDEX IF NOT EXISTS idx_dsr_batch ON distributor_sales_records(batch_id)`)
+  ]);
+
+  // One-time auto-migration from legacy app_state.distributor_sales JSONB if SQL table is empty
+  const countRes = await query(`SELECT EXISTS(SELECT 1 FROM distributor_sales_records LIMIT 1) AS has_rows`);
+  if (!countRes.rows[0]?.has_rows) {
+    const metaCheck = await query(`SELECT 1 FROM app_state WHERE key = 'distributor_sales_meta' LIMIT 1`);
+    if (metaCheck.rows.length === 0) {
+      const legacyRes = await query(`SELECT payload, updated_at, updated_by FROM app_state WHERE key = 'distributor_sales' LIMIT 1`);
+      if (legacyRes.rows.length > 0 && Array.isArray(legacyRes.rows[0].payload) && legacyRes.rows[0].payload.length > 0) {
+        const legacyRows = legacyRes.rows[0].payload;
+        const CHUNK = 3500;
+        for (let i = 0; i < legacyRows.length; i += CHUNK) {
+          await insertSalesRowsChunk(legacyRows.slice(i, i + CHUNK));
+        }
+        await query(
+          `INSERT INTO app_state (key, payload, updated_at, updated_by)
+           VALUES ('distributor_sales_meta', $1::jsonb, COALESCE($2, NOW()), $3)
+           ON CONFLICT (key) DO UPDATE SET payload = EXCLUDED.payload, updated_at = EXCLUDED.updated_at, updated_by = EXCLUDED.updated_by`,
+          [JSON.stringify({ rowCount: legacyRows.length, migratedFromJsonb: true }), legacyRes.rows[0].updated_at, legacyRes.rows[0].updated_by || 'auto-migrate']
+        );
+      }
+    }
+  }
+
+  salesTableEnsured = true;
+}
+
+function normalizeRowForSql(r, idx) {
+  const knownKeys = new Set([
+    'id', 'batchId', 'distributorId', 'month', 'date', 'productId', 'product',
+    'lineId', 'areaId', 'areaRaw', 'repId', 'dmId', 'lmId', 'pharmacyCode',
+    'pharmacyName', 'quantity', 'value', 'salesType', 'bulkWeight',
+    'splitPercent', 'splitParentId', 'zeroedByBulk'
+  ]);
+  const extra = {};
+  for (const [k, v] of Object.entries(r || {})) {
+    if (!knownKeys.has(k) && v !== undefined) {
+      extra[k] = v;
+    }
+  }
+  const id = (r && r.id) ? String(r.id) : `dsale_sql_${Date.now()}_${idx}`;
+  const month = (r && r.month) ? String(r.month) : (r && r.date ? String(r.date).slice(0, 7) : '');
+  const qty = Number(r && r.quantity);
+  const val = Number(r && r.value);
+  const bw = (r && r.bulkWeight !== undefined && r.bulkWeight !== null && r.bulkWeight !== '') ? Number(r.bulkWeight) : null;
+  const sp = (r && r.splitPercent !== undefined && r.splitPercent !== null && r.splitPercent !== '') ? Number(r.splitPercent) : null;
+
+  return {
+    id,
+    batch_id: r && r.batchId ? String(r.batchId) : null,
+    distributor_id: r && r.distributorId ? String(r.distributorId) : null,
+    sales_month: month,
+    tx_date: r && r.date ? String(r.date) : null,
+    product_id: r && r.productId ? String(r.productId) : null,
+    product: r && r.product ? String(r.product) : '',
+    line_id: r && r.lineId ? String(r.lineId) : null,
+    area_id: r && r.areaId ? String(r.areaId) : null,
+    area_raw: r && r.areaRaw ? String(r.areaRaw) : '',
+    rep_id: r && r.repId ? String(r.repId) : null,
+    dm_id: r && r.dmId ? String(r.dmId) : null,
+    lm_id: r && r.lmId ? String(r.lmId) : null,
+    pharmacy_code: r && r.pharmacyCode ? String(r.pharmacyCode) : '',
+    pharmacy_name: r && r.pharmacyName ? String(r.pharmacyName) : '',
+    quantity: Number.isFinite(qty) ? qty : 0,
+    value: Number.isFinite(val) ? val : 0,
+    sales_type: (r && r.salesType) ? String(r.salesType) : 'private',
+    bulk_weight: Number.isFinite(bw) ? bw : null,
+    split_percent: Number.isFinite(sp) ? sp : null,
+    split_parent_id: r && r.splitParentId ? String(r.splitParentId) : null,
+    zeroed_by_bulk: Boolean(r && r.zeroedByBulk),
+    extra
+  };
+}
+
+async function insertSalesRowsChunk(rows) {
+  if (!Array.isArray(rows) || rows.length === 0) return;
+  const prepared = rows.map((r, i) => normalizeRowForSql(r, i));
+  await query(
+    `INSERT INTO distributor_sales_records (
+       id, batch_id, distributor_id, sales_month, tx_date, product_id, product,
+       line_id, area_id, area_raw, rep_id, dm_id, lm_id, pharmacy_code, pharmacy_name,
+       quantity, value, sales_type, bulk_weight, split_percent, split_parent_id, zeroed_by_bulk, extra
+     )
+     SELECT
+       x.id, x.batch_id, x.distributor_id, COALESCE(x.sales_month, ''), x.tx_date, x.product_id, x.product,
+       x.line_id, x.area_id, x.area_raw, x.rep_id, x.dm_id, x.lm_id, x.pharmacy_code, x.pharmacy_name,
+       COALESCE(x.quantity, 0), COALESCE(x.value, 0), COALESCE(x.sales_type, 'private'),
+       x.bulk_weight, x.split_percent, x.split_parent_id, COALESCE(x.zeroed_by_bulk, FALSE), COALESCE(x.extra, '{}'::jsonb)
+     FROM jsonb_to_recordset($1::jsonb) AS x(
+       id TEXT, batch_id TEXT, distributor_id TEXT, sales_month TEXT, tx_date TEXT,
+       product_id TEXT, product TEXT, line_id TEXT, area_id TEXT, area_raw TEXT,
+       rep_id TEXT, dm_id TEXT, lm_id TEXT, pharmacy_code TEXT, pharmacy_name TEXT,
+       quantity NUMERIC, value NUMERIC, sales_type TEXT, bulk_weight NUMERIC,
+       split_percent NUMERIC, split_parent_id TEXT, zeroed_by_bulk BOOLEAN, extra JSONB
+     )
+     ON CONFLICT (id) DO UPDATE SET
+       batch_id = EXCLUDED.batch_id,
+       distributor_id = EXCLUDED.distributor_id,
+       sales_month = EXCLUDED.sales_month,
+       tx_date = EXCLUDED.tx_date,
+       product_id = EXCLUDED.product_id,
+       product = EXCLUDED.product,
+       line_id = EXCLUDED.line_id,
+       area_id = EXCLUDED.area_id,
+       area_raw = EXCLUDED.area_raw,
+       rep_id = EXCLUDED.rep_id,
+       dm_id = EXCLUDED.dm_id,
+       lm_id = EXCLUDED.lm_id,
+       pharmacy_code = EXCLUDED.pharmacy_code,
+       pharmacy_name = EXCLUDED.pharmacy_name,
+       quantity = EXCLUDED.quantity,
+       value = EXCLUDED.value,
+       sales_type = EXCLUDED.sales_type,
+       bulk_weight = EXCLUDED.bulk_weight,
+       split_percent = EXCLUDED.split_percent,
+       split_parent_id = EXCLUDED.split_parent_id,
+       zeroed_by_bulk = EXCLUDED.zeroed_by_bulk,
+       extra = EXCLUDED.extra`,
+    [JSON.stringify(prepared)]
+  );
+}
+
+function sqlRowToFrontendObj(s) {
+  const base = (s.extra && typeof s.extra === 'object') ? { ...s.extra } : {};
+  base.id = s.id;
+  if (s.batch_id) base.batchId = s.batch_id;
+  if (s.distributor_id) base.distributorId = s.distributor_id;
+  base.month = s.sales_month || '';
+  base.date = s.tx_date || null;
+  if (s.product_id) base.productId = s.product_id;
+  base.product = s.product || '';
+  base.lineId = s.line_id || null;
+  base.areaId = s.area_id || null;
+  base.areaRaw = s.area_raw || '';
+  base.repId = s.rep_id || null;
+  base.dmId = s.dm_id || null;
+  base.lmId = s.lm_id || null;
+  base.pharmacyCode = s.pharmacy_code || '';
+  base.pharmacyName = s.pharmacy_name || '';
+  base.quantity = s.quantity !== null && s.quantity !== undefined ? Number(s.quantity) : null;
+  base.value = Number(s.value || 0);
+  if (s.sales_type && s.sales_type !== 'private') base.salesType = s.sales_type;
+  if (s.bulk_weight !== null && s.bulk_weight !== undefined) base.bulkWeight = Number(s.bulk_weight);
+  if (s.split_percent !== null && s.split_percent !== undefined) base.splitPercent = Number(s.split_percent);
+  if (s.split_parent_id) base.splitParentId = s.split_parent_id;
+  if (s.zeroed_by_bulk) base.zeroedByBulk = true;
+  return base;
+}
+
+async function getSalesMeta() {
+  await ensureSalesRecordsTable();
+  const res = await query(`SELECT updated_at, payload FROM app_state WHERE key = 'distributor_sales_meta' LIMIT 1`);
+  if (res.rows.length > 0) {
+    const updatedAt = res.rows[0].updated_at;
+    return { updatedAt, updatedMs: updatedAt ? new Date(updatedAt).getTime() : 0 };
+  }
+  return { updatedAt: null, updatedMs: 0 };
+}
+
+async function saveSalesRows(rows, mode, updatedBy, options = {}) {
+  await ensureSalesRecordsTable();
+  if (mode !== 'append') {
+    await query(`DELETE FROM distributor_sales_records`);
+  }
+  if (Array.isArray(rows) && rows.length > 0) {
+    await insertSalesRowsChunk(rows);
+  }
+  if (options && options.isFinal === false) {
+    return { updatedAt: null, rowCount: null };
+  }
+  const countRes = await query(`SELECT COUNT(*)::int AS cnt FROM distributor_sales_records`);
+  const rowCount = countRes.rows[0]?.cnt || 0;
+  const up = await query(
+    `INSERT INTO app_state (key, payload, updated_at, updated_by)
+     VALUES ('distributor_sales_meta', $1::jsonb, NOW(), $2)
+     ON CONFLICT (key) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW(), updated_by = EXCLUDED.updated_by
+     RETURNING updated_at`,
+    [JSON.stringify({ rowCount }), updatedBy || 'system']
+  );
+  return { updatedAt: up.rows[0].updated_at, rowCount };
+}
+
+async function getAllSalesRows() {
+  await ensureSalesRecordsTable();
+  const res = await query(`
+    SELECT id, batch_id, distributor_id, sales_month, tx_date, product_id, product,
+           line_id, area_id, area_raw, rep_id, dm_id, lm_id, pharmacy_code, pharmacy_name,
+           quantity, value, sales_type, bulk_weight, split_percent, split_parent_id, zeroed_by_bulk, extra
+    FROM distributor_sales_records
+  `);
+  return res.rows.map(sqlRowToFrontendObj);
+}
+
+async function getSalesSummaryRows() {
+  await ensureSalesRecordsTable();
+  const res = await query(`
+    SELECT
+      sales_month AS month,
+      product_id AS "productId",
+      MAX(product) AS product,
+      line_id AS "lineId",
+      area_id AS "areaId",
+      rep_id AS "repId",
+      dm_id AS "dmId",
+      lm_id AS "lmId",
+      sales_type AS "salesType",
+      distributor_id AS "distributorId",
+      SUM(quantity)::float8 AS quantity,
+      SUM(value)::float8 AS value
+    FROM distributor_sales_records
+    WHERE zeroed_by_bulk = FALSE
+    GROUP BY sales_month, product_id, line_id, area_id, rep_id, dm_id, lm_id, sales_type, distributor_id
+  `);
+  return res.rows.map((r, idx) => ({
+    id: `sum_${idx}`,
+    month: r.month || '',
+    productId: r.productId || null,
+    product: r.product || '',
+    lineId: r.lineId || null,
+    areaId: r.areaId || null,
+    repId: r.repId || null,
+    dmId: r.dmId || null,
+    lmId: r.lmId || null,
+    salesType: r.salesType || 'private',
+    distributorId: r.distributorId || null,
+    quantity: Number(r.quantity || 0),
+    value: Number(r.value || 0)
+  }));
+}
+
+module.exports = {
+  ensureSalesRecordsTable,
+  getSalesMeta,
+  saveSalesRows,
+  getAllSalesRows,
+  getSalesSummaryRows,
+  sqlRowToFrontendObj
+};

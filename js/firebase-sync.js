@@ -45,7 +45,42 @@
     }
   }
 
+  function getSalesSyncModeForPage() {
+    try {
+      const p = (typeof window !== "undefined" && window.location && window.location.pathname) ? window.location.pathname.toLowerCase() : "";
+      const file = p.split("/").pop() || "";
+      if (file === "distributors.html") return "full";
+      if (file === "" || file === "index.html" || file === "reports.html") return "summary";
+      return "none";
+    } catch (_) {
+      return "full";
+    }
+  }
+
+  function useApiBackend() {
+    return Boolean(window.USE_SUPABASE_BACKEND && window.PHARMA_API_BASE);
+  }
+
+  function getApiToken() {
+    try {
+      return sessionStorage.getItem("pharma_jwt") || localStorage.getItem("pharma_jwt") || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async function apiFetch(path, options = {}) {
+    const token = getApiToken();
+    const headers = Object.assign(
+      { "Content-Type": "application/json" },
+      options.headers || {},
+      token ? { Authorization: `Bearer ${token}` } : {}
+    );
+    return fetch(`${window.PHARMA_API_BASE}${path}`, Object.assign({}, options, { headers }));
+  }
+
   function hasFirebaseAuthUser() {
+    if (useApiBackend()) return Boolean(getApiToken());
     if (typeof firebase === "undefined" || typeof firebase.auth !== "function") return false;
     try {
       return Boolean(firebase.auth().currentUser);
@@ -117,7 +152,6 @@
           if (collKey === "doctors" && /^d\d+$/i.test(id)) return true;
           if (collKey === "pharmacies" && (/^ph\d+$/i.test(id) || /^p\d+$/i.test(id) || /^ph_179062600000[1-7]$/.test(id))) return true;
           if (collKey === "hospitals" && /^h\d+$/i.test(id)) return true;
-          if (collKey === "visits" && (/^v\d+$/i.test(id) || /^today_v\d+$/i.test(id))) return true;
           if (collKey === "sales" && (/^s\d+$/i.test(id) || /^ds_s\d+$/i.test(id))) return true;
           if (collKey === "leaves" && /^l\d+$/i.test(id)) return true;
           if (collKey === "quizzes" && (id === "quiz_101" || id === "quiz_102" || /^q\d+$/i.test(id))) return true;
@@ -300,9 +334,11 @@
       updateSyncStatusUI("offline");
       return;
     }
-    if (!db) {
-      db = initFirestore();
-      if (!db) return;
+    if (!useApiBackend()) {
+      if (!db) {
+        db = initFirestore();
+        if (!db) return;
+      }
     }
     if (!hasFirebaseAuthUser()) return false;
     if (!window.DEMO_DATA) return;
@@ -315,17 +351,22 @@
         isLocalPushInProgress = true;
         updateSyncStatusUI("syncing");
 
-
-
         const { distributorSales, visits, ...cleanMasterData } = window.DEMO_DATA;
-        const payloadString = JSON.stringify(cleanMasterData);
-
-        await db.collection("app_state").doc("master_data").set({
-          updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
-          updatedAtMs: Date.now(),
-          updatedBy: (hasFirebaseAuthUser() && firebase.auth().currentUser.email) || (window.currentUser && (window.currentUser.email || window.currentUser.id)) || "system",
-          payload: payloadString
-        }, { merge: true });
+        if (useApiBackend()) {
+          const res = await apiFetch("/api/state/master", {
+            method: "PUT",
+            body: JSON.stringify({ payload: cleanMasterData })
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        } else {
+          const payloadString = JSON.stringify(cleanMasterData);
+          await db.collection("app_state").doc("master_data").set({
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+            updatedAtMs: Date.now(),
+            updatedBy: (hasFirebaseAuthUser() && firebase.auth().currentUser.email) || (window.currentUser && (window.currentUser.email || window.currentUser.id)) || "system",
+            payload: payloadString
+          }, { merge: true });
+        }
 
         lastCloudTimestamp = Date.now();
         console.log("[FirebaseSync] Master data successfully synced to Cloud Firestore.");
@@ -350,37 +391,46 @@
 
 
   // Trigger distributor & sales specific views
+  let _distNotifyTimer = null;
   function notifyDistributorViews() {
-    if (typeof window.renderImportBatches === "function") {
-      try { window.renderImportBatches(); } catch (e) {}
-    }
-    if (typeof window.renderPendingAreas === "function") {
-      try { window.renderPendingAreas(); } catch (e) {}
-    }
-    if (typeof window.renderPendingProducts === "function") {
-      try { window.renderPendingProducts(); } catch (e) {}
-    }
-    if (typeof window.renderMappedAliases === "function") {
-      try { window.renderMappedAliases(); } catch (e) {}
-    }
-    if (typeof window.renderDistributors === "function") {
-      try { window.renderDistributors(); } catch (e) {}
-    }
-    if (typeof window.updateStats === "function") {
-      try { window.updateStats(); } catch (e) {}
-    }
-    if (typeof window.renderDashboard === "function") {
-      try { window.renderDashboard(); } catch (e) {}
-    }
-    if (typeof window.renderSalesReport === "function") {
-      try { window.renderSalesReport(); } catch (e) {}
-    }
-    if (typeof window.renderAchievementsReport === "function") {
-      try { window.renderAchievementsReport(); } catch (e) {}
-    }
-    document.dispatchEvent(new CustomEvent("pharma:storage:synced", {
-      detail: { key: "pharma_sales_data", source: "cloud" }
-    }));
+    clearTimeout(_distNotifyTimer);
+    _distNotifyTimer = setTimeout(() => {
+      if (typeof window.renderImportBatches === "function") {
+        try { window.renderImportBatches(); } catch (e) {}
+      }
+      if (typeof window.renderPendingAreas === "function") {
+        try { window.renderPendingAreas(); } catch (e) {}
+      }
+      if (typeof window.renderPendingProducts === "function") {
+        try { window.renderPendingProducts(); } catch (e) {}
+      }
+      if (typeof window.renderMappedAliases === "function") {
+        try { window.renderMappedAliases(); } catch (e) {}
+      }
+      if (typeof window.renderDistributors === "function") {
+        try { window.renderDistributors(); } catch (e) {}
+      }
+      if (typeof window.updateStats === "function") {
+        try { window.updateStats(); } catch (e) {}
+      }
+      if (typeof window.renderDashboard === "function") {
+        try { window.renderDashboard(); } catch (e) {}
+      }
+      if (typeof window.renderSalesReport === "function") {
+        const salesPanel = document.getElementById("tabPanel-sales");
+        const salesRes = document.getElementById("salesResultsContainer");
+        if (salesPanel && salesPanel.classList.contains("active") && salesRes && salesRes.style.display !== "none") {
+          try { window.renderSalesReport(true); } catch (e) {}
+        }
+      }
+      if (typeof window.renderAchievementsReport === "function") {
+        const achPanel = document.getElementById("tabPanel-achievements");
+        const achRes = document.getElementById("achievementsResultsContainer");
+        if (achPanel && achPanel.classList.contains("active") && achRes && achRes.style.display !== "none") {
+          try { window.renderAchievementsReport(); } catch (e) {}
+        }
+      }
+    }, 60);
   }
 
   // Trigger UI updates across known view components
@@ -487,9 +537,11 @@
       updateSyncStatusUI("offline");
       return;
     }
-    if (!db) {
-      db = initFirestore();
-      if (!db) return;
+    if (!useApiBackend()) {
+      if (!db) {
+        db = initFirestore();
+        if (!db) return;
+      }
     }
     if (!hasFirebaseAuthUser()) return false;
     if (!window.DEMO_DATA) return;
@@ -503,16 +555,61 @@
         updateSyncStatusUI("syncing");
 
         const sales = window.DEMO_DATA.distributorSales || [];
-        const payloadString = JSON.stringify(sales);
+        let serverUpdatedAt = null;
+        if (useApiBackend()) {
+          const CHUNK_SIZE = 1500;
+          if (sales.length <= CHUNK_SIZE) {
+            const res = await apiFetch("/api/state/distributor-sales", {
+              method: "PUT",
+              body: JSON.stringify({ mode: "replace", isFinal: true, payload: sales })
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            try { const j = await res.json(); if (j && j.updatedAt) serverUpdatedAt = Date.parse(j.updatedAt); } catch (_) {}
+          } else {
+            const totalChunks = Math.ceil(sales.length / CHUNK_SIZE);
+            for (let i = 0; i < sales.length; i += CHUNK_SIZE) {
+              const chunk = sales.slice(i, i + CHUNK_SIZE);
+              const chunkNum = Math.floor(i / CHUNK_SIZE) + 1;
+              const mode = i === 0 ? "replace" : "append";
+              const isFinal = (i + CHUNK_SIZE >= sales.length);
+              let lastErr = null;
+              let res = null;
+              for (let attempt = 1; attempt <= 3; attempt++) {
+                try {
+                  res = await apiFetch("/api/state/distributor-sales", {
+                    method: "PUT",
+                    body: JSON.stringify({ mode, isFinal, payload: chunk })
+                  });
+                  if (res && res.ok) break;
+                  lastErr = new Error(`HTTP ${res ? res.status : 'network'} (chunk ${chunkNum}/${totalChunks})`);
+                } catch (e) {
+                  lastErr = e;
+                }
+                if (attempt < 3) {
+                  await new Promise((r) => setTimeout(r, 800 * attempt));
+                }
+              }
+              if (!res || !res.ok) throw (lastErr || new Error(`Chunk ${chunkNum}/${totalChunks} failed`));
+              console.log(`[FirebaseSync] Pushed sales chunk ${chunkNum}/${totalChunks} (${chunk.length} rows)`);
+              if (isFinal) {
+                try { const j = await res.json(); if (j && j.updatedAt) serverUpdatedAt = Date.parse(j.updatedAt); } catch (_) {}
+              }
+            }
+          }
+        } else {
+          const payloadString = JSON.stringify(sales);
+          await db.collection("app_state").doc("distributor_sales").set({
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+            updatedAtMs: Date.now(),
+            rowCount: sales.length,
+            payload: payloadString
+          }, { merge: true });
+        }
 
-        await db.collection("app_state").doc("distributor_sales").set({
-          updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
-          updatedAtMs: Date.now(),
-          rowCount: sales.length,
-          payload: payloadString
-        }, { merge: true });
-
-        lastCloudSalesTimestamp = Date.now();
+        lastCloudSalesTimestamp = serverUpdatedAt || Date.now();
+        if (window.PharmaIDB && typeof window.PharmaIDB.set === "function") {
+          window.PharmaIDB.set("distributor_sales_v1", { payload: sales, updatedAtMs: lastCloudSalesTimestamp });
+        }
         console.log(`[FirebaseSync] Pushed ${sales.length} distributor sales records to Cloud Firestore.`);
         updateSyncStatusUI("synced");
       } catch (err) {
@@ -574,7 +671,9 @@
 
             if (JSON.stringify(window.DEMO_DATA.distributorSales) !== JSON.stringify(parsed)) {
               window.DEMO_DATA.distributorSales = parsed;
-              localStorage.setItem("pharma_sales_data", JSON.stringify(parsed));
+              if (parsed.length <= 5000) {
+                try { localStorage.setItem("pharma_sales_data", JSON.stringify(parsed)); } catch (lsErr) {}
+              }
               console.log(`[FirebaseSync] Synced ${parsed.length} distributor sales rows from Cloud (was ${localCount}).`);
               updateSyncStatusUI("synced");
               notifyDistributorViews();
@@ -592,15 +691,26 @@
   }
 
 
-  // Atomic sync for individual visit record to Cloud Firestore (Eliminates Last-Write-Wins Race Condition)
+  // Atomic sync for individual visit record
   async function syncVisitToCloud(action, visitObj) {
     if (!visitObj || !visitObj.id) return;
-    if (!db) {
-      db = initFirestore();
-      if (!db) return;
+    if (!useApiBackend()) {
+      if (!db) {
+        db = initFirestore();
+        if (!db) return;
+      }
     }
     if (!hasFirebaseAuthUser()) return false;
     try {
+      if (useApiBackend()) {
+        let res;
+        if (action === "delete") {
+          res = await apiFetch(`/api/state/visits/${encodeURIComponent(String(visitObj.id))}`, { method: "DELETE" });
+        } else {
+          res = await apiFetch("/api/state/visits", { method: "POST", body: JSON.stringify(visitObj) });
+        }
+        return Boolean(res && res.ok);
+      }
       const docRef = db.collection("visits").doc(String(visitObj.id));
       if (action === "delete") {
         await docRef.delete();
@@ -783,7 +893,153 @@
   }
 
   // Pull from cloud (startup or manual button trigger)
+  let _activeCloudFetchPromise = null;
   async function fetchCloudInitial(isManual = false) {
+    if (_activeCloudFetchPromise && !isManual) {
+      return _activeCloudFetchPromise;
+    }
+    const run = _fetchCloudInitialImpl(isManual);
+    if (!isManual) {
+      _activeCloudFetchPromise = run.finally(() => { _activeCloudFetchPromise = null; });
+    }
+    return run;
+  }
+
+  async function _fetchCloudInitialImpl(isManual = false) {
+    if (useApiBackend()) {
+      if (!hasFirebaseAuthUser()) {
+        updateSyncStatusUI("offline");
+        return false;
+      }
+      const syncBtnIcon = document.getElementById("syncCloudIcon");
+      if (syncBtnIcon) syncBtnIcon.classList.add("fa-spin");
+      if (isManual && typeof window.showToast === "function") {
+        window.showToast("Syncing with cloud...", "info");
+      }
+      try {
+        updateSyncStatusUI("syncing");
+        const salesSyncMode = getSalesSyncModeForPage();
+        if (salesSyncMode === "full" && !isManual && lastCloudSalesTimestamp === 0 && window.PharmaIDB && typeof window.PharmaIDB.get === "function") {
+          const cached = await window.PharmaIDB.get("distributor_sales_v1");
+          if (cached && Array.isArray(cached.payload) && cached.updatedAtMs) {
+            if (!window.DEMO_DATA) window.DEMO_DATA = {};
+            if (!Array.isArray(window.DEMO_DATA.distributorSales) || window.DEMO_DATA.distributorSales.length < cached.payload.length) {
+              window.DEMO_DATA.distributorSales = cached.payload;
+              notifyDistributorViews();
+            }
+            lastCloudSalesTimestamp = cached.updatedAtMs;
+          }
+        }
+        const salesPromise = salesSyncMode === "none"
+          ? Promise.resolve(null)
+          : apiFetch(
+              salesSyncMode === "summary"
+                ? ((!isManual && lastCloudSalesTimestamp > 0) ? `/api/reports/sales-summary?since=${lastCloudSalesTimestamp}` : "/api/reports/sales-summary")
+                : ((!isManual && lastCloudSalesTimestamp > 0) ? `/api/state/distributor-sales?since=${lastCloudSalesTimestamp}` : "/api/state/distributor-sales")
+            );
+        if (!isManual && lastCloudTimestamp === 0) {
+          try {
+            const hasLocalMaster = Boolean(localStorage.getItem("pharma_master_data"));
+            const savedTs = Number(localStorage.getItem("pharma_master_updated_at") || 0);
+            if (hasLocalMaster && savedTs > 0) {
+              lastCloudTimestamp = savedTs;
+            }
+          } catch (_) {}
+        }
+        const masterUrl = (!isManual && lastCloudTimestamp > 0)
+          ? `/api/state/master?since=${lastCloudTimestamp}`
+          : "/api/state/master";
+        const [mRes, sRes] = await Promise.all([
+          apiFetch(masterUrl),
+          salesPromise
+        ]);
+        if (!mRes.ok) throw new Error(`Master HTTP ${mRes.status}`);
+        const mJson = await mRes.json();
+        const parsed = (!mJson || mJson.unchanged) ? null : (mJson.payload && typeof mJson.payload === "object" ? mJson.payload : null);
+        let hasNewChanges = false;
+        if (mJson && mJson.unchanged) {
+          if (mJson.updatedAt) {
+            lastCloudTimestamp = Date.parse(mJson.updatedAt) || lastCloudTimestamp;
+            try { localStorage.setItem("pharma_master_updated_at", String(lastCloudTimestamp)); } catch (_) {}
+          }
+        } else if (parsed) {
+          hasNewChanges = mergeCloudIntoLocal(parsed, true);
+          if (Array.isArray(parsed.visits)) {
+            if (!window.DEMO_DATA) window.DEMO_DATA = {};
+            const localVisits = Array.isArray(window.DEMO_DATA.visits) ? window.DEMO_DATA.visits : [];
+            const vMap = new Map();
+            // Keep only locally created offline visits waiting to sync; cloud list is authoritative for everything else
+            localVisits.forEach((v) => {
+              if (v && v.id && v.isOffline && !v.syncedToCloud) vMap.set(String(v.id), v);
+            });
+            parsed.visits.forEach((cv) => {
+              if (cv && cv.id) vMap.set(String(cv.id), Object.assign({}, vMap.get(String(cv.id)) || {}, cv));
+            });
+            const mergedVisits = Array.from(vMap.values());
+            if (JSON.stringify(localVisits) !== JSON.stringify(mergedVisits)) {
+              window.DEMO_DATA.visits = mergedVisits;
+              hasNewChanges = true;
+            }
+          }
+          lastCloudTimestamp = mJson.updatedAt ? Date.parse(mJson.updatedAt) || Date.now() : Date.now();
+          try { localStorage.setItem("pharma_master_updated_at", String(lastCloudTimestamp)); } catch (_) {}
+        }
+        if (sRes && sRes.ok) {
+          const sJson = await sRes.json();
+          if (sJson && sJson.unchanged) {
+            if (sJson.updatedAt) {
+              lastCloudSalesTimestamp = Date.parse(sJson.updatedAt) || lastCloudSalesTimestamp;
+            }
+          } else if (Array.isArray(sJson && sJson.payload)) {
+            if (!window.DEMO_DATA) window.DEMO_DATA = {};
+            const incoming = sJson.payload;
+            const current = Array.isArray(window.DEMO_DATA.distributorSales) ? window.DEMO_DATA.distributorSales : [];
+            const incomingTs = sJson.updatedAt ? Date.parse(sJson.updatedAt) || Date.now() : Date.now();
+            const isDifferent =
+              incoming.length !== current.length ||
+              incomingTs > lastCloudSalesTimestamp ||
+              (incoming.length > 0 && current.length > 0 && incoming[0].id !== current[0].id);
+            if (isDifferent) {
+              window.DEMO_DATA.distributorSales = incoming;
+              if (salesSyncMode === "full") {
+                if (incoming.length <= 5000) {
+                  try { localStorage.setItem("pharma_sales_data", JSON.stringify(incoming)); } catch (e) {}
+                }
+                if (window.PharmaIDB && typeof window.PharmaIDB.set === "function") {
+                  window.PharmaIDB.set("distributor_sales_v1", { payload: incoming, updatedAtMs: incomingTs });
+                }
+              }
+              hasNewChanges = true;
+            }
+            lastCloudSalesTimestamp = incomingTs;
+          }
+        }
+        if (hasNewChanges || isManual) {
+          if (typeof window.saveDataToStorage === "function") {
+            window._suppressCloudPush = true;
+            try { window.saveDataToStorage(); } finally { window._suppressCloudPush = false; }
+          }
+          if (parsed) notifyActiveViews(parsed);
+          notifyDistributorViews();
+        }
+        updateSyncStatusUI("synced");
+        if (isManual && typeof window.showToast === "function") {
+          const count = window.DEMO_DATA && window.DEMO_DATA.users ? window.DEMO_DATA.users.length : 0;
+          window.showToast(`Synced successfully! Total users: ${count}`, "success");
+        }
+        return true;
+      } catch (err) {
+        console.error("[ApiSync] fetchCloudInitial error:", err);
+        updateSyncStatusUI("error");
+        if (isManual && typeof window.showToast === "function") {
+          window.showToast("Sync failed. Check connection and try again.", "error");
+        }
+        return false;
+      } finally {
+        if (syncBtnIcon) syncBtnIcon.classList.remove("fa-spin");
+      }
+    }
+
     if (!db) {
       db = initFirestore();
       if (!db) {
@@ -912,7 +1168,9 @@
               if (!window.DEMO_DATA) window.DEMO_DATA = {};
               const currentLocalSales = (window.DEMO_DATA.distributorSales || []).filter((s) => s && s.id && !s.id.startsWith("ds_s"));
               window.DEMO_DATA.distributorSales = parsedSales.length > 0 ? parsedSales : currentLocalSales;
-              localStorage.setItem("pharma_sales_data", JSON.stringify(window.DEMO_DATA.distributorSales));
+              if (window.DEMO_DATA.distributorSales.length <= 5000) {
+                try { localStorage.setItem("pharma_sales_data", JSON.stringify(window.DEMO_DATA.distributorSales)); } catch (lsErr) {}
+              }
               if (parsedSales.length > 0) {
                 lastCloudSalesTimestamp = sData.updatedAtMs || Date.now();
                 console.log(`[FirebaseSync] Loaded ${parsedSales.length} distributor sales records from Cloud.`);
@@ -994,7 +1252,26 @@
   window.syncFromCloudNow = fetchCloudInitial;
   window.syncPendingOfflineVisits = syncPendingOfflineVisits;
   window.syncVisitToCloud = syncVisitToCloud;
+  let apiPollTimer = null;
+  function startApiPolling() {
+    if (apiPollTimer || !useApiBackend()) return;
+    apiPollTimer = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      if (typeof navigator !== "undefined" && !navigator.onLine) return;
+      if (isLocalPushInProgress || isLocalSalesPushInProgress) return;
+      if (hasFirebaseAuthUser()) fetchCloudInitial(false);
+    }, 60000);
+  }
+
   window.ensureFirebaseAuthSync = async function () {
+    if (useApiBackend()) {
+      if (!hasFirebaseAuthUser()) return false;
+      await fetchCloudInitial(false);
+      startApiPolling();
+      window._pharmaCloudInitialSyncDone = true;
+      try { document.dispatchEvent(new CustomEvent("pharma:cloud:ready")); } catch (e) {}
+      return true;
+    }
     if (!db) db = initFirestore();
     if (!db || !hasFirebaseAuthUser()) return false;
     await fetchCloudInitial(false);
@@ -1010,6 +1287,16 @@
   window.addEventListener("online", () => {
     console.log("[FirebaseSync] Connection restored. Synchronizing pending offline data...");
     updateSyncStatusUI("syncing");
+    if (useApiBackend()) {
+      if (hasFirebaseAuthUser()) {
+        syncPendingOfflineVisits();
+        fetchCloudInitial(false);
+        startApiPolling();
+      } else {
+        updateSyncStatusUI("offline");
+      }
+      return;
+    }
     if (!db) db = initFirestore();
     if (db && hasFirebaseAuthUser()) {
       syncPendingOfflineVisits();
@@ -1030,8 +1317,28 @@
     }
   });
 
-  // Initialize on load: gate all Firestore operations behind Firebase Auth state
+  // Initialize on load
   function init() {
+    if (useApiBackend()) {
+      if (hasFirebaseAuthUser()) {
+        if (typeof navigator !== "undefined" && navigator.onLine) {
+          syncPendingOfflineVisits();
+        } else {
+          updateSyncStatusUI("offline");
+        }
+        fetchCloudInitial(false).finally(() => {
+          window._pharmaCloudInitialSyncDone = true;
+          try { document.dispatchEvent(new CustomEvent("pharma:cloud:ready")); } catch (e) {}
+        });
+        startApiPolling();
+      } else {
+        window._pharmaCloudInitialSyncDone = true;
+        try { document.dispatchEvent(new CustomEvent("pharma:cloud:ready")); } catch (e) {}
+        updateSyncStatusUI("offline");
+      }
+      return;
+    }
+
     db = initFirestore();
     if (!db) return;
 

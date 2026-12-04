@@ -138,6 +138,7 @@ function isPlanVisitAlreadyCompleted(planVisit, allVisits) {
     if (cv.status !== "completed") return false;
     if (cv.date !== planVisit.date) return false;
     if (cv.id === planVisit.id) return true;
+    if (cv.repId && planVisit.repId && cv.repId !== planVisit.repId) return false;
     const sameDoctorId = Boolean(
       cv.doctorId && planVisit.doctorId && cv.doctorId === planVisit.doctorId,
     );
@@ -694,8 +695,10 @@ function initDashboardCharts(user) {
   let scopedDoctors = allDoctors;
   let scopedHospitals = allHospitals;
   if (scopedRepIds) {
-    scopedDoctors = allDoctors.filter((d) => scopedRepIds.includes(d.repId));
-    scopedHospitals = allHospitals.filter((h) => !h.repId || scopedRepIds.includes(h.repId));
+    const allAreas = (window.store && window.store.areas && window.store.areas.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.areas) || [];
+    const scopedAreaIds = new Set(allAreas.filter((a) => a.repId && scopedRepIds.includes(a.repId)).map((a) => a.id));
+    scopedDoctors = allDoctors.filter((d) => scopedRepIds.includes(d.repId) || (d.areaId && scopedAreaIds.has(d.areaId)));
+    scopedHospitals = allHospitals.filter((h) => !h.repId || scopedRepIds.includes(h.repId) || (h.areaId && scopedAreaIds.has(h.areaId)));
   }
   const classACount = scopedDoctors.filter((d) => d.class === "A").length;
   const classBCount = scopedDoctors.filter((d) => d.class === "B").length;
@@ -704,7 +707,7 @@ function initDashboardCharts(user) {
   window.renderDoctorClassesChart("dashDoctorClassesChart", classACount, classBCount, hospitalsCount);
 
   // 3. Monthly Doctor Reach Radial Gauge (Current Month)
-  const nowGauge = new Date();
+  const nowGauge = (window.getSystemDate && window.getSystemDate()) || new Date();
   const currentMonthStr = `${nowGauge.getFullYear()}-${String(nowGauge.getMonth() + 1).padStart(2, "0")}`;
 
   let scopedVisits = allVisits.filter((v) => {
@@ -1480,7 +1483,8 @@ function renderDmFollowUpSection(myReps, allVisits, lang, todayStr) {
                         v.targetType === "pharmacy" ||
                         (v.period || "").toLowerCase() === "pharmacy" ||
                         (v.doctorId && String(v.doctorId).startsWith("pharm")) ||
-                        (v.doctorId && String(v.doctorId).startsWith("p"));
+                        v.targetType === "pharmacy" ||
+                        (v.doctorId && String(v.doctorId).startsWith("pharm"));
                       const isHospital =
                         !isPharm &&
                         (v.targetType === "hospital" ||
@@ -1668,7 +1672,8 @@ function renderDMDashboard(userName, user) {
           v.date === selectedDate &&
           v.targetType !== "pharmacy" &&
           !(v.doctorId && v.doctorId.toString().startsWith("pharm")) &&
-          !(v.doctorId && v.doctorId.toString().startsWith("p")),
+          v.targetType !== "pharmacy" &&
+          !(v.doctorId && v.doctorId.toString().startsWith("pharm")),
       )
     : [];
 
@@ -1722,7 +1727,8 @@ function renderDMDashboard(userName, user) {
           (v.status === "planned" || v.status === "pending_approval") &&
           v.targetType !== "pharmacy" &&
           !(v.doctorId && v.doctorId.toString().startsWith("pharm")) &&
-          !(v.doctorId && v.doctorId.toString().startsWith("p")) &&
+          v.targetType !== "pharmacy" &&
+          !(v.doctorId && v.doctorId.toString().startsWith("pharm")) &&
           !isPlannedVisitExpired(v.date) &&
           !isPlanVisitAlreadyCompleted(v, allVisits),
       );
@@ -2646,7 +2652,7 @@ function renderPMDashboard(userName, user) {
                 `;
               }).join("") : `
                 <tr>
-                  <td colspan="6" class="feed-empty-cell">
+                  <td colspan="5" class="feed-empty-cell">
                     No products registered in this line yet.
                   </td>
                 </tr>
@@ -2672,7 +2678,7 @@ function renderPMDashboard(userName, user) {
             ${pmLines.map((line) => {
               const lineSales = allSales.filter((s) => {
                 const matchesLine = s.lineId === line.id;
-                const matchesRep = repIds.length === 0 || repIds.includes(s.repId);
+                const matchesRep = repIds.includes(s.repId);
                 const matchesYear = s.month && s.month.startsWith(activeYear);
                 return matchesLine && matchesRep && matchesYear;
               });
@@ -2692,7 +2698,7 @@ function renderPMDashboard(userName, user) {
                   </span>
                 </div>
                 <div class="line-trend-canvas-wrap">
-                  <canvas id="dashLineTrend_${line.id}"></canvas>
+                  <canvas id="dashLineTrend_${window.escapeHtml(line.id)}"></canvas>
                 </div>
               </div>
               `;
@@ -3065,7 +3071,9 @@ function getSystemRecentActivities() {
   // 4. Territory Coverage
   if (allAreas.length > 0) {
     const sampleArea = allAreas.find(a => a.assignedRepId || a.assignedRep || a.repId) || allAreas[0];
-    const repName = sampleArea.assignedRepName || sampleArea.assignedRep || sampleArea.repId || "Rep";
+    const resolvedRepId = sampleArea.assignedRepId || sampleArea.repId;
+    const resolvedRepObj = resolvedRepId ? allUsers.find((u) => u && u.id === resolvedRepId) : null;
+    const repName = (resolvedRepObj && (resolvedRepObj.name || resolvedRepObj.username)) || sampleArea.repName || sampleArea.assignedRepName || sampleArea.assignedRep || resolvedRepId || "Rep";
     activities.push({
       type: "warning",
       text: `Territory Coverage: Area "${sampleArea.name} (${sampleArea.code || ''})" assigned to (${repName}).`
@@ -3075,7 +3083,10 @@ function getSystemRecentActivities() {
   // 5. Staff & Users
   if (allUsers.length > 0) {
     const reps = allUsers.filter(u => (window.normalizeRole ? window.normalizeRole(u.role) === "medical_rep" : (u.role === "rep" || u.role === "medical_rep"))).length;
-    const managers = allUsers.filter(u => ["dm", "manager", "bu", "business_unit"].includes(u.role)).length;
+    const managers = allUsers.filter(u => {
+      const nr = window.normalizeRole ? window.normalizeRole(u.role) : String(u.role || "").toLowerCase();
+      return ["district_manager", "dm", "line_manager", "lm", "business_unit", "bu", "general_manager", "gm", "product_manager", "pm", "manager"].includes(nr);
+    }).length;
     activities.push({
       type: "primary",
       text: `Staff Directory: Total ${allUsers.length} users (${reps} reps, ${managers} managers active).`
@@ -3128,8 +3139,7 @@ function renderAdminDashboard(userName, user) {
   const currentMonthSales = allSales.filter(
     (s) => s.month === currentYearMonth,
   );
-  const effectiveAdminSales =
-    currentMonthSales.length > 0 ? currentMonthSales : allSales;
+  const effectiveAdminSales = currentMonthSales;
   const totalAdminSales = effectiveAdminSales.reduce(
     (sum, s) => sum + (parseFloat(s.actual) || parseFloat(s.amount) || 0),
     0,
@@ -3400,11 +3410,7 @@ window.openCompletePlanModal = function (visitId, isJoinDouble = false) {
 
   if (isCurrentActionJoinDouble) {
     const rep = users.find((u) => u.id === (target && target.repId));
-    const repName = rep
-      ? false
-        ? rep.nameAr || rep.name
-        : rep.name
-      : "Medical Rep";
+    const repName = rep ? rep.name : "Medical Rep";
     if (titleEl) titleEl.innerHTML = `<svg class="btn-svg-icon" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg> ${t.join_double_visit} - ${window.escapeHtml(repName)}`;
     if (typeContainer) typeContainer.style.display = "none";
     if (lockedBadge) lockedBadge.style.display = "flex";
@@ -3567,6 +3573,21 @@ function updateDashModalDayDisplay() {
 
 window.updateDashModalDayDisplay = updateDashModalDayDisplay;
 
+if (typeof document !== "undefined") {
+  document.addEventListener("click", (e) => {
+    const m = document.getElementById("dashCompleteModal");
+    if (m && e.target === m) closeDashCompleteModal();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" || e.keyCode === 27) {
+      const m = document.getElementById("dashCompleteModal");
+      if (m && (m.classList.contains("active") || m.style.display === "flex")) {
+        closeDashCompleteModal();
+      }
+    }
+  });
+}
+
 function closeDashCompleteModal() {
 
   const modal = document.getElementById("dashCompleteModal");
@@ -3714,6 +3735,13 @@ window.handleDashCompleteSubmit = function (e) {
       resetSubmitBtn();
       if (typeof showToast === "function") {
         showToast("Unauthorized: Only authorized managers can join visits as a double visit accompaniment.", "error");
+      }
+      return;
+    }
+    if (target.status !== "planned") {
+      resetSubmitBtn();
+      if (typeof showToast === "function") {
+        showToast("Cannot complete a visit that is still pending approval.", "warning");
       }
       return;
     }

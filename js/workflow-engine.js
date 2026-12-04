@@ -208,7 +208,7 @@
           }
         }
       }
-      if (!dmUser && lineId) {
+      if (!dmUser && lineId && (!rep || !rep.managerId)) {
         dmUser = allUsers.find((u) => this.userMatchesTier(u, "dm") && _isUserActive(u) && (u.lineId === lineId || (Array.isArray(u.lineIds) && u.lineIds.includes(lineId))));
       }
 
@@ -222,18 +222,23 @@
       if (!lmUser && rep && this.userMatchesTier(rep, "lm")) {
         lmUser = rep;
       }
-      if (!lmUser && lineId) {
+      const hasDirectHigherMgr = Boolean((dmUser && dmUser.managerId && !lmUser) || (!dmUser && rep && rep.managerId && !lmUser));
+      if (!lmUser && lineId && !hasDirectHigherMgr) {
         lmUser = allUsers.find((u) => this.userMatchesTier(u, "lm") && _isUserActive(u) && (u.lineId === lineId || (Array.isArray(u.lineIds) && u.lineIds.includes(lineId))));
       }
 
       // 3. Resolve BU
       if (lmUser && lmUser.managerId) {
         buUser = allUsers.find((u) => u.id === lmUser.managerId && this.userMatchesTier(u, "bu") && _isUserActive(u));
+      } else if (dmUser && dmUser.managerId) {
+        buUser = allUsers.find((u) => u.id === dmUser.managerId && this.userMatchesTier(u, "bu") && _isUserActive(u));
+      } else if (rep && rep.managerId) {
+        buUser = allUsers.find((u) => u.id === rep.managerId && this.userMatchesTier(u, "bu") && _isUserActive(u));
       }
       if (!buUser && lineId) {
         buUser = allUsers.find((u) => this.userMatchesTier(u, "bu") && _isUserActive(u) && (u.lineId === lineId || (Array.isArray(u.lineIds) && u.lineIds.includes(lineId))));
       }
-      if (!buUser) {
+      if (!buUser && !lineId) {
         buUser = allUsers.find((u) => this.userMatchesTier(u, "bu") && _isUserActive(u)) || null;
       }
 
@@ -241,7 +246,7 @@
       if (lineId) {
         pmUser = allUsers.find((u) => this.userMatchesTier(u, "pm") && _isUserActive(u) && (u.lineId === lineId || (Array.isArray(u.lineIds) && u.lineIds.includes(lineId))));
       }
-      if (!pmUser) {
+      if (!pmUser && !lineId) {
         pmUser = allUsers.find((u) => this.userMatchesTier(u, "pm") && _isUserActive(u)) || null;
       }
 
@@ -270,16 +275,18 @@
 
       const steps = [];
 
+      const threshold10k = (cfg.buThresholdAmount !== undefined && cfg.buThresholdAmount !== null && cfg.buThresholdAmount !== "") ? Number(cfg.buThresholdAmount) : 10000;
+      const threshold5k = (cfg.buThresholdAmount !== undefined && cfg.buThresholdAmount !== null && cfg.buThresholdAmount !== "") ? Number(cfg.buThresholdAmount) : 5000;
       if (isMarketing) {
         if (cfg.requirePm !== false) steps.push({ role: "pm", status: "pending_pm" });
         if (cfg.requireDm) steps.push({ role: "dm", status: "pending_dm" });
         if (cfg.requireLm) steps.push({ role: "lm", status: "pending_lm" });
-        const needsBu = cfg.requireBu !== false && (cfg.buThresholdMode !== "threshold" || cost >= Number(cfg.buThresholdAmount || 10000));
+        const needsBu = cfg.requireBu !== false && (cfg.buThresholdMode !== "threshold" || cost >= threshold10k);
         if (needsBu) steps.push({ role: "bu", status: "pending_bu" });
       } else {
         if (cfg.requireDm !== false) steps.push({ role: "dm", status: "pending_dm" });
         if (cfg.requireLm !== false) steps.push({ role: "lm", status: "pending_lm" });
-        const needsBu = cfg.requireBu !== false && (cfg.buThresholdMode !== "threshold" || cost >= Number(cfg.buThresholdAmount || 5000));
+        const needsBu = cfg.requireBu !== false && (cfg.buThresholdMode !== "threshold" || cost >= threshold5k);
         if (needsBu) steps.push({ role: "bu", status: "pending_bu" });
       }
 
@@ -336,6 +343,10 @@
         }
       }
 
+      while (startIndex < steps.length && steps[startIndex].role === "dm" && !hierarchy.dmId) {
+        startIndex++;
+      }
+
       if (startIndex >= steps.length) {
         return { status: "approved", nextApproverId: null, isFinal: true };
       }
@@ -362,9 +373,20 @@
       const hierarchy = this.resolveHierarchy(service.lineId, service.areaId, service.requesterId);
       const currentStatus = service.status;
 
-      // Find current step index in the configured sequence
+      // Find current step index in the configured sequence and skip vacant next tiers
       const currentIndex = steps.findIndex((s) => s.status === currentStatus);
-      const nextIndex = currentIndex >= 0 ? currentIndex + 1 : steps.length;
+      let nextIndex = currentIndex >= 0 ? currentIndex + 1 : steps.length;
+      const getStepApproverId = (step) => {
+        if (!step) return null;
+        if (step.role === "dm") return hierarchy.dmId;
+        if (step.role === "lm") return hierarchy.lmId;
+        if (step.role === "bu") return hierarchy.buId;
+        if (step.role === "pm") return hierarchy.pmId;
+        return null;
+      };
+      while (nextIndex < steps.length && !getStepApproverId(steps[nextIndex])) {
+        nextIndex++;
+      }
 
       if (nextIndex >= steps.length) {
         return {
@@ -375,11 +397,7 @@
       }
 
       const nextStep = steps[nextIndex];
-      let approverId = null;
-      if (nextStep.role === "dm") approverId = hierarchy.dmId;
-      else if (nextStep.role === "lm") approverId = hierarchy.lmId;
-      else if (nextStep.role === "bu") approverId = hierarchy.buId;
-      else if (nextStep.role === "pm") approverId = hierarchy.pmId;
+      const approverId = getStepApproverId(nextStep);
 
       return {
         nextStatus: nextStep.status,
@@ -413,8 +431,7 @@
         }
         if (this.userMatchesTier(user, "bu")) {
           const uLines = _getUserLineIds(user);
-          const canApprove = this._isInHierarchyChain(user, service.requesterId);
-          return canApprove && service.shares.some((sh) => {
+          return service.shares.some((sh) => {
             const matchesLine = uLines.length > 0 && uLines.includes(sh.lineId);
             return matchesLine && sh.status === "pending_bu";
           });
@@ -436,10 +453,11 @@
         return service.nextApproverId === user.id || (!service.nextApproverId && this._isInHierarchyChain(user, service.requesterId));
       }
       if (status === "pending_bu" && this.userMatchesTier(user, "bu")) {
+        if (service.nextApproverId === user.id) return true;
         const uLines = _getUserLineIds(user);
         const canApprove = this._isInHierarchyChain(user, service.requesterId);
         const matchesLine = uLines.length > 0 && uLines.includes(service.lineId);
-        return canApprove && (matchesLine || service.nextApproverId === user.id);
+        return canApprove && matchesLine;
       }
       if (status === "pending_pm" && this.userMatchesTier(user, "pm")) {
         const pmLines = _getUserLineIds(user);
@@ -470,23 +488,24 @@
       const buId = hierarchy.buId;
       const hr = allUsers.find((u) => this.userMatchesTier(u, "hr") && _isUserActive(u)) || null;
 
-      const needsBu = (cfg.requireBu === true) || (cfg.requireBuThreshold && amount >= Number(cfg.buThresholdAmount || 10000));
-      const nextAfterBu = cfg.requireHr !== false
-        ? { nextStatus: "pending_hr", nextApproverId: hr ? hr.id : null, isFinal: false }
+      const expBuThreshold = (cfg.buThresholdAmount !== undefined && cfg.buThresholdAmount !== null) ? Number(cfg.buThresholdAmount) : 10000;
+      const needsBu = (cfg.requireBu === true) || (cfg.requireBuThreshold && amount >= expBuThreshold);
+      const nextAfterBu = (cfg.requireHr !== false && hr)
+        ? { nextStatus: "pending_hr", nextApproverId: hr.id, isFinal: false }
         : { nextStatus: "approved", nextApproverId: null, isFinal: true };
 
       if (currentStatus === "pending_dm") {
-        if (cfg.requireLm !== false) {
+        if (cfg.requireLm !== false && lmId) {
           return { nextStatus: "pending_lm", nextApproverId: lmId, isFinal: false };
         }
-        if (needsBu) {
+        if (needsBu && buId) {
           return { nextStatus: "pending_bu", nextApproverId: buId, isFinal: false };
         }
         return nextAfterBu;
       }
 
       if (currentStatus === "pending_lm") {
-        if (needsBu) {
+        if (needsBu && buId) {
           return { nextStatus: "pending_bu", nextApproverId: buId, isFinal: false };
         }
         return nextAfterBu;
@@ -514,6 +533,8 @@
       if (expense.requesterId === user.id) return false;
 
       if (action === "disburse_expense") {
+        const expCfg = (this.getWorkflows().expenses) || DEFAULT_WORKFLOWS.expenses;
+        if (expCfg && expCfg.requireDisbursement === false) return false;
         return (this.userMatchesTier(user, "hr") || baseRole === "admin") && status === "approved";
       }
 
@@ -534,6 +555,7 @@
       }
       if (status === "pending_bu") {
         if (!this.userMatchesTier(user, "bu")) return false;
+        if (expense.nextApproverId === user.id) return true;
         return this._isInHierarchyChain(user, expense.requesterId);
       }
       if (status === "pending_hr") {

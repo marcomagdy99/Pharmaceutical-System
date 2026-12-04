@@ -9,8 +9,46 @@
   display: none !important;
 }
 
-.d-none {
+.pharma-chat-app-container .d-none,
+.pharma-chat-floating-container .d-none {
   display: none !important;
+}
+
+/* Scoped layout utilities for chat.html (does not load bootstrap.min.css) */
+.pharma-chat-app-container .d-flex {
+  display: flex;
+}
+.pharma-chat-app-container .flex-column {
+  flex-direction: column;
+}
+.pharma-chat-app-container .align-items-center {
+  align-items: center;
+}
+.pharma-chat-app-container .justify-content-between {
+  justify-content: space-between;
+}
+.pharma-chat-app-container .justify-content-center {
+  justify-content: center;
+}
+.pharma-chat-app-container .flex-grow-1 {
+  flex-grow: 1;
+}
+.pharma-chat-app-container .gap-1 {
+  gap: 0.25rem;
+}
+.pharma-chat-app-container .gap-2 {
+  gap: 0.5rem;
+}
+.pharma-chat-app-container .gap-3 {
+  gap: 0.85rem;
+}
+.pharma-chat-app-container .h-100 {
+  height: 100%;
+}
+@media (min-width: 768px) {
+  .pharma-chat-app-container .d-md-none {
+    display: none !important;
+  }
 }
 
 /* ==========================================================================
@@ -18,8 +56,8 @@
    ========================================================================== */
 .pharma-chat-floating-container {
   position: fixed;
-  bottom: 24px;
-  right: 24px;
+  bottom: 16px;
+  right: 16px;
   z-index: 10000;
   font-family: inherit;
   direction: ltr;
@@ -29,8 +67,8 @@
 
 /* Floating Trigger Button */
 .pharma-chat-floating-btn {
-  width: 58px;
-  height: 58px;
+  width: 50px;
+  height: 50px;
   border-radius: 50%;
   background: linear-gradient(135deg, #0d6efd 0%, #0a58ca 100%);
   color: #ffffff;
@@ -209,6 +247,7 @@
 /* Views Container */
 .pharma-chat-view {
   flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -297,10 +336,14 @@
 }
 
 /* Conversations Scroll List */
+.pharma-chat-convs-list,
 .pharma-chat-convs-scroll-list {
-  flex: 1;
+  flex: 1 1 0;
+  min-height: 0;
   overflow-y: auto;
-  padding: 6px;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 6px 6px 28px 6px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -650,6 +693,7 @@
 .pharma-chat-app-container {
   display: flex;
   height: calc(100vh - 120px);
+  height: calc(100dvh - 120px);
   min-height: 540px;
   background: #ffffff;
   border-radius: 16px;
@@ -666,6 +710,9 @@
   flex-direction: column;
   background: #ffffff;
   flex-shrink: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
 }
 
 
@@ -676,6 +723,8 @@
   flex-direction: column;
   background: #f8fafc;
   overflow: hidden;
+  min-height: 0;
+  height: 100%;
 }
 
 .pharma-chat-conversation-header {
@@ -689,8 +738,11 @@
 }
 
 .pharma-chat-full-messages {
-  flex: 1;
+  flex: 1 1 0;
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   padding: 20px;
   display: flex;
   flex-direction: column;
@@ -726,16 +778,35 @@
 }
 
 @media (max-width: 768px) {
+  .pharma-chat-app-container {
+    height: calc(100vh - 135px);
+    height: calc(100dvh - 135px);
+    min-height: 320px;
+    margin-top: 4px;
+    border-radius: 12px;
+  }
+
   .pharma-chat-popup {
     width: calc(100vw - 32px);
     right: 16px;
     bottom: 80px;
     height: 500px;
+    max-height: calc(100dvh - 100px);
   }
-  
 
   .pharma-chat-sidebar-pane {
     width: 100%;
+    height: 100%;
+    min-height: 0;
+  }
+
+  .pharma-chat-main-pane {
+    height: 100%;
+    min-height: 0;
+  }
+
+  .pharma-chat-convs-scroll-list {
+    padding-bottom: 24px;
   }
 
   .pharma-chat-sidebar-pane.mobile-hidden {

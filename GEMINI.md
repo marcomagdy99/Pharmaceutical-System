@@ -53,3 +53,11 @@ This document outlines the strict project guidelines and coding standards establ
 
 ## 8. Dual Workspace Mirroring
 - Any file created or modified in `C:\Users\DeLL\OneDrive\Desktop\pharma-rep` must always be mirrored to `C:\Users\DeLL\.gemini\antigravity\scratch\pharma-rep`.
+
+
+## Live Browser Testing Preference
+- Always run web UI tests through the built-in `browser` subagent so the user can watch the live navigation across pages and tabs in the Browser Pane in real time.
+
+
+## 9. Automatic Backend Notes & API Documentation
+- Whenever any change is made to the backend (`backend/src/**`, `backend/api/**`, `backend/supabase/schema.sql`, or API sync/report contracts in `js/firebase-sync.js`), ALWAYS update `BACKEND_MIGRATION_ROADMAP.md` and `backend/README.md` automatically in the same turn and sync them (SHA-256 verified) across all 3 mirrored folders without waiting for the user to ask.

@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en" dir="ltr">
 <head>
     <meta charset="UTF-8">
@@ -18,23 +18,20 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/style.css?v=v346">
-    <link rel="stylesheet" href="css/chat.css?v=v346">
-    <link rel="stylesheet" href="css/profile.css?v=v346">
+    <link rel="stylesheet" href="css/style.css?v=v424">
+    <link rel="stylesheet" href="css/chat.css?v=v424">
+    <link rel="stylesheet" href="css/profile.css?v=v424">
   <!-- Core configuration and topbar logic loaded in head for instant synchronous paint -->
           <!-- Core Application & Store -->
-    <script src="js/auth-service.js?v=v346" defer></script>
-  <script src="js/app.js?v=v346" defer></script>
-    <script src="js/store.js?v=v346" defer></script>
-    <script src="js/chat-service.js?v=v346" defer></script>
+    <script src="js/firebase-config.js?v=v424" defer></script>
+    <script src="js/auth-service.js?v=v424" defer></script>
+  <script src="js/app.js?v=v424" defer></script>
+    <script src="js/store.js?v=v424" defer></script>
+    <script src="js/chat-service.js?v=v424" defer></script>
     <!-- Firebase SDKs for Realtime Cloud Sync -->
-    <script src="js/vendor/firebase-app-compat.js?v=v346" defer></script>
-    <script src="js/vendor/firebase-auth-compat.js?v=v346" defer></script>
-    <script src="js/vendor/firebase-firestore-compat.js?v=v346" defer></script>
-    <script src="js/firebase-config.js?v=v346" defer></script>
-    <script src="js/firebase-sync.js?v=v346" defer></script>
+    <script src="js/firebase-sync.js?v=v424" defer></script>
     <!-- Centralized Cache Invalidation & Force Reload helper -->
-    <script src="js/cache-bust.js?v=v346" defer></script>
+    <script src="js/cache-bust.js?v=v424" defer></script>
   </head>
 <body>
     <div class="app">
@@ -97,7 +94,7 @@
                                 <input type="text" class="form-control" id="managerInput" value="" readonly>
                             </div>
                             <div class="admin-only-note">
-                                <span class="note-icon">ℹ️</span>
+                                <span class="note-icon">&#8505;</span>
                                 <span data-i18n="managed_by_admin_hint">Official personal & employee details are managed by the System Administrator or HR.</span>
                             </div>
                             <div id="adminManageUsersShortcut" style="display: none; margin-top: 12px;">
@@ -170,23 +167,6 @@
                         </div>
                     </div>
                 </div>
-
-                <!-- START: Team & Direct Reports Section (Managers & Supervisors) -->
-                <div class="card" id="directReportsCard" style="display: none; margin-bottom: 24px;">
-                    <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-                        <span style="font-weight: 600;"><svg class="btn-svg-icon" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg> Team & Direct Reports</span>
-                        <span class="badge" id="directReportsCountBadge" style="background: var(--primary, #0d6efd); color: #fff; font-size: 0.75rem; padding: 4px 10px; border-radius: 6px;">0 Members</span>
-                    </div>
-                    <div style="padding: 20px;">
-                        <p class="text-muted" style="margin-bottom: 16px; font-size: 0.88rem;">
-                            Team members and field representatives reporting directly to your supervisory hierarchy and territory.
-                        </p>
-                        <div id="directReportsContainer" class="direct-reports-grid">
-                            <!-- Populated dynamically via profile.js -->
-                        </div>
-                    </div>
-                </div>
-                <!-- END: Team & Direct Reports Section -->
 
                 <!-- START: Admin System Lifecycle & Data Management Card -->
                 <div class="card" id="adminSystemManagementCard" style="display: none; margin-bottom: 24px; border: 1.5px solid #0d6efd;">
@@ -685,6 +665,23 @@
                                     <button type="button" class="gradient-preset-btn" data-gradient="linear-gradient(135deg, #0891b2 0%, #22d3ee 100%)" style="background: linear-gradient(135deg, #0891b2 0%, #22d3ee 100%);" title="Cyan Teal" onclick="selectGradientPreset(this)"></button>
                                     <button type="button" class="gradient-preset-btn" data-gradient="linear-gradient(135deg, #0f172a 0%, #334155 100%)" style="background: linear-gradient(135deg, #0f172a 0%, #334155 100%);" title="Dark Slate" onclick="selectGradientPreset(this)"></button>
                                 </div>
+                                <div class="custom-gradient-row" id="customGradientRow">
+                                    <span class="custom-gradient-label" data-i18n="customGradientLabel">Or Pick Custom Colors:</span>
+                                    <div class="custom-gradient-inputs">
+                                        <label class="custom-color-chip" title="Start Color">
+                                            <input type="color" id="brandCustomColorStart" value="#0d6efd" oninput="onCustomGradientColorChange()">
+                                            <span>Start</span>
+                                            <code id="brandCustomStartHex">#0d6efd</code>
+                                        </label>
+                                        <span class="custom-color-arrow">&rarr;</span>
+                                        <label class="custom-color-chip" title="End Color">
+                                            <input type="color" id="brandCustomColorEnd" value="#4dabf7" oninput="onCustomGradientColorChange()">
+                                            <span>End</span>
+                                            <code id="brandCustomEndHex">#4dabf7</code>
+                                        </label>
+                                        <div class="custom-gradient-swatch" id="brandCustomSwatchPreview" title="Custom Gradient Preview"></div>
+                                    </div>
+                                </div>
                                 <input type="hidden" id="brandGradientValue" value="linear-gradient(135deg, #0d6efd 0%, #4dabf7 100%)">
                             </div>
 
@@ -762,8 +759,8 @@
                                         Use this if you already configured your real company employees, lines, products, and doctors, and want to wipe only test transactions before going live.
                                     </p>
                                     <div class="small" style="line-height: 1.5;">
-                                        <div><span style="color: #ef4444; font-weight: 700;">• Wiped:</span> <span class="modal-option-desc">Test visits, leaves, test distributor sales, notifications, expenses.</span></div>
-                                        <div><span style="color: #10b981; font-weight: 700;">• Preserved:</span> <span class="modal-option-desc">All users/reps, lines, products, doctors, areas, brick weights, company settings.</span></div>
+                                        <div><span style="color: #ef4444; font-weight: 700;">â€¢ Wiped:</span> <span class="modal-option-desc">Test visits, leaves, test distributor sales, notifications, expenses.</span></div>
+                                        <div><span style="color: #10b981; font-weight: 700;">â€¢ Preserved:</span> <span class="modal-option-desc">All users/reps, lines, products, doctors, areas, brick weights, company settings.</span></div>
                                     </div>
                                 </div>
                             </div>
@@ -781,8 +778,8 @@
                                         Use this when delivering the software to a completely new client who wants to start from 0 records and upload their own rosters.
                                     </p>
                                     <div class="small" style="line-height: 1.5;">
-                                        <div><span style="color: #ef4444; font-weight: 700;">• Wiped:</span> <span class="modal-option-desc">All visits, sales, leaves, expenses, plus all demo doctors, pharmacies, and demo reps.</span></div>
-                                        <div><span style="color: #10b981; font-weight: 700;">• Preserved:</span> <span class="modal-option-desc">Super Admin account, specialties catalog, governance rules, and branding.</span></div>
+                                        <div><span style="color: #ef4444; font-weight: 700;">â€¢ Wiped:</span> <span class="modal-option-desc">All visits, sales, leaves, expenses, plus all demo doctors, pharmacies, and demo reps.</span></div>
+                                        <div><span style="color: #10b981; font-weight: 700;">â€¢ Preserved:</span> <span class="modal-option-desc">Super Admin account, specialties catalog, governance rules, and branding.</span></div>
                                     </div>
                                 </div>
                             </div>
@@ -808,7 +805,7 @@
             <!-- END: Go-Live Production Launch Modal -->
         </main>
     </div>
-    <script src="js/workflow-engine.js?v=v346" defer></script>
-    <script src="js/profile.js?v=v346" defer></script>
+    <script src="js/workflow-engine.js?v=v424" defer></script>
+    <script src="js/profile.js?v=v424" defer></script>
 </body>
 </html>

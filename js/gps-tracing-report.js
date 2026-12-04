@@ -450,13 +450,13 @@
       if (v.targetType === "pharmacy" || v.period === "pharmacy" || (v.doctorId && String(v.doctorId).startsWith("pharm"))) {
         return false;
       }
-      return v.date === targetDate;
+      return String(v.date || "").slice(0, 10) === targetDate;
     }).map((v) => ({ ...v }));
 
     // 1. Filter by Role & Hierarchy
     if (isRep) {
       visits = visits.filter((v) => v.repId === user.id);
-    } else if (role !== "admin" && role !== "hr") {
+    } else if (role !== "admin" && role !== "administrator" && role !== "hr") {
       let allowedRepIds = new Set();
       if (role === "product_manager" || role === "pm") {
         const pmLines = window.getUserLines ? window.getUserLines(user.id).map((l) => l.id) : [];
@@ -511,7 +511,7 @@
     if (selectedShift === "am") {
       visits = visits.filter((v) => {
         const p = (v.period || "").toLowerCase();
-        return p === "am" || v.targetType === "hospital";
+        return p === "am" || (!p && v.targetType === "hospital");
       });
     } else if (selectedShift === "pm") {
       visits = visits.filter((v) => {
@@ -523,9 +523,15 @@
     // Enrich each visit with account coordinates and geofence distance if not stored
     visits.forEach((v) => {
       // Find matching target account
-      const doc = allDoctors.find((d) => d.id === v.doctorId || d.name === v.doctorName);
-      const hosp = allHospitals.find((h) => h.id === v.doctorId || h.name === v.doctorName);
-      const pharm = allPharmacies.find((p) => p.id === v.doctorId || p.name === v.doctorName);
+      const findUniqueByName = (list, name) => {
+        if (!name) return null;
+        const n = String(name).trim().toLowerCase();
+        const matches = list.filter((item) => String(item.name || "").trim().toLowerCase() === n);
+        return matches.length === 1 ? matches[0] : null;
+      };
+      const doc = (v.doctorId ? allDoctors.find((d) => d.id === v.doctorId) : null) || (!v.doctorId ? findUniqueByName(allDoctors, v.doctorName) : null);
+      const hosp = (v.doctorId ? allHospitals.find((h) => h.id === v.doctorId) : null) || (!v.doctorId ? findUniqueByName(allHospitals, v.doctorName) : null);
+      const pharm = (v.doctorId ? allPharmacies.find((p) => p.id === v.doctorId) : null) || (!v.doctorId ? findUniqueByName(allPharmacies, v.doctorName) : null);
       const targetObj = doc || hosp || pharm;
 
       if (v.targetLat == null && targetObj && targetObj.lat != null) {
@@ -767,9 +773,21 @@
     const destination = validWaypoints[validWaypoints.length - 1];
     let routeUrl = `https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${destination}`;
 
+    const repSel = document.getElementById("gpsRepSelect");
+    const uniqueRepIds = new Set(currentFilteredGpsVisits.map((v) => v.repId).filter(Boolean));
+    if (repSel && repSel.value === "all" && uniqueRepIds.size > 1) {
+      if (typeof showToast === "function") {
+        showToast("Please select a specific representative to view their individual daily route.", "warning");
+      }
+      return;
+    }
+
     if (validWaypoints.length > 2) {
       const stops = validWaypoints.slice(1, validWaypoints.length - 1);
       // Google Maps supports up to 9 waypoints in the dir URL
+      if (stops.length > 9 && typeof showToast === "function") {
+        showToast(`Route has ${validWaypoints.length} stops; Google Maps URL displays up to 9 intermediate stops.`, "info");
+      }
       const cappedStops = stops.slice(0, 9);
       routeUrl += `&waypoints=${encodeURIComponent(cappedStops.join("|"))}`;
     }
@@ -797,10 +815,10 @@
         v.doctorName || v.targetName || "",
         v.targetType || v.period || "",
         v.area || "",
-        v.deviceLat || "",
-        v.deviceLng || "",
-        v.targetLat || "",
-        v.targetLng || "",
+        v.deviceLat ?? "",
+        v.deviceLng ?? "",
+        v.targetLat ?? "",
+        v.targetLng ?? "",
         v.distanceMeters != null ? Math.round(v.distanceMeters) : "",
         v.gpsStatus || ""
       ];

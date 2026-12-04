@@ -96,8 +96,8 @@
       const gridColor = dark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(226, 232, 240, 0.6)';
 
       const labels = options.labels || MONTH_LABELS;
-      const targets = options.targets || (window.DEMO_MODE ? [20000, 25000, 22000, 28000, 30000, 32000, 31000, 35000, 34000, 38000, 40000, 42000] : new Array(labels.length).fill(0));
-      const actuals = options.actuals || (window.DEMO_MODE ? [21000, 24000, 23500, 29000, 28500, 34000, 32500, 36000, 33500, 39000, 41000, 43000] : new Array(labels.length).fill(0));
+      const targets = options.targets || new Array(labels.length).fill(0);
+      const actuals = options.actuals || new Array(labels.length).fill(0);
 
       const achievements = options.achievements || actuals.map((act, i) => {
         const tgt = targets[i] || 0;
@@ -425,6 +425,14 @@
     const salesRes = document.getElementById("salesResultsContainer");
     if (salesRes && salesRes.style.display !== "none" && typeof window.renderSalesReport === "function" && document.getElementById("salesReportTrendChart")) {
       window.renderSalesReport();
+    }
+    const achRes = document.getElementById("achievementsResultsContainer");
+    if (achRes && achRes.style.display !== "none" && typeof window.renderAchievementsReport === "function" && document.getElementById("achSalesTrendChart")) {
+      window.renderAchievementsReport();
+    }
+    const covRes = document.getElementById("coverageResultsContainer");
+    if (covRes && covRes.style.display !== "none" && typeof window.renderCoverageReport === "function" && document.getElementById("repCoverageGaugeChart")) {
+      window.renderCoverageReport();
     }
   }
 

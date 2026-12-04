@@ -89,7 +89,7 @@
 
     let allowedUsers = [currentUser.id];
     if (role === "district_manager") {
-      const myReps = allUsers.filter((u) => u.managerId === currentUser.id).map((u) => u.id);
+      const myReps = allUsers.filter((u) => u.managerId === currentUser.id || u.dmId === currentUser.id).map((u) => u.id);
       allowedUsers = [currentUser.id, ...myReps];
     } else if (role === "line_manager") {
       const myDms = allUsers.filter((u) => {
@@ -166,6 +166,10 @@
       }
       const searchInput = document.getElementById("bulkSearchInput");
       if (searchInput) searchInput.value = "";
+      const classSel = document.getElementById("bulkClassFilter");
+      if (classSel) classSel.value = "all";
+      const areaSel = document.getElementById("bulkAreaFilter");
+      if (areaSel) areaSel.value = "all";
 
       const pmRadio = document.querySelector('input[name="bulkPeriod"][value="pm"]');
       if (pmRadio) pmRadio.checked = true;
@@ -274,20 +278,24 @@
 
       const planDateInput = document.getElementById("bulkPlanDate");
       const currentPlanDate = (planDateInput && planDateInput.value) || todayStr;
-      const targetRepId = currentUser.id;
 
       filtered.forEach((target) => {
         let targetArea = target.area;
-        if (!targetArea && target.areaId) {
+        let resolvedAreaRepId = target.repId || null;
+        if (target.areaId) {
           const fa = allAreas.find((a) => a.id === target.areaId);
-          if (fa) targetArea = fa.name;
+          if (fa) {
+            if (!targetArea) targetArea = fa.name;
+            if (!resolvedAreaRepId && fa.repId) resolvedAreaRepId = fa.repId;
+          }
         }
+        const effTargetRepId = resolvedAreaRepId || currentUser.id;
         const areaBadge = targetArea
           ? `<span class="badge bulk-target-area-badge"><svg class="badge-svg-icon" viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="1.85" fill="none"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg> ${_escapeHtml(targetArea)}</span>`
           : "";
 
         const isAlready = typeof window.isDoctorAlreadyVisitedToday === "function"
-          ? window.isDoctorAlreadyVisitedToday(target.id, currentPlanDate, targetRepId)
+          ? window.isDoctorAlreadyVisitedToday(target.id, currentPlanDate, effTargetRepId)
           : false;
 
         const scheduledBadge = isAlready
@@ -394,19 +402,6 @@
       }
 
       const role = _getNormRole(currentUser);
-      const targetRepId = currentUser.id;
-
-      if (typeof window.checkVisitDateAllowed === "function") {
-        const dateCheck = window.checkVisitDateAllowed(planDate, targetRepId, lang);
-        if (!dateCheck.allowed) {
-          resetSaveBtn();
-          if (typeof window.showToast === "function") {
-            window.showToast(dateCheck.message, "warning");
-          }
-          return;
-        }
-      }
-
       const period = document.querySelector('input[name="bulkPeriod"]:checked')?.value || "pm";
       const isHospital = period.toLowerCase() === "am";
       const allUsers = (window.store && window.store.users
@@ -419,23 +414,37 @@
       const allHosps = typeof window.getMockHospitals === "function" ? window.getMockHospitals() : [];
       const rawPool = isHospital ? allHosps : allDocs;
       const authorizedPool = _getScopedBulkTargets(rawPool, currentUser, role, allUsers, allAreas);
-      const authorizedTargetIds = new Set(authorizedPool.map((t) => String(t.id)));
+      const authorizedTargetMap = new Map(authorizedPool.map((t) => [String(t.id), t]));
+      const areaRepMap = new Map(allAreas.map((a) => [a.id, a.repId || null]));
+      const resolveItemRepId = (tObj) => (tObj && (tObj.repId || (tObj.areaId && areaRepMap.get(tObj.areaId)))) || currentUser.id;
 
-      // 1. Duplicate & authorization scope check
+      // 1. Duplicate, date-allowance & authorization scope check (per target rep)
       const duplicateTargets = [];
-      const validBoxes = [];
-      checkedBoxes.forEach((cb) => {
+      const validItems = [];
+      const checkedDateReps = new Set();
+      for (const cb of checkedBoxes) {
         const targetId = String(cb.value || "");
-        if (!authorizedTargetIds.has(targetId)) return;
-        const targetName = cb.getAttribute("data-name") || "Doctor";
-        if (typeof window.isDoctorAlreadyVisitedToday === "function" && window.isDoctorAlreadyVisitedToday(targetId, planDate, targetRepId)) {
+        const targetObj = authorizedTargetMap.get(targetId);
+        if (!targetObj) continue;
+        const itemRepId = resolveItemRepId(targetObj);
+        if (typeof window.checkVisitDateAllowed === "function" && !checkedDateReps.has(itemRepId)) {
+          checkedDateReps.add(itemRepId);
+          const dateCheck = window.checkVisitDateAllowed(planDate, itemRepId, lang);
+          if (!dateCheck.allowed) {
+            resetSaveBtn();
+            if (typeof window.showToast === "function") window.showToast(dateCheck.message, "warning");
+            return;
+          }
+        }
+        const targetName = targetObj.name || cb.getAttribute("data-name") || "Doctor";
+        if (typeof window.isDoctorAlreadyVisitedToday === "function" && window.isDoctorAlreadyVisitedToday(targetId, planDate, itemRepId)) {
           duplicateTargets.push(targetName);
         } else {
-          validBoxes.push(cb);
+          validItems.push({ cb, targetObj, itemRepId, targetName });
         }
-      });
+      }
 
-      if (validBoxes.length === 0) {
+      if (validItems.length === 0) {
         resetSaveBtn();
         if (duplicateTargets.length > 0) {
           const msg = `Selected targets are already scheduled/visited today: (${duplicateTargets.join(", ")}). Duplicate visits on the same day are not permitted.`;
@@ -446,43 +455,49 @@
         return;
       }
 
-      // 2. Minimum PM visits check
+      // 2. Minimum PM visits check (evaluate per unique repId in validItems)
       let pmReminder = "";
       if (period.toLowerCase() === "pm" && typeof window.isWorkdayExemptFromMinVisits === "function") {
-        const exemption = window.isWorkdayExemptFromMinVisits(planDate, targetRepId);
-        if (!exemption.exempt) {
-          const companySettings = (window.store && window.store.companySettings)
-            ? window.store.companySettings.get()
-            : { minPmVisitsPerDay: 4 };
-          const minPmRequired = (companySettings && companySettings.minPmVisitsPerDay) || 4;
-
-          const visitsList = (window.store && window.store.visits && typeof window.store.visits.getAll === "function")
-            ? window.store.visits.getAll()
-            : (window.demoVisits || []);
+        const companySettings = (window.store && window.store.companySettings)
+          ? window.store.companySettings.get()
+          : { minPmVisitsPerDay: 4 };
+        const minPmRequired = (companySettings && companySettings.minPmVisitsPerDay !== undefined && companySettings.minPmVisitsPerDay !== null)
+          ? Number(companySettings.minPmVisitsPerDay)
+          : 4;
+        const visitsList = (window.store && window.store.visits && typeof window.store.visits.getAll === "function")
+          ? window.store.visits.getAll()
+          : (window.demoVisits || []);
+        const uniqueRepIds = Array.from(new Set(validItems.map((it) => it.itemRepId).filter(Boolean)));
+        const underTarget = [];
+        uniqueRepIds.forEach((rId) => {
+          const exemption = window.isWorkdayExemptFromMinVisits(planDate, rId);
+          if (exemption && exemption.exempt) return;
           const existingPmCount = visitsList.filter(
             (v) =>
-              v.repId === targetRepId &&
+              v.repId === rId &&
               v.date === planDate &&
               (v.period || "").toLowerCase() === "pm" &&
               v.targetType !== "pharmacy" &&
               !(v.doctorId && String(v.doctorId).startsWith("pharm")) &&
               v.status !== "rejected"
           ).length;
-
-          const totalPm = existingPmCount + validBoxes.length;
+          const addedForRep = validItems.filter((it) => it.itemRepId === rId).length;
+          const totalPm = existingPmCount + addedForRep;
           if (totalPm < minPmRequired) {
-            pmReminder = ` (Note: Daily target is ${minPmRequired} PM visits, ${totalPm} planned so far)`;
+            underTarget.push({ repId: rId, totalPm });
           }
+        });
+        if (underTarget.length === 1 && uniqueRepIds.length === 1) {
+          pmReminder = ` (Note: Daily target is ${minPmRequired} PM visits, ${underTarget[0].totalPm} planned so far)`;
+        } else if (underTarget.length > 0) {
+          pmReminder = ` (Note: ${underTarget.length} rep(s) still below daily target of ${minPmRequired} PM visits)`;
         }
       }
 
-      const defaultTimes = [
-        "09:30", "10:15", "11:00", "11:45",
-        "13:00", "13:45", "14:30", "15:15", "16:00", "16:45"
-      ];
-
-      const repLines = typeof window.getUserLines === "function" ? window.getUserLines(targetRepId) : [];
-      const repFallbackLineId = repLines.length > 0 ? repLines[0].id : undefined;
+      const isPmPeriod = period.toLowerCase() === "pm";
+      const defaultTimes = isPmPeriod
+        ? ["17:00", "17:30", "18:00", "18:30", "19:00", "19:30", "20:00", "20:30", "21:00", "21:30"]
+        : ["09:30", "10:15", "11:00", "11:45", "12:30", "13:15", "14:00", "14:45", "15:30", "16:15"];
 
       if (typeof window.getLiveVisits === "function") {
         window.getLiveVisits();
@@ -493,20 +508,58 @@
       const insTime = `${String(nowStamp.getHours()).padStart(2, "0")}:${String(nowStamp.getMinutes()).padStart(2, "0")}`;
       const visitsTarget = window.demoVisits || [];
       const useCentralStore = Boolean(window.store && window.store.visits && typeof window.store.visits.add === "function");
+      const allSourceVisits = (useCentralStore && typeof window.store.visits.getAll === "function" ? window.store.visits.getAll() : visitsTarget);
+      const usedTimesByRep = new Map();
+      const getUsedSetForRep = (repId) => {
+        if (!usedTimesByRep.has(repId)) {
+          const s = new Set(allSourceVisits.filter((v) => v && v.repId === repId && v.date === planDate && v.status !== "rejected").map((v) => v.time).filter(Boolean));
+          usedTimesByRep.set(repId, s);
+        }
+        return usedTimesByRep.get(repId);
+      };
+      const pickNextSlotTime = (repId, idx) => {
+        const usedTimes = getUsedSetForRep(repId);
+        for (let k = 0; k < defaultTimes.length; k++) {
+          const cand = defaultTimes[(idx + k) % defaultTimes.length];
+          if (!usedTimes.has(cand) && (typeof window.checkVisitTimeConflict !== "function" || !window.checkVisitTimeConflict(repId, planDate, cand)?.hasConflict)) {
+            usedTimes.add(cand);
+            return cand;
+          }
+        }
+        const startMins = isPmPeriod ? 17 * 60 : 9 * 60;
+        for (let step = 0; step < 36; step++) {
+          const totalMins = startMins + ((idx * 15 + step * 15) % (7 * 60));
+          const hh = String(Math.min(23, Math.floor(totalMins / 60))).padStart(2, "0");
+          const mm = String(totalMins % 60).padStart(2, "0");
+          const cand = `${hh}:${mm}`;
+          if (!usedTimes.has(cand) && (typeof window.checkVisitTimeConflict !== "function" || !window.checkVisitTimeConflict(repId, planDate, cand)?.hasConflict)) {
+            usedTimes.add(cand);
+            return cand;
+          }
+        }
+        const fallback = defaultTimes[idx % defaultTimes.length];
+        usedTimes.add(fallback);
+        return fallback;
+      };
 
-      validBoxes.forEach((cb, index) => {
+      const plansWf = (window.WorkflowEngine && typeof window.WorkflowEngine.getWorkflows === "function")
+        ? window.WorkflowEngine.getWorkflows().plans
+        : null;
+      const requirePlanApproval = !plansWf || plansWf.requireDm !== false || Boolean(plansWf.requireLm) || Boolean(plansWf.requireBu);
+
+      const createdVisits = [];
+      validItems.forEach(({ cb, targetObj, itemRepId, targetName }, index) => {
         const targetId = cb.value;
-        const targetObj = authorizedPool.find((d) => String(d.id) === String(targetId));
-        const targetName = (targetObj && targetObj.name) || cb.getAttribute("data-name") || "Doctor";
-        const assignedTime = defaultTimes[index % defaultTimes.length];
-        const visitLineId = (targetObj && targetObj.lineId) || repFallbackLineId;
+        const assignedTime = pickNextSlotTime(itemRepId, index);
+        const repLines = typeof window.getUserLines === "function" ? window.getUserLines(itemRepId) : [];
+        const visitLineId = (targetObj && targetObj.lineId) || (repLines.length > 0 ? repLines[0].id : undefined);
 
         const planUniqueId = typeof window.genId === "function" ? window.genId("plan_") : `plan_${baseTs}_${index}`;
         const visitUniqueId = typeof window.genId === "function" ? window.genId("v_bulk_") : `v_bulk_${baseTs}_${index}`;
         const newVisit = {
           id: visitUniqueId,
           planId: planUniqueId,
-          repId: targetRepId,
+          repId: itemRepId,
           lineId: visitLineId,
           areaId: (targetObj && targetObj.areaId) || undefined,
           targetType: isHospital ? "hospital" : "doctor",
@@ -518,25 +571,38 @@
           visitType: "single",
           products: [],
           comment: "",
-          status: role === "admin" ? "planned" : "pending_approval",
+          status: (role === "admin" || !requirePlanApproval) ? "planned" : "pending_approval",
           source: "plan",
           createdAt: nowStamp.toISOString(),
           insertionDate: todayStr,
           insertionTime: insTime,
           entryDate: todayStr,
         };
-
-        if (useCentralStore) {
-          window.store.visits.add(newVisit);
-        } else {
-          visitsTarget.unshift(newVisit);
-        }
+        createdVisits.push(newVisit);
       });
 
       if (useCentralStore) {
+        if (!window.DEMO_DATA) window.DEMO_DATA = {};
+        if (!Array.isArray(window.DEMO_DATA.visits)) window.DEMO_DATA.visits = [];
+        window.DEMO_DATA.visits.unshift(...createdVisits.slice().reverse());
+        if (typeof window.saveDataToStorage === "function") window.saveDataToStorage();
+        if (typeof window.syncVisitToCloud === "function") {
+          createdVisits.forEach((v) => {
+            try { window.syncVisitToCloud("create", v); } catch (e) {}
+          });
+        }
+        if (typeof document !== "undefined" && typeof CustomEvent === "function") {
+          document.dispatchEvent(new CustomEvent("pharma:store:changed", { detail: { entity: "visits", action: "bulk_create", count: createdVisits.length } }));
+        }
         if (typeof window.getLiveVisits === "function") window.getLiveVisits();
-      } else if (typeof window.persistVisits === "function") {
-        window.persistVisits();
+      } else {
+        visitsTarget.unshift(...createdVisits.slice().reverse());
+        if (typeof window.persistVisits === "function") window.persistVisits();
+        if (typeof window.syncVisitToCloud === "function") {
+          createdVisits.forEach((v) => {
+            try { window.syncVisitToCloud("create", v); } catch (e) {}
+          });
+        }
       }
       resetSaveBtn();
       this.closeBulkPlanModal();
@@ -553,7 +619,7 @@
         window.renderVisits(true);
       }
 
-      let successMsg = `✓ Successfully saved ${validBoxes.length} planned visit(s) for manager approval!`;
+      let successMsg = `✓ Successfully saved ${validItems.length} planned visit(s) for manager approval!`;
       if (pmReminder) successMsg += pmReminder;
       if (duplicateTargets.length > 0) successMsg += ` (Skipped duplicate targets: ${duplicateTargets.join(", ")})`;
 

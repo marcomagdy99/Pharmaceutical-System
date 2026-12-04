@@ -80,7 +80,7 @@
     background: linear-gradient(135deg, #6f42c1, #4b2a85);
 }
 .welcome-banner.admin {
-    background: linear-gradient(135deg, var(--gray-800), #000);
+    background: linear-gradient(135deg, #1e293b, #020617);
 }
 
 .welcome-title {

@@ -1,33 +1,30 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en" dir="ltr">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="stylesheet" href="css/fontawesome.min.css?v=v346" />
+    <link rel="stylesheet" href="css/fontawesome.min.css?v=v424" />
     <!-- Custom CSS -->
     
-    <link rel="stylesheet" href="css/bootstrap.min.css?v=v346" />
-    <link href="css/style.css?v=v346" rel="stylesheet" />
+    <link rel="stylesheet" href="css/bootstrap.min.css?v=v424" />
+    <link href="css/style.css?v=v424" rel="stylesheet" />
     <!-- Google Fonts -->
     <link
       href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Cairo:wght@300;400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="css/areas.css?v=v346" />
+    <link rel="stylesheet" href="css/areas.css?v=v424" />
     <!-- Core configuration and topbar logic loaded in head for instant synchronous paint -->
             <!-- Core Application & Store -->
-    <script src="js/auth-service.js?v=v346" defer></script>
-  <script src="js/app.js?v=v346" defer></script>
-    <script src="js/store.js?v=v346" defer></script>
-    <script src="js/chat-service.js?v=v346" defer></script>
+    <script src="js/firebase-config.js?v=v424" defer></script>
+    <script src="js/auth-service.js?v=v424" defer></script>
+  <script src="js/app.js?v=v424" defer></script>
+    <script src="js/store.js?v=v424" defer></script>
+    <script src="js/chat-service.js?v=v424" defer></script>
     <!-- Firebase SDKs for Realtime Cloud Sync -->
-    <script src="js/vendor/firebase-app-compat.js?v=v346" defer></script>
-    <script src="js/vendor/firebase-auth-compat.js?v=v346" defer></script>
-    <script src="js/vendor/firebase-firestore-compat.js?v=v346" defer></script>
-    <script src="js/firebase-config.js?v=v346" defer></script>
-    <script src="js/firebase-sync.js?v=v346" defer></script>
+    <script src="js/firebase-sync.js?v=v424" defer></script>
       <!-- Centralized Cache Invalidation & Force Reload helper -->
-    <script src="js/cache-bust.js?v=v346" defer></script>
+    <script src="js/cache-bust.js?v=v424" defer></script>
   </head>
   <body>
     <div class="app">
@@ -66,6 +63,16 @@
                   <!-- Populated by JS -->
                 </select>
               </div>
+              <button
+                type="button"
+                class="btn btn-outline-primary shadow-sm px-3"
+                onclick="syncMissingBricksToLine()"
+                id="syncBricksBtn"
+                title="Import any missing bricks from the 152 master bricks into this line"
+              >
+                <i class="fas fa-cubes me-1"></i>
+                <span>Import 152 Bricks</span>
+              </button>
               <button
                 class="btn btn-primary shadow-sm px-4"
                 data-bs-toggle="modal"
@@ -145,8 +152,8 @@
           <!-- Filter Bar -->
           <div class="card border-0 shadow-sm rounded-4 mb-4">
             <div class="card-body">
-              <div class="row align-items-center">
-                <div class="col-md-6">
+              <div class="row g-2 align-items-center">
+                <div class="col-md-5">
                   <div class="input-group">
                     <span class="input-group-text bg-white border-end-0"
                       ><i class="fas fa-search text-muted"></i
@@ -161,7 +168,22 @@
                     />
                   </div>
                 </div>
-                <div class="col-md-6 text-md-end mt-3 mt-md-0">
+                <div class="col-6 col-md-3">
+                  <select id="areaStatusFilter" class="form-select" onchange="filterAreas()" aria-label="Filter by assignment status">
+                    <option value="all" selected>Status: All</option>
+                    <option value="assigned">Assigned Only</option>
+                    <option value="vacant">Vacant Only</option>
+                  </select>
+                </div>
+                <div class="col-6 col-md-2">
+                  <select id="areaSortBy" class="form-select" onchange="filterAreas()" aria-label="Sort areas">
+                    <option value="assigned_first" selected>Assigned First</option>
+                    <option value="vacant_first">Vacant First</option>
+                    <option value="code">Code: B01-B152</option>
+                    <option value="name">Name: A-Z</option>
+                  </select>
+                </div>
+                <div class="col-12 col-md-2 text-md-end">
                   <div class="btn-group" role="group">
                     <input
                       type="radio"
@@ -190,6 +212,20 @@
                   </div>
                 </div>
               </div>
+              <div id="areaSelectionBar" class="area-selection-bar mt-3 pt-3 border-top d-none flex-wrap align-items-center justify-content-between gap-2">
+                <div class="d-flex align-items-center gap-2">
+                  <span class="badge bg-primary rounded-pill px-3 py-2" id="selectedAreasCountBadge">0 selected</span>
+                  <span class="small text-muted">Select 2+ areas to merge them into one combined territory.</span>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                  <button type="button" class="btn btn-sm btn-primary px-3" id="mergeSelectedAreasBtn" onclick="openMergeModal()" disabled>
+                    <i class="fas fa-object-group me-1"></i> Merge into One Area
+                  </button>
+                  <button type="button" class="btn btn-sm btn-outline-secondary" onclick="clearSelectedAreas()">
+                    Clear
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -200,6 +236,9 @@
                 <table class="table table-hover align-middle mb-0">
                   <thead class="bg-light">
                     <tr>
+                      <th class="border-0 ps-4 pe-2 py-3" id="areaSelectAllTh" style="width: 42px;">
+                        <input type="checkbox" class="form-check-input" id="selectAllAreasCb" onchange="toggleSelectAllAreas(this.checked)" title="Select visible areas" />
+                      </th>
                       <th class="border-0 px-4 py-3" data-i18n="area_code">
                         Area Code
                       </th>
@@ -327,7 +366,7 @@
                   <button type="button" class="btn btn-xs btn-outline-secondary rounded-pill px-2 py-1 sector-pill" data-sector="Assiut" onclick="filterBricksBySector('Assiut')">أسيوط والوادي (5)</button>
                   <button type="button" class="btn btn-xs btn-outline-secondary rounded-pill px-2 py-1 sector-pill" data-sector="Sohag" onclick="filterBricksBySector('Sohag')">سوهاج (4)</button>
                   <button type="button" class="btn btn-xs btn-outline-secondary rounded-pill px-2 py-1 sector-pill" data-sector="UpperSouth" onclick="filterBricksBySector('UpperSouth')">قنا والأقصر وأسوان والبحر الأحمر (8)</button>
-                                  </div>
+                </div>
                 <div class="input-group input-group-sm mb-2">
                   <span class="input-group-text"><i class="fas fa-search"></i></span>
                   <input type="text" class="form-control" id="searchBricksInput" data-i18n-placeholder="search_bricks" placeholder="Search brick or street name..." oninput="filterModalBricks()" />
@@ -424,10 +463,102 @@
       </div>
     </div>
 
+    <!-- Merge Areas Modal -->
+    <div class="modal fade" id="mergeAreasModal" tabindex="-1">
+      <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content rounded-4 border-0 shadow">
+          <div class="modal-header border-bottom py-3">
+            <h5 class="modal-title fw-bold">
+              <i class="fas fa-object-group text-primary me-2"></i>Merge Selected Areas
+            </h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body">
+            <div class="alert alert-info border-0 rounded-3 small mb-3" id="mergeSummaryInfo"></div>
+            <div class="mb-3">
+              <label class="form-label fw-semibold small text-muted">Areas Being Merged:</label>
+              <div id="mergeSourceAreasList" class="d-flex flex-wrap gap-2 p-2 border rounded-3 area-merge-list-box"></div>
+            </div>
+            <div class="row g-3">
+              <div class="col-md-7">
+                <label class="form-label fw-semibold" for="mergeAreaName">New Combined Area Name <span class="text-danger">*</span></label>
+                <input type="text" class="form-control" id="mergeAreaName" placeholder="e.g. Tagamoa / Dokki &amp; Mohandessin" required />
+              </div>
+              <div class="col-md-5">
+                <label class="form-label fw-semibold" for="mergeAreaCode">New Area Code <span class="text-danger">*</span></label>
+                <input type="text" class="form-control text-uppercase" id="mergeAreaCode" required />
+              </div>
+              <div class="col-12">
+                <label class="form-label fw-semibold" for="mergeAssignRep">Assigned Representative</label>
+                <select class="form-select" id="mergeAssignRep"></select>
+              </div>
+            </div>
+          </div>
+          <div class="modal-footer border-top py-3">
+            <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+            <button type="button" class="btn btn-primary px-4" onclick="confirmMergeAreas()">
+              <i class="fas fa-check me-1"></i> Confirm Merge
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Split Area Modal -->
+    <div class="modal fade" id="splitAreaModal" tabindex="-1">
+      <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content rounded-4 border-0 shadow">
+          <div class="modal-header border-bottom py-3">
+            <h5 class="modal-title fw-bold">
+              <i class="fas fa-code-branch text-warning me-2"></i>Split Area into Two Territories
+            </h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body">
+            <input type="hidden" id="splitSourceAreaId" />
+            <div class="alert alert-light border rounded-3 small mb-3" id="splitSourceInfo"></div>
+            <div class="mb-3">
+              <label class="form-label fw-semibold">Select Brick(s) to Move to New Area <span class="text-danger">*</span></label>
+              <div id="splitBricksChecklist" class="border rounded-3 p-2 area-split-bricks-box" style="max-height: 220px; overflow-y: auto;"></div>
+              <div class="form-text small">Keep at least 1 brick in the original area and move at least 1 brick to the new area.</div>
+            </div>
+            <div class="row g-3">
+              <div class="col-md-7">
+                <label class="form-label fw-semibold" for="splitNewAreaName">New Area Name <span class="text-danger">*</span></label>
+                <input type="text" class="form-control" id="splitNewAreaName" required />
+              </div>
+              <div class="col-md-5">
+                <label class="form-label fw-semibold" for="splitNewAreaCode">New Area Code <span class="text-danger">*</span></label>
+                <input type="text" class="form-control text-uppercase" id="splitNewAreaCode" required />
+              </div>
+              <div class="col-12">
+                <label class="form-label fw-semibold" for="splitNewAssignRep">Assign New Area to Representative</label>
+                <select class="form-select" id="splitNewAssignRep"></select>
+              </div>
+              <div class="col-12">
+                <div class="form-check">
+                  <input class="form-check-input" type="checkbox" id="splitMoveCustomersCb" checked />
+                  <label class="form-check-label small" for="splitMoveCustomersCb">
+                    Transfer customers (doctors, pharmacies, hospitals) matching the moved brick(s) to the new area
+                  </label>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="modal-footer border-top py-3">
+            <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+            <button type="button" class="btn btn-warning px-4" onclick="confirmSplitArea()">
+              <i class="fas fa-code-branch me-1"></i> Split Area
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- Scripts -->
     
-    <script src="js/egypt-bricks-data.js?v=v346" defer></script>
-    <script src="js/areas.js?v=v346" defer></script>
-      <script src="js/bootstrap.bundle.min.js?v=v346" defer></script>
+    <script src="js/egypt-bricks-data.js?v=v424" defer></script>
+    <script src="js/areas.js?v=v424" defer></script>
+      <script src="js/bootstrap.bundle.min.js?v=v424" defer></script>
   </body>
 </html>

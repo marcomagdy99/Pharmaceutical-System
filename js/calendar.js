@@ -128,11 +128,18 @@ function getAllCalendarUsers() {
 function getCalendarHolidays() {
   if (typeof window !== "undefined" && window.store && window.store.publicHolidays && typeof window.store.publicHolidays.getAll === "function") {
     const list = window.store.publicHolidays.getAll();
-    if (Array.isArray(list)) return list;
+    if (Array.isArray(list) && list.length > 0) return list;
   }
-  if (typeof window !== "undefined" && window.DEMO_DATA && Array.isArray(window.DEMO_DATA.publicHolidays)) {
+  if (typeof window !== "undefined" && window.DEMO_DATA && Array.isArray(window.DEMO_DATA.publicHolidays) && window.DEMO_DATA.publicHolidays.length > 0) {
     return window.DEMO_DATA.publicHolidays;
   }
+  try {
+    const raw = localStorage.getItem("pharma_public_holidays");
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch (e) {}
   return [];
 }
 
@@ -228,33 +235,38 @@ function getDynamicCalendarEvents() {
 
     userList.forEach((u) => {
       if (!u || !u.id) return;
-      const userActKey = `pharma_activities_data_${u.id}`;
-      const raw =
-        localStorage.getItem(userActKey) ||
-        (window.DEMO_MODE === true && u.id === "u1790626000001"
-          ? localStorage.getItem("pharma_activities_data")
-          : null);
-      if (raw) {
-        try {
-          const activities = JSON.parse(raw);
-          if (!activities || typeof activities !== "object") return;
-          Object.keys(activities).forEach((dateStr) => {
-            const dayActs = activities[dateStr] || {};
-            ["AM", "PM"].forEach((period) => {
-              const act = dayActs[period];
-              if (act && act.type) {
-                events.push({
-                  date: dateStr,
-                  type: String(act.type).toLowerCase().replace(/\s+/g, "_"),
-                  period: period.toLowerCase(),
-                  title: `${act.type}: ${act.notes || "Activity"}`,
-                  status: "completed",
-                  repId: u.id,
-                });
-              }
-            });
+      let activities = null;
+      if (window.store && window.store.activities && typeof window.store.activities.getAllForUser === "function") {
+        activities = window.store.activities.getAllForUser(u.id);
+      }
+      if (!activities || typeof activities !== "object" || Object.keys(activities).length === 0) {
+        const userActKey = `pharma_activities_data_${u.id}`;
+        const raw =
+          localStorage.getItem(userActKey) ||
+          (window.DEMO_MODE === true && u.id === "u1790626000001"
+            ? localStorage.getItem("pharma_activities_data")
+            : null);
+        if (raw) {
+          try { activities = JSON.parse(raw); } catch (err) {}
+        }
+      }
+      if (activities && typeof activities === "object") {
+        Object.keys(activities).forEach((dateStr) => {
+          const dayActs = activities[dateStr] || {};
+          ["AM", "PM"].forEach((period) => {
+            const act = dayActs[period];
+            if (act && act.type) {
+              events.push({
+                date: dateStr,
+                type: String(act.type).toLowerCase().replace(/\s+/g, "_"),
+                period: period.toLowerCase(),
+                title: `${act.type}: ${act.notes || "Activity"}`,
+                status: "completed",
+                repId: u.id,
+              });
+            }
           });
-        } catch (err) {}
+        });
       }
     });
   } catch (e) {
@@ -421,14 +433,14 @@ function renderCalendar() {
     visibleUserIds = new Set([targetId]);
     if (typeof window.getAllSubordinates === "function") {
       window.getAllSubordinates(targetId).forEach((sub) => {
-        if (sub && !isUserInactive(sub)) visibleUserIds.add(sub.id);
+        if (sub) visibleUserIds.add(sub.id);
       });
     }
   } else if (!fullOrgAccess) {
     visibleUserIds = new Set([currentUser.id]);
     if (typeof window.getAllSubordinates === "function") {
       window.getAllSubordinates(currentUser.id).forEach((sub) => {
-        if (sub && !isUserInactive(sub)) visibleUserIds.add(sub.id);
+        if (sub) visibleUserIds.add(sub.id);
       });
     }
   }
@@ -457,7 +469,12 @@ function renderCalendar() {
       cellDateObj = new Date(year, month, dayNum);
     }
 
-    if (i % 7 === 6) {
+    const calSettings = (typeof window !== "undefined" && window.store && window.store.companySettings && typeof window.store.companySettings.get === "function")
+      ? window.store.companySettings.get()
+      : ((typeof window !== "undefined" && window.DEMO_DATA && window.DEMO_DATA.companySettings) || {});
+    const calSecDay = calSettings.secondaryWeekendDay || (calSettings.isThursdayWeekend ? "thursday" : "none");
+    const cellDow = cellDateObj.getDay();
+    if (cellDow === 5 || (calSecDay === "thursday" && cellDow === 4) || (calSecDay === "saturday" && cellDow === 6)) {
       cell.classList.add("weekend");
     }
 
@@ -646,6 +663,10 @@ function renderDetailSection(title, evts, container, t, lang) {
         iconClass = "icon-visit-planned";
         badgeClass = "badge-rejected";
         statusText = "Rejected";
+      } else if (evt.status === "pending_approval") {
+        iconClass = "icon-visit-planned";
+        badgeClass = "badge-pending";
+        statusText = t.statusPending || "Pending Approval";
       } else {
         iconClass = "icon-visit-planned";
         badgeClass = "badge-planned";
@@ -691,12 +712,21 @@ function renderDetailSection(title, evts, container, t, lang) {
       }
     }
 
+    let extraMeta = "";
+    if (evt.doubleWithUserName) {
+      extraMeta += ` • 🤝 Double w/ ${_esc(evt.doubleWithUserName)}`;
+    }
+    if (evt.type === "leave" && evt.dayDuration && evt.dayDuration !== "full") {
+      const durLabel = evt.dayDuration === "am" ? "AM Half-Day" : evt.dayDuration === "pm" ? "PM Half-Day" : "Half-Day";
+      extraMeta += ` (${durLabel})`;
+    }
+
     item.innerHTML = `
       <div class="detail-item-info">
         <div class="detail-item-icon ${iconClass}">${iconChar}</div>
         <div class="detail-item-text">
           <span class="detail-item-title">${_esc(evt.title)}</span>
-          <span class="detail-item-time">${_esc((evt.type || "").toUpperCase())}${ownerText}</span>
+          <span class="detail-item-time">${_esc((evt.type || "").toUpperCase())}${ownerText}${extraMeta}</span>
         </div>
       </div>
       <div class="badge ${badgeClass}">${_esc(statusText)}</div>
@@ -1050,8 +1080,19 @@ function renderOrgTreeNodes(searchTerm = "") {
     let topManagers = allUsers.filter((u) => {
       if (!u) return false;
       const r = getNormalizedRole(u.role);
-      if (r === "admin" || r === "hr" || r === "medical_rep" || r === "rep") return false;
-      if (r === "business_unit" || r === "bu" || r === "general_manager" || r === "gm") return true;
+      if (r === "admin" || r === "hr") return false;
+      if (r === "medical_rep" || r === "rep") {
+        // Show orphan reps (no manager or deleted manager) at root so they aren't hidden in Admin tree
+        if (!u.managerId) return true;
+        return !allUsers.some((m) => m && m.id === u.managerId);
+      }
+      if (r === "business_unit" || r === "bu" || r === "general_manager" || r === "gm") {
+        if (!u.managerId) return true;
+        const mgr = allUsers.find((m) => m && m.id === u.managerId);
+        if (!mgr) return true;
+        const mr = getNormalizedRole(mgr.role);
+        return mr === "admin" || mr === "hr";
+      }
       if (
         r === "line_manager" ||
         r === "lm" ||
@@ -1062,9 +1103,9 @@ function renderOrgTreeNodes(searchTerm = "") {
       ) {
         if (!u.managerId) return true;
         const mgr = allUsers.find((m) => m && m.id === u.managerId);
-        if (!mgr) return false;
+        if (!mgr) return true;
         const mr = getNormalizedRole(mgr.role);
-        return mr === "admin" || mr === "hr" || mr === "general_manager" || mr === "gm";
+        return mr === "admin" || mr === "hr";
       }
       return false;
     });
@@ -1156,7 +1197,7 @@ function populateCalendarLineFilter(user = null) {
   lineSelect.disabled = false;
   const fullOrgAccess = hasFullOrgCalendarAccess(currentUser);
 
-  if (fullOrgAccess || userLines.length > 1) {
+  if (fullOrgAccess || userLines.length > 1 || userLines.length === 0) {
     const optAll = document.createElement("option");
     optAll.value = "all";
     optAll.textContent = "All Product Lines";
@@ -1233,18 +1274,19 @@ function setupManagerFilter(user) {
   if (!managerFilter || !user) return;
 
   const isRep = isCalendarRep(user);
+  const isPm = getNormalizedRole(user.role) === "product_manager";
   const lang = (window.getCurrentLang && window.getCurrentLang()) || "en";
   const t = calendarTranslations[lang] || calendarTranslations.en;
 
   managerFilter.classList.add("active");
   managerFilter.style.display = "flex";
 
-  if (isRep) {
+  if (isRep || isPm) {
     if (btnOpenTree) btnOpenTree.style.display = "none";
     if (btnReset) btnReset.style.display = "none";
     if (targetRoleBadge) {
-      targetRoleBadge.textContent = "Rep";
-      targetRoleBadge.className = "target-role-badge role-badge role-medical_rep";
+      targetRoleBadge.textContent = isPm ? "PM" : "Rep";
+      targetRoleBadge.className = `target-role-badge role-badge role-${isPm ? "product_manager" : "medical_rep"}`;
     }
     if (targetNameDisplay) {
       targetNameDisplay.textContent = user.name || user.nameAr || user.id;

@@ -429,7 +429,7 @@
       case "fuel_tolls": return t("catFuelTolls");
       case "hospitality": return t("catHospitality");
       case "hotel": return t("catHotel");
-      default: return escapeHTML(cat || "");
+      default: return String(cat || "");
     }
   }
 
@@ -465,6 +465,9 @@
 
   // ============================================================================
   // 5. Store Integration Layer
+  // NOTE: Client-side StoreAdapter & isActionAuthorized checks are defensive UI/console
+  // mitigations only. Real authorization & concurrency safety must be enforced server-side
+  // (localStorage read-modify-write fallback is not safe for concurrent writes).
   // ============================================================================
   const StoreAdapter = {
     getActivities(userId, dateStr) {
@@ -536,41 +539,74 @@
     },
 
     saveExpense(expObj) {
+      if (!expObj) return null;
+      const actor = getAuthUser();
+      if (!actor) {
+        console.warn("[ActivitiesCore] Denied saveExpense: unauthenticated session.");
+        return null;
+      }
+      if (!isAdminRole(actor) && expObj.requesterId && expObj.requesterId !== actor.id) {
+        console.warn(`[ActivitiesCore] Denied saveExpense: requesterId mismatch for '${actor.id}'.`);
+        return null;
+      }
       if (window.store && window.store.expenses) {
         return window.store.expenses.add(expObj);
       }
       const list = this.getExpenses();
-      list.unshift(expObj);
+      const dupIdx = expObj.id ? list.findIndex((e) => e.id === expObj.id) : -1;
+      if (dupIdx !== -1) {
+        list[dupIdx] = Object.assign({}, list[dupIdx], expObj);
+      } else {
+        list.unshift(expObj);
+      }
       try {
         localStorage.setItem("pharma_expenses_data", JSON.stringify(list));
       } catch (e) { console.warn("[ActivitiesCore] Storage quota exceeded while saving expenses:", e); }
       return expObj;
     },
 
-    updateExpenseStatus(id, newStatus, user, comment, nextApproverId = null) {
-      if (window.store && window.store.expenses) {
-        return window.store.expenses.updateStatus(id, newStatus, user, comment, nextApproverId);
+    updateExpenseStatus(id, newStatus, _user, comment, nextApproverId = null) {
+      const actor = getAuthUser();
+      if (!actor) {
+        console.warn("[ActivitiesCore] Denied updateExpenseStatus: unauthenticated session.");
+        return null;
       }
       const list = this.getExpenses();
-      const exp = list.find((e) => e.id === id);
-      if (!exp) return null;
-      exp.status = newStatus;
-      if (nextApproverId !== undefined) {
-        exp.nextApproverId = nextApproverId;
+      const existing = list.find((e) => String(e.id) === String(id));
+      if (!existing) return null;
+      const stLower = String(newStatus || "").toLowerCase();
+      const validStatuses = new Set(Object.values(REQUEST_STATUS));
+      if (!validStatuses.has(stLower)) {
+        console.warn(`[ActivitiesCore] Denied updateExpenseStatus: invalid status '${newStatus}'.`);
+        return null;
       }
-      if (!exp.history) exp.history = [];
-      exp.history.push({
+      const action = stLower === "rejected"
+        ? "reject_expense"
+        : (stLower === "disbursed" ? "disburse_expense" : "approve_expense");
+      if (!isActionAuthorized(action, existing, actor)) {
+        console.warn(`[ActivitiesCore] Denied updateExpenseStatus(${action}) for user '${actor.id}'.`);
+        return null;
+      }
+      if (window.store && window.store.expenses) {
+        return window.store.expenses.updateStatus(existing.id, newStatus, actor, comment, nextApproverId);
+      }
+      existing.status = newStatus;
+      if (nextApproverId !== undefined) {
+        existing.nextApproverId = nextApproverId;
+      }
+      if (!existing.history) existing.history = [];
+      existing.history.push({
         action: newStatus,
         at: new Date().toISOString(),
-        by: user.id,
-        role: user.role,
+        by: actor.id,
+        role: actor.role,
         comment: comment || "",
         nextApproverId: nextApproverId || null,
       });
       try {
         localStorage.setItem("pharma_expenses_data", JSON.stringify(list));
       } catch (e) { console.warn("[ActivitiesCore] Storage quota exceeded while saving expenses:", e); }
-      return exp;
+      return existing;
     },
 
     getServices() {
@@ -587,6 +623,29 @@
 
     saveService(srvObj) {
       if (!srvObj) return null;
+      const actor = getAuthUser();
+      if (!actor) {
+        console.warn("[ActivitiesCore] Denied saveService: unauthenticated session.");
+        return null;
+      }
+      const existing = srvObj.id ? this.getServices().find((s) => String(s.id) === String(srvObj.id)) : null;
+      if (!existing && !isAdminRole(actor) && srvObj.requesterId && srvObj.requesterId !== actor.id) {
+        console.warn(`[ActivitiesCore] Denied saveService: requesterId mismatch for '${actor.id}'.`);
+        return null;
+      }
+      if (existing) {
+        const sharesChanged = Array.isArray(srvObj.shares) && Array.isArray(existing.shares) &&
+          srvObj.shares.some((sh, i) => existing.shares[i] && sh.status !== existing.shares[i].status);
+        const statusChanged = srvObj.status && srvObj.status !== existing.status;
+        if (statusChanged || sharesChanged) {
+          const stLower = String(srvObj.status || "").toLowerCase();
+          const action = stLower === "rejected" ? "reject_service" : "approve_service";
+          if (!isActionAuthorized(action, existing, actor)) {
+            console.warn(`[ActivitiesCore] Denied saveService status transition (${action}) for user '${actor.id}'.`);
+            return null;
+          }
+        }
+      }
       if (window.store && window.store.services) {
         if (srvObj.id && typeof window.store.services.getById === "function" && window.store.services.getById(srvObj.id)) {
           return window.store.services.update(srvObj.id, srvObj);
@@ -594,7 +653,7 @@
         return window.store.services.add(srvObj);
       }
       const list = this.getServices();
-      const existingIdx = srvObj.id ? list.findIndex((s) => s.id === srvObj.id) : -1;
+      const existingIdx = srvObj.id ? list.findIndex((s) => String(s.id) === String(srvObj.id)) : -1;
       if (existingIdx !== -1) {
         list[existingIdx] = Object.assign({}, list[existingIdx], srvObj);
       } else {
@@ -610,27 +669,44 @@
       return this.saveService(srvObj);
     },
 
-    updateServiceStatus(id, newStatus, user, comment, nextApproverId) {
-      if (window.store && window.store.services) {
-        return window.store.services.updateStatus(id, newStatus, user, comment, nextApproverId);
+    updateServiceStatus(id, newStatus, _user, comment, nextApproverId) {
+      const actor = getAuthUser();
+      if (!actor) {
+        console.warn("[ActivitiesCore] Denied updateServiceStatus: unauthenticated session.");
+        return null;
       }
       const list = this.getServices();
-      const srv = list.find((s) => s.id === id);
-      if (!srv) return null;
-      srv.status = newStatus;
-      if (nextApproverId !== undefined) srv.nextApproverId = nextApproverId;
-      if (!srv.history) srv.history = [];
-      srv.history.push({
+      const existing = list.find((s) => String(s.id) === String(id));
+      if (!existing) return null;
+      const stLower = String(newStatus || "").toLowerCase();
+      const validStatuses = new Set(Object.values(REQUEST_STATUS));
+      if (!validStatuses.has(stLower)) {
+        console.warn(`[ActivitiesCore] Denied updateServiceStatus: invalid status '${newStatus}'.`);
+        return null;
+      }
+      const action = stLower === "rejected" ? "reject_service" : "approve_service";
+      if (!isActionAuthorized(action, existing, actor)) {
+        console.warn(`[ActivitiesCore] Denied updateServiceStatus(${action}) for user '${actor.id}'.`);
+        return null;
+      }
+      if (window.store && window.store.services) {
+        return window.store.services.updateStatus(existing.id, newStatus, actor, comment, nextApproverId);
+      }
+      existing.status = newStatus;
+      if (nextApproverId !== undefined) existing.nextApproverId = nextApproverId;
+      if (!existing.history) existing.history = [];
+      existing.history.push({
         action: newStatus,
         at: new Date().toISOString(),
-        by: user.id,
-        role: user.role,
+        by: actor.id,
+        role: actor.role,
         comment: comment || "",
+        nextApproverId: nextApproverId || null,
       });
       try {
         localStorage.setItem("pharma_services_data", JSON.stringify(list));
       } catch (e) { console.warn("[ActivitiesCore] Storage quota exceeded while saving services:", e); }
-      return srv;
+      return existing;
     },
 
     getBudgets() {
@@ -700,6 +776,26 @@
     return normalizeRole(userOrRole);
   }
 
+  function isAdminRole(u) { const r = getNormalizedRole(u); return r === ROLES.ADMIN || r === "administrator"; }
+  function isRepRole(u) { const r = getNormalizedRole(u); return r === ROLES.REP || r === ROLES.REP_ALT; }
+  function isDmRole(u) { return getNormalizedRole(u) === ROLES.DM; }
+  function isLmRole(u) { return getNormalizedRole(u) === ROLES.LM; }
+  function isBuRole(u) { return getNormalizedRole(u) === ROLES.BU; }
+  function isGmRole(u) { const r = getNormalizedRole(u); return r === ROLES.GM || r === "gm"; }
+  function isHrRole(u) { return getNormalizedRole(u) === ROLES.HR; }
+  function isPmRole(u) { return getNormalizedRole(u) === ROLES.PM; }
+
+  function getShareCost(srv, sh) {
+    if (!sh) return 0;
+    const totalServiceCost = Number((srv && (srv.cost || srv.amount)) || 0) || 0;
+    const hasShareAmt = sh.shareAmount !== undefined && sh.shareAmount !== null && sh.shareAmount !== "";
+    const rawShareCost = hasShareAmt
+      ? Number(sh.shareAmount)
+      : (sh.sharePercent ? (totalServiceCost * Number(sh.sharePercent)) / 100 : Number(sh.cost || 0));
+    if (!isFinite(rawShareCost)) return 0;
+    return Math.round(rawShareCost * 100) / 100;
+  }
+
   function getAuthUser() {
     let u = null;
     if (typeof window.requireAuth === "function") {
@@ -728,7 +824,7 @@
         return null;
       }
 
-      if (canonical.role !== u.role) {
+      if (normalizeRole(canonical.role) !== normalizeRole(u.role)) {
         console.warn(`[SECURITY VIOLATION] Role tampering detected for user '${u.id}'. Attempted: '${u.role}', Authentic: '${canonical.role}'. Enforcing authoritative role.`);
       }
       const sanitizedUser = {
@@ -812,7 +908,7 @@
         return false;
       }
       if (role === ROLES.BU) {
-        if (typeof window.canApproveFor === "function" && !window.canApproveFor(resource.requesterId)) return false;
+        if (typeof window.canApproveFor !== "function" || !window.canApproveFor(resource.requesterId)) return false;
         const uLines = typeof window.getUserLines === "function" ? window.getUserLines(user.id).map(l => l.id) : (user.lineIds || (user.lineId ? [user.lineId] : []));
         if (uLines.length === 0) return false;
         if (resource.isShared && Array.isArray(resource.shares)) {
@@ -846,7 +942,7 @@
         return false;
       }
       if (role === ROLES.BU) {
-        if (typeof window.canApproveFor === "function" && !window.canApproveFor(resource.requesterId)) return false;
+        if (typeof window.canApproveFor !== "function" || !window.canApproveFor(resource.requesterId)) return false;
         return resource.status && resource.status.startsWith("pending");
       }
       return false;
@@ -876,7 +972,7 @@
       if (status !== "pending" && !status.startsWith("pending_")) return false;
       if (isAdmin) return true;
       if (role === "general_manager" || role === "gm") return false;
-      const targetRepId = resource.repId || resource.userId;
+      const targetRepId = resource.repId || resource.userId || resource.requesterId;
       if (!targetRepId) return false;
       if (typeof window.canApproveFor === "function" && window.canApproveFor(targetRepId)) {
         if (role === ROLES.DM) return resource.status === "pending" || resource.status === "pending_dm";
@@ -972,10 +1068,9 @@
     if (role === ROLES.ADMIN || role === ROLES.HR || role === "admin" || role === "hr") {
       return allLines;
     }
-    if (role === ROLES.BU || role === "business_unit" || role === "bu" || role === ROLES.GM || role === "general_manager" || role === "gm") {
-      if (typeof window.getUserLines === "function") {
-        return window.getUserLines(user.id);
-      }
+    if (typeof window.getUserLines === "function") {
+      const resolved = window.getUserLines(user.id);
+      if (Array.isArray(resolved) && resolved.length > 0) return resolved;
     }
     const userLineIds = user.lineIds || (user.lineId ? [user.lineId] : []);
     if (userLineIds.length === 0) return [];
@@ -1082,10 +1177,13 @@
     let areas = allAreas.filter((a) => !lineId || !a.lineId || a.lineId === lineId);
     if (!user) return [];
 
-    const role = (user.role || "").toLowerCase();
-    const isRep = role === ROLES.REP || role === ROLES.REP_ALT || role === "medical_rep" || role === "rep";
+    const role = getNormalizedRole(user);
 
-    if (isRep) {
+    if (isAdminRole(role) || isHrRole(role)) {
+      return areas;
+    }
+
+    if (isRepRole(role)) {
       const assignedAreaIdSet = new Set();
       if (user.areaId) assignedAreaIdSet.add(user.areaId);
       if (Array.isArray(user.areaIds)) {
@@ -1106,47 +1204,69 @@
         (a) => a.repId === user.id || assignedAreaIdSet.has(a.id)
       );
 
-      // Deduplicate by ID
       const uniqueMap = new Map();
       repAreas.forEach((a) => {
         if (!uniqueMap.has(a.id)) uniqueMap.set(a.id, a);
       });
 
-      if (uniqueMap.size > 0) {
-        return Array.from(uniqueMap.values());
-      }
-
-      // Fallback: search allAreas without line constraint
-      const fallbackAreas = allAreas.filter(
-        (a) => a.repId === user.id || assignedAreaIdSet.has(a.id)
-      );
-      fallbackAreas.forEach((a) => {
-        if (!uniqueMap.has(a.id)) uniqueMap.set(a.id, a);
-      });
-
-      // Strict fail-closed: return only assigned areas. If none, return empty array without falling through
       return Array.from(uniqueMap.values());
     }
 
-    const isDM = role === ROLES.DM || role === "district_manager";
-    if (isDM) {
+    if (isDmRole(role)) {
       const allUsers = getAllUsers();
       const subUsers = allUsers.filter((u) => u.dmId === user.id || u.managerId === user.id || u.id === user.id);
       const subUserIds = new Set(subUsers.map((u) => u.id));
-
       const dmAreas = areas.filter(
         (a) => a.dmId === user.id || a.managerId === user.id || subUserIds.has(a.repId)
       );
-      if (dmAreas.length > 0) {
-        const dmMap = new Map();
-        dmAreas.forEach((a) => {
-          if (!dmMap.has(a.id)) dmMap.set(a.id, a);
-        });
-        return Array.from(dmMap.values());
-      }
+      const dmMap = new Map();
+      dmAreas.forEach((a) => {
+        if (!dmMap.has(a.id)) dmMap.set(a.id, a);
+      });
+      return Array.from(dmMap.values());
     }
 
-    return areas;
+    if (isLmRole(role)) {
+      const subs = getSubordinatesForUser(user, lineId);
+      const subIds = new Set([user.id, ...subs.map((u) => u.id)]);
+      const scoped = areas.filter(
+        (a) =>
+          subIds.has(a.repId) ||
+          subIds.has(a.dmId) ||
+          subIds.has(a.lmId) ||
+          subIds.has(a.managerId)
+      );
+      const map = new Map();
+      scoped.forEach((a) => { if (!map.has(a.id)) map.set(a.id, a); });
+      return Array.from(map.values());
+    }
+
+    if (isBuRole(role) || isGmRole(role)) {
+      const subs = getSubordinatesForUser(user, lineId);
+      const subIds = new Set([user.id, ...subs.map((u) => u.id)]);
+      const assignedLineIds = new Set(getUserAssignedLines(user).map((l) => l.id));
+      const scoped = areas.filter(
+        (a) =>
+          subIds.has(a.repId) ||
+          subIds.has(a.dmId) ||
+          subIds.has(a.lmId) ||
+          subIds.has(a.managerId) ||
+          subIds.has(a.buId) ||
+          (a.lineId && assignedLineIds.has(a.lineId))
+      );
+      const map = new Map();
+      scoped.forEach((a) => { if (!map.has(a.id)) map.set(a.id, a); });
+      return Array.from(map.values());
+    }
+
+    if (isPmRole(role)) {
+      const assignedLineIds = new Set(getUserAssignedLines(user).map((l) => l.id));
+      if (assignedLineIds.size === 0) return [];
+      return areas.filter((a) => a.lineId && assignedLineIds.has(a.lineId));
+    }
+
+    // Fail-closed for unknown roles
+    return [];
   }
 
   function getDmsUnderLmForLine(lmId, lineId) {
@@ -1182,7 +1302,7 @@
       return uLines.includes(lineId);
     }
 
-    if (role === ROLES.ADMIN || role === ROLES.HR) {
+    if (role === ROLES.ADMIN || role === ROLES.HR || role === "finance" || role === "finance_manager") {
       return allUsers.filter(u => u.id !== user.id && matchLine(u));
     }
     if (role === ROLES.BU || role === ROLES.GM) {
@@ -1190,13 +1310,13 @@
       return subs.filter(u => u.id !== user.id && matchLine(u));
     }
     if (role === ROLES.LM) {
-      const myDms = allUsers.filter(u => u.role === ROLES.DM && u.managerId === user.id);
+      const myDms = allUsers.filter(u => isDmRole(u) && u.managerId === user.id);
       const dmIds = myDms.map(d => d.id);
-      const myReps = allUsers.filter(u => (u.role === ROLES.REP || u.role === ROLES.REP_ALT) && (u.managerId === user.id || dmIds.includes(u.managerId)));
+      const myReps = allUsers.filter(u => isRepRole(u) && (u.managerId === user.id || dmIds.includes(u.managerId)));
       return [...myDms, ...myReps].filter(matchLine);
     }
     if (role === ROLES.DM) {
-      return allUsers.filter(u => (u.role === ROLES.REP || u.role === ROLES.REP_ALT) && u.managerId === user.id && matchLine(u));
+      return allUsers.filter(u => isRepRole(u) && u.managerId === user.id && matchLine(u));
     }
     return [];
   }
@@ -1256,5 +1376,14 @@
     dispatchWorkflowNotification,
     normalizeRole,
     getNormalizedRole,
+    isAdminRole,
+    isRepRole,
+    isDmRole,
+    isLmRole,
+    isBuRole,
+    isGmRole,
+    isHrRole,
+    isPmRole,
+    getShareCost,
   };
 })(window);

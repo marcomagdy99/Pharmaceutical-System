@@ -1,13 +1,14 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en" dir="ltr">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="stylesheet" href="css/fontawesome.min.css?v=v346" />
+    <title>Distributor Management - PharmaCare</title>
+    <link rel="stylesheet" href="css/fontawesome.min.css?v=v424" />
     <!-- Custom CSS -->
     
-    <link rel="stylesheet" href="css/bootstrap.min.css?v=v346" />
-    <link href="css/style.css?v=v346" rel="stylesheet" />
+    <link rel="stylesheet" href="css/bootstrap.min.css?v=v424" />
+    <link href="css/style.css?v=v424" rel="stylesheet" />
     <!-- Google Fonts -->
     <link
       href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Cairo:wght@300;400;500;600;700&display=swap"
@@ -16,23 +17,21 @@
     <!-- Reuses the Areas page's card/table styling (same visual language:
          area-code-badge, avatar-circle, etc.) so Distributors looks and
          behaves consistently without a brand-new stylesheet. -->
-    <link rel="stylesheet" href="css/areas.css?v=v346" />
+    <link rel="stylesheet" href="css/areas.css?v=v424" />
         <!-- Core Application & Store -->
-    <script src="js/auth-service.js?v=v346" defer></script>
-  <script src="js/app.js?v=v346" defer></script>
-    <script src="js/store.js?v=v346" defer></script>
-    <script src="js/chat-service.js?v=v346" defer></script>
+    <script src="js/firebase-config.js?v=v424" defer></script>
+    <script src="js/auth-service.js?v=v424" defer></script>
+  <script src="js/app.js?v=v424" defer></script>
+    <script src="js/egypt-bricks-data.js?v=v424" defer></script>
+    <script src="js/store.js?v=v424" defer></script>
+    <script src="js/chat-service.js?v=v424" defer></script>
     <!-- Firebase SDKs for Realtime Cloud Sync -->
-    <script src="js/vendor/firebase-app-compat.js?v=v346" defer></script>
-    <script src="js/vendor/firebase-auth-compat.js?v=v346" defer></script>
-    <script src="js/vendor/firebase-firestore-compat.js?v=v346" defer></script>
-    <script src="js/firebase-config.js?v=v346" defer></script>
-    <script src="js/firebase-sync.js?v=v346" defer></script>
+    <script src="js/firebase-sync.js?v=v424" defer></script>
     <!-- Centralized Cache Invalidation & Force Reload helper -->
-    <script src="js/cache-bust.js?v=v346" defer></script>
+    <script src="js/cache-bust.js?v=v424" defer></script>
     <!-- SheetJS: used only to read the header row of a sample sheet when
          configuring a distributor's column mapping below. -->
-    <script src="js/xlsx.full.min.js?v=v346" defer></script>
+    <script src="js/xlsx.full.min.js?v=v424" defer></script>
   </head>
   <body>
     <div class="app">
@@ -42,9 +41,7 @@
       <!-- Main Content Area -->
       <main class="main-content">
         <!-- Unified Topbar Strip -->
-        <header class="topbar" id="topbar">
-          <script>if (typeof renderTopbar === "function") renderTopbar();</script>
-        </header>
+        <header class="topbar" id="topbar"></header>
 
         <div class="content" id="pageContent" style="padding: 1.5rem">
           <!-- Page Header -->
@@ -63,8 +60,6 @@
             <div class="d-flex gap-2">
               <button
                 class="btn btn-primary shadow-sm px-4"
-                data-bs-toggle="modal"
-                data-bs-target="#distributorModal"
                 onclick="openAddModal()"
                 id="addDistributorBtn"
               >
@@ -80,7 +75,6 @@
               <button
                 class="nav-link active rounded-pill px-4 py-2 fw-semibold"
                 id="tabBtn-distributors"
-                onclick="switchDistTab('distributors')"
                 type="button"
               >
                 <i class="fas fa-truck me-2"></i>
@@ -91,7 +85,6 @@
               <button
                 class="nav-link rounded-pill px-4 py-2 fw-semibold"
                 id="tabBtn-import"
-                onclick="switchDistTab('import')"
                 type="button"
               >
                 <i class="fas fa-file-excel me-2"></i>
@@ -365,7 +358,7 @@
                       View and manage territory and product aliases mapped to distributors. Unlink any accidental mapping with one click.
                     </p>
                   </div>
-                  <div class="alias-tabs-wrapper d-inline-flex p-1 rounded-pill" id="aliasTabsContainer">
+                  <div class="alias-tabs-wrapper d-inline-flex p-1 rounded-pill" id="aliasTabsContainer" style="max-width: 100%; overflow-x: auto;">
                     <ul class="nav nav-pills flex-nowrap gap-1" id="aliasTabs">
                       <li class="nav-item">
                         <button class="nav-link active rounded-pill py-1 px-3 fw-semibold small text-nowrap" id="aliasTabAreas" onclick="switchAliasTab('areas')" data-i18n="tab_mapped_territories">
@@ -547,7 +540,7 @@
             ></button>
           </div>
           <div class="modal-body">
-            <form id="distributorForm">
+            <form id="distributorForm" onsubmit="event.preventDefault(); saveDistributor();">
               <input type="hidden" id="distributorId" />
 
               <div class="mb-3">
@@ -919,7 +912,7 @@
 
     <!-- Scripts -->
     
-    <script src="js/distributors.js?v=v346" defer></script>
-      <script src="js/bootstrap.bundle.min.js?v=v346" defer></script>
+    <script src="js/distributors.js?v=v424" defer></script>
+      <script src="js/bootstrap.bundle.min.js?v=v424" defer></script>
   </body>
 </html>

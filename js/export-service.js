@@ -147,7 +147,10 @@
       const rows = [];
 
       // Accurately map headers taking colspan into account
-      const thList = Array.from(el.querySelectorAll("thead th"));
+      const headRows = el.querySelectorAll("thead tr");
+      const thList = headRows.length > 1
+        ? Array.from(headRows[headRows.length - 1].querySelectorAll("th"))
+        : Array.from(el.querySelectorAll("thead th"));
       let headerColIndex = 0;
       thList.forEach((th) => {
         const span = parseInt(th.getAttribute("colspan") || "1", 10);
@@ -179,7 +182,14 @@
         let colIndex = 0;
         tdList.forEach((td) => {
           const span = parseInt(td.getAttribute("colspan") || "1", 10);
-          const isIgnored = ignoredColIndices.has(colIndex) ||
+          let allIgnored = true;
+          for (let i = 0; i < span; i++) {
+            if (!ignoredColIndices.has(colIndex + i)) {
+              allIgnored = false;
+              break;
+            }
+          }
+          const isIgnored = allIgnored ||
             td.classList.contains("table-actions-cell") ||
             td.classList.contains("actions-cell") ||
             td.classList.contains("area-actions-cell");

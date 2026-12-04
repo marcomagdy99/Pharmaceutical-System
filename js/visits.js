@@ -201,12 +201,12 @@ function isWorkdayExemptFromMinVisits(dateStr, repId) {
     ? window.store.leaves.getAll()
     : (window.DEMO_DATA && window.DEMO_DATA.leaves)) || [];
 
-  const matchedLeave = leaves.find((l) =>
-    l.userId === repId &&
-    l.status !== "rejected" &&
-    dateStr >= l.startDate &&
-    dateStr <= l.endDate
-  );
+  const matchedLeave = leaves.find((l) => {
+    if (!l || l.userId !== repId || String(l.status || "").toLowerCase() === "rejected") return false;
+    const sStr = String(l.startDate || "").slice(0, 10);
+    const eStr = String(l.endDate || l.startDate || "").slice(0, 10);
+    return sStr && eStr && dateStr >= sStr && dateStr <= eStr;
+  });
 
   if (matchedLeave) {
     return { exempt: true, reason: "employee_leave", leave: matchedLeave };
@@ -318,7 +318,7 @@ function triggerManualGpsCheck() {
       let hasTargetCoords = false;
       if (targetItem && targetItem.lat != null && targetItem.lng != null) {
         distance = calculateDistanceMeters(loc.lat, loc.lng, targetItem.lat, targetItem.lng);
-        hasTargetCoords = true;
+        hasTargetCoords = distance !== null;
       }
 
       if (!hasTargetCoords) {
@@ -397,13 +397,15 @@ function handlePinClinicLocation() {
     showToast("Please select target account first.", "warning");
     return;
   }
-  const targetItem = allDocs.find((d) => d.id === targetId) || allHosps.find((h) => h.id === targetId);
+  const docMatch = allDocs.find((d) => d.id === targetId);
+  const hospMatch = docMatch ? null : allHosps.find((h) => h.id === targetId);
+  const targetItem = docMatch || hospMatch;
   if (!targetItem) {
     showToast("Pharmacies are exempt from location pinning.", "info");
     return;
   }
   const targetName = targetItem.name || "Target";
-  const targetType = targetItem.address ? (targetItem.class ? "doctor" : "hospital") : "doctor";
+  const targetType = hospMatch ? "hospital" : "doctor";
 
   if (!lastCapturedGpsResult || lastCapturedGpsResult.status !== "obtained" || lastCapturedGpsResult.lat == null) {
     showToast("Please capture your GPS location first.", "warning");
@@ -449,12 +451,19 @@ function openRelocationModal() {
   if (nameDisp) nameDisp.value = targetItem.name || "";
   if (addrInput) addrInput.value = targetItem.clinicAddress || targetItem.address || "";
   if (reasonInput) reasonInput.value = "";
-  if (modal) modal.style.display = "flex";
+  if (modal) {
+    modal.classList.add("active");
+    modal.style.zIndex = "10050";
+    modal.style.display = "flex";
+  }
 }
 
 function closeRelocationModal() {
   const modal = document.getElementById("relocationModal");
-  if (modal) modal.style.display = "none";
+  if (modal) {
+    modal.classList.remove("active");
+    modal.style.display = "none";
+  }
 }
 
 function submitRelocationRequest() {
@@ -468,7 +477,10 @@ function submitRelocationRequest() {
   const allDocs = getMockDoctors();
   const allHosps = getMockHospitals();
   const allPharms = getMockPharmacies();
-  const targetItem = allDocs.find((d) => d.id === targetId) || allHosps.find((h) => h.id === targetId) || allPharms.find((p) => p.id === targetId);
+  const docReloc = allDocs.find((d) => d.id === targetId);
+  const hospReloc = docReloc ? null : allHosps.find((h) => h.id === targetId);
+  const pharmReloc = (docReloc || hospReloc) ? null : allPharms.find((p) => p.id === targetId);
+  const targetItem = docReloc || hospReloc || pharmReloc;
   if (!targetItem) return;
 
   if (!lastCapturedGpsResult || lastCapturedGpsResult.status !== "obtained" || lastCapturedGpsResult.lat == null) {
@@ -486,7 +498,7 @@ function submitRelocationRequest() {
 
     window.store.accountLocationRequests.submit({
       targetId: targetId,
-      targetType: targetItem.class ? "doctor" : (targetItem.address ? "hospital" : "pharmacy"),
+      targetType: docReloc ? "doctor" : (hospReloc ? "hospital" : "pharmacy"),
       targetName: targetItem.name,
       requestType: "relocation",
       newLat: lastCapturedGpsResult.lat,
@@ -550,25 +562,28 @@ function updateAdminGpsButton() {
   if (!btn || !label) return;
 
   if (currentUserRole !== "admin") {
+    btn.classList.add("d-none");
     btn.style.display = "none";
     return;
   }
 
+  btn.classList.remove("d-none");
   btn.style.display = "inline-flex";
   const current = (window.store && window.store.companySettings)
     ? window.store.companySettings.get()
     : { requireGpsValidation: true, gpsMaxDistanceMeters: 200 };
 
+  const isDark = document.documentElement.getAttribute("data-theme") === "dark";
   if (current.requireGpsValidation) {
     label.textContent = "GPS Policy: Active";
-    btn.style.borderColor = "#166534";
-    btn.style.color = "#166534";
-    btn.style.background = "#dcfce7";
+    btn.style.borderColor = isDark ? "rgba(52, 211, 153, 0.45)" : "#166534";
+    btn.style.color = isDark ? "#6ee7b7" : "#166534";
+    btn.style.background = isDark ? "rgba(16, 185, 129, 0.16)" : "#dcfce7";
   } else {
-    label.textContent = "GPS Policy: Paused ⏸️";
-    btn.style.borderColor = "#6b7280";
-    btn.style.color = "#4b5563";
-    btn.style.background = "#f3f4f6";
+    label.textContent = "GPS Policy: Paused";
+    btn.style.borderColor = isDark ? "rgba(148, 163, 184, 0.35)" : "#6b7280";
+    btn.style.color = isDark ? "#cbd5e1" : "#4b5563";
+    btn.style.background = isDark ? "rgba(148, 163, 184, 0.14)" : "#f3f4f6";
   }
 }
 
@@ -813,6 +828,17 @@ const isSysAr = () => false;
 let hasLoadedTimelineOnce = false;
 window.hasLoadedTimelineOnce = false;
 
+/**
+ * Clears loaded timeline results and waits for an explicit Show button click.
+ */
+function resetTimelineToPrompt() {
+  hasLoadedTimelineOnce = false;
+  window.hasLoadedTimelineOnce = false;
+  if (typeof renderVisitsTimeline === "function") {
+    renderVisitsTimeline(false);
+  }
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   const urlParams = new URLSearchParams(window.location.search);
   const paramDate = urlParams.get("date");
@@ -839,9 +865,7 @@ document.addEventListener("DOMContentLoaded", () => {
           sessionStorage.setItem("pharma_timeline_selected_date", e.target.value);
         } catch (err) {}
       }
-      hasLoadedTimelineOnce = false;
-      window.hasLoadedTimelineOnce = false;
-      renderVisitsTimeline(false);
+      resetTimelineToPrompt();
     });
     timelineDatePicker.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
@@ -851,12 +875,10 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
-  // Reactive filters: auto-update timeline when filters change only after initial show
+  // Changing any timeline filter resets the view until the user clicks "Show"
   ["timelineAreaFilter", "timelinePeriodFilter", "timelineStatusFilter"].forEach((id) => {
     document.getElementById(id)?.addEventListener("change", () => {
-      if (hasLoadedTimelineOnce) {
-        renderVisitsTimeline(true);
-      }
+      resetTimelineToPrompt();
     });
   });
 
@@ -912,7 +934,7 @@ function setupRoleBasedView() {
     if (filterContainer) filterContainer.style.display = "flex";
     if (filterRep) {
       filterRep.style.display = "inline-block";
-      const curLine = filterLine ? filterLine.value : "all";
+      const curLine = filterLine ? filterLine.value : "";
       populateManagerRepDropdown(curLine);
     }
     populateAreaFilters();
@@ -942,8 +964,9 @@ function populateVisitsLineFilter() {
   const filterLine = document.getElementById("filterLine");
   if (!filterLine) return;
 
-
-  const curVal = filterLine.value;
+  const isInitialized = filterLine.dataset.initialized === "true";
+  const curVal = isInitialized ? filterLine.value : "";
+  filterLine.dataset.initialized = "true";
   const isFullAdmin = currentUserRole === "admin" || currentUserRole === "hr";
 
   filterLine.replaceChildren();
@@ -952,6 +975,11 @@ function populateVisitsLineFilter() {
     const allLines = window.store && window.store.productLines
       ? window.store.productLines.getAll().filter((l) => (l.status || "Active") === "Active")
       : (window.DEMO_DATA && window.DEMO_DATA.productLines) || [];
+
+    const optPrompt = document.createElement("option");
+    optPrompt.value = "";
+    optPrompt.textContent = "Select Product Line first...";
+    filterLine.appendChild(optPrompt);
 
     const optAll = document.createElement("option");
     optAll.value = "all";
@@ -969,6 +997,11 @@ function populateVisitsLineFilter() {
     const userLines = window.getUserLines ? window.getUserLines(currentUser.id) : [];
 
     if (userLines.length > 1) {
+      const optPrompt = document.createElement("option");
+      optPrompt.value = "";
+      optPrompt.textContent = "Select Product Line first...";
+      filterLine.appendChild(optPrompt);
+
       const optAll = document.createElement("option");
       optAll.value = "all";
       optAll.textContent = "All My Lines";
@@ -1006,6 +1039,8 @@ function populateVisitsLineFilter() {
 
   if (curVal && Array.from(filterLine.options).some((o) => o.value === curVal)) {
     filterLine.value = curVal;
+  } else if (!filterLine.disabled) {
+    filterLine.value = "";
   }
 }
 
@@ -1021,7 +1056,7 @@ function getAreaManagerId(area, allUsers = []) {
 /**
  * Populates Team Filter (#filterRep) cascading strictly from the selected product line.
  */
-function populateManagerRepDropdown(selectedLineId = "all") {
+function populateManagerRepDropdown(selectedLineId = "") {
   const filterRep = document.getElementById("filterRep");
   if (!filterRep) return;
   if (!currentUser || !currentUser.id) {
@@ -1029,6 +1064,14 @@ function populateManagerRepDropdown(selectedLineId = "all") {
     filterRep.disabled = true;
     return;
   }
+
+  if (!selectedLineId) {
+    filterRep.innerHTML = `<option value="">Select Product Line first...</option>`;
+    filterRep.value = "";
+    filterRep.disabled = true;
+    return;
+  }
+  filterRep.disabled = false;
 
   const allUsers = (window.store && window.store.users ? window.store.users.getAll() : null) || (window.DEMO_DATA && window.DEMO_DATA.users) || [];
   const scopedTeam = window.getScopedTeamForLine
@@ -1113,7 +1156,7 @@ function populateManagerRepDropdown(selectedLineId = "all") {
         const opt = document.createElement("option");
         opt.value = dm.id;
         opt.className = "filter-opt-dm";
-        opt.textContent = `${dm.name} (${dm.employeeCode || "DM"})`;
+        opt.textContent = dm.name || "DM";
         dmGroup.appendChild(opt);
       });
       filterRep.appendChild(dmGroup);
@@ -1140,7 +1183,7 @@ function populateManagerRepDropdown(selectedLineId = "all") {
             const opt = document.createElement("option");
             opt.value = rep.id;
             opt.className = "filter-opt-rep";
-            opt.textContent = `🩺 ${rep.name} (${rep.employeeCode || "Rep"})`;
+            opt.textContent = `🩺 ${rep.name || "Rep"}`;
             group.appendChild(opt);
           });
           dmVacantAreas.forEach((area) => {
@@ -1204,16 +1247,12 @@ function populateManagerRepDropdown(selectedLineId = "all") {
 window.onVisitsLineFilterChange = function (selectedLineId) {
   populateManagerRepDropdown(selectedLineId);
   populateAreaFilters();
-  if (hasLoadedTimelineOnce && typeof renderVisitsTimeline === "function") {
-    renderVisitsTimeline(true);
-  }
+  resetTimelineToPrompt();
 };
 
 window.onVisitsRepFilterChange = function (selectedRepId) {
   populateAreaFilters();
-  if (hasLoadedTimelineOnce && typeof renderVisitsTimeline === "function") {
-    renderVisitsTimeline(true);
-  }
+  resetTimelineToPrompt();
 };
 
 function getAvailableAreas() {
@@ -1418,66 +1457,63 @@ function getAvailableAreas() {
 function populateAreaFilters() {
   const areas = getAvailableAreas();
 
-  // Deduplicate by normalized area name to prevent duplicate labels (e.g. across lines)
-  const seenNames = new Set();
+  // Deduplicate by normalized area name + brick code so bricks sharing a CRM name stay distinct
+  const seenKeys = new Set();
   const uniqueAreas = [];
   areas.forEach((a) => {
-    const key = (a.name || "").trim().toLowerCase();
-    if (key && !seenNames.has(key)) {
-      seenNames.add(key);
+    const nameKey = (a.name || "").trim().toLowerCase();
+    const codeKey = (a.code || "").trim().toLowerCase();
+    const key = `${nameKey}::${codeKey}`;
+    if (nameKey && !seenKeys.has(key)) {
+      seenKeys.add(key);
       uniqueAreas.push(a);
     }
   });
 
-  const timelineFilter = document.getElementById("timelineAreaFilter");
-  if (timelineFilter) {
-    const curVal = timelineFilter.value || "all";
-    let html = "";
+  const buildAreaOptionsHtml = (curVal) => {
+    const triggerHead = `<button type="button"><selectedcontent></selectedcontent></button>`;
     if (uniqueAreas.length === 0) {
-      const noAreasLabel = "No Assigned Areas";
-      html = `<option value="" disabled selected>${noAreasLabel}</option>`;
-    } else {
-      const allLabel = "All Areas";
-      html = `<option value="all">${allLabel}</option>`;
-      uniqueAreas.forEach((a) => {
-        const isSelected = (curVal === a.id || curVal === a.name) ? " selected" : "";
-        const isVacant = !a.repId;
-        const vacantTag = isVacant ? " [Vacant]" : "";
-        html += `<option value="${window.escapeHtml(a.id)}" data-name="${window.escapeHtml(a.name)}"${isSelected}>${window.escapeHtml(a.name)}${vacantTag}</option>`;
-      });
+      return `<button type="button"><span class="area-opt-name">No Assigned Areas</span></button><option value="" selected><span class="area-opt-name">No Assigned Areas</span></option>`;
     }
-    timelineFilter.innerHTML = html;
-    if (curVal && curVal !== "all" && !uniqueAreas.some((a) => a.id === curVal || a.name === curVal)) {
-      timelineFilter.value = "all";
-    } else if (curVal) {
-      timelineFilter.value = curVal;
-    }
-  }
+    let html = `${triggerHead}<option value="all"><span class="area-opt-name">All Areas</span></option>`;
+    uniqueAreas.forEach((a) => {
+      const isSelected = (curVal === a.id || curVal === a.name) ? " selected" : "";
+      const codeTag = a.code ? ` (${window.escapeHtml(a.code)})` : "";
+      const labelHtml = `<span class="area-opt-name">${window.escapeHtml(a.name)}${codeTag}</span>`;
+      const vacantHtml = !a.repId
+        ? `<span class="area-opt-spacer" aria-hidden="true"> </span><span class="area-opt-vacant">Vacant</span>`
+        : "";
+      html += `<option value="${window.escapeHtml(a.id)}" data-name="${window.escapeHtml(a.name)}"${isSelected}>${labelHtml}${vacantHtml}</option>`;
+    });
+    return html;
+  };
 
-  const bulkFilter = document.getElementById("bulkAreaFilter");
-  if (bulkFilter) {
-    const curVal = bulkFilter.value || "all";
-    let html = "";
+  const filterLineEl = document.getElementById("filterLine");
+  const timelineLineLocked = Boolean(filterLineEl && !filterLineEl.disabled && !filterLineEl.value);
+
+  [document.getElementById("timelineAreaFilter"), document.getElementById("bulkAreaFilter")].forEach((filterEl) => {
+    if (!filterEl) return;
+    filterEl.classList.add("area-brick-select");
+    if (filterEl.id === "timelineAreaFilter" && timelineLineLocked) {
+      filterEl.innerHTML = `<button type="button"><span class="area-opt-name">Select Product Line first...</span></button><option value="" selected><span class="area-opt-name">Select Product Line first...</span></option>`;
+      filterEl.value = "";
+      filterEl.disabled = true;
+      return;
+    }
+    const curVal = filterEl.value || "all";
+    filterEl.innerHTML = buildAreaOptionsHtml(curVal);
     if (uniqueAreas.length === 0) {
-      const noAreasLabel = "No Assigned Areas";
-      html = `<option value="" disabled selected>${noAreasLabel}</option>`;
+      filterEl.disabled = true;
+      filterEl.value = "";
     } else {
-      const allLabel = "All Areas";
-      html = `<option value="all">${allLabel}</option>`;
-      uniqueAreas.forEach((a) => {
-        const isSelected = (curVal === a.id || curVal === a.name) ? " selected" : "";
-        const isVacant = !a.repId;
-        const vacantTag = isVacant ? " [Vacant]" : "";
-        html += `<option value="${window.escapeHtml(a.id)}" data-name="${window.escapeHtml(a.name)}"${isSelected}>${window.escapeHtml(a.name)}${vacantTag}</option>`;
-      });
+      filterEl.disabled = false;
+      if (curVal && curVal !== "all" && !uniqueAreas.some((a) => a.id === curVal || a.name === curVal)) {
+        filterEl.value = "all";
+      } else if (curVal) {
+        filterEl.value = curVal;
+      }
     }
-    bulkFilter.innerHTML = html;
-    if (curVal && curVal !== "all" && !uniqueAreas.some((a) => a.id === curVal || a.name === curVal)) {
-      bulkFilter.value = "all";
-    } else if (curVal) {
-      bulkFilter.value = curVal;
-    }
-  }
+  });
 }
 
 window.populateAreaFilters = populateAreaFilters;
@@ -1705,10 +1741,18 @@ function getScopedVisits() {
 // The bulk multi-doctor planning modal engine is now modularized in js/visits-bulk-planner.js.
 // All global handlers (openBulkPlanModal, closeBulkPlanModal, etc.) are bound on window.
 
-function formatVisitDateTime(dateStr, timeStr, lang) {
-  return window.formatVisitDateTime
-    ? window.formatVisitDateTime(dateStr, timeStr, lang)
-    : { dayName: "", date: dateStr || "", time: timeStr || "10:00", displayWithDay: dateStr || "", dayAndTime: timeStr || "" };
+function _callFormatVisitDateTime(dateStr, timeStr, lang) {
+  const appFn = (typeof window !== "undefined" && typeof window.formatVisitDateTime === "function" && window.formatVisitDateTime !== _callFormatVisitDateTime)
+    ? window.formatVisitDateTime
+    : null;
+  if (appFn) {
+    return appFn(dateStr, timeStr, lang);
+  }
+  const d = dateStr ? new Date(String(dateStr).slice(0, 10) + "T00:00:00") : null;
+  const dayNamesEn = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const dayNamesAr = ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
+  const dayName = d && !isNaN(d.getTime()) ? ((lang === "ar" ? dayNamesAr : dayNamesEn)[d.getDay()] || "") : "";
+  return { dayName, date: dateStr || "", time: timeStr || "10:00", displayWithDay: dateStr || "", dayAndTime: timeStr || "" };
 }
 
 function updateVisitModalDayDisplay() {
@@ -1716,7 +1760,7 @@ function updateVisitModalDayDisplay() {
   const displayEl = document.getElementById("visitModalDayName");
   if (!dateInput || !displayEl) return;
   const lang = (window.getCurrentLang && window.getCurrentLang()) || "en";
-  const dt = formatVisitDateTime(dateInput.value, null, lang);
+  const dt = _callFormatVisitDateTime(dateInput.value, null, lang);
   displayEl.textContent = dt.dayName ? dt.dayName : "";
 }
 
@@ -1762,7 +1806,7 @@ function isPlanApproved(v) {
 function canDeleteVisit(v) {
   if (!v || !currentUser || !currentUser.id) return false;
 
-  if (currentUserRole === "admin" || currentUserRole === "hr") return true;
+  if (currentUserRole === "admin") return true;
 
   const targetRepId = v.repId;
   if (!targetRepId) return false;
@@ -1839,6 +1883,17 @@ function renderVisitsTimeline(triggeredByShow = false) {
     return;
   }
 
+  if (triggeredByShow) {
+    const fl = document.getElementById("filterLine");
+    if (fl && !fl.disabled && !fl.value) {
+      if (typeof showToast === "function") {
+        showToast("Please select a Product Line first.", "warning");
+      }
+      fl.focus();
+      return;
+    }
+  }
+
   hasLoadedTimelineOnce = true;
   window.hasLoadedTimelineOnce = true;
   container.replaceChildren();
@@ -1873,11 +1928,27 @@ function renderVisitsTimeline(triggeredByShow = false) {
   const selectedAreaName = selectedAreaObj
     ? selectedAreaObj.name.toLowerCase().trim()
     : selectedAreaFilter.toLowerCase().trim();
+  const selectedAreaCode = selectedAreaObj && selectedAreaObj.code
+    ? selectedAreaObj.code.toLowerCase().trim()
+    : "";
+  const matchingAreaIds = new Set(
+    selectedAreaCode
+      ? allAreas
+          .filter((a) => (a.code || "").toLowerCase().trim() === selectedAreaCode)
+          .map((a) => a.id)
+      : [selectedAreaFilter],
+  );
+  matchingAreaIds.add(selectedAreaFilter);
+  const areaCodeById = new Map(
+    allAreas.map((a) => [a.id, (a.code || "").toLowerCase().trim()]),
+  );
 
   function visitMatchesArea(v) {
     if (selectedAreaFilter === "all") return true;
-    if (v.areaId && v.areaId === selectedAreaFilter) return true;
-    if (v.area && v.area.toLowerCase().trim() === selectedAreaName) return true;
+    if (v.areaId && matchingAreaIds.has(v.areaId)) return true;
+    // Do not fall back to name/address if the visit explicitly belongs to a different brick code
+    const visitCode = v.areaId ? areaCodeById.get(v.areaId) : "";
+    if (selectedAreaCode && visitCode && visitCode !== selectedAreaCode) return false;
 
     const target =
       allDocs.find((d) => d.id === v.doctorId || d.name === v.doctorName) ||
@@ -1885,14 +1956,16 @@ function renderVisitsTimeline(triggeredByShow = false) {
       allPharms.find((p) => p.id === v.doctorId || p.name === v.doctorName);
 
     if (target) {
-      if (target.areaId && target.areaId === selectedAreaFilter) return true;
+      if (target.areaId && matchingAreaIds.has(target.areaId)) return true;
+      const targetCode = target.areaId ? areaCodeById.get(target.areaId) : "";
+      if (selectedAreaCode && targetCode && targetCode !== selectedAreaCode) return false;
       if (target.area && target.area.toLowerCase().trim() === selectedAreaName) return true;
       if (selectedAreaName) {
         const addr = (target.clinicAddress || target.address || "").toLowerCase();
         if (addr.includes(selectedAreaName)) return true;
       }
     }
-    return false;
+    return !!(v.area && v.area.toLowerCase().trim() === selectedAreaName);
   }
 
   function visitMatchesPeriod(v) {
@@ -2003,7 +2076,8 @@ function renderVisitsTimeline(triggeredByShow = false) {
       const dayActs = userActs[selectedDate] || {};
       const uObj = allUsers.find((u) => u.id === uId) || { id: uId, name: uId };
 
-      if ((selectedPeriodFilter === "all" || selectedPeriodFilter === "am") && dayActs.AM && dayActs.AM.type) {
+      const amActStatus = dayActs.AM && dayActs.AM.status ? String(dayActs.AM.status).toLowerCase() : "";
+      if ((selectedPeriodFilter === "all" || selectedPeriodFilter === "am") && dayActs.AM && dayActs.AM.type && amActStatus !== "rejected" && amActStatus !== "cancelled") {
         activityEvents.push({
           id: `act_${uId}_${selectedDate}_am`,
           doctorName: `${dayActs.AM.type} (AM Activity)`,
@@ -2022,7 +2096,8 @@ function renderVisitsTimeline(triggeredByShow = false) {
         });
       }
 
-      if ((selectedPeriodFilter === "all" || selectedPeriodFilter === "pm") && dayActs.PM && dayActs.PM.type) {
+      const pmActStatus = dayActs.PM && dayActs.PM.status ? String(dayActs.PM.status).toLowerCase() : "";
+      if ((selectedPeriodFilter === "all" || selectedPeriodFilter === "pm") && dayActs.PM && dayActs.PM.type && pmActStatus !== "rejected" && pmActStatus !== "cancelled") {
         activityEvents.push({
           id: `act_${uId}_${selectedDate}_pm`,
           doctorName: `${dayActs.PM.type} (PM Activity)`,
@@ -2210,7 +2285,7 @@ function renderVisitsTimeline(triggeredByShow = false) {
     card.className = "timeline-event-card";
     card.innerHTML = `
       <div class="timeline-time-col">
-        <span>${v.time || "10:00"}</span>
+        <span>${window.escapeHtml(v.time || "10:00")}</span>
         <span class="timeline-period-label">${periodDisplay}</span>
         <div class="timeline-icon-dot ${dotClass}"></div>
       </div>
@@ -2260,24 +2335,25 @@ function renderVisitsTimeline(triggeredByShow = false) {
           const insTime = v.insertionTime || (v.createdAt ? new Date(v.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) : (v.time || "10:00"));
           return `
             <div class="timeline-timestamp-chip" style="display: flex; gap: 8px 14px; flex-wrap: wrap; align-items: center;">
-              <span><strong><svg class="header-svg-icon" viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Visit Day:</strong> ${v.date} ${periodDisplay}</span>
-              <span><strong>⏰ Visit Time:</strong> ${v.time || "10:00"}</span>
+              <span><strong><svg class="header-svg-icon" viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Visit Day:</strong> ${window.escapeHtml(v.date)} ${window.escapeHtml(periodDisplay)}</span>
+              <span><strong>⏰ Visit Time:</strong> ${window.escapeHtml(v.time || "10:00")}</span>
               <span style="opacity: 0.95; border-inline-start: 1px solid currentColor; padding-inline-start: 10px;">
-                <strong><svg class="badge-svg-icon" viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg> Insertion Date:</strong> ${insDate}
-                • <strong>Time:</strong> ${insTime}
+                <strong><svg class="badge-svg-icon" viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg> Insertion Date:</strong> ${window.escapeHtml(insDate)}
+                • <strong>Time:</strong> ${window.escapeHtml(insTime)}
               </span>
             </div>
           `;
         })()}
         ${
           !isActivity &&
-          v.status === "planned" &&
+          (v.status === "planned" || v.status === "approved" || v.status === "pending_approval" || v.status === "pending") &&
           (!isManager || v.repId === currentUser.id)
             ? `
           <div class="timeline-card-actions">
+            ${(v.status === "planned" || v.status === "approved") ? `
             <button type="button" class="btn btn-primary btn-timeline-complete" data-action="openCompleteModal" data-visit-id="${window.escapeHtml(v.id)}">
               <svg class="btn-svg-icon" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg> ${trans.btnComplete}
-            </button>
+            </button>` : ""}
             <button type="button" class="btn btn-timeline-reschedule" data-action="openRescheduleModal" data-visit-id="${window.escapeHtml(v.id)}">
               <svg class="btn-svg-icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Reschedule
             </button>
@@ -3503,9 +3579,11 @@ function updateTargetOptions() {
       const companySettings = (window.store && window.store.companySettings)
         ? window.store.companySettings.get()
         : { requireGpsValidation: true, gpsMaxDistanceMeters: 200 };
-      const isActualModal = document.getElementById("visitModalTitle")?.getAttribute("data-mode") === "actual" || true;
-      if (companySettings.requireGpsValidation) {
+      const isActualModal = document.getElementById("visitModal")?.dataset.source === "actual";
+      if (companySettings.requireGpsValidation && isActualModal) {
         gpsSec.style.display = "block";
+      } else {
+        gpsSec.style.display = "none";
       }
     }
   }
@@ -3521,7 +3599,8 @@ function toggleDoubleVisit() {
 
 function openCompleteModal(visitId) {
   currentEditVisitId = visitId;
-  const visit = demoVisits.find((v) => v.id === visitId);
+  lastCapturedGpsResult = null;
+  const visit = getLiveVisits().find((v) => v.id === visitId);
   if (!visit) return;
   const editSelectedProds = (visit.productIds && visit.productIds.length > 0) ? visit.productIds : (visit.products || []);
   populateVisitProducts(editSelectedProds, visit.repId);
@@ -3539,14 +3618,15 @@ function openCompleteModal(visitId) {
   if (checkGpsBtn) checkGpsBtn.disabled = false;
 
   const dateInput = document.getElementById("visitDate");
+  const liveTodayStr = (window.getSystemTodayStr && window.getSystemTodayStr()) || _getLocalDateStr(new Date());
   const twoDaysAgoStr = getTwoDaysAgoStr();
   if (dateInput) {
-    dateInput.max = todayStr;
+    dateInput.max = liveTodayStr;
     dateInput.min = twoDaysAgoStr;
-    if (visit.date && visit.date >= twoDaysAgoStr && visit.date <= todayStr) {
+    if (visit.date && visit.date >= twoDaysAgoStr && visit.date <= liveTodayStr) {
       dateInput.value = visit.date;
     } else {
-      dateInput.value = todayStr;
+      dateInput.value = liveTodayStr;
     }
   }
   const timeInput = document.getElementById("visitTime");
@@ -3570,7 +3650,7 @@ function openCompleteModal(visitId) {
 
   const periodValue =
     visit.targetType === "pharmacy" ||
-    (visit.doctorId && visit.doctorId.startsWith("pharm"))
+    (visit.doctorId && String(visit.doctorId).startsWith("pharm"))
       ? "pharmacy"
       : (visit.period || "pm").toLowerCase();
 
@@ -3616,14 +3696,17 @@ function openCompleteModal(visitId) {
     : { requireGpsValidation: true, gpsMaxDistanceMeters: 200 };
   const isGpsActive = !!companySettings.requireGpsValidation;
 
+  const isPharmComplete = visit.targetType === "pharmacy" || (visit.period || "").toLowerCase() === "pharmacy" || (visit.doctorId && String(visit.doctorId).startsWith("pharm"));
   const gpsSec = document.getElementById("visitGpsSection");
   if (gpsSec) {
-    gpsSec.style.display = isGpsActive ? "block" : "none";
-    if (isGpsActive) triggerManualGpsCheck();
+    const showGps = isGpsActive && !isPharmComplete;
+    gpsSec.style.display = showGps ? "block" : "none";
+    if (showGps) triggerManualGpsCheck();
   }
 }
 
 function closeVisitModal() {
+  lastCapturedGpsResult = null;
   const modal = document.getElementById("visitModal");
   if (modal) {
     modal.classList.remove("active");
@@ -3747,6 +3830,7 @@ function saveVisit() {
   const visitType = typeChecked ? typeChecked.value : "single";
   let doubleWithUserName = "";
   let doubleWithUserId = null;
+  let doubleWithUserIds = [];
 
   if (visitType === "double") {
     const companionCbs = Array.from(
@@ -3760,18 +3844,15 @@ function saveVisit() {
     }
     doubleWithUserName = companionCbs.map((cb) => cb.value).join(", ");
     const allUsers = (window.DEMO_DATA && window.DEMO_DATA.users) || [];
-    const firstCb = companionCbs[0];
-    if (firstCb && firstCb.dataset.userId) {
-      doubleWithUserId = firstCb.dataset.userId;
-    } else {
-      const matchedUser = allUsers.find((u) =>
-        companionCbs.some((cb) => cb.value.includes(u.name) || (cb.dataset && cb.dataset.userId === u.id)),
-      );
-      if (matchedUser) doubleWithUserId = matchedUser.id;
-    }
+    doubleWithUserIds = companionCbs.map((cb) => {
+      if (cb.dataset && cb.dataset.userId) return cb.dataset.userId;
+      const m = allUsers.find((u) => cb.value.includes(u.name));
+      return m ? m.id : null;
+    }).filter(Boolean);
+    doubleWithUserId = doubleWithUserIds[0] || null;
 
-    if (doubleWithUserId) {
-      const compCheck = checkVisitDateAllowed(visitDate, doubleWithUserId, lang);
+    for (const compId of doubleWithUserIds) {
+      const compCheck = checkVisitDateAllowed(visitDate, compId, lang);
       if (!compCheck.allowed) {
         resetSaveBtn();
         const cMsg = `The companion selected for this double visit has a registered leave or holiday on this date (${visitDate}).`;
@@ -3782,10 +3863,10 @@ function saveVisit() {
         const rawAcc = localStorage.getItem("pharma_dm_accompaniments");
         if (rawAcc) {
           const accMap = JSON.parse(rawAcc);
-          const bookedRep = accMap && accMap[doubleWithUserId] ? accMap[doubleWithUserId][visitDate] : null;
+          const bookedRep = accMap && accMap[compId] ? accMap[compId][visitDate] : null;
           if (bookedRep && bookedRep !== targetRepId) {
             resetSaveBtn();
-            showToast(`Companion is already booked for accompaniment with another rep on ${visitDate}.`, "warning");
+            showToast(`Companion is already booked with another rep on ${visitDate}.`, "warning");
             return;
           }
         }
@@ -3793,40 +3874,54 @@ function saveVisit() {
     }
   }
 
-  const syncDoubleAccompanimentSlot = (repIdForSlot, dateForSlot, newCompId, prevCompId, prevDate) => {
+  const syncDoubleAccompanimentSlot = (repIdForSlot, dateForSlot, newCompIds, prevCompIds, prevDate) => {
     try {
       const storageKey = "pharma_dm_accompaniments";
       const raw = localStorage.getItem(storageKey);
       const cached = raw ? JSON.parse(raw) : {};
       let changed = false;
 
-      if (prevCompId && prevDate && (prevCompId !== newCompId || prevDate !== dateForSlot)) {
+      const toIdList = (val) => Array.isArray(val) ? val.filter(Boolean) : (val ? [val] : []);
+      const newIds = toIdList(newCompIds);
+      const prevIds = toIdList(prevCompIds);
+      const newIdSet = new Set(newIds);
+
+      if (prevIds.length > 0 && prevDate) {
         const liveList = getLiveVisits();
-        const stillHasDouble = liveList.some(
-          (item) =>
-            item.date === prevDate &&
-            item.repId === repIdForSlot &&
-            item.doubleWithUserId === prevCompId &&
-            item.status !== "rejected" &&
-            item.status !== "missed",
-        );
-        if (!stillHasDouble && cached[prevCompId] && cached[prevCompId][prevDate] === repIdForSlot) {
-          delete cached[prevCompId][prevDate];
-          if (Object.keys(cached[prevCompId]).length === 0) delete cached[prevCompId];
-          changed = true;
-        }
+        prevIds.forEach((prevCompId) => {
+          if (newIdSet.has(prevCompId) && prevDate === dateForSlot) return;
+          const stillHasDouble = liveList.some(
+            (item) =>
+              item.date === prevDate &&
+              item.repId === repIdForSlot &&
+              (item.doubleWithUserId === prevCompId || (Array.isArray(item.doubleWithUserIds) && item.doubleWithUserIds.includes(prevCompId))) &&
+              item.status !== "rejected" &&
+              item.status !== "missed",
+          );
+          if (!stillHasDouble && cached[prevCompId] && cached[prevCompId][prevDate] === repIdForSlot) {
+            delete cached[prevCompId][prevDate];
+            if (Object.keys(cached[prevCompId]).length === 0) delete cached[prevCompId];
+            changed = true;
+          }
+        });
       }
 
-      if (newCompId && dateForSlot && repIdForSlot) {
-        if (!cached[newCompId]) cached[newCompId] = {};
-        if (cached[newCompId][dateForSlot] !== repIdForSlot) {
-          cached[newCompId][dateForSlot] = repIdForSlot;
-          changed = true;
-        }
+      if (newIds.length > 0 && dateForSlot && repIdForSlot) {
+        newIds.forEach((newCompId) => {
+          if (!cached[newCompId]) cached[newCompId] = {};
+          if (cached[newCompId][dateForSlot] !== repIdForSlot) {
+            cached[newCompId][dateForSlot] = repIdForSlot;
+            changed = true;
+          }
+        });
       }
 
       if (changed) {
         localStorage.setItem(storageKey, JSON.stringify(cached));
+        if (window.DEMO_DATA) {
+          window.DEMO_DATA.dmAccompaniments = cached;
+          if (typeof window.saveDataToStorage === "function") window.saveDataToStorage();
+        }
       }
     } catch (e) {}
   };
@@ -3860,48 +3955,27 @@ function saveVisit() {
       return;
     }
 
-    const prevDoubleCompId = visit.doubleWithUserId || null;
+    const prevDoubleCompIds = (Array.isArray(visit.doubleWithUserIds) && visit.doubleWithUserIds.length > 0)
+      ? visit.doubleWithUserIds
+      : (visit.doubleWithUserId ? [visit.doubleWithUserId] : []);
     const prevVisitDate = visit.date || null;
 
-    if (!visit.planId && visit.source === "plan") {
-      visit.planId = "plan_" + (visit.id || Date.now());
+    if (visitDate !== prevVisitDate && visit.doctorId && typeof isDoctorAlreadyVisitedToday === "function") {
+      if (isDoctorAlreadyVisitedToday(visit.doctorId, visitDate, visit.repId || currentUser.id, visit.id)) {
+        resetSaveBtn();
+        showToast("A visit for this account already exists on the selected date.", "warning");
+        return;
+      }
     }
-    visit.status = "completed";
-    visit.date = visitDate;
-    visit.time = visitTime;
+
     const nowStamp = (window.NetworkTime && window.NetworkTime.now)
       ? window.NetworkTime.now()
       : ((window.getSystemDate && window.getSystemDate()) || new Date());
-    if (isTimeTampered) {
-      visit.timeTampered = true;
-      visit.clockDriftMinutes = clockDriftMinutes;
-      visit.verifiedNetworkTime = nowStamp.toISOString();
-    }
-    visit.insertionDate = _getLocalDateStr(nowStamp);
-    visit.insertionTime = `${String(nowStamp.getHours()).padStart(2, "0")}:${String(nowStamp.getMinutes()).padStart(2, "0")}`;
-    visit.completedAt = nowStamp.toISOString();
-    if (!visit.createdAt) visit.createdAt = nowStamp.toISOString();
-    visit.entryDate = visit.insertionDate;
-    visit.comment = commentValue;
-    visit.giveawaySamples = giveawaySamples;
-    visit.visitType = visitType;
-    visit.doubleWithUserName = doubleWithUserName;
-    if (visitType === "double" && doubleWithUserId) {
-      visit.doubleWithUserId = doubleWithUserId;
-    } else {
-      delete visit.doubleWithUserId;
-    }
-    visit.productIds = selectedProductIds;
-    visit.products = selectedProductNames;
 
-    if (
+    const isPharmVisit =
       visit.targetType === "pharmacy" ||
       (visit.period || "").toLowerCase() === "pharmacy" ||
-      (visit.doctorId && String(visit.doctorId).startsWith("pharm"))
-    ) {
-      visit.targetType = "pharmacy";
-      visit.period = "pharmacy";
-    }
+      (visit.doctorId && String(visit.doctorId).startsWith("pharm"));
 
     const companySettings = (window.store && window.store.companySettings)
       ? window.store.companySettings.get()
@@ -3909,11 +3983,46 @@ function saveVisit() {
 
     const finalizeEdit = (gpsPayload) => {
       resetSaveBtn();
+      if (!visit.planId && visit.source === "plan") {
+        visit.planId = "plan_" + (visit.id || Date.now());
+      }
+      visit.status = "completed";
+      visit.date = visitDate;
+      visit.time = visitTime;
+      if (isTimeTampered) {
+        visit.timeTampered = true;
+        visit.clockDriftMinutes = clockDriftMinutes;
+        visit.verifiedNetworkTime = nowStamp.toISOString();
+      }
+      visit.insertionDate = _getLocalDateStr(nowStamp);
+      visit.insertionTime = `${String(nowStamp.getHours()).padStart(2, "0")}:${String(nowStamp.getMinutes()).padStart(2, "0")}`;
+      visit.completedAt = nowStamp.toISOString();
+      if (!visit.createdAt) visit.createdAt = nowStamp.toISOString();
+      visit.entryDate = visit.insertionDate;
+      visit.comment = commentValue;
+      visit.giveawaySamples = giveawaySamples;
+      visit.visitType = visitType;
+      visit.doubleWithUserName = doubleWithUserName;
+      if (visitType === "double" && doubleWithUserId) {
+        visit.doubleWithUserId = doubleWithUserId;
+        visit.doubleWithUserIds = doubleWithUserIds;
+      } else {
+        delete visit.doubleWithUserId;
+        delete visit.doubleWithUserIds;
+      }
+      visit.productIds = selectedProductIds;
+      visit.products = selectedProductNames;
+      if (isPharmVisit) {
+        visit.targetType = "pharmacy";
+        visit.period = "pharmacy";
+      }
       const isCurrentlyOffline = !navigator.onLine;
       if (isCurrentlyOffline) {
         visit.isOffline = true;
         if (!visit.offlineLoggedAt) visit.offlineLoggedAt = nowStamp.toISOString();
         visit.syncedToCloud = false;
+      } else {
+        visit.isOffline = false;
       }
       if (gpsPayload) {
         visit.gpsStatus = gpsPayload.status;
@@ -3932,8 +4041,8 @@ function saveVisit() {
       syncDoubleAccompanimentSlot(
         visit.repId || currentUser.id,
         visit.date,
-        visitType === "double" ? doubleWithUserId : null,
-        prevDoubleCompId,
+        visitType === "double" ? doubleWithUserIds : [],
+        prevDoubleCompIds,
         prevVisitDate,
       );
       closeVisitModal();
@@ -3944,7 +4053,7 @@ function saveVisit() {
       showToast(successMsg, isCurrentlyOffline ? "info" : "success");
     };
 
-    if (companySettings.requireGpsValidation) {
+    if (companySettings.requireGpsValidation && !isPharmVisit) {
       captureVisitLocation((loc) => {
         let gpsPayload = { status: "permission_denied" };
         if (loc.status === "obtained" && loc.lat != null && loc.lng != null) {
@@ -3954,10 +4063,12 @@ function saveVisit() {
           const targetItem = allDocs.find((d) => d.id === visit.doctorId) || allHosps.find((h) => h.id === visit.doctorId) || allPharms.find((p) => p.id === visit.doctorId);
           if (targetItem && targetItem.lat != null && targetItem.lng != null) {
             const dist = calculateDistanceMeters(loc.lat, loc.lng, targetItem.lat, targetItem.lng);
-            const maxDist = companySettings.gpsMaxDistanceMeters || 200;
-            gpsPayload = dist <= maxDist
-              ? { status: "in_range", distanceMeters: dist, deviceLat: loc.lat, deviceLng: loc.lng, targetLat: targetItem.lat, targetLng: targetItem.lng }
-              : { status: "out_of_range", distanceMeters: dist, deviceLat: loc.lat, deviceLng: loc.lng, targetLat: targetItem.lat, targetLng: targetItem.lng };
+            const maxDist = companySettings.gpsMaxDistanceMeters ?? 200;
+            gpsPayload = dist === null
+              ? { status: "no_target_coords", distanceMeters: null, deviceLat: loc.lat, deviceLng: loc.lng }
+              : (dist <= maxDist
+                ? { status: "in_range", distanceMeters: dist, deviceLat: loc.lat, deviceLng: loc.lng, targetLat: targetItem.lat, targetLng: targetItem.lng }
+                : { status: "out_of_range", distanceMeters: dist, deviceLat: loc.lat, deviceLng: loc.lng, targetLat: targetItem.lat, targetLng: targetItem.lng });
           } else {
             gpsPayload = { status: "no_target_coords", distanceMeters: null, deviceLat: loc.lat, deviceLng: loc.lng };
           }
@@ -4030,6 +4141,11 @@ function saveVisit() {
     const insDate = _getLocalDateStr(nowStamp);
     const insTime = `${String(nowStamp.getHours()).padStart(2, "0")}:${String(nowStamp.getMinutes()).padStart(2, "0")}`;
 
+    const plansWfSingle = (window.WorkflowEngine && typeof window.WorkflowEngine.getWorkflows === "function")
+      ? window.WorkflowEngine.getWorkflows().plans
+      : null;
+    const requirePlanApprovalSingle = !plansWfSingle || plansWfSingle.requireDm !== false || Boolean(plansWfSingle.requireLm) || Boolean(plansWfSingle.requireBu);
+
     const newVisit = {
       id: typeof window.genId === "function" ? window.genId("v") : ("v_" + Date.now()),
       repId: assignedRepId,
@@ -4049,11 +4165,12 @@ function saveVisit() {
       visitType: visitType,
       doubleWithUserName: doubleWithUserName,
       doubleWithUserId: (visitType === "double" && doubleWithUserId) ? doubleWithUserId : undefined,
+      doubleWithUserIds: (visitType === "double" && doubleWithUserIds.length > 0) ? doubleWithUserIds : undefined,
       productIds: selectedProductIds,
       products: selectedProductNames,
       comment: commentValue,
       giveawaySamples: giveawaySamples,
-      status: modalSource === "plan" ? "pending_approval" : "completed",
+      status: modalSource === "plan" ? ((currentUserRole === "admin" || !requirePlanApprovalSingle) ? "planned" : "pending_approval") : "completed",
       timeTampered: isTimeTampered,
       clockDriftMinutes: clockDriftMinutes,
       verifiedNetworkTime: nowStamp.toISOString(),
@@ -4090,8 +4207,8 @@ function saveVisit() {
         demoVisits.unshift(newVisit);
         persistVisits();
       }
-      if (visitType === "double" && doubleWithUserId) {
-        syncDoubleAccompanimentSlot(assignedRepId, visitDate, doubleWithUserId, null, null);
+      if (visitType === "double" && doubleWithUserIds.length > 0) {
+        syncDoubleAccompanimentSlot(assignedRepId, visitDate, doubleWithUserIds, [], null);
       }
       closeVisitModal();
       renderVisits(true);
@@ -4108,7 +4225,8 @@ function saveVisit() {
       ? window.store.companySettings.get()
       : { requireGpsValidation: true, gpsMaxDistanceMeters: 200 };
 
-    if (modalSource === "actual" && companySettings.requireGpsValidation) {
+    const isNewPharmVisit = (period || "").toLowerCase() === "pharmacy" || (targetId && String(targetId).startsWith("pharm"));
+    if (modalSource === "actual" && companySettings.requireGpsValidation && !isNewPharmVisit) {
       captureVisitLocation((loc) => {
         let gpsPayload = { status: "permission_denied" };
         if (loc.status === "obtained" && loc.lat != null && loc.lng != null) {
@@ -4118,10 +4236,12 @@ function saveVisit() {
           const targetItem = allDocs.find((d) => d.id === targetId) || allHosps.find((h) => h.id === targetId) || allPharms.find((p) => p.id === targetId);
           if (targetItem && targetItem.lat != null && targetItem.lng != null) {
             const dist = calculateDistanceMeters(loc.lat, loc.lng, targetItem.lat, targetItem.lng);
-            const maxDist = companySettings.gpsMaxDistanceMeters || 200;
-            gpsPayload = dist <= maxDist
-              ? { status: "in_range", distanceMeters: dist, deviceLat: loc.lat, deviceLng: loc.lng, targetLat: targetItem.lat, targetLng: targetItem.lng }
-              : { status: "out_of_range", distanceMeters: dist, deviceLat: loc.lat, deviceLng: loc.lng, targetLat: targetItem.lat, targetLng: targetItem.lng };
+            const maxDist = companySettings.gpsMaxDistanceMeters ?? 200;
+            gpsPayload = dist === null
+              ? { status: "no_target_coords", distanceMeters: null, deviceLat: loc.lat, deviceLng: loc.lng }
+              : (dist <= maxDist
+                ? { status: "in_range", distanceMeters: dist, deviceLat: loc.lat, deviceLng: loc.lng, targetLat: targetItem.lat, targetLng: targetItem.lng }
+                : { status: "out_of_range", distanceMeters: dist, deviceLat: loc.lat, deviceLng: loc.lng, targetLat: targetItem.lat, targetLng: targetItem.lng });
           } else {
             gpsPayload = { status: "no_target_coords", distanceMeters: null, deviceLat: loc.lat, deviceLng: loc.lng };
           }
@@ -4278,10 +4398,13 @@ function exportVisitsToCSV() {
     "Plan Status",
     "GPS Status",
     "Deviation (m)",
-    "Rep ID",
+    "Rep",
     "Products",
     "Comment",
   ];
+
+  const allUsersCsv = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users)) || [];
+  const userNameMapCsv = new Map(allUsersCsv.map((u) => [u.id, u.name || u.id]));
 
   const dataRows = filtered.map((v) => {
     let areaName = v.area || "";
@@ -4304,6 +4427,7 @@ function exportVisitsToCSV() {
     const planStatusLabel = (v.source === "actual" || v.isActual) ? "Actual without Plan" : "From Plan";
     const gpsStatusLabel = v.gpsStatus || "none";
     const devMeters = v.distanceMeters != null ? Math.round(v.distanceMeters) : "";
+    const repDisplay = v.repName || userNameMapCsv.get(v.repId) || v.repId || "";
     return [
       v.doctorName || "",
       areaName || "",
@@ -4317,11 +4441,69 @@ function exportVisitsToCSV() {
       planStatusLabel,
       gpsStatusLabel,
       devMeters,
-      v.repId || "",
+      repDisplay,
       prods,
       v.comment || "",
     ];
   });
+
+  // Include logged daily activities when exporting (skip if filtered strictly to pharmacy)
+  if (!activePeriod || activePeriod.toLowerCase() !== "pharmacy") {
+    const actUserSet = new Set();
+    if (fRep && fRep !== "all") {
+      actUserSet.add(fRep);
+      if (window.store && window.store.users && typeof window.store.users.getSubordinates === "function") {
+        const subs = window.store.users.getSubordinates(fRep) || [];
+        subs.forEach((su) => { if (su && su.id) actUserSet.add(su.id); });
+      }
+    } else {
+      filtered.forEach((v) => { if (v && v.repId) actUserSet.add(v.repId); });
+      const curRole = currentUser && currentUser.role ? String(currentUser.role).toLowerCase() : "";
+      if (curRole === "admin" || curRole === "general_manager" || curRole === "hr") {
+        allUsersCsv.forEach((u) => { if (u && u.id) actUserSet.add(u.id); });
+      } else if (currentUser && currentUser.id) {
+        actUserSet.add(currentUser.id);
+        if (window.store && window.store.users && typeof window.store.users.getSubordinates === "function") {
+          const subs = window.store.users.getSubordinates(currentUser.id) || [];
+          subs.forEach((su) => { if (su && su.id) actUserSet.add(su.id); });
+        }
+      }
+    }
+    actUserSet.forEach((uid) => {
+      const actsObj = (window.store && window.store.activities && typeof window.store.activities.getAllForUser === "function")
+        ? (window.store.activities.getAllForUser(uid) || {})
+        : {};
+      const repDisplay = userNameMapCsv.get(uid) || uid;
+      Object.keys(actsObj).forEach((dKey) => {
+        if (exportDate && dKey !== exportDate) return;
+        const dayActs = actsObj[dKey] || {};
+        ["AM", "PM"].forEach((per) => {
+          if (activePeriod && activePeriod.toLowerCase() !== per.toLowerCase()) return;
+          const act = dayActs[per];
+          if (!act || !act.type) return;
+          const st = String(act.status || "logged").toLowerCase();
+          if (st === "rejected" || st === "cancelled") return;
+          dataRows.push([
+            `${act.type} (${per} Activity)`,
+            "",
+            dKey,
+            per === "AM" ? "09:00" : "14:00",
+            dKey,
+            "",
+            per,
+            "activity",
+            act.status || "logged",
+            "Activity",
+            "none",
+            "",
+            repDisplay,
+            "",
+            act.notes || "",
+          ]);
+        });
+      });
+    });
+  }
 
   const fileName = `PharmaCare_Visits_${exportDate || "All_Dates"}`;
   if (typeof window.downloadExcelOrCsv === "function") {
@@ -4401,24 +4583,37 @@ function executeDeleteVisit(visitId) {
   }
 
   try {
-    const dmId = visit.doubleWithUserId;
+    const dmIds = (Array.isArray(visit.doubleWithUserIds) && visit.doubleWithUserIds.length > 0)
+      ? visit.doubleWithUserIds
+      : (visit.doubleWithUserId ? [visit.doubleWithUserId] : []);
     const visitDate = visit.date;
     const repId = visit.repId;
-    if (dmId && visitDate) {
-      const remainingDouble = demoVisits.filter(
-        (v) => v.date === visitDate && v.repId === repId && (v.doubleWithUserId === dmId || v.visitType === "double")
-      );
-      if (remainingDouble.length === 0) {
-        const storageKey = "pharma_dm_accompaniments";
-        const raw = localStorage.getItem(storageKey);
-        if (raw) {
-          const cached = JSON.parse(raw);
-          if (cached[dmId] && cached[dmId][visitDate] === repId) {
+    if (dmIds.length > 0 && visitDate) {
+      const storageKey = "pharma_dm_accompaniments";
+      const raw = localStorage.getItem(storageKey);
+      if (raw) {
+        const cached = JSON.parse(raw);
+        let accChanged = false;
+        dmIds.forEach((dmId) => {
+          const remainingDouble = demoVisits.filter(
+            (v) =>
+              v.date === visitDate &&
+              v.repId === repId &&
+              (v.doubleWithUserId === dmId || (Array.isArray(v.doubleWithUserIds) && v.doubleWithUserIds.includes(dmId)))
+          );
+          if (remainingDouble.length === 0 && cached[dmId] && cached[dmId][visitDate] === repId) {
             delete cached[dmId][visitDate];
             if (Object.keys(cached[dmId]).length === 0) {
               delete cached[dmId];
             }
-            localStorage.setItem(storageKey, JSON.stringify(cached));
+            accChanged = true;
+          }
+        });
+        if (accChanged) {
+          localStorage.setItem(storageKey, JSON.stringify(cached));
+          if (window.DEMO_DATA) {
+            window.DEMO_DATA.dmAccompaniments = cached;
+            if (typeof window.saveDataToStorage === "function") window.saveDataToStorage();
           }
         }
       }

@@ -678,5 +678,29 @@
   border-color: #6366f1;
 }
 
+.u-areas-checklist-box {
+  background-color: var(--bs-tertiary-bg, #f8fafc);
+}
+
+.u-area-item {
+  border-radius: 6px;
+  padding: 4px 6px;
+  transition: background-color 0.15s ease;
+}
+
+.u-area-item:hover {
+  background-color: rgba(37, 99, 235, 0.06);
+}
+
+[data-theme="dark"] .u-areas-checklist-box {
+  background-color: var(--surface-subtle, #0f172a);
+  border-color: var(--border-subtle, #1e293b) !important;
+  color: var(--text-primary);
+}
+
+[data-theme="dark"] .u-area-item:hover {
+  background-color: rgba(56, 189, 248, 0.1);
+}
+
 
 
