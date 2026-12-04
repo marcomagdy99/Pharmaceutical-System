@@ -1,16 +1,32 @@
 const { Pool } = require('pg');
 
-const connectionString = process.env.DATABASE_URL;
-if (!connectionString) {
+const rawConnectionString = process.env.DATABASE_URL || '';
+if (!rawConnectionString) {
   console.warn('[DB] DATABASE_URL is not set. PostgreSQL queries will fail until configured.');
 }
 
+// Strip sslmode from URL so pg v8.13+ doesn't override explicit ssl options with verify-full on self-signed/project CAs (e.g. Aiven)
+function normalizeDbUrl(urlStr) {
+  if (!urlStr) return undefined;
+  try {
+    const u = new URL(urlStr);
+    u.searchParams.delete('sslmode');
+    return u.toString();
+  } catch (_) {
+    return urlStr;
+  }
+}
+
+const isLocal = !rawConnectionString || rawConnectionString.includes('localhost') || rawConnectionString.includes('127.0.0.1');
+const connectionString = normalizeDbUrl(rawConnectionString);
+const poolMax = Number(process.env.PG_POOL_MAX) || 2;
+
 const pool = new Pool({
-  connectionString: connectionString || undefined,
-  ssl: connectionString && !connectionString.includes('localhost') && !connectionString.includes('127.0.0.1')
-    ? { rejectUnauthorized: false }
-    : false,
-  max: 10,
+  connectionString,
+  ssl: isLocal
+    ? false
+    : (process.env.PG_SSL_CA ? { ca: process.env.PG_SSL_CA, rejectUnauthorized: true } : { rejectUnauthorized: false }),
+  max: poolMax,
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 10000
 });
