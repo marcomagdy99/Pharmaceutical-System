@@ -1,6 +1,6 @@
 const express = require('express');
 const crypto = require('crypto');
-const { query, writeAuditLog } = require('../config/db');
+const { pool, query, writeAuditLog } = require('../config/db');
 const { requireAuth, getSubordinateIds } = require('../middleware/auth');
 const { getCompanyPolicies, resolveInitialWorkflowState } = require('../utils/policyEngine');
 
@@ -44,8 +44,8 @@ router.post('/', requireAuth, async (req, res) => {
     const reason = String(body.reason || '').trim().slice(0, 1000);
     const attachmentUrl = body.attachmentUrl ? String(body.attachmentUrl).trim() : null;
 
-    if (!type || !startDate || !endDate || !Number.isFinite(days) || days <= 0) {
-      return res.status(400).json({ error: 'Valid leave type, dates, and days (> 0) are required.' });
+    if (!type || !/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate) || startDate > endDate || !Number.isFinite(days) || days <= 0) {
+      return res.status(400).json({ error: 'Valid leave type, YYYY-MM-DD dates (start <= end), and days (> 0) are required.' });
     }
     if (attachmentUrl && !/^https?:\/\//i.test(attachmentUrl)) {
       return res.status(400).json({ error: 'Attachment must be a valid HTTP/HTTPS storage URL.' });
@@ -71,35 +71,43 @@ router.post('/', requireAuth, async (req, res) => {
 });
 
 router.put('/:id/decision', requireAuth, async (req, res) => {
+  const role = req.user.role;
+  if (role === 'general_manager') {
+    return res.status(403).json({ error: 'Access Denied: General Manager is view-only and cannot approve or reject leaves.' });
+  }
+  if (!['admin', 'hr', 'business_unit', 'line_manager', 'district_manager'].includes(role)) {
+    return res.status(403).json({ error: 'Access Denied: Approvers only.' });
+  }
+
+  const decision = String(req.body?.decision || '').toLowerCase();
+  const rejectionReason = String(req.body?.rejectionReason || '').trim().slice(0, 500);
+  if (decision !== 'approved' && decision !== 'rejected') {
+    return res.status(400).json({ error: 'Decision must be "approved" or "rejected".' });
+  }
+
+  const client = await pool.connect();
   try {
-    const role = req.user.role;
-    if (role === 'general_manager') {
-      return res.status(403).json({ error: 'Access Denied: General Manager is view-only and cannot approve or reject leaves.' });
-    }
-    if (!['admin', 'hr', 'business_unit', 'line_manager', 'district_manager'].includes(role)) {
-      return res.status(403).json({ error: 'Access Denied: Approvers only.' });
-    }
-
-    const decision = String(req.body?.decision || '').toLowerCase();
-    const rejectionReason = String(req.body?.rejectionReason || '').trim().slice(0, 500);
-    if (decision !== 'approved' && decision !== 'rejected') {
-      return res.status(400).json({ error: 'Decision must be "approved" or "rejected".' });
-    }
-
-    const lRes = await query(`SELECT * FROM leaves WHERE id = $1 LIMIT 1`, [req.params.id]);
+    await client.query('BEGIN');
+    const lRes = await client.query(`SELECT * FROM leaves WHERE id = $1 FOR UPDATE`, [req.params.id]);
     const leave = lRes.rows[0];
-    if (!leave) return res.status(404).json({ error: 'Leave request not found.' });
+    if (!leave) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Leave request not found.' });
+    }
 
     if (leave.user_id === req.user.id) {
+      await client.query('ROLLBACK');
       return res.status(403).json({ error: 'Self-approval is strictly forbidden.' });
     }
     if (leave.status === 'approved' || leave.status === 'rejected') {
+      await client.query('ROLLBACK');
       return res.status(400).json({ error: `Leave request is already ${leave.status}.` });
     }
 
     if (role !== 'admin' && role !== 'hr') {
       const subIds = await getSubordinateIds(req.user.id);
       if (!subIds.includes(leave.user_id)) {
+        await client.query('ROLLBACK');
         return res.status(403).json({ error: 'Access Denied: Applicant is outside your reporting hierarchy.' });
       }
     }
@@ -113,10 +121,11 @@ router.put('/:id/decision', requireAuth, async (req, res) => {
       if (app[stageKey]) {
         app[stageKey] = { ...app[stageKey], status: 'rejected', approverId: req.user.id, updatedAt: nowIso };
       }
-      const upd = await query(
+      const upd = await client.query(
         `UPDATE leaves SET status = 'rejected', approvals = $1, rejection_reason = $2, updated_at = NOW() WHERE id = $3 RETURNING *`,
         [JSON.stringify(app), rejectionReason || null, leave.id]
       );
+      await client.query('COMMIT');
       await writeAuditLog({
         actorId: req.user.id, actorEmail: req.user.email, actorRole: role,
         action: 'LEAVE_REJECTED', targetType: 'leave', targetId: leave.id, ipAddress: req.ip
@@ -136,6 +145,7 @@ router.put('/:id/decision', requireAuth, async (req, res) => {
     }
 
     if (!stageToApprove) {
+      await client.query('ROLLBACK');
       return res.status(400).json({ error: 'Invalid state transition: previous approval step pending or stage not applicable.' });
     }
 
@@ -143,10 +153,11 @@ router.put('/:id/decision', requireAuth, async (req, res) => {
     const allDone = ['dm', 'lm', 'bu', 'admin', 'hr'].every((k) => isDone(k));
     const nextStatus = allDone ? 'approved' : 'pending';
 
-    const upd = await query(
+    const upd = await client.query(
       `UPDATE leaves SET status = $1, approvals = $2, updated_at = NOW() WHERE id = $3 RETURNING *`,
       [nextStatus, JSON.stringify(app), leave.id]
     );
+    await client.query('COMMIT');
     await writeAuditLog({
       actorId: req.user.id, actorEmail: req.user.email, actorRole: role,
       action: 'LEAVE_APPROVED', targetType: 'leave', targetId: leave.id,
@@ -155,8 +166,11 @@ router.put('/:id/decision', requireAuth, async (req, res) => {
 
     return res.json({ data: upd.rows[0] });
   } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
     console.error('[Leaves] Decision error:', err);
     return res.status(500).json({ error: 'Failed to process leave decision.' });
+  } finally {
+    client.release();
   }
 });
 

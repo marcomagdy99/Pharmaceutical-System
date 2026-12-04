@@ -33,13 +33,10 @@ router.get('/sales-summary', requireAuth, async (req, res) => {
     } else if (['general_manager', 'business_unit', 'line_manager', 'district_manager'].includes(role)) {
       const subIds = await getSubordinateIds(req.user.id);
       const allowedIds = new Set([req.user.id, ...subIds]);
-      const userLines = Array.isArray(req.user.line_ids) ? req.user.line_ids : (req.user.line_id ? [req.user.line_id] : []);
-      const lineSet = new Set(userLines);
       payload = payload.filter((r) =>
         allowedIds.has(r.repId) ||
         allowedIds.has(r.dmId) ||
-        allowedIds.has(r.lmId) ||
-        (role === 'business_unit' && r.lineId && lineSet.has(r.lineId))
+        allowedIds.has(r.lmId)
       );
     } else {
       return res.status(403).json({ error: 'Access Denied.' });
@@ -61,6 +58,11 @@ router.get('/sales-summary', requireAuth, async (req, res) => {
  */
 router.post('/pharmacy-sales', requireAuth, async (req, res) => {
   try {
+    const actor = req.user;
+    const role = normalizeRole(actor.role);
+    if (role === 'hr') {
+      return res.status(403).json({ error: 'Access Denied: HR cannot access commercial pharmacy sales.' });
+    }
     const body = req.body || {};
     const monthKeys = Array.isArray(body.monthKeys) ? body.monthKeys.map(String) : [];
     const selectedProduct = body.selectedProduct ? String(body.selectedProduct) : 'all';
@@ -88,10 +90,6 @@ router.post('/pharmacy-sales', requireAuth, async (req, res) => {
       sqlWhere.push(`sales_type = 'bulk'`);
     } else if (activeSalesType === 'returns') {
       sqlWhere.push(`(quantity < 0 OR value < 0)`);
-    }
-    if (selectedProduct !== 'all') {
-      sqlParams.push(selectedProduct);
-      sqlWhere.push(`product_id = $${sqlParams.length}`);
     }
     if (selectedDistributor !== 'all') {
       const legacyMap = { dist1: 'dist_1790626000001', dist2: 'dist_1790626000002', dist3: 'dist_1790626000003' };
@@ -145,9 +143,7 @@ router.post('/pharmacy-sales', requireAuth, async (req, res) => {
       return null;
     };
 
-    const actor = req.user;
-    const role = normalizeRole(actor.role);
-    const isAdmin = role === 'admin' || role === 'hr';
+    const isAdmin = role === 'admin';
     const isPM = role === 'product_manager';
     const isRep = role === 'medical_rep';
 
@@ -173,6 +169,9 @@ router.post('/pharmacy-sales', requireAuth, async (req, res) => {
     }
 
     const pmProductIds = isPM && Array.isArray(actor.product_ids) && actor.product_ids.length > 0 ? new Set(actor.product_ids) : null;
+    if (isPM && !allowedLineIds && !pmProductIds) {
+      return res.json({ totalRows: 0, totalQuantity: 0, totalValue: 0, uniquePharmacies: 0, page: 1, pageSize, totalPages: 1, rows: [] });
+    }
     const monthSet = new Set(monthKeys);
     const legacyDistMap = { dist1: 'dist_1790626000001', dist2: 'dist_1790626000002', dist3: 'dist_1790626000003' };
     const mappedSelectedDist = selectedDistributor !== 'all' ? (legacyDistMap[selectedDistributor] || selectedDistributor) : null;
@@ -402,11 +401,12 @@ router.get('/achievements', requireAuth, async (req, res) => {
         s.sales_month,
         SUM(s.quantity) AS actual_units,
         SUM(s.value) AS actual_value,
-        SUM(s.target_value) AS target_value
-      FROM distributor_sales s
+        0::numeric AS target_value
+      FROM distributor_sales_records s
       LEFT JOIN territories t ON t.id = s.area_id
       LEFT JOIN territory_history th
         ON th.area_id = s.area_id
+       AND s.sales_month ~ '^\d{4}-\d{2}$'
        AND (s.sales_month || '-01')::date >= th.start_date
        AND (th.end_date IS NULL OR (s.sales_month || '-01')::date <= th.end_date)
       WHERE s.sales_month LIKE $1
@@ -452,17 +452,42 @@ router.get('/costing', requireAuth, async (req, res) => {
     }
 
     const r = await query(
-      `SELECT
+      `WITH costing_rows AS (
+         SELECT
+           s.target_id,
+           s.target_name,
+           s.category,
+           s.line_id,
+           s.cost AS effective_cost
+         FROM services s
+         WHERE s.is_shared = FALSE
+           AND s.status = 'approved'
+           AND ($1::text[] IS NULL OR s.requester_id = ANY($1::text[]))
+           AND ($2::text[] IS NULL OR s.line_id = ANY($2::text[]))
+         UNION ALL
+         SELECT
+           s.target_id,
+           s.target_name,
+           s.category,
+           sh.line_id,
+           sh.share_amount AS effective_cost
+         FROM services s
+         INNER JOIN service_shares sh ON sh.service_id = s.id
+         WHERE s.is_shared = TRUE
+           AND s.status <> 'rejected'
+           AND s.status <> 'cancelled'
+           AND sh.status = 'approved'
+           AND ($1::text[] IS NULL OR sh.rep_id = ANY($1::text[]) OR s.requester_id = ANY($1::text[]))
+           AND ($2::text[] IS NULL OR sh.line_id = ANY($2::text[]))
+       )
+       SELECT
          target_id,
          target_name,
          category,
          line_id,
          COUNT(*) AS tx_count,
-         ROUND(SUM(cost)::numeric, 2) AS total_cost
-       FROM services
-       WHERE status = 'approved'
-         AND ($1::text[] IS NULL OR requester_id = ANY($1::text[]))
-         AND ($2::text[] IS NULL OR line_id = ANY($2::text[]))
+         ROUND(SUM(effective_cost)::numeric, 2) AS total_cost
+       FROM costing_rows
        GROUP BY target_id, target_name, category, line_id
        ORDER BY total_cost DESC`,
       [allowedRequesterIds, allowedLineIds]

@@ -47,6 +47,9 @@
 
   function getSalesSyncModeForPage() {
     try {
+      const authU = typeof window !== "undefined" && typeof window.checkAuth === "function" ? window.checkAuth() : null;
+      const authRole = authU ? (typeof window.normalizeRole === "function" ? window.normalizeRole(authU.role) : String(authU.role || "").toLowerCase()) : "";
+      if (authRole === "hr") return "none";
       const p = (typeof window !== "undefined" && window.location && window.location.pathname) ? window.location.pathname.toLowerCase() : "";
       const file = p.split("/").pop() || "";
       if (file === "distributors.html") return "full";

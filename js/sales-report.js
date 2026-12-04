@@ -1447,7 +1447,7 @@ async function exportSalesReport() {
 
   const safeCsv = (val) => {
     let s = val === null || val === undefined ? '' : String(val);
-    if (/^[=@\t\r]|(^[+-](?![\d\s().-]+$))/.test(s)) {
+    if (/^\s*[=+\-@\t\r]/.test(s)) {
       s = "'" + s;
     }
     return `"${s.replace(/"/g, '""')}"`;

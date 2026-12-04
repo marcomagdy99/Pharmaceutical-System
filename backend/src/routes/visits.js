@@ -9,8 +9,8 @@ const router = express.Router();
 router.get('/', requireAuth, async (req, res) => {
   try {
     const role = req.user.role;
-    const limit = Math.min(Number(req.query.limit) || 200, 1000);
-    const offset = Math.max(Number(req.query.offset) || 0, 0);
+    const limit = Math.max(1, Math.min(parseInt(req.query.limit, 10) || 200, 1000));
+    const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
 
     if (role === 'admin') {
       const r = await query(
@@ -80,7 +80,7 @@ router.post(
 
       const idempotencyKey = body.idempotencyKey ? String(body.idempotencyKey).trim() : null;
       if (idempotencyKey) {
-        const existing = await query(`SELECT * FROM visits WHERE idempotency_key = $1 LIMIT 1`, [idempotencyKey]);
+        const existing = await query(`SELECT * FROM visits WHERE idempotency_key = $1 AND rep_id = $2 LIMIT 1`, [idempotencyKey, repId]);
         if (existing.rows[0]) {
           return res.status(200).json({ data: existing.rows[0], deduplicated: true });
         }

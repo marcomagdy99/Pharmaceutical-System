@@ -36,17 +36,28 @@ router.get('/', requireAuth, async (req, res) => {
   }
 });
 
+const VALID_ROLES = new Set([
+  'admin', 'hr', 'general_manager', 'business_unit',
+  'line_manager', 'district_manager', 'product_manager', 'medical_rep'
+]);
+
 router.post('/', requireAuth, requireRoles(['admin', 'hr']), async (req, res) => {
   try {
     const name = String(req.body?.name || '').trim();
     const email = String(req.body?.email || '').trim().toLowerCase();
     const employeeCode = String(req.body?.employeeCode || req.body?.code || '').trim().toUpperCase();
     const role = normalizeRole(req.body?.role || 'medical_rep');
-    const password = String(req.body?.password || crypto.randomBytes(12).toString('base64url'));
+    const rawSuppliedPwd = req.body?.password !== undefined && req.body?.password !== null ? String(req.body.password) : '';
+    const password = rawSuppliedPwd || crypto.randomBytes(12).toString('base64url');
 
-    if (!name || !email || !role) {
-      return res.status(400).json({ error: 'Name, email, and role are required.' });
+    if (!name || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !VALID_ROLES.has(role)) {
+      return res.status(400).json({ error: 'Valid name, email, and role are required.' });
     }
+    if (rawSuppliedPwd && (rawSuppliedPwd.length < 6 || Buffer.byteLength(rawSuppliedPwd, 'utf8') > 72)) {
+      return res.status(400).json({ error: 'Password must be between 6 and 72 bytes.' });
+    }
+    const rawDaily = req.body?.dailyTarget !== undefined ? Number(req.body.dailyTarget) : 8;
+    const dailyTarget = Number.isFinite(rawDaily) && rawDaily >= 1 && rawDaily <= 100 ? Math.round(rawDaily) : 8;
     if (req.user.role === 'hr' && role === 'admin') {
       return res.status(403).json({ error: 'Only Administrators can create Admin accounts.' });
     }
@@ -67,9 +78,9 @@ router.post('/', requireAuth, requireRoles(['admin', 'hr']), async (req, res) =>
        RETURNING ${SAFE_USER_COLUMNS}`,
       [
         id, name, req.body?.nameAr || name, email, employeeCode || null, passwordHash, role, req.body?.title || role,
-        req.body?.managerId || null, req.body?.lineId || null, JSON.stringify(req.body?.lineIds || []),
-        req.body?.areaId || null, JSON.stringify(req.body?.areaIds || []), JSON.stringify(req.body?.productIds || []),
-        req.body?.phone || null, req.body?.hireDate || null, Number(req.body?.dailyTarget || 8)
+        req.body?.managerId || null, req.body?.lineId || null, JSON.stringify(Array.isArray(req.body?.lineIds) ? req.body.lineIds : []),
+        req.body?.areaId || null, JSON.stringify(Array.isArray(req.body?.areaIds) ? req.body.areaIds : []), JSON.stringify(Array.isArray(req.body?.productIds) ? req.body.productIds : []),
+        req.body?.phone || null, req.body?.hireDate || null, dailyTarget
       ]
     );
 
@@ -101,8 +112,8 @@ router.put('/:id/password', requireAuth, requireRoles(['admin', 'hr']), async (r
     const newPassword = String(req.body?.password || '');
     const mustChange = req.body?.mustChangePassword !== false;
 
-    if (!newPassword || newPassword.length < 6) {
-      return res.status(400).json({ error: 'Password must be at least 6 characters.' });
+    if (!newPassword || newPassword.length < 6 || Buffer.byteLength(newPassword, 'utf8') > 72) {
+      return res.status(400).json({ error: 'Password must be between 6 and 72 bytes.' });
     }
 
     let uRes = await query(
@@ -119,7 +130,7 @@ router.put('/:id/password', requireAuth, requireRoles(['admin', 'hr']), async (r
     const targetUser = uRes.rows[0];
     if (!targetUser) return res.status(404).json({ error: 'User not found.' });
 
-    if (req.user.role === 'hr' && targetUser.role === 'admin') {
+    if (req.user.role === 'hr' && normalizeRole(targetUser.role) === 'admin') {
       return res.status(403).json({ error: 'Only Administrators can change Administrator passwords.' });
     }
 
@@ -214,8 +225,33 @@ router.post('/:id/reset-password', requireAuth, requireRoles(['admin']), async (
     const targetUser = uRes.rows[0];
     if (!targetUser) return res.status(404).json({ error: 'User not found.' });
 
+    if (!process.env.RESEND_API_KEY || !targetUser.email) {
+      return res.status(503).json({
+        error: !targetUser.email
+          ? 'Target user has no email address configured.'
+          : 'Password reset email delivery is not configured on the server.'
+      });
+    }
+
     const rawToken = crypto.randomBytes(32).toString('hex');
     const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+
+    const r = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        from: process.env.EMAIL_FROM || 'PharmaCare <noreply@pharmacare.app>',
+        to: [targetUser.email],
+        subject: 'PharmaCare Password Reset',
+        text: `Hello ${targetUser.name},\n\nUse this one-time reset token within 30 minutes to set a new password:\n${rawToken}`
+      })
+    });
+    if (!r.ok) {
+      return res.status(502).json({ error: 'Failed to dispatch password reset email.' });
+    }
 
     await query(
       `INSERT INTO password_reset_tokens (user_id, token_hash, created_by, expires_at)
@@ -224,42 +260,21 @@ router.post('/:id/reset-password', requireAuth, requireRoles(['admin']), async (
     );
     await query(`UPDATE users SET must_change_password = TRUE, updated_at = NOW() WHERE id = $1`, [targetUser.id]);
 
-    // Optional email delivery via Resend
-    let emailDispatched = false;
-    if (process.env.RESEND_API_KEY && targetUser.email) {
-      const r = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          from: process.env.EMAIL_FROM || 'PharmaCare <noreply@pharmacare.app>',
-          to: [targetUser.email],
-          subject: 'PharmaCare Password Reset',
-          text: `Hello ${targetUser.name},\n\nUse this one-time reset token within 30 minutes to set a new password:\n${rawToken}`
-        })
-      });
-      emailDispatched = r.ok;
-    }
-
     await writeAuditLog({
       actorId: req.user.id,
       actorEmail: req.user.email,
       actorRole: req.user.role,
       action: 'ADMIN_PASSWORD_RESET_ISSUED',
       targetType: 'user',
-      targetId: targetId,
-      metadata: { emailDispatched },
+      targetId: targetUser.id,
+      metadata: { emailDispatched: true },
       ipAddress: req.ip
     });
 
     return res.json({
       ok: true,
-      emailDispatched,
-      message: emailDispatched
-        ? `Password reset email sent to ${targetUser.email}.`
-        : 'One-time reset token generated (configure RESEND_API_KEY for email delivery).'
+      emailDispatched: true,
+      message: `Password reset email sent to ${targetUser.email}.`
     });
   } catch (err) {
     console.error('[Users] Reset password error:', err);

@@ -32,9 +32,10 @@ router.get('/', requireAuth, async (req, res) => {
         `SELECT s.*, COALESCE(json_agg(ss.*) FILTER (WHERE ss.id IS NOT NULL), '[]') AS shares
          FROM services s
          LEFT JOIN service_shares ss ON ss.service_id = s.id
-         WHERE s.line_id = ANY($1::text[]) OR EXISTS (
+         WHERE (s.line_id = ANY($1::text[]) OR EXISTS (
            SELECT 1 FROM service_shares ss2 WHERE ss2.service_id = s.id AND ss2.line_id = ANY($1::text[])
-         )
+         ))
+           AND LOWER(s.department) = 'marketing'
          GROUP BY s.id
          ORDER BY s.service_date DESC
          LIMIT 500`,
@@ -97,6 +98,9 @@ router.post(
       }
 
       if (isShared) {
+        if (body.shares.some((sh) => !sh || !sh.lineId || !Number.isFinite(Number(sh.sharePercent)) || Number(sh.sharePercent) <= 0 || Number(sh.sharePercent) > 100)) {
+          return res.status(400).json({ error: 'Each shared line must have a valid lineId and sharePercent between 0 and 100.' });
+        }
         const totalPct = body.shares.reduce((s, sh) => s + Number(sh.sharePercent || 0), 0);
         if (Math.abs(totalPct - 100) > 0.01) {
           return res.status(400).json({ error: 'Shared service percentages must sum to 100%.' });
@@ -128,16 +132,22 @@ router.post(
       );
 
       if (isShared) {
+        let allocatedSum = 0;
         for (let i = 0; i < body.shares.length; i++) {
           const sh = body.shares[i];
-          const shareStatus = sh.status || initialStatus;
+          const shareStatus = initialStatus;
+          const pct = Number(sh.sharePercent);
+          const shareAmount = i === body.shares.length - 1
+            ? Math.max(0, Math.round((cost - allocatedSum) * 100) / 100)
+            : Math.round((cost * pct)) / 100;
+          allocatedSum += shareAmount;
           await client.query(
             `INSERT INTO service_shares (id, service_id, line_id, area_id, rep_id, dm_id, lm_id, share_percent, share_amount, status)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
             [
               `${srvId}_sh_${i}`, srvId, sh.lineId, sh.areaId || null,
               sh.repId || null, sh.dmId || null, sh.lmId || null,
-              Number(sh.sharePercent), Number(sh.shareAmount || Math.round((cost * Number(sh.sharePercent)) / 100)),
+              pct, shareAmount,
               shareStatus
             ]
           );
@@ -185,12 +195,42 @@ router.put('/:id/decision', requireAuth, async (req, res) => {
       return res.status(403).json({ error: 'Self-approval is strictly forbidden.' });
     }
 
-    if (srv.status === 'rejected' || srv.status === 'cancelled' || (srv.status === 'approved' && decision === 'approve')) {
+    if (srv.status === 'rejected' || srv.status === 'cancelled' || (srv.status === 'approved' && (decision === 'approve' || role !== 'admin'))) {
       await client.query('ROLLBACK');
       return res.status(400).json({ error: `Invalid state transition for status ${srv.status}.` });
     }
 
+    const userLines = Array.isArray(req.user.line_ids) ? req.user.line_ids : (req.user.line_id ? [req.user.line_id] : []);
+    const subIds = role !== 'admin' ? await getSubordinateIds(req.user.id) : [];
+
     if (decision === 'reject') {
+      if (role !== 'admin') {
+        if (role === 'product_manager') {
+          if (String(srv.department || '').toLowerCase() !== 'marketing') {
+            await client.query('ROLLBACK');
+            return res.status(403).json({ error: 'Product Manager can only act on marketing services.' });
+          }
+          const shCheck = srv.is_shared
+            ? await client.query(`SELECT line_id FROM service_shares WHERE service_id = $1`, [srv.id])
+            : { rows: [] };
+          const srvLines = [srv.line_id, ...shCheck.rows.map((r) => r.line_id)].filter(Boolean);
+          if (!srvLines.some((lid) => userLines.includes(lid))) {
+            await client.query('ROLLBACK');
+            return res.status(403).json({ error: 'Access Denied: Service is outside your assigned product lines.' });
+          }
+        } else {
+          const shCheck = srv.is_shared
+            ? await client.query(`SELECT rep_id, dm_id, lm_id, line_id FROM service_shares WHERE service_id = $1`, [srv.id])
+            : { rows: [] };
+          const inSub = subIds.includes(srv.requester_id) || shCheck.rows.some((sh) =>
+            subIds.includes(sh.rep_id) || sh.dm_id === req.user.id || sh.lm_id === req.user.id || (role === 'business_unit' && userLines.includes(sh.line_id))
+          );
+          if (!inSub) {
+            await client.query('ROLLBACK');
+            return res.status(403).json({ error: 'Access Denied: Service is outside your reporting hierarchy.' });
+          }
+        }
+      }
       if (srv.is_shared) {
         await client.query(`UPDATE service_shares SET status = 'rejected' WHERE service_id = $1`, [srv.id]);
       }
@@ -206,7 +246,6 @@ router.put('/:id/decision', requireAuth, async (req, res) => {
     // Approve branch
     if (srv.is_shared) {
       const shRes = await client.query(`SELECT * FROM service_shares WHERE service_id = $1 FOR UPDATE`, [srv.id]);
-      const userLines = Array.isArray(req.user.line_ids) ? req.user.line_ids : (req.user.line_id ? [req.user.line_id] : []);
       let modified = 0;
 
       for (const sh of shRes.rows) {
@@ -215,11 +254,11 @@ router.put('/:id/decision', requireAuth, async (req, res) => {
           nextShareStatus = 'approved';
         } else if (role === 'business_unit' && sh.status === 'pending_bu' && userLines.includes(sh.line_id)) {
           nextShareStatus = 'approved';
-        } else if (role === 'product_manager' && sh.status === 'pending_pm' && userLines.includes(sh.line_id)) {
+        } else if (role === 'product_manager' && sh.status === 'pending_pm' && userLines.includes(sh.line_id) && String(srv.department || '').toLowerCase() === 'marketing') {
           nextShareStatus = 'approved';
-        } else if (role === 'district_manager' && sh.status === 'pending_dm' && sh.dm_id === req.user.id) {
+        } else if (role === 'district_manager' && sh.status === 'pending_dm' && (sh.dm_id === req.user.id || subIds.includes(sh.rep_id))) {
           nextShareStatus = 'pending_lm';
-        } else if (role === 'line_manager' && sh.status === 'pending_lm' && sh.lm_id === req.user.id) {
+        } else if (role === 'line_manager' && sh.status === 'pending_lm' && (sh.lm_id === req.user.id || subIds.includes(sh.rep_id))) {
           nextShareStatus = 'pending_bu';
         }
 
@@ -246,10 +285,26 @@ router.put('/:id/decision', requireAuth, async (req, res) => {
         [allApproved ? 'approved' : srv.status, srv.id]
       );
       await client.query('COMMIT');
+      await writeAuditLog({
+        actorId: req.user.id, actorEmail: req.user.email, actorRole: role,
+        action: 'SERVICE_APPROVED', targetType: 'service', targetId: srv.id,
+        metadata: { shared: true, modified, finalStatus: upd.rows[0]?.status }, ipAddress: req.ip
+      });
       return res.json({ data: upd.rows[0] });
     }
 
-    // Single-line service approval
+    // Single-line service approval: verify hierarchy / line scope first
+    if (role !== 'admin') {
+      if (role === 'product_manager') {
+        if (String(srv.department || '').toLowerCase() !== 'marketing' || !userLines.includes(srv.line_id)) {
+          await client.query('ROLLBACK');
+          return res.status(403).json({ error: 'Access Denied: PM can only approve marketing services in assigned lines.' });
+        }
+      } else if (!subIds.includes(srv.requester_id)) {
+        await client.query('ROLLBACK');
+        return res.status(403).json({ error: 'Access Denied: Service requester is outside your reporting hierarchy.' });
+      }
+    }
     let nextStatus = null;
     if (role === 'admin') nextStatus = 'approved';
     else if (role === 'district_manager' && srv.status === 'pending_dm') nextStatus = 'pending_lm';

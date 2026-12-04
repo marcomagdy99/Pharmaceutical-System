@@ -31,7 +31,7 @@ async function requireAuth(req, res, next) {
   }
   const token = authHeader.slice(7).trim();
   try {
-    const decoded = jwt.verify(token, JWT_SECRET);
+    const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
     const result = await query(
       `SELECT id, name, name_ar, email, employee_code, role, title, manager_id,
               line_id, line_ids, area_id, area_ids, product_ids, phone, hire_date,
@@ -51,6 +51,16 @@ async function requireAuth(req, res, next) {
     }
     user.role = normalizeRole(user.role);
     if (decoded.impersonatedBy) user.impersonatedBy = decoded.impersonatedBy;
+    if (user.must_change_password) {
+      const urlPath = String(req.originalUrl || req.url || '').split('?')[0];
+      const allowedWhileForced = ['/api/auth/password', '/api/auth/me', '/api/auth/confirm-reset', '/api/auth/login', '/api/auth/branding'];
+      if (!allowedWhileForced.includes(urlPath)) {
+        return res.status(403).json({
+          error: 'Password change required before accessing this resource.',
+          mustChangePassword: true
+        });
+      }
+    }
     req.user = user;
     next();
   } catch (err) {
@@ -62,14 +72,15 @@ async function requireAuth(req, res, next) {
  * Fail-Closed Role Guard.
  * Explicitly blocks general_manager from any write/approval action unless explicitly allowed.
  */
-function requireRoles(allowedRoles = [], options = { blockGmWrites: true }) {
+function requireRoles(allowedRoles = [], options = {}) {
   const normalizedAllowed = allowedRoles.map(normalizeRole);
+  const blockGmWrites = options.blockGmWrites !== false;
   return (req, res, next) => {
     if (!req.user) {
       return res.status(401).json({ error: 'Authentication required.' });
     }
     const role = normalizeRole(req.user.role);
-    if (options.blockGmWrites && role === 'general_manager' && req.method !== 'GET') {
+    if (blockGmWrites && role === 'general_manager' && req.method !== 'GET') {
       return res.status(403).json({
         error: 'Access Denied: General Manager has view-only oversight and cannot perform write or approval actions.'
       });

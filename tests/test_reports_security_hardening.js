@@ -40,6 +40,11 @@ function createMockElement(id = '', tag = 'DIV') {
       this.value = '';
     },
     appendChild(child) {
+      if (child && child.tagName === 'FRAGMENT' && Array.isArray(child.children)) {
+        child.children.forEach((c) => this.appendChild(c));
+        child.children = [];
+        return child;
+      }
       this.children.push(child);
       if (child && child.tagName === 'OPTION') {
         this.options.push(child);
@@ -110,7 +115,7 @@ function buildSandbox() {
   const hospitalsList = [{ id: 'hosp1', name: 'Cairo Hosp', address: '', repId: 'rep1' }];
   let genIdCounter = 0;
   const distributorSales = [
-    { id: 'ds1', distributorId: 'd1', month: '2026-11', productId: 'p1', product: '=CMD|calc!A0', value: 1000, quantity: 20, repId: 'rep1', dmId: 'dm1', lmId: 'lm1', lineId: 'l1', areaId: 'a1' },
+    { id: 'ds1', distributorId: 'd1', month: '2026-11', productId: 'p1', product: '=CMD|calc!A0', pharmacyName: '=CMD|calc!A0', value: 1000, quantity: 20, repId: 'rep1', dmId: 'dm1', lmId: 'lm1', lineId: 'l1', areaId: 'a1' },
     { id: 'ds2', distributorId: 'd1', month: '2026-11', productId: 'p1', product: 'Atorva 20mg', value: 500, quantity: 10, repId: 'rep_direct', lmId: 'lm1', lineId: 'l1', areaId: null },
     { id: 'ds3', distributorId: 'd1', month: '2026-11', productId: 'p2', product: 'Neurox 10mg', value: 2000, quantity: 25, repId: 'rep2', dmId: 'dm2', lmId: 'lm2', lineId: 'l2', areaId: 'a2' }
   ];
@@ -164,6 +169,7 @@ function buildSandbox() {
       body: createMockElement('body', 'BODY'),
       getElementById: getEl,
       createElement: (tag) => createMockElement('', tag),
+      createDocumentFragment: () => createMockElement('', 'fragment'),
       querySelector: (sel) => (sel === '.report-tab-btn.active' ? activeTabBtn : null),
       querySelectorAll: () => [],
       addEventListener: () => {}

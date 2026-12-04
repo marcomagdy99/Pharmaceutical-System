@@ -410,10 +410,7 @@ function initializeReportsPage() {
   syncReportsData();
   const user = checkAuth();
   if (!user) return;
-  if (user.role === 'hr' || (window.normalizeRole && window.normalizeRole(user.role) === 'hr')) {
-    window.location.replace('users.html');
-    return;
-  }
+  const initRole = window.normalizeRole ? window.normalizeRole(user.role) : String(user.role || '').toLowerCase();
   setupRolePermissions(user);
   initAllFilters(user);
   const now = typeof window.getSystemDate === 'function' ? window.getSystemDate() : new Date();
@@ -437,7 +434,9 @@ function initializeReportsPage() {
   // Check URL query parameter for active tab
   const urlParams = new URLSearchParams(window.location.search);
   const requestedTab = urlParams.get('tab');
-  if (requestedTab && ['sales', 'achievements', 'timeline', 'coverage', 'sops', 'doctors', 'hospitals', 'pharmacies', 'missing-days', 'gps-tracing', 'accounts-costing'].includes(requestedTab)) {
+  if (initRole === 'hr') {
+    switchReportTab('accounts-costing');
+  } else if (requestedTab && ['sales', 'achievements', 'timeline', 'coverage', 'sops', 'doctors', 'hospitals', 'pharmacies', 'missing-days', 'gps-tracing', 'accounts-costing'].includes(requestedTab)) {
     switchReportTab(requestedTab);
   }
 
@@ -485,6 +484,24 @@ function setupRolePermissions(user) {
   const currentUser = user || (typeof checkAuth === 'function' ? checkAuth() : null);
   const normalizedRole = currentUser ? (window.normalizeRole ? window.normalizeRole(currentUser.role) : (currentUser.role || '').toLowerCase()) : '';
   const isAdmin = normalizedRole === 'admin';
+  const isHr = normalizedRole === 'hr';
+
+  document.querySelectorAll('.report-tab-btn').forEach((btn) => {
+    if (isHr && btn.dataset.tab !== 'accounts-costing') {
+      btn.style.display = 'none';
+    } else if (isHr) {
+      btn.style.display = '';
+    }
+  });
+  if (isHr) {
+    document.querySelectorAll('.report-content-panel').forEach((panel) => {
+      if (panel.id !== 'tabPanel-accounts-costing') {
+        panel.style.display = 'none';
+      } else {
+        panel.style.display = '';
+      }
+    });
+  }
   
   if (isAdmin) {
     document.body.classList.add('is-admin');
@@ -527,6 +544,11 @@ function setupRolePermissions(user) {
 // Section 4: Tab Switcher
 // ============================================================================
 function switchReportTab(tabKey) {
+  const curUser = typeof checkAuth === 'function' ? checkAuth() : null;
+  const curRole = curUser ? (window.normalizeRole ? window.normalizeRole(curUser.role) : String(curUser.role || '').toLowerCase()) : '';
+  if (curRole === 'hr') {
+    tabKey = 'accounts-costing';
+  }
   document.querySelectorAll('.report-tab-btn').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.tab === tabKey);
   });
@@ -2272,9 +2294,13 @@ function confirmImportDoctors() {
       visitsThisQuarter: 0
     };
 
-    if (!window.DEMO_DATA) window.DEMO_DATA = {};
-    if (!Array.isArray(window.DEMO_DATA.doctors)) window.DEMO_DATA.doctors = [];
-    window.DEMO_DATA.doctors.unshift(doctorObj);
+    if (window.store && window.store.doctors && typeof window.store.doctors.save === 'function') {
+      window.store.doctors.save(doctorObj);
+    } else {
+      if (!window.DEMO_DATA) window.DEMO_DATA = {};
+      if (!Array.isArray(window.DEMO_DATA.doctors)) window.DEMO_DATA.doctors = [];
+      window.DEMO_DATA.doctors.unshift(doctorObj);
+    }
     importedCount++;
   });
 
@@ -2516,9 +2542,13 @@ function confirmImportPharmacies() {
       lineId
     };
 
-    if (!window.DEMO_DATA) window.DEMO_DATA = {};
-    if (!Array.isArray(window.DEMO_DATA.pharmacies)) window.DEMO_DATA.pharmacies = [];
-    window.DEMO_DATA.pharmacies.unshift(pharmacyObj);
+    if (window.store && window.store.pharmacies && typeof window.store.pharmacies.save === 'function') {
+      window.store.pharmacies.save(pharmacyObj);
+    } else {
+      if (!window.DEMO_DATA) window.DEMO_DATA = {};
+      if (!Array.isArray(window.DEMO_DATA.pharmacies)) window.DEMO_DATA.pharmacies = [];
+      window.DEMO_DATA.pharmacies.unshift(pharmacyObj);
+    }
   });
 
   if (typeof window.saveDataToStorage === 'function') window.saveDataToStorage();

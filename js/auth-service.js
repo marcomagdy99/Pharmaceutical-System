@@ -314,7 +314,7 @@
       "areas.html": ["admin", "hr", "business_unit"],
       "products.html": ["admin", "product_manager"],
       "plans-review.html": ["admin", "general_manager", "district_manager", "line_manager", "business_unit"],
-      "reports.html": ["admin", "general_manager", "business_unit", "line_manager", "district_manager", "medical_rep", "rep", "product_manager"],
+      "reports.html": ["admin", "hr", "general_manager", "business_unit", "line_manager", "district_manager", "medical_rep", "rep", "product_manager"],
     };
 
     if (restrictions[path] && (user._unverified === true || !restrictions[path].includes(role))) {

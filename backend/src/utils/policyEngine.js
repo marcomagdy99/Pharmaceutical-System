@@ -1,4 +1,5 @@
 const { query } = require('../config/db');
+const { normalizeRole } = require('../middleware/auth');
 
 function haversineMeters(lat1, lng1, lat2, lng2) {
   const toRad = (deg) => (deg * Math.PI) / 180;
@@ -8,7 +9,7 @@ function haversineMeters(lat1, lng1, lat2, lng2) {
   const a =
     Math.sin(dLat / 2) * Math.sin(dLat / 2) +
     Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
-  return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+  return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a))));
 }
 
 async function getCompanyPolicies() {
@@ -56,8 +57,9 @@ function validateVisitAgainstPolicies(visit, userRole, policies) {
   const status = String(visit.status || 'planned').toLowerCase();
   const isCompleted = status === 'completed';
 
+  const normRole = normalizeRole(userRole);
   // 1. Past Visit Logging Limit (Grace Period) for completed visits
-  if (isCompleted && userRole !== 'admin' && visit.date) {
+  if (isCompleted && normRole !== 'admin' && visit.date) {
     const visitMs = Date.parse(String(visit.date).slice(0, 10) + 'T00:00:00Z');
     const now = new Date();
     const todayMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
@@ -68,6 +70,13 @@ function validateVisitAgainstPolicies(visit, userRole, policies) {
           ok: false,
           statusCode: 422,
           error: `Policy Violation: Cannot log completed visit older than ${policies.pastVisitGraceDays} day(s) (Grace Period exceeded).`
+        };
+      }
+      if (diffDays < -1) {
+        return {
+          ok: false,
+          statusCode: 422,
+          error: 'Policy Violation: Cannot log a completed visit on a future date.'
         };
       }
     }
@@ -99,7 +108,7 @@ function resolveInitialWorkflowState(moduleKey, requesterRole, amountOrCost, pol
   const wfRoot = policies.approvalWorkflows || {};
   const cfg = wfRoot[moduleKey] || {};
   const smartSkip = cfg.smartSkip !== false;
-  const role = String(requesterRole || 'medical_rep').toLowerCase();
+  const role = normalizeRole(requesterRole || 'medical_rep');
   const amount = Number(amountOrCost || 0);
 
   // Build ordered role chain

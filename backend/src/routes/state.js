@@ -54,9 +54,12 @@ function sanitizeXssStringsDeep(val, keyName = '') {
     return val
       .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
       .replace(/<\/?script\b[^>]*>/gi, '')
-      .replace(/<(iframe|object|embed)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
-      .replace(/<\/?(iframe|object|embed)\b[^>]*>/gi, '')
-      .replace(/javascript\s*:/gi, '');
+      .replace(/<(iframe|object|embed|svg)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
+      .replace(/<\/?(iframe|object|embed|svg)\b[^>]*>/gi, '')
+      .replace(/\bon[a-z]+\s*=\s*(['"])[\s\S]*?\1/gi, '')
+      .replace(/\bon[a-z]+\s*=[^\s>]+/gi, '')
+      .replace(/javascript\s*:/gi, '')
+      .replace(/data\s*:\s*text\/html/gi, '');
   }
   if (Array.isArray(val)) {
     return val.map((item) => sanitizeXssStringsDeep(item, keyName));
@@ -105,7 +108,21 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
   for (const item of incomingList) {
     if (!item || item.id == null) continue;
     const prev = existingMap.get(String(item.id));
-    if (!prev) continue;
+    if (!prev) {
+      if (actorRole === 'admin') continue;
+      const newOwnerId = String(item.requesterId || item.userId || item.repId || '');
+      const newStatus = String(item.status || '').toLowerCase();
+      if (newOwnerId && newOwnerId !== String(actor.id) && !subSet.has(newOwnerId)) {
+        return { blocked: true, error: `Access Denied: Cannot submit ${wfKey} item on behalf of another user outside your hierarchy.` };
+      }
+      if (['approved', 'disbursed'].includes(newStatus)) {
+        const allowBuSelfApprove = wfKey === 'services' && actorRole === 'business_unit';
+        if (!allowBuSelfApprove) {
+          return { blocked: true, error: `Security Policy Violation: Cannot create pre-approved ${wfKey} record.` };
+        }
+      }
+      continue;
+    }
 
     const reqOwnerId = String(prev.requesterId || prev.userId || prev.repId || '');
     const prevStatus = String(prev.status || '').toLowerCase();
@@ -114,7 +131,14 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
       prevStatus !== nextStatus ||
       JSON.stringify(prev.approvals || {}) !== JSON.stringify(item.approvals || {});
 
-    if (!statusOrApprovalsChanged) continue;
+    if (!statusOrApprovalsChanged) {
+      if (actorRole !== 'admin' && (['approved', 'disbursed', 'rejected'].includes(prevStatus) || reqOwnerId !== String(actor.id))) {
+        for (const k of ['requesterId', 'userId', 'repId', 'amount', 'cost', 'days', 'lineId', 'receiptUrl', 'shares']) {
+          if (k in prev) item[k] = prev[k];
+        }
+      }
+      continue;
+    }
 
     // 1. Zero Self-Approval across all roles (including Admin)
     if (reqOwnerId && reqOwnerId === String(actor.id)) {
@@ -270,15 +294,16 @@ async function ensureAppStateTable() {
       updated_by TEXT
     )
   `);
+  await query(`ALTER TABLE app_state ENABLE ROW LEVEL SECURITY`).catch(() => {});
   schemaEnsured = true;
 }
 
 async function buildInitialMasterFromTables() {
   const [usersRes, linesRes, terrRes, docsRes, visitsRes, leavesRes, expRes, svcRes, cfgRes] = await Promise.all([
-    query(`SELECT id, name, name_ar, email, employee_code, role, title, manager_id, line_id, line_ids, area_id, area_ids, product_ids, phone, hire_date, status, must_change_password, leave_balance FROM users ORDER BY name`),
+    query(`SELECT id, name, name_ar, email, employee_code, role, title, manager_id, line_id, line_ids, area_id, area_ids, product_ids, phone, hire_date, status, must_change_password, leave_balance FROM users WHERE deleted_at IS NULL ORDER BY name`),
     query(`SELECT id, name, name_ar, status, call_frequency, products, line_manager_id FROM product_lines ORDER BY name`),
     query(`SELECT id, name, code, line_id, rep_id, dm_id, bu_id, bricks FROM territories ORDER BY name`),
-    query(`SELECT id, name, specialty, class, clinic_address, area_id, line_id, rep_id, lat, lng FROM doctors ORDER BY name`),
+    query(`SELECT id, name, specialty, class, clinic_address, area_id, line_id, rep_id, lat, lng FROM doctors WHERE deleted_at IS NULL ORDER BY name`),
     query(`SELECT id, rep_id, doctor_id, target_type, doctor_name, line_id, area_id, visit_date, visit_time, period, visit_type, status, gps_status, products, product_ids, comment FROM visits ORDER BY visit_date DESC LIMIT 500`),
     query(`SELECT * FROM leaves ORDER BY created_at DESC LIMIT 200`),
     query(`SELECT * FROM expenses ORDER BY created_at DESC LIMIT 200`),
@@ -447,14 +472,38 @@ router.put('/master', requireAuth, async (req, res) => {
   }
 });
 
-router.get('/distributor-sales', requireAuth, async (req, res) => {
+router.get('/distributor-sales', requireAuth, requireRoles(['admin', 'business_unit', 'line_manager', 'product_manager', 'district_manager']), async (req, res) => {
   try {
     const sinceRaw = req.query && req.query.since ? Number(req.query.since) : 0;
     const meta = await getSalesMeta();
     if (sinceRaw > 0 && meta.updatedMs > 0 && meta.updatedMs <= sinceRaw) {
       return res.json({ unchanged: true, updatedAt: meta.updatedAt });
     }
-    const payload = await getAllSalesRows();
+    let payload = await getAllSalesRows();
+    const role = normalizeRole(req.user.role);
+    if (role !== 'admin') {
+      if (role === 'product_manager') {
+        const lineSet = getActorLineSet(req.user);
+        payload = payload.filter((r) => r.lineId && lineSet.has(String(r.lineId)));
+      } else {
+        const subIds = await getSubordinateIds(req.user.id);
+        const allowed = new Set([String(req.user.id), ...subIds.map(String)]);
+        payload = payload.filter((r) =>
+          (r.repId && allowed.has(String(r.repId))) ||
+          (r.dmId && allowed.has(String(r.dmId))) ||
+          (r.lmId && allowed.has(String(r.lmId)))
+        );
+      }
+    }
+    const monthFilter = req.query && req.query.month ? String(req.query.month).trim() : '';
+    if (monthFilter) {
+      payload = payload.filter((r) => r.month === monthFilter);
+    }
+    const offset = Math.max(0, parseInt(req.query?.offset, 10) || 0);
+    const limit = parseInt(req.query?.limit, 10);
+    if (Number.isFinite(limit) && limit > 0) {
+      payload = payload.slice(offset, offset + Math.min(limit, 50000));
+    }
     return res.json({
       payload,
       updatedAt: meta.updatedAt
@@ -465,9 +514,12 @@ router.get('/distributor-sales', requireAuth, async (req, res) => {
   }
 });
 
-router.put('/distributor-sales', requireAuth, requireRoles(['admin', 'business_unit', 'line_manager', 'product_manager', 'hr']), async (req, res) => {
+router.put('/distributor-sales', requireAuth, requireRoles(['admin', 'business_unit', 'line_manager', 'product_manager']), async (req, res) => {
   try {
     const mode = req.body && req.body.mode === 'append' ? 'append' : 'replace';
+    if (mode === 'replace' && normalizeRole(req.user.role) !== 'admin') {
+      return res.status(403).json({ error: 'Access Denied: Full replace of company distributor sales is restricted to Administrators.' });
+    }
     const isFinal = req.body && req.body.isFinal === false ? false : true;
     const payload = req.body && 'payload' in req.body ? req.body.payload : req.body;
     if (!Array.isArray(payload)) {
@@ -501,22 +553,39 @@ router.post('/visits', requireAuth, requireRoles(['admin', 'business_unit', 'lin
     if (!policyCheck.ok) {
       return res.status(policyCheck.statusCode || 422).json({ error: policyCheck.error });
     }
-    await query(
-      `INSERT INTO visits (id, rep_id, doctor_id, target_type, doctor_name, line_id, area_id, visit_date, visit_time, period, visit_type, status, gps_status, products, product_ids, comment)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::date, CURRENT_DATE), $9, $10, $11, $12, $13, $14::jsonb, $15::jsonb, $16)
-       ON CONFLICT (id) DO UPDATE SET
-         doctor_id = EXCLUDED.doctor_id,
-         doctor_name = EXCLUDED.doctor_name,
-         visit_date = EXCLUDED.visit_date,
-         visit_time = EXCLUDED.visit_time,
-         period = EXCLUDED.period,
-         visit_type = EXCLUDED.visit_type,
-         status = EXCLUDED.status,
-         gps_status = EXCLUDED.gps_status,
-         products = EXCLUDED.products,
-         product_ids = EXCLUDED.product_ids,
-         comment = EXCLUDED.comment`,
-      [
+    const upsertSql = actorRole === 'admin'
+      ? `INSERT INTO visits (id, rep_id, doctor_id, target_type, doctor_name, line_id, area_id, visit_date, visit_time, period, visit_type, status, gps_status, products, product_ids, comment, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::date, CURRENT_DATE), $9, $10, $11, $12, $13, $14::jsonb, $15::jsonb, $16, NOW())
+         ON CONFLICT (id) DO UPDATE SET
+           doctor_id = EXCLUDED.doctor_id,
+           doctor_name = EXCLUDED.doctor_name,
+           visit_date = EXCLUDED.visit_date,
+           visit_time = EXCLUDED.visit_time,
+           period = EXCLUDED.period,
+           visit_type = EXCLUDED.visit_type,
+           status = EXCLUDED.status,
+           gps_status = EXCLUDED.gps_status,
+           products = EXCLUDED.products,
+           product_ids = EXCLUDED.product_ids,
+           comment = EXCLUDED.comment,
+           updated_at = NOW()`
+      : `INSERT INTO visits (id, rep_id, doctor_id, target_type, doctor_name, line_id, area_id, visit_date, visit_time, period, visit_type, status, gps_status, products, product_ids, comment, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::date, CURRENT_DATE), $9, $10, $11, $12, $13, $14::jsonb, $15::jsonb, $16, NOW())
+         ON CONFLICT (id) DO UPDATE SET
+           doctor_id = EXCLUDED.doctor_id,
+           doctor_name = EXCLUDED.doctor_name,
+           visit_date = EXCLUDED.visit_date,
+           visit_time = EXCLUDED.visit_time,
+           period = EXCLUDED.period,
+           visit_type = EXCLUDED.visit_type,
+           status = EXCLUDED.status,
+           gps_status = EXCLUDED.gps_status,
+           products = EXCLUDED.products,
+           product_ids = EXCLUDED.product_ids,
+           comment = EXCLUDED.comment,
+           updated_at = NOW()
+         WHERE visits.rep_id = EXCLUDED.rep_id`;
+    await query(upsertSql, [
         String(v.id),
         repId,
         v.doctorId || null,
@@ -615,16 +684,17 @@ router.get('/chat', requireAuth, async (req, res) => {
     if (sinceRaw > 0 && maxMs > 0 && maxMs <= sinceRaw) {
       return res.json({ unchanged: true, updatedAt: new Date(maxMs).toISOString() });
     }
+    const escUid = userId.replace(/[\\%_]/g, '\\$&');
     const rowsRes = await query(
       `SELECT id, conversation_id, sender_id, sender_name, sender_role, text, timestamp, status, read_by, shared_card
        FROM chat_messages
        WHERE conversation_id NOT LIKE 'direct_%'
-          OR conversation_id LIKE $1
-          OR conversation_id LIKE $2
+          OR conversation_id LIKE $1 ESCAPE '\\'
+          OR conversation_id LIKE $2 ESCAPE '\\'
           OR sender_id = $3
        ORDER BY timestamp DESC
        LIMIT 2000`,
-      [`direct_${userId}_%`, `direct_%_${userId}`, userId]
+      [`direct_${escUid}_%`, `direct_%_${escUid}`, userId]
     );
     return res.json({
       payload: rowsRes.rows.reverse().map(mapChatRow),
@@ -641,18 +711,24 @@ router.post('/chat', requireAuth, async (req, res) => {
     await ensureChatTable();
     const b = req.body || {};
     const conversationId = String(b.conversationId || '').trim();
-    const text = String(b.text || '').trim();
+    const rawText = String(b.text || '').trim().slice(0, 4000);
+    const text = sanitizeXssStringsDeep(rawText);
     if (!conversationId || !text) {
       return res.status(400).json({ error: 'conversationId and text are required.' });
     }
     const id = String(b.id || `msg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
     const senderId = String(req.user.id);
-    const senderName = String(b.senderName || req.user.name || req.user.email || 'Employee');
-    const senderRole = String(req.user.role || b.senderRole || 'rep');
-    const ts = b.timestamp ? new Date(b.timestamp) : new Date();
-    const safeTs = isNaN(ts.getTime()) ? new Date() : ts;
+    if (conversationId.startsWith('direct_')) {
+      const participates = conversationId.startsWith(`direct_${senderId}_`) || conversationId.endsWith(`_${senderId}`);
+      if (!participates) {
+        return res.status(403).json({ error: 'Access Denied: Cannot post into another user direct conversation.' });
+      }
+    }
+    const senderName = String(req.user.name || req.user.email || 'Employee');
+    const senderRole = String(req.user.role || 'rep');
+    const safeTs = new Date();
     const readBy = [senderId];
-    const sharedCard = b.sharedCard && typeof b.sharedCard === 'object' ? b.sharedCard : null;
+    const sharedCard = b.sharedCard && typeof b.sharedCard === 'object' ? sanitizeXssStringsDeep(b.sharedCard) : null;
 
     await query(
       `INSERT INTO chat_messages (id, conversation_id, sender_id, sender_name, sender_role, text, timestamp, status, read_by, shared_card)
@@ -674,6 +750,9 @@ router.post('/chat/read', requireAuth, async (req, res) => {
     if (!conversationId) return res.status(400).json({ error: 'conversationId is required.' });
     const userId = String(req.user.id);
     const isDirect = conversationId.startsWith('direct_');
+    if (isDirect && !conversationId.startsWith(`direct_${userId}_`) && !conversationId.endsWith(`_${userId}`)) {
+      return res.status(403).json({ error: 'Access Denied: Cannot mark another user direct conversation as read.' });
+    }
 
     await query(
       `UPDATE chat_messages

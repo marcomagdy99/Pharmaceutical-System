@@ -53,7 +53,7 @@ const apiLimiter = rateLimit({
   max: 240,
   standardHeaders: true,
   legacyHeaders: false,
-  skip: (req) => req.path === '/api/health',
+  skip: (req) => req.path === '/health' || req.originalUrl === '/api/health',
   message: { error: 'Too many API requests. Please slow down and try again.' }
 });
 app.use('/api/', apiLimiter);

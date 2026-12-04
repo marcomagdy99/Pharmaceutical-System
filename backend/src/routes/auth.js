@@ -3,8 +3,10 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const rateLimit = require('express-rate-limit');
-const { query, writeAuditLog } = require('../config/db');
+const { pool, query, writeAuditLog } = require('../config/db');
 const { normalizeRole, sanitizeUser, requireAuth, requireRoles } = require('../middleware/auth');
+
+const DUMMY_BCRYPT_HASH = '$2a$12$CwTycUXWue0Thq9StjUM0uJ8u8Y6uX0q4L8M3jI3b5J6yF9b6qG3m';
 
 const router = express.Router();
 
@@ -33,6 +35,7 @@ router.post('/login', loginLimiter, async (req, res) => {
     const user = result.rows[0];
 
     if (!user || !user.password_hash) {
+      await bcrypt.compare(password, DUMMY_BCRYPT_HASH).catch(() => false);
       await writeAuditLog({
         actorEmail: email,
         action: 'LOGIN_FAILED',
@@ -101,9 +104,9 @@ router.put('/password', requireAuth, async (req, res) => {
     const currentPassword = String(req.body?.currentPassword || '');
     const newPassword = String(req.body?.newPassword || '');
 
-    if (!currentPassword || newPassword.length < 8 || !/[a-zA-Z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
+    if (!currentPassword || newPassword.length < 8 || Buffer.byteLength(newPassword, 'utf8') > 72 || !/[a-zA-Z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
       return res.status(400).json({
-        error: 'New password must be at least 8 characters and include letters and numbers.'
+        error: 'New password must be 8-72 bytes and include letters and numbers.'
       });
     }
 
@@ -148,29 +151,40 @@ router.put('/password', requireAuth, async (req, res) => {
 });
 
 router.post('/confirm-reset', async (req, res) => {
+  const client = await pool.connect();
   try {
     const rawToken = String(req.body?.token || '').trim();
     const newPassword = String(req.body?.newPassword || '');
 
-    if (!rawToken || newPassword.length < 8 || !/[a-zA-Z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
-      return res.status(400).json({ error: 'Valid token and strong password (8+ chars, letters & numbers) are required.' });
+    if (!rawToken || newPassword.length < 8 || Buffer.byteLength(newPassword, 'utf8') > 72 || !/[a-zA-Z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
+      return res.status(400).json({ error: 'Valid token and strong password (8-72 bytes, letters & numbers) are required.' });
     }
 
     const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
-    const tokRes = await query(
-      `SELECT * FROM password_reset_tokens
-       WHERE token_hash = $1 AND used_at IS NULL AND expires_at > NOW()
-       LIMIT 1`,
+    await client.query('BEGIN');
+    const tokRes = await client.query(
+      `SELECT prt.*, u.status AS user_status, u.deleted_at AS user_deleted_at
+       FROM password_reset_tokens prt
+       JOIN users u ON u.id = prt.user_id
+       WHERE prt.token_hash = $1 AND prt.used_at IS NULL AND prt.expires_at > NOW()
+       FOR UPDATE OF prt`,
       [tokenHash]
     );
     const tokRow = tokRes.rows[0];
-    if (!tokRow) {
+    if (!tokRow || tokRow.user_deleted_at) {
+      await client.query('ROLLBACK');
       return res.status(400).json({ error: 'Reset token is invalid or expired.' });
+    }
+    const uStatus = String(tokRow.user_status || 'Active').toLowerCase();
+    if (['inactive', 'suspended', 'disabled'].includes(uStatus)) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ error: 'Account is deactivated.' });
     }
 
     const newHash = await bcrypt.hash(newPassword, 12);
-    await query(`UPDATE users SET password_hash = $1, must_change_password = FALSE, updated_at = NOW() WHERE id = $2`, [newHash, tokRow.user_id]);
-    await query(`UPDATE password_reset_tokens SET used_at = NOW() WHERE id = $1`, [tokRow.id]);
+    await client.query(`UPDATE users SET password_hash = $1, must_change_password = FALSE, updated_at = NOW() WHERE id = $2`, [newHash, tokRow.user_id]);
+    await client.query(`UPDATE password_reset_tokens SET used_at = NOW() WHERE id = $1`, [tokRow.id]);
+    await client.query('COMMIT');
 
     await writeAuditLog({
       actorId: tokRow.user_id,
@@ -182,8 +196,11 @@ router.post('/confirm-reset', async (req, res) => {
 
     return res.json({ ok: true, message: 'Password has been reset successfully.' });
   } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
     console.error('[Auth] Confirm reset error:', err);
     return res.status(500).json({ error: 'Failed to reset password.' });
+  } finally {
+    client.release();
   }
 });
 
@@ -199,7 +216,6 @@ function sanitizePublicBranding(raw) {
     (
       /^images\/[a-zA-Z0-9._\-\/]+$/.test(rawLogo) ||
       lowerLogo.startsWith('https://') ||
-      lowerLogo.startsWith('http://') ||
       /^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+/=]+$/.test(rawLogo)
     )
   );
@@ -266,6 +282,9 @@ router.post('/impersonate', requireAuth, requireRoles(['admin']), async (req, re
       return res.status(500).json({ error: 'Server JWT_SECRET not configured.' });
     }
     const canonicalRole = normalizeRole(target.role);
+    if (canonicalRole === 'admin' && String(target.id) !== String(req.user.id)) {
+      return res.status(403).json({ error: 'Cannot impersonate another Administrator account.' });
+    }
     const token = jwt.sign(
       { sub: target.id, email: target.email, role: canonicalRole, impersonatedBy: req.user.id },
       secret,

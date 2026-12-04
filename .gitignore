@@ -78,3 +78,5 @@ BACKEND_MIGRATION_ROADMAP.md
 
 .vercel
 .env*
+
+.tools/

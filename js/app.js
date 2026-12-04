@@ -2870,7 +2870,7 @@ const NAV_CONFIG = [
   { id: "leaves", file: "leaves.html", icon: NAV_ICONS.leaves, i18n: "navVacations", section: "primary" },
   { id: "chat", file: "chat.html", icon: NAV_ICONS.chat, i18n: "navChat", section: "primary" },
   { id: "announcements", file: "announcements.html", icon: NAV_ICONS.announcements, i18n: "navNotifications", section: "primary" },
-  { id: "reports", file: "reports.html", icon: NAV_ICONS.reports, i18n: "navReports", section: "primary", excludeRoles: ["hr"] },
+  { id: "reports", file: "reports.html", icon: NAV_ICONS.reports, i18n: "navReports", section: "primary" },
   { id: "profile", file: "profile.html", icon: NAV_ICONS.profile, i18n: "navSettings", section: "primary" },
 
   // Management & Operations Navigation
@@ -4182,7 +4182,7 @@ function enforcePageRoleSecurity(precheckedUser) {
     "areas.html": ["admin", "hr", "business_unit"],
     "products.html": ["admin", "product_manager"],
     "plans-review.html": ["admin", "general_manager", "district_manager", "line_manager", "business_unit"],
-    "reports.html": ["admin", "general_manager", "business_unit", "line_manager", "district_manager", "medical_rep", "rep", "product_manager"],
+    "reports.html": ["admin", "hr", "general_manager", "business_unit", "line_manager", "district_manager", "medical_rep", "rep", "product_manager"],
   };
 
   if (restrictions[path] && (user._unverified === true || !restrictions[path].includes(role))) {

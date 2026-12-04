@@ -343,6 +343,14 @@ CREATE INDEX IF NOT EXISTS idx_chat_ts ON chat_messages(timestamp);
 -- 15. Defense-in-Depth: Enable Row-Level Security (RLS) on all tables
 -- The Express backend connects via server-side PostgreSQL / service_role and enforces
 -- granular RBAC & subtree isolation; enabling RLS blocks any direct anon/PostgREST access.
+CREATE TABLE IF NOT EXISTS app_state (
+  key TEXT PRIMARY KEY,
+  payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_by TEXT
+);
+
+ALTER TABLE app_state ENABLE ROW LEVEL SECURITY;
 ALTER TABLE product_lines ENABLE ROW LEVEL SECURITY;
 ALTER TABLE users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE territories ENABLE ROW LEVEL SECURITY;

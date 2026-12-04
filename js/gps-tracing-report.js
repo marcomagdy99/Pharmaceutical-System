@@ -77,7 +77,11 @@
       ? window.store.companySettings.get()
       : (window.DEMO_DATA && window.DEMO_DATA.companySettings) || {};
 
-    const isGpsEnforced = Boolean(
+    const curUser = typeof checkAuth === "function" ? checkAuth() : null;
+    const curRole = curUser ? (window.normalizeRole ? window.normalizeRole(curUser.role) : String(curUser.role || "").toLowerCase()) : "";
+    const isHrRole = curRole === "hr";
+
+    const isGpsEnforced = !isHrRole && Boolean(
       companySettings.enforceGpsVerification ||
       companySettings.requireGpsValidation
     );
