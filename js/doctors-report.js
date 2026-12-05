@@ -83,7 +83,7 @@ function getScopedDoctors(respectActiveFilters = true) {
       allowedAreaIds = null;
       allowedAreaNames = null;
     } else if (role === "district_manager") {
-      const teamRepIds = allUsers.filter((u) => u.managerId === currentUser.id).map((u) => u.id);
+      const teamRepIds = allUsers.filter((u) => u.managerId === currentUser.id || u.dmId === currentUser.id).map((u) => u.id);
       allowedTeamIds = [currentUser.id, ...teamRepIds];
 
       const myVacantAreas = allAreas.filter((a) => {
@@ -111,7 +111,7 @@ function getScopedDoctors(respectActiveFilters = true) {
     } else if (role === "line_manager") {
       const dms = allUsers.filter((u) => u.managerId === currentUser.id && (window.normalizeRole ? window.normalizeRole(u.role) === 'district_manager' : (u.role === 'district_manager' || u.role === 'dm')));
       const dmIds = dms.map((d) => d.id);
-      const repIds = allUsers.filter((u) => dmIds.includes(u.managerId) || u.managerId === currentUser.id).map((u) => u.id);
+      const repIds = allUsers.filter((u) => dmIds.includes(u.managerId) || dmIds.includes(u.dmId) || u.managerId === currentUser.id || u.dmId === currentUser.id).map((u) => u.id);
       allowedTeamIds = [currentUser.id, ...dmIds, ...repIds];
 
       const lmUserLineIds = currentUser.lineIds || (currentUser.lineId ? [currentUser.lineId] : []);
@@ -259,7 +259,7 @@ function getScopedDoctors(respectActiveFilters = true) {
         docs = docs.filter((d) => d.repId && repIds.includes(d.repId));
       } else if (repId === "all_dms") {
         const dmIds = allUsers.filter((u) => (window.normalizeRole ? window.normalizeRole(u.role) === "district_manager" : (u.role === "district_manager" || u.role === "dm"))).map((u) => u.id);
-        const dmTeamRepIds = allUsers.filter((u) => dmIds.includes(u.managerId)).map((u) => u.id);
+        const dmTeamRepIds = allUsers.filter((u) => dmIds.includes(u.managerId) || dmIds.includes(u.dmId)).map((u) => u.id);
         docs = docs.filter((d) => (d.repId && (dmIds.includes(d.repId) || dmTeamRepIds.includes(d.repId))) || (d.dmId && dmIds.includes(d.dmId)));
       } else {
         const isLM = allUsers.some((u) => {
@@ -273,7 +273,7 @@ function getScopedDoctors(respectActiveFilters = true) {
         if (isLM) {
           const selLmUser = allUsers.find((u) => u.id === repId);
           const dmsUnderLM = allUsers.filter((u) => u.managerId === repId).map((u) => u.id);
-          const repsUnderLM = allUsers.filter((u) => dmsUnderLM.includes(u.managerId) || u.managerId === repId).map((u) => u.id);
+          const repsUnderLM = allUsers.filter((u) => dmsUnderLM.includes(u.managerId) || dmsUnderLM.includes(u.dmId) || u.managerId === repId || u.dmId === repId).map((u) => u.id);
           const lmTeamIds = [repId, ...dmsUnderLM, ...repsUnderLM];
           const lmUserLineIds = selLmUser ? (selLmUser.lineIds || (selLmUser.lineId ? [selLmUser.lineId] : [])) : [];
           const lineLmsCount = (lineId) => allUsers.filter((u) => {
@@ -289,7 +289,7 @@ function getScopedDoctors(respectActiveFilters = true) {
           }).map((a) => a.id);
           docs = docs.filter((d) => (d.repId && lmTeamIds.includes(d.repId)) || (d.areaId && lmAreaIds.includes(d.areaId)));
         } else if (isDM) {
-          const repsUnderDM = allUsers.filter((u) => u.managerId === repId).map((u) => u.id);
+          const repsUnderDM = allUsers.filter((u) => u.managerId === repId || u.dmId === repId).map((u) => u.id);
           const dmTeamIds = [repId, ...repsUnderDM];
           const dmUser = allUsers.find((u) => u.id === repId);
           const dmUserAreaIds = dmUser ? (dmUser.areaIds || (dmUser.areaId ? [dmUser.areaId] : [])) : [];
@@ -509,14 +509,18 @@ function renderDoctorsReport() {
   const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.DEMO_DATA && window.DEMO_DATA.productLines)) || [];
   const lang = (window.getCurrentLang && window.getCurrentLang()) || "en";
 
+  const areaById = new Map(allAreas.map((a) => [a.id, a]));
+  const lineById = new Map(allLines.map((l) => [l.id, l]));
+  const userById = new Map(allUsers.map((u) => [u.id, u]));
+
   grid.innerHTML = filtered
     .map((d) => {
-      const areaObj = allAreas.find((a) => a.id === d.areaId);
+      const areaObj = areaById.get(d.areaId);
       const areaName = areaObj ? (areaObj.name || areaObj.id) : (d.area || "General");
-      const lineObj = allLines.find((l) => l.id === (areaObj?.lineId || d.lineId));
+      const lineObj = lineById.get(areaObj?.lineId || d.lineId);
       const lineName = lineObj ? (lineObj.name || lineObj.nameAr || "") : "";
       const effectiveRepId = d.repId || (areaObj ? (areaObj.repId || null) : null);
-      const repObj = effectiveRepId ? allUsers.find((u) => u.id === effectiveRepId) : null;
+      const repObj = effectiveRepId ? userById.get(effectiveRepId) : null;
       const repName = repObj ? repObj.name : "Unassigned";
       const isClassA = d.class === "A";
 
@@ -726,8 +730,9 @@ function saveDoctor() {
   let assignedLmId = null;
   if (assignedRepId) {
     const repUserObj = allUsersList.find(u => u.id === assignedRepId);
-    if (repUserObj && repUserObj.managerId) {
-      const directMgr = allUsersList.find(u => u.id === repUserObj.managerId);
+    const directMgrId = repUserObj ? (repUserObj.dmId || repUserObj.managerId) : null;
+    if (directMgrId) {
+      const directMgr = allUsersList.find(u => u.id === directMgrId);
       if (directMgr) {
         const mgrRole = window.normalizeRole ? window.normalizeRole(directMgr.role) : (directMgr.role || '').toLowerCase();
         if (mgrRole === 'district_manager' || mgrRole === 'dm') {
@@ -808,6 +813,7 @@ function saveDoctor() {
     if (typeof window.saveDataToStorage === "function") window.saveDataToStorage();
   }
 
+  if (typeof syncReportsData === "function") syncReportsData();
   closeDoctorModal();
   renderDoctorsReport();
   if (typeof showToast === "function") showToast("Doctor saved successfully.", "success");
@@ -861,6 +867,7 @@ function confirmDeleteDoctor() {
     if (typeof window.saveDataToStorage === "function") window.saveDataToStorage();
   }
 
+  if (typeof syncReportsData === "function") syncReportsData();
   closeDeleteDoctorModal();
   renderDoctorsReport();
   if (typeof showToast === "function") showToast("Doctor deleted successfully.", "info");
@@ -925,24 +932,24 @@ function exportDoctorsDirectory() {
       "Assigned Rep",
     ];
 
+  const areaById = new Map(allAreas.map((a) => [a.id, a]));
+  const userById = new Map(allUsers.map((u) => [u.id, u]));
+
   const rows = docsToExport.map((d) => {
     const docName = d.name || d.nameAr || "";
     const spec = d.specialty || d.specialtyAr || "";
     const docClass = d.class || "";
 
-    let areaName = d.area || "";
-    if (!areaName && d.areaId) {
-      const a = allAreas.find((x) => x.id === d.areaId);
-      if (a) areaName = a.name;
-    }
+    const areaObj = d.areaId ? areaById.get(d.areaId) : null;
+    let areaName = d.area || (areaObj ? areaObj.name : "") || "";
 
     const clinicAddr = d.clinicAddress || d.address || "";
     const phone = d.phone || "";
 
     let repName = "";
-    const resolvedRepId = d.repId || (d.areaId && (allAreas.find((x) => x.id === d.areaId) || {}).repId) || "";
+    const resolvedRepId = d.repId || (areaObj ? areaObj.repId : "") || "";
     if (resolvedRepId) {
-      const u = allUsers.find((x) => x.id === resolvedRepId);
+      const u = userById.get(resolvedRepId);
       if (u) repName = u.name;
     }
 
@@ -961,8 +968,8 @@ function exportDoctorsDirectory() {
   } else {
     const escapeCsv = (val) => {
       let s = val === null || val === undefined ? "" : String(val);
-      // Neutralize CSV formula injection (=, +, -, @, \t, \r)
-      if (/^[=+\-@\t\r]/.test(s)) {
+      // Neutralize CSV formula injection (=, +, -, @, \t, \r, including leading whitespace)
+      if (/^\s*[=+\-@\t\r]/.test(s)) {
         s = "'" + s;
       }
       if (s.includes('"') || s.includes(",") || s.includes("\n") || s.includes("\r") || s.startsWith("'")) {

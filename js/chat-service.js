@@ -50,6 +50,7 @@
       if (typeof window !== "undefined") {
         window.addEventListener("storage", (e) => {
           if (e.key === STORAGE_KEYS.MESSAGES) {
+            this._convCache = null;
             this.dispatchChange(this.activeConversationId, null);
           }
         });
@@ -87,9 +88,16 @@
           data.payload.forEach((srvMsg) => {
             if (!srvMsg || !srvMsg.id) return;
             const prev = byId.get(srvMsg.id);
-            if (!prev || JSON.stringify(prev.readBy || []) !== JSON.stringify(srvMsg.readBy || []) || prev.status !== srvMsg.status) {
+            if (!prev) {
               byId.set(srvMsg.id, srvMsg);
               changed = true;
+            } else {
+              const mergedReadBy = Array.from(new Set([...(Array.isArray(prev.readBy) ? prev.readBy : []), ...(Array.isArray(srvMsg.readBy) ? srvMsg.readBy : [])]));
+              const mergedStatus = (prev.status === "read" || srvMsg.status === "read") ? "read" : (srvMsg.status || prev.status);
+              if (mergedReadBy.length !== (Array.isArray(prev.readBy) ? prev.readBy.length : 0) || mergedStatus !== prev.status) {
+                byId.set(srvMsg.id, { ...srvMsg, readBy: mergedReadBy, status: mergedStatus });
+                changed = true;
+              }
             }
           });
           if (data.updatedAt) {
@@ -203,8 +211,9 @@
       });
 
       // 2. Direct Manager Conversation (if user has a manager)
-      if (currentUser.managerId) {
-        const mgr = allUsers.find((u) => u.id === currentUser.managerId);
+      const directManagerId = currentUser.managerId || currentUser.dmId;
+      if (directManagerId) {
+        const mgr = allUsers.find((u) => u.id === directManagerId);
         if (mgr) {
           const convId = this.getDirectConvId(currentUser.id, mgr.id);
           conversations.push({
@@ -229,7 +238,7 @@
       if (userRole === "district_manager" || userRole === "dm") {
         dmUsersForGroups.push(currentUser);
       } else if (userRole === "medical_rep" || userRole === "rep") {
-        const myMgr = allUsers.find((u) => u.id === currentUser.managerId);
+        const myMgr = allUsers.find((u) => u.id === (currentUser.managerId || currentUser.dmId));
         if (myMgr) dmUsersForGroups.push(myMgr);
       } else if (userRole === "line_manager" || userRole === "lm") {
         const myDMs = allUsers.filter((u) => {
@@ -256,7 +265,7 @@
         const dmId = dmUser.id;
         const dmNormRole = window.normalizeRole ? window.normalizeRole(dmUser.role) : String(dmUser.role || "").toLowerCase();
         const isLmTeam = dmNormRole === "line_manager" || dmNormRole === "lm";
-        const districtReps = allUsers.filter((u) => u.managerId === dmId);
+        const districtReps = allUsers.filter((u) => u.managerId === dmId || u.dmId === dmId);
         const mgrChainIds = [];
         if (dmUser.managerId && allUsers.some((u) => u.id === dmUser.managerId)) {
           mgrChainIds.push(dmUser.managerId);
@@ -345,7 +354,7 @@
       });
 
       // 5. Direct Conversations with Subordinates (if user is a Manager)
-      const directSubordinates = allUsers.filter((u) => u.managerId === currentUser.id && u.id !== currentUser.id);
+      const directSubordinates = allUsers.filter((u) => (u.managerId === currentUser.id || u.dmId === currentUser.id) && u.id !== currentUser.id);
       directSubordinates.forEach((sub) => {
         const convId = this.getDirectConvId(currentUser.id, sub.id);
         const exists = conversations.some((c) => c.id === convId);
@@ -433,9 +442,16 @@
         });
       });
 
-      // Attach lastMessage and unreadCounts
+      // Attach lastMessage and unreadCounts (pre-grouped O(M + C))
+      const messagesByConv = new Map();
+      allMessages.forEach((m) => {
+        if (!m || !m.conversationId) return;
+        if (!messagesByConv.has(m.conversationId)) messagesByConv.set(m.conversationId, []);
+        messagesByConv.get(m.conversationId).push(m);
+      });
+
       conversations.forEach((conv) => {
-        const msgs = allMessages.filter((m) => m.conversationId === conv.id);
+        const msgs = messagesByConv.get(conv.id) || [];
         if (msgs.length > 0) {
           // Sort chronologically
           msgs.sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
@@ -827,9 +843,9 @@
     window.ChatService.addListener(({ conversationId, message }) => {
       const popupEl = document.getElementById("pharmaChatFloatingPopup");
       const isOpen = popupEl && popupEl.classList.contains("is-open");
-      if (isOpen && currentPopupConvId && (!conversationId || currentPopupConvId === conversationId) && message) {
+      if (isOpen && currentPopupConvId && (!conversationId || currentPopupConvId === conversationId)) {
         const u = typeof window.checkAuth === "function" ? window.checkAuth() : null;
-        if (u && u.id && message.senderId !== u.id) {
+        if (u && u.id && (!message || message.senderId !== u.id)) {
           window.ChatService.markAsRead(currentPopupConvId, u.id);
         }
       }

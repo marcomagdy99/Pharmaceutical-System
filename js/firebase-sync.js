@@ -79,7 +79,11 @@
       options.headers || {},
       token ? { Authorization: `Bearer ${token}` } : {}
     );
-    return fetch(`${window.PHARMA_API_BASE}${path}`, Object.assign({}, options, { headers }));
+    const res = await fetch(`${window.PHARMA_API_BASE}${path}`, Object.assign({}, options, { headers }));
+    if (res && res.status === 401 && token && typeof window.purgeTamperedSession === "function") {
+      window.purgeTamperedSession("API session expired or revoked (HTTP 401)");
+    }
+    return res;
   }
 
   function hasFirebaseAuthUser() {
@@ -141,7 +145,8 @@
       "targets",
       "expenses",
       "services",
-      "quizScores"
+      "quizScores",
+      "specialties"
     ];
 
     arrayCollections.forEach((collKey) => {
@@ -322,6 +327,18 @@
         window.DEMO_DATA.publicHolidays = cloudData.publicHolidays;
         try {
           localStorage.setItem("pharma_public_holidays", JSON.stringify(window.DEMO_DATA.publicHolidays));
+        } catch (e) {}
+        hasChanges = true;
+      }
+    }
+
+    if (cloudData.dmAccompaniments && typeof cloudData.dmAccompaniments === "object" && !Array.isArray(cloudData.dmAccompaniments)) {
+      const curAccStr = JSON.stringify(window.DEMO_DATA.dmAccompaniments || {});
+      const newAccStr = JSON.stringify(cloudData.dmAccompaniments);
+      if (curAccStr !== newAccStr) {
+        window.DEMO_DATA.dmAccompaniments = Object.assign({}, cloudData.dmAccompaniments);
+        try {
+          localStorage.setItem("pharma_dm_accompaniments", JSON.stringify(window.DEMO_DATA.dmAccompaniments));
         } catch (e) {}
         hasChanges = true;
       }
@@ -722,8 +739,10 @@
         await docRef.set(visitObj, { merge: true });
         console.log(`[FirebaseSync] Synced visit ${visitObj.id} atomically to Cloud.`);
       }
+      return true;
     } catch (err) {
       console.warn("[FirebaseSync] Error syncing visit record to Cloud:", err);
+      return false;
     }
   }
 
@@ -966,7 +985,7 @@
             try { localStorage.setItem("pharma_master_updated_at", String(lastCloudTimestamp)); } catch (_) {}
           }
         } else if (parsed) {
-          hasNewChanges = mergeCloudIntoLocal(parsed, true);
+          hasNewChanges = mergeCloudIntoLocal(parsed, !window._pharmaCloudInitialSyncDone);
           if (Array.isArray(parsed.visits)) {
             if (!window.DEMO_DATA) window.DEMO_DATA = {};
             const localVisits = Array.isArray(window.DEMO_DATA.visits) ? window.DEMO_DATA.visits : [];

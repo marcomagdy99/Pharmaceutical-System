@@ -57,6 +57,28 @@
     if (!contentBox || !badge) return;
 
     if (!activity || !activity.type) {
+      const curD = Core._state.currentDate instanceof Date ? Core._state.currentDate : new Date(Core._state.currentDate || ((window.getSystemDate && window.getSystemDate()) || new Date()));
+      const dow = !isNaN(curD.getTime()) ? curD.getDay() : -1;
+      const companySettings = (window.store && window.store.companySettings && typeof window.store.companySettings.get === "function")
+        ? window.store.companySettings.get()
+        : (window.DEMO_DATA && window.DEMO_DATA.companySettings) || {};
+      const secDay = companySettings.secondaryWeekendDay || (companySettings.isThursdayWeekend ? "thursday" : "none");
+      const secMode = companySettings.secondaryWeekendMode || "full_day";
+      const isSecondaryDay = (secDay === "saturday" && dow === 6) || (secDay === "thursday" && dow === 4);
+      const isShiftOff = dow === 5 || (isSecondaryDay && secMode === "full_day") || (isSecondaryDay && secMode === "pm_only" && !isAm);
+
+      if (isShiftOff) {
+        const offLabel = Core.t("dayOff") || "Day Off";
+        badge.textContent = `🏖️ ${offLabel}`;
+        badge.className = "badge status-day-off";
+        contentBox.innerHTML = `
+          <div class="empty-period-state day-off-notice">
+            <p class="empty-period-text">${Core.escapeHTML(isAm ? (Core.t("weekendHolidayNotice") || "Official weekend / day off — activities cannot be logged.") : (Core.t("weekendPmNotice") || "Weekend / half-day off — evening activities cannot be logged."))}</p>
+          </div>
+        `;
+        return;
+      }
+
       badge.textContent = `⏳ ${Core.t("statusNotLogged")}`;
       badge.className = "badge status-not-logged";
       contentBox.innerHTML = `
@@ -182,6 +204,11 @@
   }
 
   function openActivityModal(period, date) {
+    Core._state.currentUser = Core.getAuthUser();
+    if (!Core._state.currentUser) {
+      Core.safeShowToast(Core.t("sessionExpired") || "Session expired. Please sign in.", "danger");
+      return;
+    }
     const modal = document.getElementById("activityModal");
     if (!modal) return;
     const p = period || Core.PERIODS.AM;
@@ -235,12 +262,23 @@
 
   function handleActivitySubmit(e) {
     e.preventDefault();
+    Core._state.currentUser = Core.getAuthUser();
+    if (!Core._state.currentUser) {
+      Core.safeShowToast(Core.t("sessionExpired") || "Session expired. Please sign in.", "danger");
+      return;
+    }
     const period = document.getElementById("activityPeriod")?.value || Core.PERIODS.AM;
     const type = document.getElementById("activityType")?.value;
-    const notes = document.getElementById("activityNotes")?.value || "";
+    const notes = (document.getElementById("activityNotes")?.value || "").trim();
 
-    if (!type) {
-      Core.safeShowToast(Core.t("selectActivityTypeWarning"), "warning");
+    const validTypes = Object.values(Core.ACTIVITY_TYPES || {});
+    if (!type || (validTypes.length > 0 && !validTypes.includes(type))) {
+      Core.safeShowToast(Core.t("selectActivityTypeWarning") || "Please select a valid activity type.", "warning");
+      return;
+    }
+
+    if (notes.length > 1000) {
+      Core.safeShowToast(Core.t("notesTooLong") || "Notes cannot exceed 1000 characters.", "warning");
       return;
     }
 

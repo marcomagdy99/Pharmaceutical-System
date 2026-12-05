@@ -52,7 +52,7 @@ function getScopedPharmacies(respectActiveFilters = true) {
       allowedAreaIds = null;
       allowedAreaNames = null;
     } else if (role === "district_manager") {
-      const teamRepIds = allUsers.filter((u) => u.managerId === currentUser.id).map((u) => u.id);
+      const teamRepIds = allUsers.filter((u) => u.managerId === currentUser.id || u.dmId === currentUser.id).map((u) => u.id);
       allowedTeamIds = [currentUser.id, ...teamRepIds];
 
       const myVacantAreas = allAreas.filter((a) => {
@@ -80,7 +80,7 @@ function getScopedPharmacies(respectActiveFilters = true) {
     } else if (role === "line_manager") {
       const dms = allUsers.filter((u) => u.managerId === currentUser.id && (window.normalizeRole ? window.normalizeRole(u.role) === 'district_manager' : (u.role === 'district_manager' || u.role === 'dm')));
       const dmIds = dms.map((d) => d.id);
-      const repIds = allUsers.filter((u) => dmIds.includes(u.managerId) || u.managerId === currentUser.id).map((u) => u.id);
+      const repIds = allUsers.filter((u) => dmIds.includes(u.managerId) || dmIds.includes(u.dmId) || u.managerId === currentUser.id || u.dmId === currentUser.id).map((u) => u.id);
       allowedTeamIds = [currentUser.id, ...dmIds, ...repIds];
 
       const lmUserLineIds = currentUser.lineIds || (currentUser.lineId ? [currentUser.lineId] : []);
@@ -231,7 +231,7 @@ function getScopedPharmacies(respectActiveFilters = true) {
         pharms = pharms.filter((p) => p.repId && repIds.includes(p.repId));
       } else if (repId === "all_dms") {
         const dmIds = allUsers.filter((u) => (window.normalizeRole ? window.normalizeRole(u.role) === "district_manager" : (u.role === "district_manager" || u.role === "dm"))).map((u) => u.id);
-        const dmTeamRepIds = allUsers.filter((u) => dmIds.includes(u.managerId)).map((u) => u.id);
+        const dmTeamRepIds = allUsers.filter((u) => dmIds.includes(u.managerId) || dmIds.includes(u.dmId)).map((u) => u.id);
         pharms = pharms.filter((p) => (p.repId && (dmIds.includes(p.repId) || dmTeamRepIds.includes(p.repId))) || (p.dmId && dmIds.includes(p.dmId)));
       } else {
         const isLM = allUsers.some((u) => {
@@ -245,7 +245,7 @@ function getScopedPharmacies(respectActiveFilters = true) {
         if (isLM) {
           const selLmUser = allUsers.find((u) => u.id === repId);
           const dmsUnderLM = allUsers.filter((u) => u.managerId === repId).map((u) => u.id);
-          const repsUnderLM = allUsers.filter((u) => dmsUnderLM.includes(u.managerId) || u.managerId === repId).map((u) => u.id);
+          const repsUnderLM = allUsers.filter((u) => dmsUnderLM.includes(u.managerId) || dmsUnderLM.includes(u.dmId) || u.managerId === repId || u.dmId === repId).map((u) => u.id);
           const lmTeamIds = [repId, ...dmsUnderLM, ...repsUnderLM];
           const lmUserLineIds = selLmUser ? (selLmUser.lineIds || (selLmUser.lineId ? [selLmUser.lineId] : [])) : [];
           const lineLmsCount = (lineId) => allUsers.filter((u) => {
@@ -261,7 +261,7 @@ function getScopedPharmacies(respectActiveFilters = true) {
           }).map((a) => a.id);
           pharms = pharms.filter((p) => (p.repId && lmTeamIds.includes(p.repId)) || (p.areaId && lmAreaIds.includes(p.areaId)));
         } else if (isDM) {
-          const repsUnderDM = allUsers.filter((u) => u.managerId === repId).map((u) => u.id);
+          const repsUnderDM = allUsers.filter((u) => u.managerId === repId || u.dmId === repId).map((u) => u.id);
           const dmTeamIds = [repId, ...repsUnderDM];
           const dmUser = allUsers.find((u) => u.id === repId);
           const dmUserAreaIds = dmUser ? (dmUser.areaIds || (dmUser.areaId ? [dmUser.areaId] : [])) : [];
@@ -379,14 +379,18 @@ function renderPharmaciesReport() {
   const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.DEMO_DATA && window.DEMO_DATA.productLines)) || [];
   const lang = (window.getCurrentLang && window.getCurrentLang()) || "en";
 
+  const areaById = new Map(allAreas.map((a) => [a.id, a]));
+  const lineById = new Map(allLines.map((l) => [l.id, l]));
+  const userById = new Map(allUsers.map((u) => [u.id, u]));
+
   grid.innerHTML = filtered
     .map((p) => {
-      const areaObj = allAreas.find((a) => a.id === p.areaId);
+      const areaObj = areaById.get(p.areaId);
       const areaName = areaObj ? (areaObj.name || areaObj.id) : (p.area || "General");
-      const lineObj = allLines.find((l) => l.id === (areaObj?.lineId || p.lineId));
+      const lineObj = lineById.get(areaObj?.lineId || p.lineId);
       const lineName = lineObj ? (lineObj.name || lineObj.nameAr || "") : "";
       const effectiveRepId = p.repId || (areaObj ? (areaObj.repId || null) : null);
-      const repObj = effectiveRepId ? allUsers.find((u) => u.id === effectiveRepId) : null;
+      const repObj = effectiveRepId ? userById.get(effectiveRepId) : null;
       const repName = repObj ? repObj.name : "Unassigned";
 
       return `
@@ -568,8 +572,9 @@ function savePharmacy() {
   let assignedLmId = null;
   if (assignedRepId) {
     const repUserObj = allUsersList.find(u => u.id === assignedRepId);
-    if (repUserObj && repUserObj.managerId) {
-      const directMgr = allUsersList.find(u => u.id === repUserObj.managerId);
+    const directMgrId = repUserObj ? (repUserObj.dmId || repUserObj.managerId) : null;
+    if (directMgrId) {
+      const directMgr = allUsersList.find(u => u.id === directMgrId);
       if (directMgr) {
         const mgrRole = window.normalizeRole ? window.normalizeRole(directMgr.role) : (directMgr.role || '').toLowerCase();
         if (mgrRole === 'district_manager' || mgrRole === 'dm') {
@@ -738,6 +743,10 @@ function exportPharmaciesDirectory() {
 
   const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
   const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
+  const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.DEMO_DATA && window.DEMO_DATA.productLines) || []);
+  const areaById = new Map(allAreas.map((a) => [a.id, a]));
+  const userById = new Map(allUsers.map((u) => [u.id, u]));
+  const lineById = new Map(allLines.map((l) => [l.id, l]));
 
   const headers = [
       "Pharmacy Name",
@@ -752,28 +761,23 @@ function exportPharmaciesDirectory() {
 
   const rows = pharmsToExport.map((p) => {
     const pharmName = p.name || p.nameAr || "";
-
-    let areaName = p.area || "";
-    if (!areaName && p.areaId) {
-      const a = allAreas.find((x) => x.id === p.areaId);
-      if (a) areaName = a.name;
-    }
+    const areaObj = p.areaId ? areaById.get(p.areaId) : null;
+    const areaName = p.area || (areaObj ? areaObj.name : "") || "";
 
     // Product Line
     let lineName = "";
-    if (p.lineId) {
-      const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.DEMO_DATA && window.DEMO_DATA.productLines) || []);
-      const lineObj = allLines.find((l) => l.id === p.lineId);
+    const effLineId = p.lineId || (areaObj ? areaObj.lineId : null);
+    if (effLineId) {
+      const lineObj = lineById.get(effLineId);
       if (lineObj) lineName = lineObj.name || lineObj.id;
     } else if (Array.isArray(p.lineIds) && p.lineIds.length > 0) {
-      const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.DEMO_DATA && window.DEMO_DATA.productLines) || []);
-      lineName = p.lineIds.map((lid) => { const l = allLines.find((x) => x.id === lid); return l ? (l.name || l.id) : lid; }).join(", ");
+      lineName = p.lineIds.map((lid) => { const l = lineById.get(lid); return l ? (l.name || l.id) : lid; }).join(", ");
     }
 
     let repName = "";
-    const resolvedRepId = p.repId || (p.areaId && (allAreas.find((x) => x.id === p.areaId) || {}).repId) || "";
+    const resolvedRepId = p.repId || (areaObj ? areaObj.repId : "") || "";
     if (resolvedRepId) {
-      const u = allUsers.find((x) => x.id === resolvedRepId);
+      const u = userById.get(resolvedRepId);
       if (u) repName = u.name;
     }
 

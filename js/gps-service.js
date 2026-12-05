@@ -163,11 +163,17 @@
         const n = Number(val);
         return Number.isFinite(n) ? n : null;
       };
+      const isValidPair = (lat, lng) =>
+        lat !== null && lng !== null &&
+        Math.abs(lat) <= 90 && Math.abs(lng) <= 180 &&
+        !(lat === 0 && lng === 0);
 
-      const dLat = parseCoord(v.deviceLat);
-      const dLng = parseCoord(v.deviceLng);
+      let dLat = parseCoord(v.deviceLat);
+      let dLng = parseCoord(v.deviceLng);
+      if (!isValidPair(dLat, dLng)) { dLat = null; dLng = null; }
       let tLat = parseCoord(v.targetLat);
       let tLng = parseCoord(v.targetLng);
+      if (!isValidPair(tLat, tLng)) { tLat = null; tLng = null; }
 
       if (tLat === null || tLng === null) {
         let allDocs = [];
@@ -205,8 +211,12 @@
         }
 
         if (found) {
-          tLat = parseCoord(found.lat);
-          tLng = parseCoord(found.lng);
+          const fLat = parseCoord(found.lat);
+          const fLng = parseCoord(found.lng);
+          if (isValidPair(fLat, fLng)) {
+            tLat = fLat;
+            tLng = fLng;
+          }
         }
       }
 
@@ -217,7 +227,9 @@
       // Always recalculate distance from coordinates when all 4 are present to prevent spoofing
       if (tLat !== null && tLng !== null && dLat !== null && dLng !== null) {
         effectiveDist = this.calculateDistanceMeters(dLat, dLng, tLat, tLng);
-        effectiveStatus = (effectiveDist !== null && effectiveDist <= maxDist) ? "in_range" : "out_of_range";
+        effectiveStatus = effectiveDist === null
+          ? "unverified"
+          : (effectiveDist <= maxDist ? "in_range" : "out_of_range");
       } else if (dLat === null || dLng === null) {
         // If device coordinates missing but status claims in_range, mark as unverified
         if (effectiveStatus === "in_range") {

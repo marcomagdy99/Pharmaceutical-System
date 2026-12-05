@@ -1332,7 +1332,7 @@ function getAllSubordinates(managerId, visited = new Set()) {
   }
 
   visited.add(managerId);
-  const direct = users.filter((u) => u.managerId === managerId && !visited.has(u.id));
+  const direct = users.filter((u) => (u.managerId === managerId || u.dmId === managerId) && !visited.has(u.id));
   let all = [...direct];
   direct.forEach((d) => {
     visited.add(d.id);
@@ -1449,7 +1449,8 @@ function checkVisitDateAllowed(dateStr, repId, lang) {
 
   const matchedLeave = leaves.find((l) => {
     if (l.userId !== repId) return false;
-    if (l.status === "rejected") return false;
+    const st = String(l.status || "").toLowerCase().trim();
+    if (st === "rejected" || st === "cancelled") return false;
     const lStart = l.startDate || l.endDate;
     const lEnd = l.endDate || l.startDate;
     if (!lStart || !lEnd) return false;
@@ -1533,10 +1534,11 @@ function getUserLines(userId) {
     });
   }
 
-  if (assignedLineIds.length === 0 && user.managerId) {
+  const fallbackMgrId = user.dmId || user.managerId;
+  if (assignedLineIds.length === 0 && fallbackMgrId) {
     const isRep = window.isRepRole ? window.isRepRole(user) : (role === 'medical_rep' || role === 'rep');
     if (isRep) {
-      const mgr = users.find((u) => u.id === user.managerId);
+      const mgr = users.find((u) => u.id === fallbackMgrId);
       if (mgr) {
         const primaryLine = mgr.lineId || (mgr.lineIds && mgr.lineIds[0]);
         if (primaryLine && !assignedLineIds.includes(primaryLine)) {
@@ -1579,7 +1581,7 @@ function getScopedTeamForLine(lineIdOrUser, maybeUser) {
     const subordinates = typeof window.getAllSubordinates === 'function' ? window.getAllSubordinates(user.id) : [];
     candidateUsers = [user, ...subordinates];
   } else if (role === 'district_manager' || role === 'dm') {
-    const myReps = users.filter((u) => u.managerId === user.id);
+    const myReps = users.filter((u) => u.managerId === user.id || u.dmId === user.id);
     candidateUsers = [user, ...myReps];
   } else if (role === 'product_manager' || role === 'pm') {
     const userLineIds = user.lineIds || (user.lineId ? [user.lineId] : []);
@@ -1609,7 +1611,7 @@ function getScopedTeamForLine(lineIdOrUser, maybeUser) {
 
       if (isDM) {
         if (uLineIds.includes(lineId)) return true;
-        const subs = users.filter((sub) => sub.managerId === u.id);
+        const subs = users.filter((sub) => sub.managerId === u.id || sub.dmId === u.id);
         return subs.some((sub) => {
           const subLines = typeof window.getUserLines === 'function'
             ? window.getUserLines(sub.id).map((l) => l.id)
@@ -1620,7 +1622,7 @@ function getScopedTeamForLine(lineIdOrUser, maybeUser) {
 
       if (uLineIds.includes(lineId)) return true;
 
-      const subs = users.filter((sub) => sub.managerId === u.id);
+      const subs = users.filter((sub) => sub.managerId === u.id || sub.dmId === u.id);
       return subs.some((sub) => {
         const subLines = typeof window.getUserLines === 'function'
           ? window.getUserLines(sub.id).map((l) => l.id)
@@ -1651,9 +1653,11 @@ function getManagerChain(userId) {
   if (userId) visited.add(userId);
   let user = users.find((u) => u.id === userId);
 
-  while (user && user.managerId && !visited.has(user.managerId)) {
-    visited.add(user.managerId);
-    user = users.find((u) => u.id === user.managerId);
+  while (user && (user.managerId || user.dmId)) {
+    const nextMgrId = user.managerId || user.dmId;
+    if (visited.has(nextMgrId)) break;
+    visited.add(nextMgrId);
+    user = users.find((u) => u.id === nextMgrId);
     if (user) chain.push(user);
   }
   return chain;
@@ -2008,7 +2012,7 @@ function getAreaManagerId(area, allUsers = []) {
 
     if (area.repId) {
       const rep = userList.find((u) => u.id === area.repId);
-      if (rep && rep.managerId) return rep.managerId;
+      if (rep && (rep.dmId || rep.managerId)) return rep.dmId || rep.managerId;
     }
 
     const areaNameLower = String(area.name || "").toLowerCase().trim();
@@ -2017,7 +2021,7 @@ function getAreaManagerId(area, allUsers = []) {
     const docWithRep = allDocs.find((d) => (d.areaId === area.id || (d.area && String(d.area).toLowerCase().trim() === areaNameLower)) && d.repId);
     if (docWithRep) {
       const docRep = userList.find((u) => u.id === docWithRep.repId);
-      if (docRep && docRep.managerId) return docRep.managerId;
+      if (docRep && (docRep.dmId || docRep.managerId)) return docRep.dmId || docRep.managerId;
     }
 
     const allSales = (window.store && window.store.distributorSales ? window.store.distributorSales.getAll() : (window.DEMO_DATA && window.DEMO_DATA.sales) || []);
@@ -2077,24 +2081,30 @@ window.isAreaManagedByDm = isAreaManagedByDm;
  */
 function getDmAccompanimentSchedule(dmId) {
   try {
+    const cloudMap = (window.DEMO_DATA && window.DEMO_DATA.dmAccompaniments && typeof window.DEMO_DATA.dmAccompaniments === "object")
+      ? window.DEMO_DATA.dmAccompaniments[dmId]
+      : null;
     const raw = localStorage.getItem("pharma_dm_accompaniments");
-    if (raw) {
-      const data = JSON.parse(raw);
-      if (data && data[dmId]) {
-        let changed = false;
-        Object.keys(data[dmId]).forEach((dateStr) => {
-          if (typeof isPlannedVisitExpired === "function" && isPlannedVisitExpired(dateStr)) {
-            delete data[dmId][dateStr];
+    const parsed = raw ? JSON.parse(raw) : null;
+    const localMap = parsed && parsed[dmId] && typeof parsed[dmId] === "object" ? parsed[dmId] : null;
+    const merged = Object.assign({}, cloudMap || {}, localMap || {});
+    if (Object.keys(merged).length > 0) {
+      let changed = false;
+      Object.keys(merged).forEach((dateStr) => {
+        if (typeof isPlannedVisitExpired === "function" && isPlannedVisitExpired(dateStr)) {
+          delete merged[dateStr];
+          if (localMap && Object.prototype.hasOwnProperty.call(localMap, dateStr)) {
+            delete localMap[dateStr];
             changed = true;
           }
-        });
-        if (changed) {
-          try {
-            localStorage.setItem("pharma_dm_accompaniments", JSON.stringify(data));
-          } catch (err) {}
         }
-        return data[dmId];
+      });
+      if (changed && parsed) {
+        try {
+          localStorage.setItem("pharma_dm_accompaniments", JSON.stringify(parsed));
+        } catch (err) {}
       }
+      return merged;
     }
   } catch (e) {}
   return {};
@@ -2955,21 +2965,36 @@ function getNavPendingCount(itemId, user) {
     const allUsers = (window.DEMO_DATA && window.DEMO_DATA.users) || [];
     let subRepIds = [];
     if (role === "line_manager" || role === "business_unit") {
-      // In plans-review, LM/BU only act as DM (with approval authority) if the rep's DM is vacant/inactive.
-      // If all DMs are active, LM/BU has supervisory view only, so show 0 to avoid false pending alerts.
       const subs = typeof window.getAllSubordinates === "function" ? window.getAllSubordinates(user.id) : [];
       const subReps = subs.filter((s) => normalizeRole(s.role) === "medical_rep");
-      const repsWithVacantDm = subReps.filter((rep) => {
-        const dmId = rep.dmId || rep.managerId;
-        if (!dmId) return true;
-        const dm = allUsers.find(
-          (u) => u.id === dmId && (normalizeRole(u.role) === "district_manager" || normalizeRole(u.role) === "dm")
-        );
-        if (!dm) return true;
-        const dmStatus = (dm.status || "Active").toLowerCase();
-        return dmStatus !== "active";
-      });
-      subRepIds = repsWithVacantDm.map((s) => s.id);
+      const plansWf = (window.WorkflowEngine && typeof window.WorkflowEngine.getWorkflows === "function" && window.WorkflowEngine.getWorkflows().plans) || {};
+      const stageActive = role === "line_manager" ? Boolean(plansWf.requireLm) : Boolean(plansWf.requireBu);
+
+      const repsWithVacantDm = new Set(
+        subReps
+          .filter((rep) => {
+            const dmId = rep.dmId || rep.managerId;
+            if (!dmId) return true;
+            const dm = allUsers.find(
+              (u) => u.id === dmId && (normalizeRole(u.role) === "district_manager" || normalizeRole(u.role) === "dm")
+            );
+            if (!dm) return true;
+            return (dm.status || "Active").toLowerCase() !== "active";
+          })
+          .map((s) => s.id)
+      );
+      const allSubRepIds = new Set(subReps.map((s) => s.id));
+      return allVisits.filter((v) => {
+        if (v.status !== "pending_approval" || !allSubRepIds.has(v.repId)) return false;
+        if (repsWithVacantDm.has(v.repId)) return true;
+        if (!stageActive) return false;
+        if (role === "line_manager") {
+          return (!v.approvals || !v.approvals.dm || v.approvals.dm.status === "approved") &&
+            (!v.approvals || !v.approvals.lm || v.approvals.lm.status === "pending");
+        }
+        return (!v.approvals || !v.approvals.lm || v.approvals.lm.status === "approved") &&
+          (!v.approvals || !v.approvals.bu || v.approvals.bu.status === "pending");
+      }).length;
     } else {
       const subordinateReps = allUsers.filter(
         (u) =>
@@ -3020,8 +3045,8 @@ function getNavPendingCount(itemId, user) {
       if (typeof window.getAllSubordinates === "function") {
         subIds = window.getAllSubordinates(user.id).map((u) => u.id);
       } else {
-        const myDms = allUsers.filter((u) => u.managerId === user.id).map((d) => d.id);
-        const myReps = allUsers.filter((u) => myDms.includes(u.managerId) || u.managerId === user.id).map((r) => r.id);
+        const myDms = allUsers.filter((u) => u.managerId === user.id || u.dmId === user.id).map((d) => d.id);
+        const myReps = allUsers.filter((u) => myDms.includes(u.managerId) || myDms.includes(u.dmId) || u.managerId === user.id || u.dmId === user.id).map((r) => r.id);
         subIds = [...new Set([...myDms, ...myReps])];
       }
 
@@ -3033,6 +3058,22 @@ function getNavPendingCount(itemId, user) {
           (!l.approvals.dm || l.approvals.dm.status === "approved") &&
           l.approvals.lm &&
           l.approvals.lm.status === "pending",
+      ).length;
+    }
+
+    if (role === "business_unit") {
+      const subIds = typeof window.getAllSubordinates === "function"
+        ? window.getAllSubordinates(user.id).map((u) => u.id)
+        : [];
+      return allLeaves.filter(
+        (l) =>
+          l.status === "pending" &&
+          subIds.includes(l.userId) &&
+          l.approvals &&
+          (!l.approvals.dm || l.approvals.dm.status === "approved") &&
+          (!l.approvals.lm || l.approvals.lm.status === "approved") &&
+          l.approvals.bu &&
+          l.approvals.bu.status === "pending",
       ).length;
     }
 
@@ -3124,7 +3165,7 @@ function renderSidebar(activePage) {
     </div>
 
     <div class="sidebar-footer-text">
-      PharmaCare CRM &copy; ${new Date().getFullYear()}
+      PharmaCare CRM &copy; ${(typeof getSystemDate === "function" ? getSystemDate() : new Date()).getFullYear()}
     </div>
   `;
 
@@ -3464,7 +3505,7 @@ window.formatWorkflowNotifTime = function (isoString, lang) {
   if (!isoString) return "";
   try {
     const d = new Date(isoString);
-    const now = new Date();
+    const now = typeof getSystemDate === "function" ? getSystemDate() : new Date();
     const diffMs = Math.max(0, now - d);
     const diffMins = Math.floor(diffMs / (1000 * 60));
     const diffHours = Math.floor(diffMins / 60);
@@ -3854,7 +3895,7 @@ window.addWorkflowNotification = function (notif) {
     if (!window.DEMO_DATA.notifications) window.DEMO_DATA.notifications = [];
     created = {
       id: genId("notif_"),
-      createdAt: new Date().toISOString(),
+      createdAt: (typeof getSystemDate === "function" ? getSystemDate() : new Date()).toISOString(),
       read: false,
       userId: safeNotif.userId,
       type: safeNotif.type || "system",
@@ -4005,13 +4046,15 @@ function purgeTamperedSession(reason) {
   console.warn("[Security Guard] Tampered or invalid session terminated:", reason);
   try {
     sessionStorage.removeItem("pharmaUser");
+    sessionStorage.removeItem("pharma_jwt");
     sessionStorage.removeItem("impersonating_admin");
     localStorage.removeItem("pharmaUser");
+    localStorage.removeItem("pharma_jwt");
     localStorage.removeItem("userRole");
     localStorage.removeItem("userId");
     localStorage.removeItem("impersonating_admin");
-  localStorage.removeItem("impersonating_admin_jwt");
-  try { sessionStorage.removeItem("impersonating_admin_jwt"); } catch (e) {}
+    localStorage.removeItem("impersonating_admin_jwt");
+    try { sessionStorage.removeItem("impersonating_admin_jwt"); } catch (e) {}
   } catch (e) {}
   if (typeof window !== "undefined") {
     window.currentUser = null;
@@ -4098,6 +4141,9 @@ function checkAuth() {
     }
     if (registered.managerId !== undefined) {
       parsed.managerId = registered.managerId;
+    }
+    if (registered.dmId !== undefined) {
+      parsed.dmId = registered.dmId;
     }
     if (registered.lineId !== undefined) {
       parsed.lineId = registered.lineId;
@@ -4237,6 +4283,7 @@ function logout() {
   }
   sessionStorage.clear();
   localStorage.removeItem("pharmaUser");
+  localStorage.removeItem("pharma_jwt");
   localStorage.removeItem("userRole");
   localStorage.removeItem("userId");
   localStorage.removeItem("impersonating_admin");
@@ -4480,6 +4527,12 @@ window.exitImpersonation = function () {
     return;
   }
 
+  const savedAdminJwt = sessionStorage.getItem("impersonating_admin_jwt") || localStorage.getItem("impersonating_admin_jwt");
+  if (typeof window !== "undefined" && window.USE_SUPABASE_BACKEND === true && !savedAdminJwt) {
+    purgeTamperedSession("Missing admin JWT during impersonation exit");
+    return;
+  }
+
   const restoredSession = {
     id: admin.id,
     email: admin.email || "",
@@ -4492,6 +4545,7 @@ window.exitImpersonation = function () {
     employeeCode: admin.employeeCode || admin.code || "",
     code: admin.code || admin.employeeCode || "",
     managerId: admin.managerId !== undefined ? admin.managerId : null,
+    dmId: admin.dmId !== undefined ? admin.dmId : null,
     lineId: admin.lineId !== undefined ? admin.lineId : "",
     lineIds: Array.isArray(admin.lineIds) ? admin.lineIds : [],
     areaId: admin.areaId !== undefined ? admin.areaId : "",
@@ -4504,6 +4558,10 @@ window.exitImpersonation = function () {
   const serialized = JSON.stringify(restoredSession);
   sessionStorage.setItem("pharmaUser", serialized);
   localStorage.setItem("pharmaUser", serialized);
+  if (savedAdminJwt) {
+    localStorage.setItem("pharma_jwt", savedAdminJwt);
+    try { sessionStorage.setItem("pharma_jwt", savedAdminJwt); } catch (e) {}
+  }
   localStorage.setItem("userRole", admin.role);
   localStorage.setItem("userId", admin.id);
   window.currentUser = restoredSession;

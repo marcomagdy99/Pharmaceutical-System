@@ -71,15 +71,17 @@
           : [];
         const myShares = item.shares.filter(
           (sh) =>
-            (isUserDM && sh.dmId === user.id) ||
-            (isUserLM && sh.lmId === user.id) ||
-            ((isUserBU || isUserPM) && userLines.includes(sh.lineId))
+            (isUserDM && sh.dmId === user.id && sh.status === Core.REQUEST_STATUS.PENDING_DM) ||
+            (isUserLM && sh.lmId === user.id && sh.status === Core.REQUEST_STATUS.PENDING_LM) ||
+            (isUserBU && userLines.includes(sh.lineId) && sh.status === Core.REQUEST_STATUS.PENDING_BU) ||
+            (isUserPM && userLines.includes(sh.lineId) && sh.status === Core.REQUEST_STATUS.PENDING_PM)
         );
         if (myShares.length > 0) {
-          const myTotal = myShares.reduce((sum, sh) => sum + (sh.shareAmount || 0), 0);
-          const myPct = myShares.reduce((sum, sh) => sum + (sh.sharePercent || 0), 0);
-          if (myTotal < (item.cost || 0)) {
-            amount += ` (${Core.t("yourShare") || "Your Share"}: ${myPct}% - ${myTotal.toLocaleString("en-US")} ${Core.t("currency") || "EGP"})`;
+          const round2 = (v) => (Core.roundCurrency ? Core.roundCurrency(v) : Math.round((Number(v) || 0) * 100) / 100);
+          const myTotal = round2(myShares.reduce((sum, sh) => sum + (Core.getShareCost ? Core.getShareCost(item, sh) : Number(sh.shareAmount || 0)), 0));
+          const myPct = round2(myShares.reduce((sum, sh) => sum + Number(sh.sharePercent || 0), 0));
+          if (myTotal < Number(item.cost || 0)) {
+            amount += ` (${Core.t("yourShare") || "Your Share"}: ${myPct}% - ${myTotal.toLocaleString("en-US", { maximumFractionDigits: 2 })} ${Core.t("currency") || "EGP"})`;
           }
         }
       }
@@ -240,7 +242,12 @@
       const actorName = Core.getUserDisplayName(Core._state.currentUser.id);
 
       if (decision === "reject") {
-        Core.StoreAdapter.updateExpenseStatus(requestId, Core.REQUEST_STATUS.REJECTED, Core._state.currentUser, comment);
+        const updatedExp = Core.StoreAdapter.updateExpenseStatus(requestId, Core.REQUEST_STATUS.REJECTED, Core._state.currentUser, comment);
+        if (!updatedExp) {
+          Core.safeShowToast(Core.t("saveFailed") || "Failed to update expense status.", "danger");
+          closeDecisionModal();
+          return;
+        }
         if (exp.requesterId && exp.requesterId !== Core._state.currentUser.id) {
           Core.dispatchWorkflowNotification({
             userId: exp.requesterId,
@@ -255,7 +262,12 @@
           });
         }
       } else if (decision === "disburse") {
-        Core.StoreAdapter.updateExpenseStatus(requestId, Core.REQUEST_STATUS.DISBURSED, Core._state.currentUser, comment);
+        const updatedExp = Core.StoreAdapter.updateExpenseStatus(requestId, Core.REQUEST_STATUS.DISBURSED, Core._state.currentUser, comment);
+        if (!updatedExp) {
+          Core.safeShowToast(Core.t("saveFailed") || "Failed to update expense status.", "danger");
+          closeDecisionModal();
+          return;
+        }
         if (exp.requesterId && exp.requesterId !== Core._state.currentUser.id) {
           Core.dispatchWorkflowNotification({
             userId: exp.requesterId,
@@ -302,7 +314,12 @@
           }
         }
 
-        Core.StoreAdapter.updateExpenseStatus(requestId, nextStatus, Core._state.currentUser, comment, nextApproverId);
+        const updatedExp = Core.StoreAdapter.updateExpenseStatus(requestId, nextStatus, Core._state.currentUser, comment, nextApproverId);
+        if (!updatedExp) {
+          Core.safeShowToast(Core.t("saveFailed") || "Failed to update expense status.", "danger");
+          closeDecisionModal();
+          return;
+        }
 
         if (nextStatus === Core.REQUEST_STATUS.APPROVED) {
           if (exp.requesterId && exp.requesterId !== Core._state.currentUser.id) {
@@ -428,7 +445,12 @@
             role: Core._state.currentUser.role,
             comment: comment || "",
           });
-          Core.StoreAdapter.updateService(srv);
+          const updatedRejectedSrv = Core.StoreAdapter.updateService(srv);
+          if (!updatedRejectedSrv) {
+            Core.safeShowToast(Core.t("saveFailed") || "Failed to update shared service.", "danger");
+            closeDecisionModal();
+            return;
+          }
 
           const notifiedRejectUsers = new Set();
           if (srv.requesterId && srv.requesterId !== userId) {
@@ -462,11 +484,26 @@
             }
           });
         } else if (decision === "approve") {
-          let hasModifiedShare = false;
+          const modifiedShares = [];
           const isAdminActor = Core.isAdminRole ? Core.isAdminRole(userRole) : userRole === Core.ROLES.ADMIN;
+
+          const resolveBuForLine = (lineIdForBu, fallbackMgrId) => {
+            const mgr = fallbackMgrId ? Core.getUserById(fallbackMgrId) : null;
+            if (mgr && Core.getNormalizedRole(mgr) === Core.ROLES.BU) return mgr.id;
+            const buByLine = Core.getAllUsers().find((u) => {
+              const r = Core.getNormalizedRole ? Core.getNormalizedRole(u) : String(u.role || "").toLowerCase();
+              const uLines = u.lineIds || (u.lineId ? [u.lineId] : []);
+              return r === Core.ROLES.BU && (!lineIdForBu || uLines.includes(lineIdForBu));
+            });
+            return buByLine ? buByLine.id : null;
+          };
 
           const getDefaultNextForShare = (sh) => {
             if (userRole === Core.ROLES.DM) return { nextStatus: Core.REQUEST_STATUS.PENDING_LM, nextApproverId: sh.lmId || null };
+            if (userRole === Core.ROLES.LM || userRole === Core.ROLES.PM) {
+              const buId = resolveBuForLine(sh.lineId, Core._state.currentUser && Core._state.currentUser.managerId);
+              if (buId) return { nextStatus: Core.REQUEST_STATUS.PENDING_BU, nextApproverId: buId };
+            }
             return { nextStatus: Core.REQUEST_STATUS.APPROVED, nextApproverId: null };
           };
 
@@ -487,6 +524,7 @@
                   lineId: sh.lineId,
                   areaId: sh.areaId || srv.areaId,
                   requesterId: srv.requesterId,
+                  shareRepId: sh.repId || null,
                   status: sh.status
                 }, Core._state.currentUser);
                 nextStatus = adv.nextStatus;
@@ -502,7 +540,7 @@
             sh.nextApproverId = nextApproverId;
             if (!Array.isArray(sh.approvedBy)) sh.approvedBy = [];
             if (!sh.approvedBy.includes(userId)) sh.approvedBy.push(userId);
-            hasModifiedShare = true;
+            modifiedShares.push(sh);
           });
 
           if ((srv.shares || []).some((sh) => sh._missingApprover)) {
@@ -512,14 +550,13 @@
             return;
           }
 
-          if (!hasModifiedShare) {
+          if (modifiedShares.length === 0) {
             Core.safeShowToast(Core.t("noPendingSharesForYou") || "No pending shares matched your authorization scope.", "warning");
             closeDecisionModal();
             return;
           }
 
-          const allSettled = srv.shares.every((sh) => sh.status === Core.REQUEST_STATUS.APPROVED || sh.status === Core.REQUEST_STATUS.REJECTED);
-          const allApproved = allSettled && srv.shares.some((sh) => sh.status === Core.REQUEST_STATUS.APPROVED);
+          const allApproved = Array.isArray(srv.shares) && srv.shares.length > 0 && srv.shares.every((sh) => sh.status === Core.REQUEST_STATUS.APPROVED);
           if (allApproved) {
             srv.status = Core.REQUEST_STATUS.APPROVED;
             srv.nextApproverId = null;
@@ -536,7 +573,12 @@
             role: Core._state.currentUser.role,
             comment: comment || "",
           });
-          Core.StoreAdapter.updateService(srv);
+          const updatedSharedSrv = Core.StoreAdapter.updateService(srv);
+          if (!updatedSharedSrv) {
+            Core.safeShowToast(Core.t("saveFailed") || "Failed to update shared service.", "danger");
+            closeDecisionModal();
+            return;
+          }
 
           if (allApproved) {
             const notifiedApproveUsers = new Set();
@@ -574,7 +616,7 @@
             }
           } else {
             const notifiedNextApprovers = new Set();
-            srv.shares.forEach((sh) => {
+            modifiedShares.forEach((sh) => {
               if (
                 String(sh.status || "").startsWith("pending_") &&
                 sh.nextApproverId &&
@@ -613,7 +655,12 @@
         }
       } else {
         if (decision === "reject") {
-          Core.StoreAdapter.updateServiceStatus(requestId, Core.REQUEST_STATUS.REJECTED, Core._state.currentUser, comment, null);
+          const updatedSrv = Core.StoreAdapter.updateServiceStatus(requestId, Core.REQUEST_STATUS.REJECTED, Core._state.currentUser, comment, null);
+          if (!updatedSrv) {
+            Core.safeShowToast(Core.t("saveFailed") || "Failed to reject service request.", "danger");
+            closeDecisionModal();
+            return;
+          }
           if (srv.requesterId && srv.requesterId !== Core._state.currentUser.id) {
             Core.dispatchWorkflowNotification({
               userId: srv.requesterId,
@@ -649,7 +696,14 @@
             } else if (srv.status === Core.REQUEST_STATUS.PENDING_LM || srv.status === Core.REQUEST_STATUS.PENDING_PM) {
               const lmUser = Core._state.currentUser;
               const buId = (lmUser && lmUser.managerId) || null;
-              const buUser = buId ? Core.getUserById(buId) : null;
+              let buUser = buId ? Core.getUserById(buId) : null;
+              if (!buUser || Core.getNormalizedRole(buUser) !== Core.ROLES.BU) {
+                buUser = Core.getAllUsers().find((u) => {
+                  const r = Core.getNormalizedRole ? Core.getNormalizedRole(u) : String(u.role || "").toLowerCase();
+                  const uLines = u.lineIds || (u.lineId ? [u.lineId] : []);
+                  return r === Core.ROLES.BU && (!srv.lineId || uLines.includes(srv.lineId));
+                }) || null;
+              }
               if (buUser && Core.getNormalizedRole(buUser) === Core.ROLES.BU) {
                 nextStatus = Core.REQUEST_STATUS.PENDING_BU;
                 nextApproverId = buUser.id;
@@ -673,7 +727,12 @@
             return;
           }
 
-          Core.StoreAdapter.updateServiceStatus(requestId, nextStatus, Core._state.currentUser, comment, nextApproverId);
+          const updatedSrv = Core.StoreAdapter.updateServiceStatus(requestId, nextStatus, Core._state.currentUser, comment, nextApproverId);
+          if (!updatedSrv) {
+            Core.safeShowToast(Core.t("saveFailed") || "Failed to update service status.", "danger");
+            closeDecisionModal();
+            return;
+          }
 
           if (nextStatus === Core.REQUEST_STATUS.APPROVED) {
             if (srv.requesterId && srv.requesterId !== Core._state.currentUser.id) {
@@ -747,6 +806,7 @@
     if (!modal) return;
     const isPdf = trimmedUrl.startsWith("data:application/pdf") || /\.pdf(\?.*)?$/i.test(trimmedUrl);
     let iframe = document.getElementById("receiptModalPdfFrame");
+    let extLink = document.getElementById("receiptModalPdfExternalLink");
     if (isPdf) {
       if (img) img.style.display = "none";
       if (!iframe) {
@@ -758,10 +818,28 @@
         iframe.style.borderRadius = "8px";
         if (img && img.parentNode) img.parentNode.appendChild(iframe);
       }
+      iframe.removeAttribute("sandbox");
       iframe.src = trimmedUrl;
       iframe.style.display = "block";
+      if (/^https?:\/\//i.test(trimmedUrl) && img && img.parentNode) {
+        if (!extLink) {
+          extLink = document.createElement("a");
+          extLink.id = "receiptModalPdfExternalLink";
+          extLink.target = "_blank";
+          extLink.rel = "noopener noreferrer";
+          extLink.className = "btn btn-sm btn-outline";
+          extLink.style.marginTop = "8px";
+          extLink.textContent = Core.t("openInNewTab") || "Open PDF in New Tab";
+          img.parentNode.appendChild(extLink);
+        }
+        extLink.href = trimmedUrl;
+        extLink.style.display = "inline-block";
+      } else if (extLink) {
+        extLink.style.display = "none";
+      }
     } else {
       if (iframe) iframe.style.display = "none";
+      if (extLink) extLink.style.display = "none";
       if (img) {
         img.src = trimmedUrl;
         img.style.display = "block";

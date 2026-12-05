@@ -268,7 +268,7 @@ window.openDmTeamModal = function (dmId) {
     const role = (r.role || "").toLowerCase();
     const isRep = role === "medical_rep" || role === "rep";
     if (!isRep) return false;
-    if (r.managerId !== dm.id) return false;
+    if (r.managerId !== dm.id && r.dmId !== dm.id) return false;
     if (activeLmLine !== "all") {
       const rLines = r.lineIds || (r.lineId ? [r.lineId] : []);
       if (!rLines.includes(activeLmLine)) return false;
@@ -506,7 +506,7 @@ function getDashboardSalesData() {
           repName: rep ? rep.name : t.repId,
           month: t.month,
           lineId: lineId || null,
-          dmId: rep ? rep.managerId || null : null,
+          dmId: rep ? (rep.dmId || rep.managerId || null) : null,
           lmId: null,
           target: 0,
           actual: 0,
@@ -532,7 +532,7 @@ function getDashboardSalesData() {
           repName: rep ? rep.name : s.repId,
           month: mKey,
           lineId: lineId || null,
-          dmId: s.dmId || (rep ? rep.managerId || null : null),
+          dmId: s.dmId || (rep ? (rep.dmId || rep.managerId || null) : null),
           lmId: s.lmId || null,
           target: 0,
           actual: 0,
@@ -635,7 +635,7 @@ function initDashboardCharts(user) {
       while (frontier.length > 0) {
         const mgrId = frontier.shift();
         allUsers.forEach((u) => {
-          if (u && u.managerId === mgrId && !visited.has(u.id)) {
+          if (u && (u.managerId === mgrId || u.dmId === mgrId) && !visited.has(u.id)) {
             visited.add(u.id);
             frontier.push(u.id);
             if (window.isRepRole ? window.isRepRole(u) : (u.role === "medical_rep" || u.role === "rep")) {
@@ -1017,9 +1017,10 @@ function renderRepDashboard(userName, user) {
     ) {
       return false;
     }
-    const vDate = new Date(v.date);
-    const vYear = vDate.getFullYear();
-    const vMonth = vDate.getMonth();
+    const parts = String(v.date).split("-");
+    const vYear = parseInt(parts[0], 10);
+    const vMonth = parseInt(parts[1], 10) - 1;
+    if (isNaN(vYear) || isNaN(vMonth)) return false;
     return (
       vYear === now.getFullYear() &&
       vMonth >= quarterStartMonth &&
@@ -1603,7 +1604,8 @@ function renderDMDashboard(userName, user) {
 
   const allMyReps = allUsers.filter(
     (u) =>
-      u.managerId === user.id && (u.role === "medical_rep" || u.role === "rep"),
+      (u.managerId === user.id || u.dmId === user.id) &&
+      (u.role === "medical_rep" || u.role === "rep"),
   );
   const myReps = activeDmLine === "all"
     ? allMyReps
@@ -1614,19 +1616,20 @@ function renderDMDashboard(userName, user) {
   const myRepIds = myReps.map((r) => r.id);
 
   const allLeaves = getDashboardLeaves();
-  const pendingLeavesCount = allLeaves.filter(
-    (l) =>
-      l.status !== "rejected" &&
-      l.status !== "approved" &&
+  const pendingLeavesCount = allLeaves.filter((l) => {
+    const st = String(l.status || "").toLowerCase().trim();
+    return (
+      (st === "pending" || st === "pending_approval") &&
       myRepIds.includes(l.userId) &&
-      (!l.approvals || !l.approvals.dm || l.approvals.dm.status === "pending"),
-  ).length;
+      (!l.approvals || !l.approvals.dm || l.approvals.dm.status === "pending")
+    );
+  }).length;
 
   const pendingPlansCount = allVisits.filter(
     (v) => myRepIds.includes(v.repId) && v.status === "pending_approval",
   ).length;
 
-  const now = new Date();
+  const now = (window.getSystemDate && window.getSystemDate()) || new Date();
   const todayStr = (window.getSystemTodayStr && window.getSystemTodayStr()) ||
     `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   const currentYearMonth = todayStr.slice(0, 7);
@@ -1660,7 +1663,7 @@ function renderDMDashboard(userName, user) {
 
   const accompaniedRep =
     isConfirmedForSelectedDate && activeConfirmedRepId !== "none"
-      ? myReps.find((r) => r.id === activeConfirmedRepId)
+      ? allMyReps.find((r) => r.id === activeConfirmedRepId)
       : null;
   const isOfficeDay =
     isConfirmedForSelectedDate && activeConfirmedRepId === "none";
@@ -1719,7 +1722,7 @@ function renderDMDashboard(userName, user) {
   scheduledDates.forEach((dateStr) => {
     const repIdForDate = storedSchedule[dateStr];
     if (repIdForDate && repIdForDate !== "none") {
-      const repObj = myReps.find((r) => r.id === repIdForDate);
+      const repObj = allMyReps.find((r) => r.id === repIdForDate);
       const repVisits = allVisits.filter(
         (v) =>
           v.repId === repIdForDate &&
@@ -1868,7 +1871,7 @@ function renderDMDashboard(userName, user) {
               ${scheduledDates
                 .map((dateStr) => {
                   const repIdVal = storedSchedule[dateStr];
-                  const repObj = myReps.find((r) => r.id === repIdVal);
+                  const repObj = allMyReps.find((r) => r.id === repIdVal);
                   const dt =
                     typeof window.formatVisitDateTime === "function"
                       ? window.formatVisitDateTime(dateStr, null, lang)
@@ -1999,7 +2002,7 @@ function renderDMDashboard(userName, user) {
               ${scheduledDates
                 .map((dateStr) => {
                   const repIdVal = storedSchedule[dateStr];
-                  const repObj = myReps.find((r) => r.id === repIdVal);
+                  const repObj = allMyReps.find((r) => r.id === repIdVal);
                   const dt =
                     typeof window.formatVisitDateTime === "function"
                       ? window.formatVisitDateTime(dateStr, null, lang)
@@ -2140,7 +2143,7 @@ function renderDMDashboard(userName, user) {
         <div class="team-perf-header">
           <h3 class="card-title team-perf-title">${t.team_performance}</h3>
           <span class="team-perf-subtitle">
-            ${new Date().getFullYear()} YTD (Value)
+            ${now.getFullYear()} YTD (Value)
           </span>
         </div>
         <div class="table-container">
@@ -2153,8 +2156,9 @@ function renderDMDashboard(userName, user) {
             </thead>
             <tbody>
               ${(() => {
-                const currentYear = new Date().getFullYear().toString();
+                const currentYear = now.getFullYear().toString();
                 const allAreas =
+                  (window.store && window.store.areas ? window.store.areas.getAll() : null) ||
                   (window.DEMO_DATA && window.DEMO_DATA.areas) || [];
                 const dmAreas = allAreas.filter(
                   (a) => a.dmId === user.id || myRepIds.includes(a.repId),
@@ -2277,8 +2281,8 @@ function renderLMDashboard(userName, user) {
     const r = (u.role || "").toLowerCase();
     const isRep = r === "medical_rep" || r === "rep";
     if (!isRep) return false;
-    const underDM = allMyDMs.some((d) => d.id === u.managerId);
-    return underDM || u.managerId === user.id;
+    const underDM = allMyDMs.some((d) => d.id === u.managerId || d.id === u.dmId);
+    return underDM || u.managerId === user.id || u.dmId === user.id;
   });
 
   const myLineReps =
@@ -2291,7 +2295,7 @@ function renderLMDashboard(userName, user) {
   const lineRepIds = myLineReps.map((r) => r.id);
   const allVisits = getDashboardVisits();
 
-  const _lmNow = new Date();
+  const _lmNow = (window.getSystemDate && window.getSystemDate()) || new Date();
   const _lmTodayStr = (window.getSystemTodayStr && window.getSystemTodayStr()) ||
     `${_lmNow.getFullYear()}-${String(_lmNow.getMonth() + 1).padStart(2, "0")}-${String(_lmNow.getDate()).padStart(2, "0")}`;
   const currentYearMonth = _lmTodayStr.slice(0, 7);
@@ -2306,7 +2310,8 @@ function renderLMDashboard(userName, user) {
   const allLeaves = getDashboardLeaves();
   const lmSubordinateIds = [...dmIds, ...lineRepIds];
   const lmPendingLeavesCount = allLeaves.filter((l) => {
-    if (l.status === "rejected" || l.status === "approved") return false;
+    const st = String(l.status || "").toLowerCase().trim();
+    if (st !== "pending" && st !== "pending_approval") return false;
     const isSubordinate = lmSubordinateIds.includes(l.userId);
     const app = l.approvals || {};
     return (
@@ -2396,7 +2401,7 @@ function renderLMDashboard(userName, user) {
                   ? myDMs
                       .map((dm) => {
                         const repsForThisDM = myLineReps.filter(
-                          (r) => r.managerId === dm.id,
+                          (r) => r.managerId === dm.id || r.dmId === dm.id,
                         );
                         return `
                           <tr>
@@ -2441,7 +2446,7 @@ function renderLMDashboard(userName, user) {
         const rawLines = myUserLines.length > 0 ? myUserLines : allLines.filter(l => l.lineManagerId === user.id);
         const linesToShow = rawLines.filter(l => activeLmLine === "all" || l.id === activeLmLine);
         if (linesToShow.length === 0) return "";
-        const currentYear = new Date().getFullYear().toString();
+        const currentYear = _lmNow.getFullYear().toString();
         const allSales = getDashboardSalesData();
 
         return `
@@ -2885,7 +2890,7 @@ function renderBUDashboard(userName, user) {
                                 if (u.role !== "medical_rep" && u.role !== "rep") return false;
                                 const userLineIds = u.lineIds || (u.lineId ? [u.lineId] : []);
                                 const inLine = userLineIds.length > 0 ? userLineIds.includes(line.id) : true;
-                                return lineDmIds.includes(u.managerId) && inLine;
+                                return (lineDmIds.includes(u.managerId) || lineDmIds.includes(u.dmId)) && inLine;
                               });
                               dmsCount = lineDMs.length;
                               repsCount = lineReps.length;
@@ -2970,7 +2975,7 @@ function renderBUDashboard(userName, user) {
         const rawLines = buUserLines;
         const linesToShow = rawLines.filter((l) => activeBuLine === "all" || l.id === activeBuLine);
         if (linesToShow.length === 0) return "";
-        const currentYear = new Date().getFullYear().toString();
+        const currentYear = ((window.getSystemDate && window.getSystemDate()) || new Date()).getFullYear().toString();
         const allSales = getDashboardSalesData();
 
         return `
@@ -3132,7 +3137,7 @@ function renderAdminDashboard(userName, user) {
   // Single Source of Truth for sales records
   const allSales = getDashboardSalesData();
 
-  const _adminNow = new Date();
+  const _adminNow = (window.getSystemDate && window.getSystemDate()) || new Date();
   const _adminTodayStr = (window.getSystemTodayStr && window.getSystemTodayStr()) ||
     `${_adminNow.getFullYear()}-${String(_adminNow.getMonth() + 1).padStart(2, "0")}-${String(_adminNow.getDate()).padStart(2, "0")}`;
   const currentYearMonth = _adminTodayStr.slice(0, 7);
@@ -3383,7 +3388,7 @@ function populateDashCompanions(repId) {
     lbl.className = "pill-item";
     lbl.style.cssText =
       "display: inline-flex; align-items: center; gap: 6px; cursor: pointer; padding: 6px 12px; border: 1px solid var(--gray-300); border-radius: 8px; font-size: 0.82rem;";
-    lbl.innerHTML = `<input type="checkbox" name="dashDoubleCompanion" value="${window.escapeHtml(val)}"> ${window.escapeHtml(val)}`;
+    lbl.innerHTML = `<input type="checkbox" name="dashDoubleCompanion" value="${window.escapeHtml(val)}" data-user-id="${window.escapeHtml(m.id)}"> ${window.escapeHtml(val)}`;
     container.appendChild(lbl);
   });
 }
@@ -3667,6 +3672,7 @@ window.handleDashCompleteSubmit = function (e) {
   let visitType = "single";
   let doubleWithUserName = "";
   let doubleWithUserId = null;
+  let doubleWithUserIds = [];
 
   if (isCurrentActionJoinDouble) {
     visitType = "double";
@@ -3674,18 +3680,29 @@ window.handleDashCompleteSubmit = function (e) {
       (window.checkAuth && window.checkAuth()) ||
       (window.DEMO_MODE && window.DEMO_DATA && window.DEMO_DATA.currentUser) ||
       {};
-    const dmName = authUser.name || "District Manager";
-    doubleWithUserName = `${dmName} (DM)`;
-    doubleWithUserId = authUser.id;
+    const joinRole = window.normalizeRole ? window.normalizeRole(authUser.role) : String(authUser.role || "").toLowerCase();
+    const joinTagMap = {
+      district_manager: "DM",
+      line_manager: "LM",
+      business_unit: "BU",
+      product_manager: "PM",
+      admin: "Admin",
+    };
+    const joinTag = joinTagMap[joinRole] || "Mgr";
+    const joinName = authUser.name || "Manager";
+    doubleWithUserName = `${joinName} (${joinTag})`;
+    doubleWithUserId = authUser.id || null;
+    if (doubleWithUserId) doubleWithUserIds = [doubleWithUserId];
   } else {
     const typeChecked = document.querySelector(
       'input[name="dashVisitType"]:checked',
     );
     visitType = typeChecked ? typeChecked.value : "single";
     if (visitType === "double") {
-      const companions = Array.from(
+      const checkedCompanions = Array.from(
         document.querySelectorAll('input[name="dashDoubleCompanion"]:checked'),
-      ).map((c) => c.value);
+      );
+      const companions = checkedCompanions.map((c) => c.value);
       if (companions.length === 0) {
         resetSubmitBtn();
         const msg = "Please select at least one companion for the double visit.";
@@ -3693,11 +3710,21 @@ window.handleDashCompleteSubmit = function (e) {
         return;
       }
       doubleWithUserName = companions.join(", ");
-      const allUsers = getDashboardUsers();
-      const matchedMgr = allUsers.find((u) =>
-        companions.some((compStr) => compStr.includes(u.name)),
-      );
-      if (matchedMgr) doubleWithUserId = matchedMgr.id;
+      doubleWithUserIds = checkedCompanions
+        .map((c) => c.dataset.userId || "")
+        .filter(Boolean);
+      if (doubleWithUserIds.length > 0) {
+        doubleWithUserId = doubleWithUserIds[0];
+      } else {
+        const allUsers = getDashboardUsers();
+        const matchedMgr = allUsers.find((u) =>
+          companions.some((compStr) => compStr.startsWith(`${u.name} (`) || compStr === u.name),
+        );
+        if (matchedMgr) {
+          doubleWithUserId = matchedMgr.id;
+          doubleWithUserIds = [matchedMgr.id];
+        }
+      }
     }
   }
 
@@ -3800,7 +3827,7 @@ window.handleDashCompleteSubmit = function (e) {
     target.status = "completed";
     target.date = dateVal;
     target.time = timeVal;
-    const nowStamp = new Date();
+    const nowStamp = (window.getSystemDate && window.getSystemDate()) || new Date();
     const localTodayStr = (typeof window.getSystemTodayStr === "function") ? window.getSystemTodayStr() : `${nowStamp.getFullYear()}-${String(nowStamp.getMonth() + 1).padStart(2, "0")}-${String(nowStamp.getDate()).padStart(2, "0")}`;
     target.insertionDate = localTodayStr;
     target.insertionTime = `${String(nowStamp.getHours()).padStart(2, "0")}:${String(nowStamp.getMinutes()).padStart(2, "0")}`;
@@ -3817,8 +3844,10 @@ window.handleDashCompleteSubmit = function (e) {
     target.doubleWithUserName = doubleWithUserName;
     if (doubleWithUserId) {
       target.doubleWithUserId = doubleWithUserId;
+      target.doubleWithUserIds = doubleWithUserIds.length > 0 ? doubleWithUserIds : [doubleWithUserId];
     } else if (visitType === "single") {
       delete target.doubleWithUserId;
+      delete target.doubleWithUserIds;
     }
     target.source = "plan";
 

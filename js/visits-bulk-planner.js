@@ -96,7 +96,7 @@
         return u.managerId === currentUser.id && _getNormRole(u) === "district_manager";
       }).map((u) => u.id);
       const directReps = allUsers.filter((u) => u.managerId === currentUser.id && !myDms.includes(u.id)).map((u) => u.id);
-      const dmReps = allUsers.filter((u) => myDms.includes(u.managerId)).map((u) => u.id);
+      const dmReps = allUsers.filter((u) => myDms.includes(u.managerId) || myDms.includes(u.dmId)).map((u) => u.id);
       allowedUsers = [currentUser.id, ...myDms, ...directReps, ...dmReps];
     } else if (role === "business_unit") {
       const downstream = typeof window.getAllSubordinates === "function" ? window.getAllSubordinates(currentUser.id) : [];
@@ -105,13 +105,28 @@
 
     const allowedUserSet = new Set(allowedUsers);
     const allowedLineSet = _getManagerLineIds(currentUser);
+    const isSingleLmInLine = (lineId) => {
+      if (!lineId) return false;
+      const lmsInLine = allUsers.filter((u) => _getNormRole(u) === "line_manager" && _getManagerLineIds(u).has(lineId));
+      return lmsInLine.length <= 1;
+    };
     const allowedAreaSet = new Set(
       allAreas
         .filter((a) => {
           if (a.repId && allowedUserSet.has(a.repId)) return true;
-          if (!a.repId && a.lineId && allowedLineSet.has(a.lineId)) return true;
-          if (role === "district_manager" && (a.dmId === currentUser.id || a.districtManagerId === currentUser.id)) return true;
-          if (role === "business_unit" && a.buId === currentUser.id) return true;
+          const mgrId = typeof window.getAreaManagerId === "function" ? window.getAreaManagerId(a, allUsers) : (a.dmId || a.districtManagerId || a.managerId || null);
+          if (role === "district_manager") {
+            if (typeof window.isAreaManagedByDm === "function") return window.isAreaManagedByDm(a, currentUser.id, allUsers);
+            return mgrId === currentUser.id || a.dmId === currentUser.id || a.districtManagerId === currentUser.id;
+          }
+          if (role === "line_manager") {
+            if (a.lmId === currentUser.id || a.managerId === currentUser.id || (mgrId && allowedUserSet.has(mgrId))) return true;
+            return !a.repId && !mgrId && a.lineId && allowedLineSet.has(a.lineId) && isSingleLmInLine(a.lineId);
+          }
+          if (role === "business_unit") {
+            if (a.buId === currentUser.id || (mgrId && allowedUserSet.has(mgrId))) return true;
+            return !a.repId && a.lineId && allowedLineSet.has(a.lineId);
+          }
           return false;
         })
         .map((a) => a.id)
@@ -119,12 +134,10 @@
 
     return sourceList.filter((d) => {
       if (d.repId) return allowedUserSet.has(d.repId);
-      // Unassigned target: must belong strictly to this manager's area or line
-      if (d.areaId && allowedAreaSet.has(d.areaId)) return true;
-      if (d.lineId && allowedLineSet.has(d.lineId)) return true;
-      if (allowedLineSet.size > 0 && typeof window.doctorMatchesLine === "function") {
-        return Array.from(allowedLineSet).some((lid) => window.doctorMatchesLine(d, lid, allAreas));
-      }
+      // Unassigned target: must belong strictly to an authorized area (or single-LM/BU line if no areaId)
+      if (d.areaId) return allowedAreaSet.has(d.areaId);
+      if (role === "business_unit" && d.lineId && allowedLineSet.has(d.lineId)) return true;
+      if (role === "line_manager" && d.lineId && allowedLineSet.has(d.lineId) && isSingleLmInLine(d.lineId)) return true;
       return false;
     });
   }
@@ -278,12 +291,13 @@
 
       const planDateInput = document.getElementById("bulkPlanDate");
       const currentPlanDate = (planDateInput && planDateInput.value) || todayStr;
+      const areaByIdMap = new Map(allAreas.map((a) => [a.id, a]));
 
       filtered.forEach((target) => {
         let targetArea = target.area;
         let resolvedAreaRepId = target.repId || null;
         if (target.areaId) {
-          const fa = allAreas.find((a) => a.id === target.areaId);
+          const fa = areaByIdMap.get(target.areaId);
           if (fa) {
             if (!targetArea) targetArea = fa.name;
             if (!resolvedAreaRepId && fa.repId) resolvedAreaRepId = fa.repId;
@@ -361,6 +375,7 @@
       const lang = (window.getCurrentLang && window.getCurrentLang()) || "en";
       const todayStr = _getTodayStr();
       const saveBtn = document.getElementById("btnSaveBulkPlan");
+      if (saveBtn && saveBtn.disabled) return;
       const originalBtnText = saveBtn ? saveBtn.textContent : "";
       if (saveBtn) {
         saveBtn.disabled = true;
@@ -547,12 +562,15 @@
         : null;
       const requirePlanApproval = !plansWf || plansWf.requireDm !== false || Boolean(plansWf.requireLm) || Boolean(plansWf.requireBu);
 
+      const areaByIdForSave = new Map(allAreas.map((a) => [a.id, a]));
       const createdVisits = [];
       validItems.forEach(({ cb, targetObj, itemRepId, targetName }, index) => {
         const targetId = cb.value;
         const assignedTime = pickNextSlotTime(itemRepId, index);
         const repLines = typeof window.getUserLines === "function" ? window.getUserLines(itemRepId) : [];
-        const visitLineId = (targetObj && targetObj.lineId) || (repLines.length > 0 ? repLines[0].id : undefined);
+        const targetAreaObj = (targetObj && targetObj.areaId) ? areaByIdForSave.get(targetObj.areaId) : null;
+        const visitLineId = (targetObj && targetObj.lineId) || (targetAreaObj && targetAreaObj.lineId) || (repLines.length > 0 ? repLines[0].id : undefined);
+        const visitAreaName = (targetObj && (targetObj.area || targetObj.clinicAddress || targetObj.address)) || (targetAreaObj && targetAreaObj.name) || undefined;
 
         const planUniqueId = typeof window.genId === "function" ? window.genId("plan_") : `plan_${baseTs}_${index}`;
         const visitUniqueId = typeof window.genId === "function" ? window.genId("v_bulk_") : `v_bulk_${baseTs}_${index}`;
@@ -562,6 +580,7 @@
           repId: itemRepId,
           lineId: visitLineId,
           areaId: (targetObj && targetObj.areaId) || undefined,
+          area: visitAreaName,
           targetType: isHospital ? "hospital" : "doctor",
           doctorId: targetId,
           doctorName: targetName,

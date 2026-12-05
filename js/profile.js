@@ -131,11 +131,14 @@ document.addEventListener("DOMContentLoaded", () => {
         reader.onload = function (ev) {
           const rawDataUrl = ev.target.result;
           const img = new Image();
+          img.onerror = function () {
+            if (typeof showToast === "function") showToast("Failed to read the selected image file.", "error");
+          };
           img.onload = function () {
             // Compress profile photo to max 400x400 pixels to stay well within localStorage quota (< 50KB)
             const maxDim = 400;
-            let width = img.width;
-            let height = img.height;
+            let width = img.width || maxDim;
+            let height = img.height || maxDim;
 
             if (width > maxDim || height > maxDim) {
               if (width > height) {
@@ -216,8 +219,14 @@ document.addEventListener("DOMContentLoaded", () => {
     if (typeof showToast === "function") showToast("Preferences saved successfully!", "success");
   });
 
+  let _pwdSubmitInFlight = false;
   document.getElementById("passwordForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (_pwdSubmitInFlight) return;
+    const submitBtn = e.target.querySelector('button[type="submit"]');
+    _pwdSubmitInFlight = true;
+    if (submitBtn) submitBtn.disabled = true;
+    try {
     
     const currentPass = document.getElementById("currentPassword")?.value || "";
     const newPass = document.getElementById("newPassword")?.value || "";
@@ -376,6 +385,10 @@ document.addEventListener("DOMContentLoaded", () => {
     document
       .querySelectorAll(".req-list li")
       .forEach((li) => li.classList.remove("valid"));
+    } finally {
+      _pwdSubmitInFlight = false;
+      if (submitBtn) submitBtn.disabled = false;
+    }
   });
 
   const newPassword = document.getElementById("newPassword");
@@ -511,9 +524,14 @@ function loadUserProfile() {
     profileRoleBadge.textContent = freshUser.title || user.title || roleLabels[normRole] || freshUser.role || user.role || "";
   }
 
-  const area = allAreas.find((a) => a.id === freshUser.areaId || a.repId === freshUser.id);
+  const userAreaIdSet = new Set(
+    [freshUser.areaId, ...(Array.isArray(freshUser.areaIds) ? freshUser.areaIds : [])].filter(Boolean)
+  );
+  const matchedAreas = allAreas.filter((a) => a && (userAreaIdSet.has(a.id) || a.repId === freshUser.id));
   if (profileAreaBadge) {
-    profileAreaBadge.textContent = area ? `${area.name}${area.code ? ` (${area.code})` : ""}` : "Headquarters";
+    profileAreaBadge.textContent = matchedAreas.length > 0
+      ? matchedAreas.map((a) => `${a.name}${a.code ? ` (${a.code})` : ""}`).join(", ")
+      : "Headquarters";
   }
 
   const userLinesList = typeof window.getUserLines === "function"
@@ -523,7 +541,7 @@ function loadUserProfile() {
     productLineInput.value = userLinesList.length > 0 ? userLinesList.map((l) => l.name).filter(Boolean).join(", ") : "All Product Lines";
   }
 
-  const activeManagerId = freshUser.managerId || user.managerId;
+  const activeManagerId = freshUser.managerId || freshUser.dmId || user.managerId || user.dmId;
   const manager = activeManagerId ? allUsers.find((u) => u.id === activeManagerId) : null;
   if (managerInput) {
     if (manager) {
@@ -1270,8 +1288,8 @@ function handleBrandLogoUpload(e) {
     };
     img.onload = function() {
       const maxDim = 256;
-      let width = img.width;
-      let height = img.height;
+      let width = img.width || maxDim;
+      let height = img.height || maxDim;
 
       if (width > height) {
         if (width > maxDim) {
@@ -1644,7 +1662,7 @@ window.handleDatabaseRestore = function (event) {
       }
 
       // Reset any table keys absent from older backups and enforce array/object types AFTER merge
-      const allArrayTables = arrayTables.concat(["bulkWeights", "pharmacyOverrides", "targets", "dailyActivities", "requestExpenses", "requestServices", "services", "distributors", "specialties", "notifications", "workflowNotifications", "sales", "accountLocationRequests", "importBatches", "quizzes", "quizScores", "publicHolidays"]);
+      const allArrayTables = arrayTables.concat(["bulkWeights", "pharmacyOverrides", "targets", "dailyActivities", "requestExpenses", "expenses", "requestServices", "services", "distributors", "specialties", "notifications", "workflowNotifications", "sales", "accountLocationRequests", "importBatches", "quizzes", "quizScores", "publicHolidays"]);
       const mergedMaster = Object.assign({}, restoredMaster);
       allArrayTables.forEach((tbl) => {
         mergedMaster[tbl] = Array.isArray(restoredMaster[tbl]) ? restoredMaster[tbl] : [];
@@ -1652,6 +1670,7 @@ window.handleDatabaseRestore = function (event) {
       if (!mergedMaster.activities || typeof mergedMaster.activities !== "object" || Array.isArray(mergedMaster.activities)) mergedMaster.activities = {};
       if (!mergedMaster._activitiesByUser || typeof mergedMaster._activitiesByUser !== "object" || Array.isArray(mergedMaster._activitiesByUser)) mergedMaster._activitiesByUser = {};
       if (!mergedMaster.dmAccompaniments || typeof mergedMaster.dmAccompaniments !== "object" || Array.isArray(mergedMaster.dmAccompaniments)) mergedMaster.dmAccompaniments = {};
+      if (!mergedMaster.salesBudgets || typeof mergedMaster.salesBudgets !== "object" || Array.isArray(mergedMaster.salesBudgets)) mergedMaster.salesBudgets = {};
       window.DEMO_DATA = mergedMaster;
       window.DEMO_DATA.distributorSales = restoredSales;
 
@@ -1661,9 +1680,19 @@ window.handleDatabaseRestore = function (event) {
 
       try {
         localStorage.setItem("pharma_sales_data", JSON.stringify(restoredSales));
+        localStorage.setItem("pharma_expenses_data", JSON.stringify(window.DEMO_DATA.expenses.length ? window.DEMO_DATA.expenses : window.DEMO_DATA.requestExpenses));
+        localStorage.setItem("pharma_services_data", JSON.stringify(window.DEMO_DATA.services.length ? window.DEMO_DATA.services : window.DEMO_DATA.requestServices));
+        localStorage.setItem("pharma_sales_budgets", JSON.stringify(window.DEMO_DATA.salesBudgets));
         localStorage.setItem("pharma_quizzes", JSON.stringify(window.DEMO_DATA.quizzes));
         localStorage.setItem("pharma_quiz_scores", JSON.stringify(window.DEMO_DATA.quizScores));
         localStorage.setItem("pharma_dm_accompaniments", JSON.stringify(window.DEMO_DATA.dmAccompaniments));
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith("pharma_activities_data_")) localStorage.removeItem(k);
+        }
+        Object.keys(window.DEMO_DATA._activitiesByUser).forEach((uid) => {
+          localStorage.setItem(`pharma_activities_data_${uid}`, JSON.stringify(window.DEMO_DATA._activitiesByUser[uid]));
+        });
         if (window.DEMO_DATA.companySettings) {
           localStorage.setItem("pharma_company_settings", JSON.stringify(window.DEMO_DATA.companySettings));
         }
@@ -1773,7 +1802,10 @@ window.confirmAndExecuteGoLive = async function () {
 
     // 1. Mandatory Auto-Backup before doing anything destructive
     if (typeof window.exportDatabaseBackup === "function") {
-      window.exportDatabaseBackup();
+      const backupSnapshot = window.exportDatabaseBackup();
+      if (!backupSnapshot) {
+        throw new Error("Mandatory pre-launch backup failed. Go-Live aborted to protect your data.");
+      }
     }
 
     // 2. Wipe transactional records

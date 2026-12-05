@@ -3,6 +3,8 @@
  * @description Company announcements module: feed rendering, targeting,
  * priority badges, HR management, read tracking, and Firestore persistence.
  */
+(function (window) {
+  "use strict";
 /* --- START DEMO DATA --- */
 // Production mode: announcements are managed centrally in Firebase Firestore
 const demoAnnouncements = [];
@@ -132,9 +134,9 @@ function normalizeAnnouncementItem(a) {
 /* --- END SECURITY & SANITIZATION HELPERS --- */
 /* --- START STORAGE HELPERS --- */
 function loadAnnouncements() {
-  // Prefer cloud-synced DEMO_DATA.announcements if populated, else fall back to pharmaAnnouncements localStorage key
+  // Prefer cloud-synced DEMO_DATA.announcements (including intentionally empty [] when synced) over localStorage
   try {
-    if (typeof window !== "undefined" && window.DEMO_DATA && Array.isArray(window.DEMO_DATA.announcements) && window.DEMO_DATA.announcements.length > 0) {
+    if (typeof window !== "undefined" && window.DEMO_DATA && Array.isArray(window.DEMO_DATA.announcements) && (window.DEMO_DATA.announcements.length > 0 || window._pharmaCloudInitialSyncDone)) {
       const normalized = window.DEMO_DATA.announcements.map(normalizeAnnouncementItem).filter(Boolean);
       window.DEMO_DATA.announcements = normalized;
       try {
@@ -257,6 +259,30 @@ function getUserLineIds(user) {
       lines.add(areaObj.lineId);
     }
   });
+  // Fallback for GM when window.getUserLines is unavailable: resolve lines from subordinate hierarchy
+  if (isGMUser(user) && lines.size === 0 && user.id) {
+    const allUsers = (window.store && window.store.users && typeof window.store.users.getAll === "function")
+      ? window.store.users.getAll()
+      : ((window.DEMO_DATA && window.DEMO_DATA.users) || []);
+    const subIds = new Set();
+    const queue = [user.id];
+    while (queue.length > 0) {
+      const cur = queue.shift();
+      allUsers.forEach((u) => {
+        if ((u.managerId === cur || u.dmId === cur) && !subIds.has(u.id)) {
+          subIds.add(u.id);
+          queue.push(u.id);
+          if (u.lineId) lines.add(u.lineId);
+          if (Array.isArray(u.lineIds)) u.lineIds.forEach((l) => { if (l) lines.add(l); });
+        }
+      });
+    }
+    allAreas.forEach((a) => {
+      if (a && a.lineId && (subIds.has(a.repId) || subIds.has(a.dmId) || subIds.has(a.buId))) {
+        lines.add(a.lineId);
+      }
+    });
+  }
   return Array.from(lines);
 }
 /* --- END LINE & ROLE HELPERS --- */
@@ -345,6 +371,21 @@ function renderPage() {
             ${renderAnnouncementsList()}
         </div>
     `;
+  const modalContainer = document.getElementById("modalContainer");
+  const existingAnnModal = document.getElementById("announcementModal");
+  const existingDelModal = document.getElementById("deleteModal");
+  const existingLightbox = document.getElementById("imageLightboxModal");
+  const anyModalOpen = Boolean(
+    (existingAnnModal && existingAnnModal.classList.contains("active")) ||
+    (existingDelModal && existingDelModal.classList.contains("active")) ||
+    (existingLightbox && existingLightbox.classList.contains("active"))
+  );
+  // If #modalContainer is absent and a modal is currently open inside #pageContent, do not wipe it mid-edit
+  if (!modalContainer && anyModalOpen) {
+    const listEl = content.querySelector(".announcements-list");
+    if (listEl) listEl.innerHTML = renderAnnouncementsList();
+    return;
+  }
   content.innerHTML = html;
 
   if (content.dataset && !content.dataset.annDelegated && typeof content.addEventListener === "function") {
@@ -371,17 +412,14 @@ function renderPage() {
     });
   }
 
-  const modalContainer = document.getElementById("modalContainer");
-  const existingModal = document.getElementById("announcementModal");
-  const isModalOpen = existingModal && existingModal.classList.contains("active");
-  if (!existingModal || (!isModalOpen && modalContainer)) {
+  if (!existingAnnModal || (!anyModalOpen && modalContainer)) {
     let modalsHtml = renderLightboxModal();
     if (canCreate) {
       modalsHtml += renderModals();
     }
     if (modalContainer) {
       modalContainer.innerHTML = modalsHtml;
-    } else if (!existingModal) {
+    } else if (!existingAnnModal) {
       content.insertAdjacentHTML("beforeend", modalsHtml);
     }
   }
@@ -524,7 +562,7 @@ function renderAnnouncementsList() {
     }
     return true;
   });
-  filtered.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+  filtered.sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
   if (filtered.length === 0) {
     return `<div class="empty-state" data-i18n="noAnnouncements">No announcements found.</div>`;
   }
@@ -557,7 +595,7 @@ function renderAnnouncementCard(ann) {
   const validatedImg = safeImageUrl(ann.image);
   const safeImage = validatedImg ? _esc(validatedImg) : "";
   const priorityClass = `priority-${safePriority}`;
-  const unreadClass = !isRead && !isHR ? "unread" : "";
+  const unreadClass = !isRead && !isHR && !isAuthor ? "unread" : "";
   const priorityIcon =
     rawPriority === "high"
       ? "exclamation-circle"
@@ -597,7 +635,7 @@ function renderAnnouncementCard(ann) {
                         <i class="fas fa-bullseye"></i> ${targetLabel}
                     </span>
                     ${!ann.published ? `<span class="badge bg-warning text-dark border border-warning-subtle"><i class="fas fa-file-alt"></i> Draft</span>` : ""}
-                    ${!isRead && !isHR ? `<span class="badge badge-new" data-i18n="new">NEW</span>` : ""}
+                    ${!isRead && !isHR && !isAuthor ? `<span class="badge badge-new" data-i18n="new">NEW</span>` : ""}
                 </div>
                 ${
                   canManageCard
@@ -625,7 +663,7 @@ function renderAnnouncementCard(ann) {
             `
                 : ""
             }
-            <div class="card-body ${isExpanded ? "expanded" : "collapsed"}">
+            <div class="card-body ${isExpanded ? "expanded" : "collapsed"}" style="white-space: pre-line;">
                 ${body}
             </div>
             <div class="card-footer">
@@ -633,7 +671,7 @@ function renderAnnouncementCard(ann) {
                     <span data-i18n="${isExpanded ? "readLess" : "readMore"}">${isExpanded ? "Read Less" : "Read More"}</span>
                     <i class="fas fa-chevron-${isExpanded ? "up" : "down"}"></i>
                 </button>
-                ${!isRead && !isHR ? `<button type="button" class="btn btn-outline-primary btn-sm" data-ann-action="mark-read" data-ann-id="${safeId}" data-i18n="markAsRead">Mark as Read</button>` : ""}
+                ${!isRead && !isHR && !isAuthor ? `<button type="button" class="btn btn-outline-primary btn-sm" data-ann-action="mark-read" data-ann-id="${safeId}" data-i18n="markAsRead">Mark as Read</button>` : ""}
             </div>
         </div>
     `;
@@ -1132,6 +1170,8 @@ function closeModal(modalId) {
  * Saves announcement (create or update).
  */
 function saveAnnouncement() {
+  const saveBtn = document.getElementById("btnSaveAnnouncement") || document.querySelector("#announcementModal .btn-primary");
+  if (saveBtn && saveBtn.disabled) return;
   const userObj = currentAuthUser || { id: currentUserId, role: currentUserRole };
   const isHR = isAdminOrHrUser(userObj);
   const isPM = isPMUser(userObj);
@@ -1141,7 +1181,21 @@ function saveAnnouncement() {
   }
   const title = (document.getElementById("annTitle")?.value || "").trim();
   const body = (document.getElementById("annBody")?.value || "").trim();
-  const rawPriority = document.getElementById("annPriority")?.value;
+  if (title.length > 200) {
+    const msg = "Title cannot exceed 200 characters.";
+    if (typeof showToast === "function") showToast(msg, "warning");
+    else if (typeof window.showToast === "function") window.showToast(msg, "warning");
+    return;
+  }
+  if (body.length > 5000) {
+    const msg = "Announcement body cannot exceed 5000 characters.";
+    if (typeof showToast === "function") showToast(msg, "warning");
+    else if (typeof window.showToast === "function") window.showToast(msg, "warning");
+    return;
+  }
+  if (saveBtn) saveBtn.disabled = true;
+  try {
+    const rawPriority = document.getElementById("annPriority")?.value;
   const rawTarget = document.getElementById("annTarget")?.value;
   const published = Boolean(document.getElementById("annPublish")?.checked);
 
@@ -1243,6 +1297,9 @@ function saveAnnouncement() {
   closeModal("announcementModal");
   renderPage();
   if (window.i18n) window.i18n.updatePage();
+  } finally {
+    if (saveBtn) saveBtn.disabled = false;
+  }
 }
 /**
  * Opens delete confirmation modal.
@@ -1318,3 +1375,19 @@ document.addEventListener("keydown", (e) => {
   }
 });
 document.addEventListener("DOMContentLoaded", initAnnouncementsPage);
+
+// Explicit public exports for inline HTML handlers
+window.initAnnouncementsPage = initAnnouncementsPage;
+window.openAnnouncementModal = openAnnouncementModal;
+window.closeModal = closeModal;
+window.setFilter = setFilter;
+window.saveAnnouncement = saveAnnouncement;
+window.handleImageSelect = handleImageSelect;
+window.removeAnnouncementImage = removeAnnouncementImage;
+window.openDeleteModal = openDeleteModal;
+window.confirmDelete = confirmDelete;
+window.openImageLightbox = openImageLightbox;
+window.closeImageLightbox = closeImageLightbox;
+window.toggleExpand = toggleExpand;
+window.markAsRead = markAsRead;
+})(window);

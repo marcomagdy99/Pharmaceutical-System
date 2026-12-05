@@ -733,21 +733,26 @@ function saveProduct() {
     return;
   }
 
+  let cutPointChanged = false;
   if (prodId) {
     const prod = line.products.find((p) => p.id === prodId);
-    if (prod) {
-      prod.name = name;
-      if (dosage) {
-        prod.dosage = dosage;
-      } else {
-        delete prod.dosage;
-      }
-      prod.form = form;
-      prod.description = description;
-      prod.price = price;
-      prod.cutPoint = cutPoint;
+    if (!prod) {
+      if (typeof showToast === "function") showToast("Product not found.", "error");
+      return;
     }
+    cutPointChanged = (Number(prod.cutPoint) || 0) !== cutPoint;
+    prod.name = name;
+    if (dosage) {
+      prod.dosage = dosage;
+    } else {
+      delete prod.dosage;
+    }
+    prod.form = form;
+    prod.description = description;
+    prod.price = price;
+    prod.cutPoint = cutPoint;
   } else {
+    cutPointChanged = cutPoint > 0;
     const newProd = {
       id: generateUniqueProductId("prod_"),
       name,
@@ -761,6 +766,14 @@ function saveProduct() {
   }
 
   window.store.productLines.save(line);
+  if (
+    cutPointChanged &&
+    window.store &&
+    window.store.distributorSales &&
+    typeof window.store.distributorSales.applyCutPointAndBulk === "function"
+  ) {
+    window.store.distributorSales.applyCutPointAndBulk();
+  }
   if (productModal) productModal.hide();
   renderProductLines(targetLineId);
 
@@ -834,11 +847,12 @@ function saveCampaignFocus() {
   const targetProductId = document.getElementById("focusTargetProductSelect").value;
   const focusMessage = (document.getElementById("focusMessageInput").value || "").trim();
 
+  const _cfNow = (typeof window.getSystemDate === "function" ? window.getSystemDate() : new Date());
   line.cycleCampaignFocus = {
     active,
     targetProductId,
     focusMessage,
-    updatedAt: new Date().toISOString(),
+    updatedAt: _cfNow.toISOString(),
     updatedBy: user.name || user.username || "Manager"
   };
 
@@ -930,6 +944,12 @@ function confirmDelete() {
       if (typeof window.saveDataToStorage === "function") window.saveDataToStorage();
     }
 
+    // Clean up bulk-mode pharmacyOverrides referencing this deleted line
+    if (window.store && window.store.pharmacyOverrides) {
+      const overridesForLine = window.store.pharmacyOverrides.getAll().filter((o) => o && o.lineId === targetId);
+      overridesForLine.forEach((o) => window.store.pharmacyOverrides.delete(o.id));
+    }
+
     // Clean up deleted line assignment from areas to prevent orphaned areas
     if (window.store && window.store.areas) {
       let fallbackLineId = (typeof window.store.areas._defaultLineId === "function" && window.store.areas._defaultLineId()) || null;
@@ -994,7 +1014,7 @@ function openTransferModal(lineId, productId) {
   selectEl.innerHTML = optionsHtml;
 
   const modalEl = document.getElementById("transferProductModal");
-  if (modalEl) {
+  if (modalEl && typeof bootstrap !== "undefined" && bootstrap.Modal) {
     if (!transferProductModal) {
       transferProductModal = bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl);
     }
@@ -1029,17 +1049,31 @@ function confirmTransferProduct() {
   const prodIndex = sourceLine.products.findIndex((p) => p.id === productId);
   if (prodIndex === -1) return;
 
+  const candidateProd = sourceLine.products[prodIndex];
+  if (!Array.isArray(targetLine.products)) targetLine.products = [];
+  const dupInTarget = targetLine.products.some(
+    (p) => p && String(p.name || "").trim().toLowerCase() === String(candidateProd.name || "").trim().toLowerCase()
+  );
+  if (dupInTarget) {
+    if (typeof showToast === "function") showToast("A product with this name already exists in the destination line.", "warning");
+    return;
+  }
+
   const [productToMove] = sourceLine.products.splice(prodIndex, 1);
   if (sourceLine.cycleCampaignFocus && sourceLine.cycleCampaignFocus.targetProductId === productId) {
     sourceLine.cycleCampaignFocus.targetProductId = "";
   }
-  if (!Array.isArray(targetLine.products)) targetLine.products = [];
   targetLine.products.push(productToMove);
 
   window.store.productLines.save(sourceLine);
   window.store.productLines.save(targetLine);
 
-  // Update product line in distributor sales records
+  // Clear old-line brick weights for the transferred product
+  if (window.store && window.store.bulkWeights && typeof window.store.bulkWeights.saveAll === "function") {
+    window.store.bulkWeights.saveAll(productId, []);
+  }
+
+  // Update product line in distributor sales records & re-match areas/bulk for the new line
   if (window.store && window.store.distributorSales) {
     let salesUpdated = false;
     window.store.distributorSales.getAll().forEach((row) => {
@@ -1048,8 +1082,12 @@ function confirmTransferProduct() {
         salesUpdated = true;
       }
     });
-    if (salesUpdated && typeof window.saveSalesDataToStorage === "function") {
-      window.saveSalesDataToStorage();
+    if (salesUpdated) {
+      if (typeof window.store.distributorSales.applyAreaMatching === "function") {
+        window.store.distributorSales.applyAreaMatching(true);
+      } else if (typeof window.saveSalesDataToStorage === "function") {
+        window.saveSalesDataToStorage();
+      }
     }
   }
 
@@ -1124,7 +1162,7 @@ function openBrickWeightsModal(lineId, prodId) {
 
   populateBrickWeightsTable(lineId, prodId);
 
-  if (!brickWeightsModal) {
+  if (!brickWeightsModal && typeof bootstrap !== "undefined" && bootstrap.Modal) {
     const el = document.getElementById("brickWeightsModal");
     if (el) brickWeightsModal = new bootstrap.Modal(el);
   }

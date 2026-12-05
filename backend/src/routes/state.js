@@ -141,12 +141,30 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
     }
 
     // 1. Zero Self-Approval across all roles (including Admin)
+    // Exception: LM who initiated an intra-line shared service may approve a subordinate DM's share at pending_lm (never own share)
     if (reqOwnerId && reqOwnerId === String(actor.id)) {
       const becameSelfApproved =
         !['approved', 'disbursed'].includes(prevStatus) &&
         ['approved', 'disbursed'].includes(nextStatus);
       if (becameSelfApproved) {
-        return { blocked: true, error: 'Security Policy Violation: Self-approval or self-disbursement is prohibited.' };
+        const isLmSubShareCompletion =
+          wfKey === 'services' &&
+          actorRole === 'line_manager' &&
+          prev.isShared &&
+          Array.isArray(prev.shares) &&
+          Array.isArray(item.shares) &&
+          prev.shares.every((psh, idx) => {
+            const nsh = item.shares[idx];
+            if (!psh || !nsh) return false;
+            const changed = String(psh.status || '').toLowerCase() !== String(nsh.status || '').toLowerCase();
+            if (!changed) return true;
+            return String(psh.status || '').toLowerCase() === 'pending_lm' &&
+              String(psh.repId || '') !== String(actor.id) &&
+              Boolean(psh.dmId && String(psh.dmId) !== String(actor.id));
+          });
+        if (!isLmSubShareCompletion) {
+          return { blocked: true, error: 'Security Policy Violation: Self-approval or self-disbursement is prohibited.' };
+        }
       }
     }
 

@@ -121,6 +121,13 @@
     // Preset updated; render strictly on Show button click
   };
 
+  function hasValidCoordPair(lat, lng) {
+    if (lat == null || lng == null || lat === "" || lng === "") return false;
+    const nLat = Number(lat);
+    const nLng = Number(lng);
+    return Number.isFinite(nLat) && Number.isFinite(nLng) && Math.abs(nLat) <= 90 && Math.abs(nLng) <= 180;
+  }
+
   function formatDateForInput(d) {
     if (window.formatDate) return window.formatDate(d);
     const year = d.getFullYear();
@@ -148,6 +155,7 @@
     const user = (typeof checkAuth === "function" ? checkAuth() : null);
     if (!user || !user.id) return;
     const role = window.normalizeRole ? window.normalizeRole(user.role) : (user.role || "").toLowerCase();
+    if (role === "hr") return;
     const isRep = role === "medical_rep" || role === "rep";
     const isDM = role === "district_manager" || role === "dm";
     const isLM = role === "line_manager" || role === "lm";
@@ -184,20 +192,28 @@
         }
         lineSelect.disabled = true;
       } else if (isDM || isLM || isBU || isGM || isPM) {
-        if (userLines.length > 1) {
-          const optAll = document.createElement("option");
-          optAll.value = "all";
-          optAll.textContent = "All My Lines";
-          lineSelect.appendChild(optAll);
-        }
-        userLines.forEach((l) => {
+        if (userLines.length === 0) {
           const opt = document.createElement("option");
-          opt.value = l.id;
-          opt.textContent = l.name || l.nameAr;
+          opt.value = "";
+          opt.textContent = "No Line Assigned";
           lineSelect.appendChild(opt);
-        });
-        lineSelect.disabled = userLines.length <= 1;
-        lineSelect.value = userLines[0]?.id || "all";
+          lineSelect.disabled = true;
+        } else {
+          if (userLines.length > 1) {
+            const optAll = document.createElement("option");
+            optAll.value = "all";
+            optAll.textContent = "All My Lines";
+            lineSelect.appendChild(optAll);
+          }
+          userLines.forEach((l) => {
+            const opt = document.createElement("option");
+            opt.value = l.id;
+            opt.textContent = l.name || l.nameAr;
+            lineSelect.appendChild(opt);
+          });
+          lineSelect.disabled = userLines.length <= 1;
+          lineSelect.value = userLines[0]?.id || "all";
+        }
       } else if (isAdminOrHR) {
         // Admin / HR
         const optAll = document.createElement("option");
@@ -230,6 +246,7 @@
     const user = (typeof checkAuth === "function" ? checkAuth() : null);
     if (!user || !user.id) return;
     const role = window.normalizeRole ? window.normalizeRole(user.role) : (user.role || "").toLowerCase();
+    if (role === "hr") return;
     const isRep = role === "medical_rep" || role === "rep";
     const isDM = role === "district_manager" || role === "dm";
     const lang = "en";
@@ -244,7 +261,7 @@
       dmSelect.replaceChildren();
 
       if (isRep) {
-        const myDm = allUsers.find((u) => u.id === user.managerId);
+        const myDm = allUsers.find((u) => u.id === (user.dmId || user.managerId));
         const opt = document.createElement("option");
         opt.value = myDm ? myDm.id : "";
         opt.textContent = myDm ? myDm.name : "District Manager";
@@ -309,6 +326,7 @@
     const user = (typeof checkAuth === "function" ? checkAuth() : null);
     if (!user || !user.id) return;
     const role = window.normalizeRole ? window.normalizeRole(user.role) : (user.role || "").toLowerCase();
+    if (role === "hr") return;
     const isRep = role === "medical_rep" || role === "rep";
     const lang = "en";
 
@@ -339,11 +357,11 @@
         if (role === "admin" || role === "hr") {
           // Organization-wide access: keep all reps in scope
         } else if (role === "district_manager" || role === "dm") {
-          eligibleReps = eligibleReps.filter((r) => r.managerId === user.id);
+          eligibleReps = eligibleReps.filter((r) => r.managerId === user.id || r.dmId === user.id);
         } else if (role === "line_manager" || role === "lm") {
           const myDMs = allUsers.filter((u) => u.managerId === user.id).map((u) => u.id);
           // Include reps reporting to DMs under this LM as well as reps reporting directly to LM
-          eligibleReps = eligibleReps.filter((r) => r.managerId === user.id || myDMs.includes(r.managerId));
+          eligibleReps = eligibleReps.filter((r) => r.managerId === user.id || r.dmId === user.id || myDMs.includes(r.managerId) || myDMs.includes(r.dmId));
         } else if (role === "business_unit" || role === "bu" || role === "general_manager" || role === "gm") {
           const subs = typeof window.getAllSubordinates === "function" ? window.getAllSubordinates(user.id) : [];
           const subIds = new Set(subs.map((s) => s.id));
@@ -360,7 +378,7 @@
         }
 
         if (selectedDmId !== "all") {
-          eligibleReps = eligibleReps.filter((r) => r.managerId === selectedDmId);
+          eligibleReps = eligibleReps.filter((r) => r.managerId === selectedDmId || r.dmId === selectedDmId);
         }
 
         if (selectedLineId !== "all") {
@@ -416,6 +434,7 @@
     const user = (typeof checkAuth === "function" ? checkAuth() : null);
     if (!user || !user.id) return;
     const role = window.normalizeRole ? window.normalizeRole(user.role) : (user.role || "").toLowerCase();
+    if (role === "hr") return;
     const isRep = role === "medical_rep" || role === "rep";
 
     const dateInput = document.getElementById("gpsTracingDate");
@@ -489,7 +508,7 @@
 
     if (selectedLm !== "all" && selectedDm === "all" && selectedRep === "all") {
       const lmDms = allUsers.filter((u) => u.managerId === selectedLm).map((u) => u.id);
-      const lmReps = allUsers.filter((u) => lmDms.includes(u.managerId) || u.managerId === selectedLm).map((u) => u.id);
+      const lmReps = allUsers.filter((u) => lmDms.includes(u.managerId) || lmDms.includes(u.dmId) || u.managerId === selectedLm || u.dmId === selectedLm).map((u) => u.id);
       const lmTeamIds = new Set([selectedLm, ...lmDms, ...lmReps]);
       visits = visits.filter((v) => lmTeamIds.has(v.repId));
     }
@@ -499,7 +518,7 @@
       const dmRepIds = new Set([
         selectedDm,
         ...dmSubs.map((s) => s.id),
-        ...allUsers.filter((u) => u.managerId === selectedDm).map((u) => u.id)
+        ...allUsers.filter((u) => u.managerId === selectedDm || u.dmId === selectedDm).map((u) => u.id)
       ]);
       visits = visits.filter((v) => dmRepIds.has(v.repId));
     }
@@ -538,25 +557,28 @@
       const pharm = (v.doctorId ? allPharmacies.find((p) => p.id === v.doctorId) : null) || (!v.doctorId ? findUniqueByName(allPharmacies, v.doctorName) : null);
       const targetObj = doc || hosp || pharm;
 
-      if (v.targetLat == null && targetObj && targetObj.lat != null) {
+      if (!hasValidCoordPair(v.targetLat, v.targetLng) && targetObj && hasValidCoordPair(targetObj.lat, targetObj.lng)) {
         v.targetLat = targetObj.lat;
         v.targetLng = targetObj.lng;
       }
 
+      const hasDeviceCoords = hasValidCoordPair(v.deviceLat, v.deviceLng);
+      const hasTargetCoords = hasValidCoordPair(v.targetLat, v.targetLng);
+
       // If device coordinates exist but distance was not stored, calculate it
-      if (v.distanceMeters == null && v.deviceLat != null && v.targetLat != null) {
+      if (v.distanceMeters == null && hasDeviceCoords && hasTargetCoords) {
         if (typeof window.calculateDistanceMeters === "function") {
-          v.distanceMeters = window.calculateDistanceMeters(v.deviceLat, v.deviceLng, v.targetLat, v.targetLng);
+          v.distanceMeters = window.calculateDistanceMeters(Number(v.deviceLat), Number(v.deviceLng), Number(v.targetLat), Number(v.targetLng));
         }
       }
 
       // Determine GPS Status if missing or recalculate retroactively if target coords newly available
-      if (v.targetLat != null && v.deviceLat != null) {
+      if (hasTargetCoords && hasDeviceCoords) {
         if (v.distanceMeters == null) {
           if (typeof window.calculateDistanceMeters === "function") {
-            v.distanceMeters = window.calculateDistanceMeters(v.deviceLat, v.deviceLng, v.targetLat, v.targetLng);
+            v.distanceMeters = window.calculateDistanceMeters(Number(v.deviceLat), Number(v.deviceLng), Number(v.targetLat), Number(v.targetLng));
           } else if (window.GpsService && typeof window.GpsService.calculateDistanceMeters === "function") {
-            v.distanceMeters = window.GpsService.calculateDistanceMeters(v.deviceLat, v.deviceLng, v.targetLat, v.targetLng);
+            v.distanceMeters = window.GpsService.calculateDistanceMeters(Number(v.deviceLat), Number(v.deviceLng), Number(v.targetLat), Number(v.targetLng));
           }
         }
         if (v.gpsStatus === "no_target_coords" || !v.gpsStatus) {
@@ -565,9 +587,9 @@
           }
         }
       } else if (!v.gpsStatus) {
-        if (v.deviceLat == null) {
+        if (!hasDeviceCoords) {
           v.gpsStatus = "no_coords";
-        } else if (v.targetLat == null) {
+        } else if (!hasTargetCoords) {
           v.gpsStatus = "no_target_coords";
         } else {
           v.gpsStatus = "in_range";
@@ -642,7 +664,7 @@
 
       // Coordinates strings with finite numeric validation and attribute escaping
       let repCoordsStr = "";
-      if (v.deviceLat != null && v.deviceLng != null && Number.isFinite(Number(v.deviceLat)) && Number.isFinite(Number(v.deviceLng))) {
+      if (hasValidCoordPair(v.deviceLat, v.deviceLng)) {
         const dLat = Number(v.deviceLat);
         const dLng = Number(v.deviceLng);
         repCoordsStr = `<code class="gps-coord-code" title="${dLat.toFixed(6)}, ${dLng.toFixed(6)}"><svg class="badge-svg-icon" viewBox="0 0 24 24"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg> ${dLat.toFixed(4)}, ${dLng.toFixed(4)}</code>`;
@@ -653,7 +675,7 @@
       }
 
       let targetCoordsStr = "";
-      if (v.targetLat != null && v.targetLng != null && Number.isFinite(Number(v.targetLat)) && Number.isFinite(Number(v.targetLng))) {
+      if (hasValidCoordPair(v.targetLat, v.targetLng)) {
         const tLat = Number(v.targetLat);
         const tLng = Number(v.targetLng);
         targetCoordsStr = `<code class="gps-coord-code" title="${tLat.toFixed(6)}, ${tLng.toFixed(6)}"><svg class="badge-svg-icon" viewBox="0 0 24 24"><rect width="16" height="20" x="4" y="2" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="10" x2="16" y2="10"/><line x1="8" y1="14" x2="16" y2="14"/><line x1="8" y1="18" x2="16" y2="18"/></svg> ${tLat.toFixed(4)}, ${tLng.toFixed(4)}</code>`;
@@ -683,11 +705,11 @@
 
       // Action link: single visit map direction
       let actionBtnHtml = "";
-      if (v.deviceLat != null && v.deviceLng != null && Number.isFinite(Number(v.deviceLat)) && Number.isFinite(Number(v.deviceLng))) {
+      if (hasValidCoordPair(v.deviceLat, v.deviceLng)) {
         const dLat = Number(v.deviceLat);
         const dLng = Number(v.deviceLng);
         let singleMapUrl = "";
-        if (v.targetLat != null && v.targetLng != null && Number.isFinite(Number(v.targetLat)) && Number.isFinite(Number(v.targetLng))) {
+        if (hasValidCoordPair(v.targetLat, v.targetLng)) {
           const tLat = Number(v.targetLat);
           const tLng = Number(v.targetLng);
           singleMapUrl = `https://www.google.com/maps/dir/?api=1&origin=${tLat},${tLng}&destination=${dLat},${dLng}`;
@@ -699,7 +721,7 @@
             <svg class="btn-svg-icon" viewBox="0 0 24 24"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg> Map
           </a>
         `;
-      } else if (v.targetLat != null && v.targetLng != null && Number.isFinite(Number(v.targetLat)) && Number.isFinite(Number(v.targetLng))) {
+      } else if (hasValidCoordPair(v.targetLat, v.targetLng)) {
         const tLat = Number(v.targetLat);
         const tLng = Number(v.targetLng);
         const singleMapUrl = `https://www.google.com/maps/search/?api=1&query=${tLat},${tLng}`;

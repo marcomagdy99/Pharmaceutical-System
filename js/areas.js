@@ -2012,6 +2012,16 @@ function reassignAreaSecondaryRecords(oldAreaId, newAreaId, newAreaName, newLine
       if (w.areaId === oldAreaId) w.areaId = newAreaId;
     });
   }
+  if (Array.isArray(demo.pharmacyOverrides)) {
+    demo.pharmacyOverrides.forEach((o) => {
+      if (o.areaId === oldAreaId) o.areaId = newAreaId;
+      if (Array.isArray(o.splits)) {
+        o.splits.forEach((sp) => {
+          if (sp && sp.areaId === oldAreaId) sp.areaId = newAreaId;
+        });
+      }
+    });
+  }
   if (Array.isArray(demo.territoryHistory)) {
     demo.territoryHistory.forEach((h) => {
       if (h.areaId === oldAreaId) {
@@ -2049,6 +2059,10 @@ function confirmMergeAreas() {
   const mergedAwayAreas = selectedAreas.slice(1);
   const mergedIds = new Set(selectedAreas.map((a) => a.id));
   const effectiveLineId = targetArea.lineId || currentSelectedLineId || defaultLineId;
+  if (selectedAreas.some((a) => (a.lineId || defaultLineId) !== effectiveLineId)) {
+    if (typeof showToast === "function") showToast("Please select areas from the same product line to merge.", "warning");
+    return;
+  }
 
   const dupCode = allAreas.some((a) => {
     if (mergedIds.has(a.id)) return false;
@@ -2111,14 +2125,18 @@ function confirmMergeAreas() {
     bricks: combinedBricks,
     aliases: targetArea.aliases,
   });
-  window.store.areas.reassignAreaCustomers(targetArea.id, repId, newName);
+  if (typeof window.store.areas.reassignAreaCustomers === "function") {
+    window.store.areas.reassignAreaCustomers(targetArea.id, repId, newName);
+  }
 
   // 3. Remove the merged-away areas without clearing the transferred records
   const removeIds = new Set(mergedAwayAreas.map((a) => a.id));
   if (Array.isArray(demo.areas)) {
     demo.areas = demo.areas.filter((a) => !removeIds.has(a.id));
   }
-  window.store.users.syncAreasFromStore();
+  if (window.store.users && typeof window.store.users.syncAreasFromStore === "function") {
+    window.store.users.syncAreasFromStore();
+  }
 
   if (window.store.distributorSales) {
     if (typeof window.store.distributorSales.rematchAreaSales === "function") {
@@ -2311,24 +2329,24 @@ function confirmSplitArea() {
   if (shouldMoveCustomers && typeof window.store.areas._brickMatchesText === "function") {
     const linked = getLinkedAreaRecords(sourceArea, defaultLineId);
     const matchesMovedBrick = (rec) => {
-      const textFields = [rec.brick, rec.subArea, rec.address].filter(Boolean);
+      const textFields = [rec.brick, rec.subArea, rec.address, rec.clinicAddress].filter(Boolean);
       if (textFields.length === 0) return false;
       return textFields.some((txt) => movedBricks.some((mb) => window.store.areas._brickMatchesText(mb, txt)));
     };
-    const movedDoctorIds = new Set();
-    const moveCustomer = (rec, isDoctor) => {
+    const movedTargetIds = new Set();
+    const moveCustomer = (rec) => {
       if (matchesMovedBrick(rec)) {
         rec.areaId = newAreaId;
         rec.area = newName;
-        if (isDoctor && rec.id) movedDoctorIds.add(String(rec.id));
+        if (rec.id) movedTargetIds.add(String(rec.id));
       }
     };
-    linked.doctors.forEach((d) => moveCustomer(d, true));
-    linked.pharmacies.forEach((p) => moveCustomer(p, false));
-    linked.hospitals.forEach((h) => moveCustomer(h, false));
-    if (movedDoctorIds.size > 0) {
+    linked.doctors.forEach(moveCustomer);
+    linked.pharmacies.forEach(moveCustomer);
+    linked.hospitals.forEach(moveCustomer);
+    if (movedTargetIds.size > 0) {
       linked.visits.forEach((v) => {
-        if (v.doctorId && movedDoctorIds.has(String(v.doctorId))) {
+        if (v.doctorId && movedTargetIds.has(String(v.doctorId))) {
           v.areaId = newAreaId;
           v.area = newName;
         }

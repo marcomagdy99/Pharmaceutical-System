@@ -56,6 +56,9 @@
     const role = Core.getNormalizedRole ? Core.getNormalizedRole(user) : ((user && user.role) ? user.role.toLowerCase() : "");
     if (tabId === Core.TABS.BUDGET && role !== Core.ROLES.BU && role !== Core.ROLES.GM && role !== Core.ROLES.ADMIN) {
       Core.safeShowToast(Core.t("unauthorizedBudgetAction") || "Unauthorized", "danger");
+      if (!Core._state.activeTab || Core._state.activeTab === Core.TABS.BUDGET) {
+        switchTab(Core.TABS.ACTIVITIES);
+      }
       return;
     }
     Core._state.activeTab = tabId;
@@ -156,16 +159,18 @@
 
       const latNum = Number(req.newLat);
       const lngNum = Number(req.newLng);
-      const latStr = !isNaN(latNum) && req.newLat != null ? latNum.toFixed(5) : "-";
-      const lngStr = !isNaN(lngNum) && req.newLng != null ? lngNum.toFixed(5) : "-";
+      const hasNewCoords = req.newLat != null && req.newLat !== "" && req.newLng != null && req.newLng !== "" && !isNaN(latNum) && !isNaN(lngNum);
+      const latStr = hasNewCoords ? latNum.toFixed(5) : "-";
+      const lngStr = hasNewCoords ? lngNum.toFixed(5) : "-";
       let locInfo = `<code>${latStr}, ${lngStr}</code>`;
-      if (req.oldLat != null && req.oldLng != null) {
-        const oldLatNum = Number(req.oldLat);
-        const oldLngNum = Number(req.oldLng);
+      const hasOldCoords = req.oldLat != null && req.oldLat !== "" && req.oldLng != null && req.oldLng !== "";
+      const oldLatNum = hasOldCoords ? Number(req.oldLat) : NaN;
+      const oldLngNum = hasOldCoords ? Number(req.oldLng) : NaN;
+      if (hasOldCoords && !isNaN(oldLatNum) && !isNaN(oldLngNum) && hasNewCoords) {
         const mapUrl = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(oldLatNum + ',' + oldLngNum)}&destination=${encodeURIComponent(latNum + ',' + lngNum)}`;
         locInfo += `<br><a href="${mapUrl}" target="_blank" rel="noopener noreferrer" class="small text-primary fw-bold">Compare on Map</a>`;
         if (req.distanceMeters) locInfo += ` <span class="badge bg-secondary">${Number(req.distanceMeters)}m</span>`;
-      } else if (!isNaN(latNum) && !isNaN(lngNum)) {
+      } else if (hasNewCoords) {
         const mapUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(latNum + ',' + lngNum)}`;
         locInfo += `<br><a href="${mapUrl}" target="_blank" rel="noopener noreferrer" class="small text-primary fw-bold">View on Map</a>`;
       }
@@ -182,7 +187,9 @@
         const stageLabel = st.replace("pending_", "").toUpperCase() || "Manager";
         actionsHtml = `<small class="text-muted">Awaiting ${Core.escapeHTML(stageLabel)}</small>`;
       } else {
-        actionsHtml = `<small class="text-muted">${Core.escapeHTML(req.decisionBy || "Manager")} - ${req.decisionAt ? Core.escapeHTML(req.decisionAt.slice(0, 10)) : ""}</small>`;
+        const decByUser = req.decisionBy && typeof Core.getUserById === "function" ? Core.getUserById(req.decisionBy) : null;
+        const decisionByDisplay = decByUser ? Core.getUserDisplayName(decByUser.id) : (req.decisionBy || "Manager");
+        actionsHtml = `<small class="text-muted">${Core.escapeHTML(decisionByDisplay)} - ${req.decisionAt ? Core.escapeHTML(req.decisionAt.slice(0, 10)) : ""}</small>`;
       }
 
       let resolvedTargetName = req.targetName || req.accountName || "";
@@ -403,6 +410,16 @@
       if (Core._state.activeTab === Core.TABS.SERVICES) window.ActivitiesServices?.renderServicesTab?.();
     } else if (entity === "locations" || entity === "accountLocationRequests") {
       if (Core._state.activeTab === "tab-locations") renderLocationRequestsTable();
+    } else if (entity === "users" || entity === "areas" || entity === "productLines") {
+      const expLineSelect = document.getElementById("expenseFilterLine");
+      if (expLineSelect) expLineSelect.dataset.lastUser = "";
+      const srvLineSelect = document.getElementById("serviceBudgetLineSelect");
+      if (srvLineSelect) srvLineSelect.dataset.lastUser = "";
+      if (Core._state.activeTab === Core.TABS.ACTIVITIES) window.ActivitiesDaily?.renderActivitiesView?.();
+      else if (Core._state.activeTab === Core.TABS.EXPENSES) window.ActivitiesExpenses?.renderExpensesTab?.();
+      else if (Core._state.activeTab === Core.TABS.SERVICES) window.ActivitiesServices?.renderServicesTab?.();
+      else if (Core._state.activeTab === Core.TABS.BUDGET) window.ActivitiesBudget?.renderBudgetTab?.();
+      else if (Core._state.activeTab === "tab-locations") renderLocationRequestsTable();
     }
   });
 

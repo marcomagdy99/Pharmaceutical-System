@@ -47,6 +47,28 @@
     return prefix + Date.now() + "_" + _idSeq + "_" + Math.random().toString(36).slice(2, 6);
   }
 
+  function getNowIso() {
+    return ((window.getSystemDate && window.getSystemDate()) || new Date()).toISOString();
+  }
+
+  function _isUserInSubtreeLocal(targetUserId, managerId, users) {
+    if (!targetUserId || !managerId) return false;
+    const list = Array.isArray(users) ? users : (window.DEMO_DATA.users || []);
+    let curr = list.find((u) => u.id === targetUserId);
+    const visited = new Set();
+    let depth = 0;
+    while (curr && depth < 10) {
+      if (visited.has(curr.id)) break;
+      visited.add(curr.id);
+      if (curr.managerId === managerId || curr.dmId === managerId) return true;
+      const nextId = curr.managerId || curr.dmId;
+      if (!nextId) break;
+      curr = list.find((u) => u.id === nextId);
+      depth++;
+    }
+    return false;
+  }
+
   function normalizeRoleLocal(role) {
     if (typeof window.normalizeRole === "function") {
       return window.normalizeRole(role);
@@ -73,21 +95,34 @@
 
     if (repId) {
       const rep = users.find((u) => u.id === repId);
-      if (rep && rep.managerId) {
-        const directMgr = users.find((u) => u.id === rep.managerId);
-        if (directMgr) {
-          const mgrRole = normalizeRoleLocal(directMgr.role);
-          if (mgrRole === "line_manager") {
-            lmId = directMgr.id;
-          } else {
-            dmId = directMgr.id;
-            if (directMgr.managerId) {
-              const upperMgr = users.find((u) => u.id === directMgr.managerId);
-              if (upperMgr) lmId = upperMgr.id;
+      if (rep) {
+        const directMgrId = rep.dmId || rep.managerId || null;
+        if (directMgrId) {
+          const directMgr = users.find((u) => u.id === directMgrId);
+          if (directMgr) {
+            const mgrRole = normalizeRoleLocal(directMgr.role);
+            if (mgrRole === "line_manager") {
+              lmId = directMgr.id;
+            } else if (mgrRole === "business_unit") {
+              // Do not place a BU manager into dmId
+            } else {
+              dmId = directMgr.id;
+              if (directMgr.managerId) {
+                const upperMgr = users.find((u) => u.id === directMgr.managerId);
+                if (upperMgr && normalizeRoleLocal(upperMgr.role) !== "business_unit") {
+                  lmId = upperMgr.id;
+                }
+              }
             }
+          } else {
+            dmId = directMgrId;
           }
-        } else {
-          dmId = rep.managerId;
+        }
+        if (!lmId && rep.managerId && rep.managerId !== directMgrId) {
+          const mgr = users.find((u) => u.id === rep.managerId);
+          if (mgr && normalizeRoleLocal(mgr.role) === "line_manager") {
+            lmId = mgr.id;
+          }
         }
       }
     } else if (areaObj) {
@@ -156,7 +191,7 @@
       window.DEMO_DATA.territoryHistory = [];
     }
     const history = window.DEMO_DATA.territoryHistory;
-    const now = new Date().toISOString();
+    const now = getNowIso();
 
     // 1. Close previous active log if assigned to someone else
     if (oldRepId && oldRepId !== newRepId) {
@@ -802,7 +837,7 @@
       save(areaObj) {
         if (!window.DEMO_DATA.areas) window.DEMO_DATA.areas = [];
         const areas = window.DEMO_DATA.areas;
-        const idx = areas.findIndex((a) => a.id === areaObj.id);
+        const idx = areaObj.id ? areas.findIndex((a) => a.id === areaObj.id) : -1;
 
         let oldRepId = null;
         const hasRepIdProp = Object.prototype.hasOwnProperty.call(areaObj, "repId");
@@ -1221,7 +1256,7 @@
           if (!docObj.lmId && lmId) docObj.lmId = lmId;
         }
         const docs = window.DEMO_DATA.doctors;
-        const idx = docs.findIndex((d) => d.id === docObj.id);
+        const idx = docObj.id ? docs.findIndex((d) => d.id === docObj.id) : -1;
         let savedDoc;
         if (idx >= 0) {
           docs[idx] = { ...docs[idx], ...docObj };
@@ -1274,7 +1309,7 @@
           if (!pharmObj.lmId && lmId) pharmObj.lmId = lmId;
         }
         const pharms = window.DEMO_DATA.pharmacies;
-        const idx = pharms.findIndex((p) => p.id === pharmObj.id);
+        const idx = pharmObj.id ? pharms.findIndex((p) => p.id === pharmObj.id) : -1;
         let savedPharm;
         if (idx >= 0) {
           pharms[idx] = { ...pharms[idx], ...pharmObj };
@@ -1375,11 +1410,11 @@
       save(overrideObj) {
         if (!window.DEMO_DATA.pharmacyOverrides) window.DEMO_DATA.pharmacyOverrides = [];
         const list = window.DEMO_DATA.pharmacyOverrides;
-        const idx = list.findIndex((o) => o.id === overrideObj.id);
+        const idx = overrideObj.id ? list.findIndex((o) => o.id === overrideObj.id) : -1;
         const item = {
           ...overrideObj,
           id: overrideObj.id || nextStoreId("povr_"),
-          updatedAt: new Date().toISOString()
+          updatedAt: getNowIso()
         };
         // Normalize mode-specific fields (missing mode = legacy single-area override)
         item.mode = item.mode === "split" || item.mode === "bulk" ? item.mode : "single";
@@ -1445,12 +1480,20 @@
           autoApproveWithinMeters: 50
         };
 
+        const newLat = Number(req.newLat);
+        const newLng = Number(req.newLng);
+        if (!Number.isFinite(newLat) || !Number.isFinite(newLng) || newLat < -90 || newLat > 90 || newLng < -180 || newLng > 180) {
+          console.warn("accountLocationRequests.submit: invalid coordinates", req.newLat, req.newLng);
+          return null;
+        }
+
         const allUsersLoc = (store.users ? store.users.getAll() : (window.DEMO_DATA.users || []));
         const repUserLoc = allUsersLoc.find((u) => u.id === req.repId);
         const repMgrLoc = repUserLoc && repUserLoc.managerId ? allUsersLoc.find((u) => u.id === repUserLoc.managerId) : null;
+        const repDmLoc = repUserLoc && repUserLoc.dmId ? allUsersLoc.find((u) => u.id === repUserLoc.dmId) : null;
         const hasDmLoc = Boolean(
           (repMgrLoc && normalizeRoleLocal(repMgrLoc.role) === "district_manager" && String(repMgrLoc.status || "Active").toLowerCase() === "active") ||
-          (repUserLoc && repUserLoc.dmId)
+          (repDmLoc && String(repDmLoc.status || "Active").toLowerCase() === "active")
         );
 
         let initialStatus = "pending_dm";
@@ -1464,9 +1507,16 @@
           initialStatus = "pending_dm";
         }
 
-        if (req.distanceMeters != null && wf.autoApproveWithinMeters > 0 && req.distanceMeters <= wf.autoApproveWithinMeters) {
+        const distNum = (req.distanceMeters !== null && req.distanceMeters !== undefined && req.distanceMeters !== "")
+          ? Number(req.distanceMeters)
+          : NaN;
+        if (Number.isFinite(distNum) && distNum >= 0 && wf.autoApproveWithinMeters > 0 && distNum <= wf.autoApproveWithinMeters) {
           initialStatus = "approved";
         }
+
+        const nowIso = getNowIso();
+        const oldLatNum = req.oldLat != null && req.oldLat !== "" ? Number(req.oldLat) : null;
+        const oldLngNum = req.oldLng != null && req.oldLng !== "" ? Number(req.oldLng) : null;
 
         const item = {
           id: req.id || nextStoreId("locreq_"),
@@ -1474,18 +1524,18 @@
           targetType: req.targetType || "doctor",
           targetName: req.targetName,
           requestType: req.requestType || "initial_pin",
-          newLat: Number(req.newLat),
-          newLng: Number(req.newLng),
-          oldLat: req.oldLat != null ? Number(req.oldLat) : null,
-          oldLng: req.oldLng != null ? Number(req.oldLng) : null,
-          distanceMeters: req.distanceMeters != null ? Math.round(Number(req.distanceMeters)) : null,
+          newLat: newLat,
+          newLng: newLng,
+          oldLat: Number.isFinite(oldLatNum) ? oldLatNum : null,
+          oldLng: Number.isFinite(oldLngNum) ? oldLngNum : null,
+          distanceMeters: Number.isFinite(distNum) && distNum >= 0 ? Math.round(distNum) : null,
           reason: req.reason || "",
           newAddress: req.newAddress || "",
           repId: req.repId,
           repName: req.repName,
           status: initialStatus,
-          submittedAt: new Date().toISOString(),
-          decisionAt: initialStatus === "approved" ? new Date().toISOString() : null,
+          submittedAt: nowIso,
+          decisionAt: initialStatus === "approved" ? nowIso : null,
           decisionBy: initialStatus === "approved" ? "Auto-System" : null,
           decisionComment: initialStatus === "approved" ? "Auto-approved within radius threshold" : "",
           approvalChain: []
@@ -1622,9 +1672,13 @@
         if (role === "admin") return true;
         if (!["business_unit", "line_manager", "district_manager"].includes(role)) return false;
 
-        // Enforce reporting subtree if manager helper is loaded
-        if (typeof window.isUserInSubtree === "function" && reqRepId) {
-          if (!window.isUserInSubtree(reqRepId, actorUser.id)) return false;
+        const allU = (store.users ? store.users.getAll() : (window.DEMO_DATA.users || []));
+        // Enforce reporting subtree (fail-closed with local fallback if global helper not loaded)
+        if (reqRepId) {
+          const inSubtree = typeof window.isUserInSubtree === "function"
+            ? window.isUserInSubtree(reqRepId, actorUser.id)
+            : _isUserInSubtreeLocal(reqRepId, actorUser.id, allU);
+          if (!inSubtree) return false;
         }
 
         const wf = (store.companySettings && store.companySettings.get().approvalWorkflows && store.companySettings.get().approvalWorkflows.relocation) || {
@@ -1633,10 +1687,13 @@
         const st = item.status || "pending_dm";
         if (st === "pending" || st === "pending_dm") {
           if (role === "district_manager") return true;
-          const allU = (store.users ? store.users.getAll() : (window.DEMO_DATA.users || []));
           const reqU = allU.find((u) => u.id === reqRepId);
           const reqMgr = reqU && reqU.managerId ? allU.find((u) => u.id === reqU.managerId) : null;
-          const hasDm = Boolean((reqMgr && normalizeRoleLocal(reqMgr.role) === "district_manager" && String(reqMgr.status || "Active").toLowerCase() === "active") || (reqU && reqU.dmId));
+          const reqDm = reqU && reqU.dmId ? allU.find((u) => u.id === reqU.dmId) : null;
+          const hasDm = Boolean(
+            (reqMgr && normalizeRoleLocal(reqMgr.role) === "district_manager" && String(reqMgr.status || "Active").toLowerCase() === "active") ||
+            (reqDm && String(reqDm.status || "Active").toLowerCase() === "active")
+          );
           return (!wf.requireDm || !hasDm) && (role === "line_manager" || role === "business_unit");
         }
         if (st === "pending_lm") return role === "line_manager";
@@ -1648,17 +1705,8 @@
         if (!item || item.status === "approved" || item.status === "rejected") return null;
         if (!this._canDecide(actorUser, item)) return null;
 
-        if (!item.approvalChain) item.approvalChain = [];
+        const nowIso = getNowIso();
         const role = normalizeRoleLocal(actorUser?.role);
-        item.approvalChain.push({
-          actorId: actorUser?.id || "unknown",
-          actorName: actorUser?.name || "Manager",
-          actorRole: role,
-          stage: item.status,
-          decidedAt: new Date().toISOString(),
-          comment: comment || ""
-        });
-
         const wf = (store.companySettings && store.companySettings.get().approvalWorkflows && store.companySettings.get().approvalWorkflows.relocation) || {
           enabled: true,
           requireDm: true,
@@ -1667,27 +1715,41 @@
           requireGm: false
         };
 
+        let nextStatus = null;
         if (role === "admin") {
-          item.status = "approved";
+          nextStatus = "approved";
         } else if (item.status === "pending" || item.status === "pending_dm") {
           if (wf.requireLm) {
-            item.status = "pending_lm";
+            nextStatus = "pending_lm";
           } else if (wf.requireBu) {
-            item.status = "pending_bu";
+            nextStatus = "pending_bu";
           } else {
-            item.status = "approved";
+            nextStatus = "approved";
           }
         } else if (item.status === "pending_lm") {
           if (wf.requireBu) {
-            item.status = "pending_bu";
+            nextStatus = "pending_bu";
           } else {
-            item.status = "approved";
+            nextStatus = "approved";
           }
+        } else if (item.status === "pending_bu") {
+          nextStatus = "approved";
         } else {
-          item.status = "approved";
+          return null;
         }
 
-        item.decisionAt = new Date().toISOString();
+        if (!item.approvalChain) item.approvalChain = [];
+        item.approvalChain.push({
+          actorId: actorUser?.id || "unknown",
+          actorName: actorUser?.name || "Manager",
+          actorRole: role,
+          stage: item.status,
+          decidedAt: nowIso,
+          comment: comment || ""
+        });
+
+        item.status = nextStatus;
+        item.decisionAt = nowIso;
         item.decisionBy = actorUser ? actorUser.name : "Manager";
         item.decisionComment = comment;
 
@@ -1719,7 +1781,7 @@
         if (!item || item.status === "approved" || item.status === "rejected") return null;
         if (!this._canDecide(actorUser, item)) return null;
         item.status = "rejected";
-        item.decisionAt = new Date().toISOString();
+        item.decisionAt = getNowIso();
         item.decisionBy = actorUser ? actorUser.name : "Manager";
         item.decisionComment = comment;
         if (typeof window.addWorkflowNotification === "function" && item.repId) {
@@ -1770,7 +1832,7 @@
           if (!hospObj.lmId && lmId) hospObj.lmId = lmId;
         }
         const hosps = window.DEMO_DATA.hospitals;
-        const idx = hosps.findIndex((h) => h.id === hospObj.id);
+        const idx = hospObj.id ? hosps.findIndex((h) => h.id === hospObj.id) : -1;
         let savedHosp;
         if (idx >= 0) {
           hosps[idx] = { ...hosps[idx], ...hospObj };
@@ -1915,14 +1977,17 @@
       save(lineObj) {
         if (!window.DEMO_DATA.productLines) window.DEMO_DATA.productLines = [];
         const lines = window.DEMO_DATA.productLines;
-        const idx = lines.findIndex((l) => l.id === lineObj.id);
+        const idx = lineObj.id ? lines.findIndex((l) => l.id === lineObj.id) : -1;
+        let savedLine;
         if (idx >= 0) {
           lines[idx] = { ...lines[idx], ...lineObj };
+          savedLine = lines[idx];
         } else {
-          lines.push(lineObj);
+          savedLine = lineObj.id ? lineObj : { ...lineObj, id: nextStoreId("line_") };
+          lines.push(savedLine);
         }
-        autoSave("productLines", idx >= 0 ? "update" : "create", lineObj);
-        return lineObj;
+        autoSave("productLines", idx >= 0 ? "update" : "create", savedLine);
+        return savedLine;
       },
       delete(lineId) {
         window.DEMO_DATA.productLines = (
@@ -1960,7 +2025,7 @@
       save(weightObj) {
         if (!window.DEMO_DATA.bulkWeights) window.DEMO_DATA.bulkWeights = [];
         const weights = window.DEMO_DATA.bulkWeights;
-        const idx = weights.findIndex((w) => w.id === weightObj.id);
+        const idx = weightObj.id ? weights.findIndex((w) => w.id === weightObj.id) : -1;
         let savedWeight;
         if (idx >= 0) {
           weights[idx] = { ...weights[idx], ...weightObj };
@@ -2016,14 +2081,17 @@
       save(specObj) {
         if (!window.DEMO_DATA.specialties) window.DEMO_DATA.specialties = [];
         const specs = window.DEMO_DATA.specialties;
-        const idx = specs.findIndex((s) => s.id === specObj.id);
+        const idx = specObj.id ? specs.findIndex((s) => s.id === specObj.id) : -1;
+        let savedSpec;
         if (idx >= 0) {
           specs[idx] = { ...specs[idx], ...specObj };
+          savedSpec = specs[idx];
         } else {
-          specs.push(specObj);
+          savedSpec = specObj.id ? specObj : { ...specObj, id: nextStoreId("spec_") };
+          specs.push(savedSpec);
         }
-        autoSave("specialties", idx >= 0 ? "update" : "create", specObj);
-        return specObj;
+        autoSave("specialties", idx >= 0 ? "update" : "create", savedSpec);
+        return savedSpec;
       },
       delete(id) {
         window.DEMO_DATA.specialties = (
@@ -2079,14 +2147,17 @@
       save(distObj) {
         if (!window.DEMO_DATA.distributors) window.DEMO_DATA.distributors = [];
         const dists = window.DEMO_DATA.distributors;
-        const idx = dists.findIndex((d) => d.id === distObj.id);
+        const idx = distObj.id ? dists.findIndex((d) => d.id === distObj.id) : -1;
+        let savedDist;
         if (idx >= 0) {
           dists[idx] = { ...dists[idx], ...distObj };
+          savedDist = dists[idx];
         } else {
-          dists.push(distObj);
+          savedDist = distObj.id ? distObj : { ...distObj, id: nextStoreId("dist_") };
+          dists.push(savedDist);
         }
-        autoSave("distributors", idx >= 0 ? "update" : "create", distObj);
-        return distObj;
+        autoSave("distributors", idx >= 0 ? "update" : "create", savedDist);
+        return savedDist;
       },
       delete(distId) {
         window.DEMO_DATA.distributors = (
@@ -2216,7 +2287,7 @@
       save(batchObj) {
         if (!window.DEMO_DATA.importBatches) window.DEMO_DATA.importBatches = [];
         const list = window.DEMO_DATA.importBatches;
-        const idx = list.findIndex((b) => b.id === batchObj.id);
+        const idx = batchObj.id ? list.findIndex((b) => b.id === batchObj.id) : -1;
         let savedBatch;
         if (idx >= 0) {
           list[idx] = { ...list[idx], ...batchObj };
@@ -2963,6 +3034,7 @@
           });
         });
 
+        const areaById = new Map(allAreas.map((a) => [a.id, a]));
         let processedProducts = 0;
         let bulkRowsCreated = 0;
         let skippedNoWeights = 0;
@@ -3025,13 +3097,29 @@
             }
           });
 
-          // Distribute surplus to each brick by weight %
-          weights.forEach((w) => {
-            const targetArea = allAreas.find((a) => a.id === w.areaId);
-            const shareQty = hasQty ? Math.round(surplus * (w.weight / 100) * 100) / 100 : null;
-            const shareValue = hasQty
-              ? Math.round(totalValue * surplusRatio * (w.weight / 100) * 100) / 100
-              : Math.round(surplus * (w.weight / 100) * 100) / 100;
+          // Distribute surplus to each brick by weight % (absorb rounding remainder on last brick when weights sum to 100%)
+          const weightSum = weights.reduce((acc, w) => acc + (parseFloat(w.weight) || 0), 0);
+          const absorbRemainder = Math.abs(weightSum - 100) < 0.01;
+          const totalSurplusQty = hasQty ? Math.round(surplus * 100) / 100 : null;
+          const totalSurplusVal = Math.round((hasQty ? totalValue * surplusRatio : surplus) * 100) / 100;
+          let allocatedQty = 0;
+          let allocatedVal = 0;
+
+          weights.forEach((w, wIdx) => {
+            const targetArea = areaById.get(w.areaId);
+            const isLast = absorbRemainder && wIdx === weights.length - 1;
+            const shareQty = hasQty
+              ? (isLast
+                ? Math.round((totalSurplusQty - allocatedQty) * 100) / 100
+                : Math.round(surplus * (w.weight / 100) * 100) / 100)
+              : null;
+            const shareValue = isLast
+              ? Math.round((totalSurplusVal - allocatedVal) * 100) / 100
+              : (hasQty
+                ? Math.round(totalValue * surplusRatio * (w.weight / 100) * 100) / 100
+                : Math.round(surplus * (w.weight / 100) * 100) / 100);
+            if (hasQty) allocatedQty = Math.round((allocatedQty + shareQty) * 100) / 100;
+            allocatedVal = Math.round((allocatedVal + shareValue) * 100) / 100;
 
             if (shareQty !== null && shareQty === 0 && shareValue === 0) return;
 
@@ -3110,7 +3198,6 @@
           window.DEMO_DATA.distributorSales.push(...newBulkRows);
 
           // Resolve DM/LM hierarchy for all bulk rows (including vacant bricks)
-          const areaById = new Map(allAreas.map((a) => [a.id, a]));
           newBulkRows.forEach((r) => {
             const areaObj = r.areaId ? (areaById.get(r.areaId) || null) : null;
             const { dmId, lmId } = resolveRepHierarchyChain(r.repId || null, areaObj, r.lineId || null);
@@ -3398,7 +3485,7 @@
           note: notif.note || null,
           link: notif.link || "#",
           read: false,
-          createdAt: notif.createdAt || new Date().toISOString(),
+          createdAt: notif.createdAt || getNowIso(),
           icon: notif.icon || "🔔",
           badgeClass: notif.badgeClass || "bg-primary",
           actorName: notif.actorName || null,
@@ -3602,7 +3689,7 @@
         if (!item.history) item.history = [];
         item.history.push({
           action: newStatus,
-          at: new Date().toISOString(),
+          at: getNowIso(),
           by: approverUser ? approverUser.id : "system",
           role: approverUser ? approverUser.role : "system",
           comment: comment || "",
@@ -3666,16 +3753,17 @@
         if (!item.history) item.history = [];
         item.history.push({
           action: newStatus,
-          at: new Date().toISOString(),
+          at: getNowIso(),
           by: approverUser ? approverUser.id : "system",
           role: approverUser ? approverUser.role : "system",
-          comment: comment || ""
+          comment: comment || "",
+          nextApproverId: nextApproverId || null
         });
         const list = this.getAll();
         try {
           localStorage.setItem(this.STORAGE_KEY, JSON.stringify(list));
         } catch (e) {}
-        autoSave("services", "statusChange", { id, newStatus, approverUser, comment });
+        autoSave("services", "statusChange", { id, newStatus, approverUser, comment, nextApproverId });
         return item;
       }
     },

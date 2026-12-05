@@ -202,7 +202,8 @@ function isWorkdayExemptFromMinVisits(dateStr, repId) {
     : (window.DEMO_DATA && window.DEMO_DATA.leaves)) || [];
 
   const matchedLeave = leaves.find((l) => {
-    if (!l || l.userId !== repId || String(l.status || "").toLowerCase() === "rejected") return false;
+    const lSt = String((l && l.status) || "").toLowerCase();
+    if (!l || l.userId !== repId || lSt === "rejected" || lSt === "cancelled") return false;
     const sStr = String(l.startDate || "").slice(0, 10);
     const eStr = String(l.endDate || l.startDate || "").slice(0, 10);
     return sStr && eStr && dateStr >= sStr && dateStr <= eStr;
@@ -634,7 +635,7 @@ function _getLmTeamIds(lmId, allUsers) {
     })
     .map((d) => d.id);
   const directSubIds = usersList.filter((u) => u.managerId === lmId).map((u) => u.id);
-  const dmSubRepIds = usersList.filter((u) => dmIds.includes(u.managerId)).map((u) => u.id);
+  const dmSubRepIds = usersList.filter((u) => dmIds.includes(u.managerId) || dmIds.includes(u.dmId)).map((u) => u.id);
   const repIds = Array.from(new Set([...directSubIds.filter((id) => !dmIds.includes(id)), ...dmSubRepIds]));
   const allIds = Array.from(new Set([lmId, ...dmIds, ...repIds]));
   return { dmIds, repIds, allIds };
@@ -669,12 +670,21 @@ function _isVacantAreaAuthorized(areaObj, user, role, allUsers) {
   if (role === "line_manager") {
     const lmLines = _getUserEffectiveLineIds(user);
     const { allIds } = _getLmTeamIds(user.id, allUsers);
-    return Boolean(
+    if (
       areaObj.managerId === user.id ||
       areaObj.lmId === user.id ||
-      (mgrId && allIds.includes(mgrId)) ||
-      (areaObj.lineId && lmLines.includes(areaObj.lineId)),
-    );
+      (mgrId && allIds.includes(mgrId))
+    ) {
+      return true;
+    }
+    if (!mgrId && areaObj.lineId && lmLines.includes(areaObj.lineId)) {
+      const lmsInAreaLine = (Array.isArray(allUsers) ? allUsers : []).filter((u) => {
+        const r = window.normalizeRole ? window.normalizeRole(u.role) : String(u.role || "").toLowerCase();
+        return r === "line_manager" && _getUserEffectiveLineIds(u).includes(areaObj.lineId);
+      });
+      return lmsInAreaLine.length <= 1;
+    }
+    return false;
   }
   if (role === "district_manager") {
     if (typeof window.isAreaManagedByDm === "function") {
@@ -708,7 +718,7 @@ function getReportingReps() {
     return downstream.filter(checkIsRep);
   }
   if (currentUserRole === "district_manager") {
-    return allUsers.filter((u) => u.managerId === currentUser.id);
+    return allUsers.filter((u) => u.managerId === currentUser.id || u.dmId === currentUser.id);
   }
   if (currentUserRole === "line_manager") {
     const { repIds } = _getLmTeamIds(currentUser.id, allUsers);
@@ -1107,7 +1117,7 @@ function populateManagerRepDropdown(selectedLineId = "") {
   if (isDM) {
     // DM only supervises Medical Reps and their assigned vacant areas
     const reps = scopedTeam.filter(
-      (u) => u.id !== currentUser.id && (u.role === "medical_rep" || u.role === "rep")
+      (u) => u.id !== currentUser.id && (window.isRepRole ? window.isRepRole(u) : (u.role === "medical_rep" || u.role === "rep"))
     );
     const myVacantAreas = vacantAreas.filter((a) => {
       if (typeof window.isAreaManagedByDm === "function") {
@@ -1142,11 +1152,12 @@ function populateManagerRepDropdown(selectedLineId = "") {
     }
   } else {
     // For LM, BU, Admin: Group DMs first, then Reps and Vacant Areas under each DM
+    const normR = (u) => (window.normalizeRole ? window.normalizeRole(u && u.role) : String((u && u.role) || "").toLowerCase());
     const dms = scopedTeam.filter(
-      (u) => u.id !== currentUser.id && (u.role === "district_manager" || u.role === "dm")
+      (u) => u.id !== currentUser.id && normR(u) === "district_manager"
     );
     const reps = scopedTeam.filter(
-      (u) => u.id !== currentUser.id && (u.role === "medical_rep" || u.role === "rep")
+      (u) => u.id !== currentUser.id && (window.isRepRole ? window.isRepRole(u) : normR(u) === "medical_rep")
     );
 
     if (dms.length > 0) {
@@ -1166,7 +1177,7 @@ function populateManagerRepDropdown(selectedLineId = "") {
 
     if (dms.length > 0) {
       dms.forEach((dm) => {
-        const dmReps = reps.filter((r) => r.managerId === dm.id);
+        const dmReps = reps.filter((r) => r.managerId === dm.id || r.dmId === dm.id);
         const dmVacantAreas = vacantAreas.filter((a) => {
           if (typeof window.isAreaManagedByDm === "function") {
             return window.isAreaManagedByDm(a, dm.id, allUsers);
@@ -1199,7 +1210,7 @@ function populateManagerRepDropdown(selectedLineId = "") {
       });
 
       // Reps or vacant areas without matching DM in this line
-      const directOrOtherReps = reps.filter((r) => !dms.some((dm) => dm.id === r.managerId));
+      const directOrOtherReps = reps.filter((r) => !dms.some((dm) => dm.id === r.managerId || dm.id === r.dmId));
       const unassignedVacant = vacantAreas.filter((a) => !assignedVacantIds.has(a.id));
       if (directOrOtherReps.length > 0 || unassignedVacant.length > 0) {
         const group = document.createElement("optgroup");
@@ -1383,7 +1394,7 @@ function getAvailableAreas() {
     if (activeRole === "admin" || activeRole === "hr") {
       finalAreas = allAreas;
     } else if (activeRole === "district_manager" || activeRole === "dm") {
-      const myReps = allUsers.filter((u) => u.managerId === activeUser.id);
+      const myReps = allUsers.filter((u) => u.managerId === activeUser.id || u.dmId === activeUser.id);
       let dmAreas = [];
       myReps.forEach((r) => {
         dmAreas.push(...getRepAssignedAreas(r.id));
@@ -2022,7 +2033,7 @@ function renderVisitsTimeline(triggeredByShow = false) {
         const { allIds } = _getLmTeamIds(currentUser.id, allUsers);
         allowedActSet = new Set(allIds);
       } else if (currentUserRole === "district_manager") {
-        const dmReps = allUsers.filter((u) => u.managerId === currentUser.id).map((u) => u.id);
+        const dmReps = allUsers.filter((u) => u.managerId === currentUser.id || u.dmId === currentUser.id).map((u) => u.id);
         allowedActSet = new Set([currentUser.id, ...dmReps]);
       } else if (currentUserRole === "product_manager") {
         const pmLineIds = _getUserEffectiveLineIds(currentUser);
@@ -2219,8 +2230,6 @@ function renderVisitsTimeline(triggeredByShow = false) {
       badgeLabel = trans.directActual;
     }
 
-    const allDocs = getMockDoctors();
-    const allHosps = getMockHospitals();
     const doc =
       allDocs.find((d) => d.name === v.doctorName || d.id === v.doctorId) ||
       allHosps.find((h) => h.name === v.doctorName || h.id === v.doctorId);
@@ -2707,16 +2716,17 @@ function openVisitModal(isActual = false) {
   if (checkGpsBtn) checkGpsBtn.disabled = false;
 
   const dateInput = document.getElementById("visitDate");
+  const liveTodayStr = (window.getSystemTodayStr && window.getSystemTodayStr()) || _getLocalDateStr();
   const twoDaysAgoStr = getTwoDaysAgoStr();
   if (dateInput) {
     if (isActual) {
-      dateInput.max = todayStr;
+      dateInput.max = liveTodayStr;
       dateInput.min = twoDaysAgoStr;
-      dateInput.value = todayStr;
+      dateInput.value = liveTodayStr;
     } else {
       dateInput.removeAttribute("max");
-      dateInput.min = todayStr;
-      dateInput.value = todayStr;
+      dateInput.min = liveTodayStr;
+      dateInput.value = liveTodayStr;
     }
   }
 
@@ -2840,6 +2850,8 @@ function setupModalTargetFilter() {
   allOpt.value = "all";
 
   const activeLineId = document.getElementById("filterLine")?.value || "all";
+  const normRoleFn = (u) => (window.normalizeRole ? window.normalizeRole(u && u.role) : String((u && u.role) || "").toLowerCase());
+  const isRepFn = (u) => (window.isRepRole ? window.isRepRole(u) : normRoleFn(u) === "medical_rep");
 
   if (role === "district_manager") {
     if (filterLabel) {
@@ -2850,8 +2862,8 @@ function setupModalTargetFilter() {
 
     let myReps = allUsers.filter(
       (u) =>
-        u.managerId === currentUser.id &&
-        u.role === "medical_rep" &&
+        (u.managerId === currentUser.id || u.dmId === currentUser.id) &&
+        isRepFn(u) &&
         u.status !== "Inactive",
     );
     if (activeLineId !== "all") {
@@ -2911,14 +2923,14 @@ function setupModalTargetFilter() {
     let myDms = allUsers.filter(
       (u) =>
         u.managerId === currentUser.id &&
-        u.role === "district_manager" &&
+        normRoleFn(u) === "district_manager" &&
         u.status !== "Inactive",
     );
     if (activeLineId !== "all") {
       myDms = myDms.filter((dm) => {
         const dmLines = window.getUserLines ? window.getUserLines(dm.id) : [];
         if (dmLines.some((l) => l.id === activeLineId)) return true;
-        const dmReps = allUsers.filter((u) => u.managerId === dm.id);
+        const dmReps = allUsers.filter((u) => u.managerId === dm.id || u.dmId === dm.id);
         return dmReps.some((r) => {
           const rLines = window.getUserLines ? window.getUserLines(r.id) : [];
           return rLines.some((l) => l.id === activeLineId);
@@ -2935,8 +2947,8 @@ function setupModalTargetFilter() {
 
       let dmReps = allUsers.filter(
         (u) =>
-          u.managerId === dm.id &&
-          u.role === "medical_rep" &&
+          (u.managerId === dm.id || u.dmId === dm.id) &&
+          isRepFn(u) &&
           u.status !== "Inactive",
       );
       if (activeLineId !== "all") {
@@ -3001,18 +3013,18 @@ function setupModalTargetFilter() {
         ? allUsers.filter(
             (u) =>
               u.managerId === currentUser.id &&
-              u.role === "line_manager" &&
+              normRoleFn(u) === "line_manager" &&
               u.status !== "Inactive",
           )
         : role === "general_manager"
         ? allUsers.filter(
             (u) =>
               gmDownstreamIds.has(u.id) &&
-              u.role === "line_manager" &&
+              normRoleFn(u) === "line_manager" &&
               u.status !== "Inactive",
           )
         : allUsers.filter(
-            (u) => u.role === "line_manager" && u.status !== "Inactive",
+            (u) => normRoleFn(u) === "line_manager" && u.status !== "Inactive",
           );
     if (activeLineId !== "all") {
       lms = lms.filter((lm) => {
@@ -3045,24 +3057,24 @@ function setupModalTargetFilter() {
         ? allUsers.filter(
             (u) =>
               lmIds.includes(u.managerId) &&
-              u.role === "district_manager" &&
+              normRoleFn(u) === "district_manager" &&
               u.status !== "Inactive",
           )
         : role === "general_manager"
         ? allUsers.filter(
             (u) =>
               gmDownstreamIds.has(u.id) &&
-              u.role === "district_manager" &&
+              normRoleFn(u) === "district_manager" &&
               u.status !== "Inactive",
           )
         : allUsers.filter(
-            (u) => u.role === "district_manager" && u.status !== "Inactive",
+            (u) => normRoleFn(u) === "district_manager" && u.status !== "Inactive",
           );
     if (activeLineId !== "all") {
       dms = dms.filter((dm) => {
         const dmLines = window.getUserLines ? window.getUserLines(dm.id) : [];
         if (dmLines.some((l) => l.id === activeLineId)) return true;
-        const dmReps = allUsers.filter((u) => u.managerId === dm.id);
+        const dmReps = allUsers.filter((u) => u.managerId === dm.id || u.dmId === dm.id);
         return dmReps.some((r) => {
           const rLines = window.getUserLines ? window.getUserLines(r.id) : [];
           return rLines.some((l) => l.id === activeLineId);
@@ -3274,7 +3286,7 @@ function updateTargetOptions() {
       allowedRepIds = Array.from(new Set([currentUser.id, ...lineUsers.map((u) => u.id)]));
     }
   } else if (role === "district_manager") {
-    const myRepIds = allUsers.filter((u) => u.managerId === currentUser.id).map((u) => u.id);
+    const myRepIds = allUsers.filter((u) => u.managerId === currentUser.id || u.dmId === currentUser.id).map((u) => u.id);
     allowedRepIds = [currentUser.id, ...myRepIds];
   } else if (role === "line_manager") {
     const { allIds } = _getLmTeamIds(currentUser.id, allUsers);
@@ -3320,7 +3332,7 @@ function updateTargetOptions() {
     if (selectedFilter && selectedFilter.startsWith("dm:")) {
       const dmId = selectedFilter.split(":")[1];
       if (!allowedRepIds.includes(dmId)) return [];
-      const dmReps = allUsers.filter((u) => u.managerId === dmId).map((u) => u.id);
+      const dmReps = allUsers.filter((u) => u.managerId === dmId || u.dmId === dmId).map((u) => u.id);
       const allowed = [dmId, ...dmReps];
       return lineScopedTargets.filter((t) => allowed.includes(t.repId));
     }
@@ -3393,7 +3405,7 @@ function updateTargetOptions() {
       options = filterVacantTargets(allDocs);
     } else if (selectedFilter === "vacant") {
       if (role === "district_manager") {
-        const myRepIds = allUsers.filter((u) => u.managerId === currentUser.id).map((u) => u.id);
+        const myRepIds = allUsers.filter((u) => u.managerId === currentUser.id || u.dmId === currentUser.id).map((u) => u.id);
         const myInactiveRepIds = myRepIds.filter((id) => inactiveUserIds.includes(id));
         const dmAreaIds = allAreas
           .filter((a) => {
@@ -3434,7 +3446,7 @@ function updateTargetOptions() {
         options = allDocs.filter((d) => !d.repId || inactiveUserIds.includes(d.repId));
       }
     } else if (role === "district_manager") {
-      const myRepIds = allUsers.filter((u) => u.managerId === currentUser.id).map((u) => u.id);
+      const myRepIds = allUsers.filter((u) => u.managerId === currentUser.id || u.dmId === currentUser.id).map((u) => u.id);
       const dmAllowedIds = [...myRepIds, currentUser.id];
       const dmAreaIds = allAreas
         .filter((a) => {
@@ -3464,7 +3476,7 @@ function updateTargetOptions() {
         if (!allowedTeamIds.includes(dmId)) {
           options = [];
         } else {
-          const dmRepIds = allUsers.filter((u) => u.managerId === dmId).map((u) => u.id);
+          const dmRepIds = allUsers.filter((u) => u.managerId === dmId || u.dmId === dmId).map((u) => u.id);
           const allowed = [dmId, ...dmRepIds];
           options = allDocs.filter((d) => allowed.includes(d.repId));
         }
@@ -3501,7 +3513,7 @@ function updateTargetOptions() {
         if (!allowedTeamIds.includes(dmId)) {
           options = [];
         } else {
-          const dmRepIds = allUsers.filter((u) => u.managerId === dmId).map((u) => u.id);
+          const dmRepIds = allUsers.filter((u) => u.managerId === dmId || u.dmId === dmId).map((u) => u.id);
           const allowed = [dmId, ...dmRepIds];
           options = allDocs.filter((d) => allowed.includes(d.repId));
         }
@@ -3527,7 +3539,7 @@ function updateTargetOptions() {
         options = allDocs.filter((d) => lmAllowed.includes(d.repId));
       } else if (selectedFilter.startsWith("dm:")) {
         const dmId = selectedFilter.split(":")[1];
-        const dmRepIds = allUsers.filter((u) => u.managerId === dmId).map((u) => u.id);
+        const dmRepIds = allUsers.filter((u) => u.managerId === dmId || u.dmId === dmId).map((u) => u.id);
         const allowed = [dmId, ...dmRepIds];
         options = allDocs.filter((d) => allowed.includes(d.repId));
       } else if (selectedFilter.startsWith("rep:")) {
@@ -3800,7 +3812,7 @@ function saveVisit() {
   }
 
   const targetRepId = currentEditVisitId
-    ? (demoVisits.find((v) => v.id === currentEditVisitId)?.repId || currentUser.id)
+    ? (getLiveVisits().find((v) => v.id === currentEditVisitId)?.repId || currentUser.id)
     : currentUser.id;
 
   const dateCheck = checkVisitDateAllowed(visitDate, targetRepId, lang);
@@ -3949,7 +3961,8 @@ function saveVisit() {
       showToast("Permission Denied: You can only complete or update your own visits.", "error");
       return;
     }
-    if (currentUserRole !== "admin" && String(visit.status || "").toLowerCase() !== "planned") {
+    const editVisitStatus = String(visit.status || "").toLowerCase();
+    if (currentUserRole !== "admin" && editVisitStatus !== "planned" && editVisitStatus !== "approved") {
       resetSaveBtn();
       showToast("Only approved planned visits can be completed.", "warning");
       return;
@@ -4447,27 +4460,57 @@ function exportVisitsToCSV() {
     ];
   });
 
-  // Include logged daily activities when exporting (skip if filtered strictly to pharmacy)
-  if (!activePeriod || activePeriod.toLowerCase() !== "pharmacy") {
-    const actUserSet = new Set();
-    if (fRep && fRep !== "all") {
-      actUserSet.add(fRep);
-      if (window.store && window.store.users && typeof window.store.users.getSubordinates === "function") {
-        const subs = window.store.users.getSubordinates(fRep) || [];
-        subs.forEach((su) => { if (su && su.id) actUserSet.add(su.id); });
+  // Include logged daily activities when exporting (skip if filtered strictly to pharmacy or specific area)
+  if ((!activePeriod || activePeriod.toLowerCase() !== "pharmacy") && (!fArea || fArea === "all")) {
+    const allowedExportUsers = new Set();
+    const isRepCsv = currentUser && currentUser.id && (window.isRepRole ? window.isRepRole(currentUser) : currentUserRole === "medical_rep");
+    if (!currentUser || !currentUser.id) {
+      // Fail-closed
+    } else if (!isManager || isRepCsv) {
+      allowedExportUsers.add(currentUser.id);
+    } else if (currentUserRole === "admin" || currentUserRole === "hr") {
+      allUsersCsv.forEach((u) => { if (u && u.id) allowedExportUsers.add(u.id); });
+      allowedExportUsers.add(currentUser.id);
+    } else if (currentUserRole === "business_unit" || currentUserRole === "general_manager") {
+      const subs = typeof window.getAllSubordinates === "function" ? window.getAllSubordinates(currentUser.id) : [];
+      allowedExportUsers.add(currentUser.id);
+      subs.forEach((su) => { if (su && su.id) allowedExportUsers.add(su.id); });
+    } else if (currentUserRole === "line_manager") {
+      _getLmTeamIds(currentUser.id, allUsersCsv).allIds.forEach((id) => allowedExportUsers.add(id));
+    } else if (currentUserRole === "district_manager") {
+      allowedExportUsers.add(currentUser.id);
+      allUsersCsv.filter((u) => u.managerId === currentUser.id || u.dmId === currentUser.id).forEach((u) => allowedExportUsers.add(u.id));
+    } else if (currentUserRole === "product_manager") {
+      const pmLines = _getUserEffectiveLineIds(currentUser);
+      if (pmLines.length > 0) {
+        allUsersCsv.forEach((u) => {
+          if (_getUserEffectiveLineIds(u).some((lid) => pmLines.includes(lid))) allowedExportUsers.add(u.id);
+        });
+        allowedExportUsers.add(currentUser.id);
       }
-    } else {
-      filtered.forEach((v) => { if (v && v.repId) actUserSet.add(v.repId); });
-      const curRole = currentUser && currentUser.role ? String(currentUser.role).toLowerCase() : "";
-      if (curRole === "admin" || curRole === "general_manager" || curRole === "hr") {
-        allUsersCsv.forEach((u) => { if (u && u.id) actUserSet.add(u.id); });
-      } else if (currentUser && currentUser.id) {
-        actUserSet.add(currentUser.id);
+    }
+
+    const actUserSet = new Set();
+    const normRoleCsv = (u) => (window.normalizeRole ? window.normalizeRole(u && u.role) : String((u && u.role) || "").toLowerCase());
+    if (fRep && fRep.startsWith("vacant:")) {
+      // Vacant areas have no user-level activities
+    } else if (fRep === "all_lms") {
+      allUsersCsv.filter((u) => allowedExportUsers.has(u.id) && normRoleCsv(u) === "line_manager").forEach((u) => actUserSet.add(u.id));
+    } else if (fRep === "all_dms") {
+      allUsersCsv.filter((u) => allowedExportUsers.has(u.id) && normRoleCsv(u) === "district_manager").forEach((u) => actUserSet.add(u.id));
+    } else if (fRep === "all_reps") {
+      allUsersCsv.filter((u) => allowedExportUsers.has(u.id) && (window.isRepRole ? window.isRepRole(u) : normRoleCsv(u) === "medical_rep")).forEach((u) => actUserSet.add(u.id));
+    } else if (fRep && fRep !== "all") {
+      if (allowedExportUsers.has(fRep)) {
+        actUserSet.add(fRep);
         if (window.store && window.store.users && typeof window.store.users.getSubordinates === "function") {
-          const subs = window.store.users.getSubordinates(currentUser.id) || [];
-          subs.forEach((su) => { if (su && su.id) actUserSet.add(su.id); });
+          (window.store.users.getSubordinates(fRep) || []).forEach((su) => {
+            if (su && su.id && allowedExportUsers.has(su.id)) actUserSet.add(su.id);
+          });
         }
       }
+    } else {
+      allowedExportUsers.forEach((id) => actUserSet.add(id));
     }
     actUserSet.forEach((uid) => {
       const actsObj = (window.store && window.store.activities && typeof window.store.activities.getAllForUser === "function")
@@ -4513,7 +4556,7 @@ function exportVisitsToCSV() {
 
   const safeCsvCell = (val) => {
     const s = String(val === null || val === undefined ? "" : val);
-    const neutralized = /^[=+\-@\t\r]/.test(s) ? "'" + s : s;
+    const neutralized = /^\s*[=+\-@\t\r]/.test(s) ? "'" + s : s;
     return `"${neutralized.replace(/"/g, '""')}"`;
   };
   let csv = headers.map(safeCsvCell).join(",") + "\n";

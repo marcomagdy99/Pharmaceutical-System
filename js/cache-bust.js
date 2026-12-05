@@ -1,4 +1,4 @@
-﻿/**
+/**
  * @file cache-bust.js
  * @description Centralized Mobile Cache Invalidation & Service Worker reload helper.
  * Cleans obsolete runtime caches and forces controller refresh upon version increment.
@@ -7,7 +7,7 @@
 (function () {
   "use strict";
 
-  var FALLBACK_SW_VERSION = "v427";
+  var FALLBACK_SW_VERSION = "v428";
   var VERSION_STORAGE_KEY = "pharmacare_sw_cleared_version";
   var isClearing = false;
 

@@ -13,6 +13,10 @@ function getAuthenticatedRescheduleUser() {
   return user;
 }
 
+function getRescheduleNowIso() {
+  return ((window.getSystemDate && window.getSystemDate()) || new Date()).toISOString();
+}
+
 function getLocalTodayStr() {
   if (typeof window.getSystemTodayStr === "function") return window.getSystemTodayStr();
   const base = typeof window.getSystemDate === "function" ? new Date(window.getSystemDate().getTime()) : new Date();
@@ -230,6 +234,7 @@ function checkVisitWasAccompanied(visit, targetRepId, dateStr, recipientDmId) {
     visit.accompaniedWith ||
     visit.visitType === "double" ||
     visit.doubleWithUserId ||
+    (Array.isArray(visit.doubleWithUserIds) && visit.doubleWithUserIds.length > 0) ||
     (Array.isArray(visit.managers) && visit.managers.length > 0)
   ) {
     return true;
@@ -259,9 +264,13 @@ function releaseAccompanimentForDate(targetRepId, dateStr, allVisits) {
       if (v.repId !== targetRepId || v.date !== dateStr) return false;
       const st = String(v.status || "").toLowerCase();
       if (st === "rejected" || st === "missed") return false;
-      const isDouble = v.visitType === "double" || v.isAccompanied || v.accompaniedWith || Boolean(v.doubleWithUserId);
+      const hasCompIds = Array.isArray(v.doubleWithUserIds) && v.doubleWithUserIds.length > 0;
+      const isDouble = v.visitType === "double" || v.isAccompanied || v.accompaniedWith || Boolean(v.doubleWithUserId) || hasCompIds;
       if (!isDouble) return false;
-      if (dmId && v.doubleWithUserId && v.doubleWithUserId !== dmId) return false;
+      if (dmId) {
+        if (hasCompIds && v.doubleWithUserIds.includes(dmId)) return true;
+        if (v.doubleWithUserId && v.doubleWithUserId !== dmId) return false;
+      }
       return true;
     });
 
@@ -391,19 +400,27 @@ function closeRescheduleModal() {
 }
 
 function notifyManagerOnRescheduleOrMissed(options) {
-  const { action, visit, oldDate, newDate, reason, targetRepId, user, wasAccompanied } = options;
+  const { action, visit, oldDate, newDate, reason, targetRepId, user, wasAccompanied, prevDoubleUserIds } = options;
   const repObj = (window.store && window.store.users)
     ? window.store.users.getById(targetRepId)
     : ((window.DEMO_DATA && Array.isArray(window.DEMO_DATA.users)) ? window.DEMO_DATA.users.find((u) => u.id === targetRepId) : null);
-  const recipientDmId = (repObj && repObj.managerId) || null;
-  const doubleManagerId = visit.doubleWithUserId && visit.doubleWithUserId !== recipientDmId ? visit.doubleWithUserId : null;
-  const recipientIds = [recipientDmId, doubleManagerId].filter(Boolean);
+  const recipientDmId = (repObj && (repObj.dmId || repObj.managerId)) || null;
+  const companionIds = Array.isArray(prevDoubleUserIds)
+    ? prevDoubleUserIds
+    : [
+        ...(Array.isArray(visit.doubleWithUserIds) ? visit.doubleWithUserIds : []),
+        ...(visit.doubleWithUserId ? [visit.doubleWithUserId] : []),
+      ];
+  const recipientIds = Array.from(new Set([recipientDmId, ...companionIds].filter(Boolean)));
   const repDisplayName = (repObj && repObj.name) || user.name || "Medical Representative";
   const rawTargetName = visit.doctorName || visit.targetName || "Target";
   const isPharm = visit.targetType === "pharmacy" || (visit.period || "").toLowerCase() === "pharmacy" || (visit.doctorId && String(visit.doctorId).startsWith("pharm"));
+  const isHosp = !isPharm && (visit.targetType === "hospital" || (visit.period || "").toLowerCase() === "am");
   const targetLabel = isPharm
     ? `Pharmacy ${rawTargetName}`
-    : (/^dr\.?\s/i.test(rawTargetName) ? rawTargetName : `Dr. ${rawTargetName}`);
+    : isHosp
+      ? rawTargetName
+      : (/^dr\.?\s/i.test(rawTargetName) ? rawTargetName : `Dr. ${rawTargetName}`);
   const actionDate = action === "reschedule" ? oldDate : visit.date;
 
   const isAccompanied = typeof wasAccompanied === "boolean"
@@ -520,7 +537,11 @@ function handleRescheduleSubmit(e) {
 
   if (action === "reschedule") {
     const newDate = document.getElementById("rescheduleNewDate").value;
-    const newPeriod = document.getElementById("rescheduleNewPeriod").value;
+    const isPharmVisit = visit.targetType === "pharmacy" || (visit.period || "").toLowerCase() === "pharmacy" || (visit.doctorId && String(visit.doctorId).startsWith("pharm"));
+    const isHospVisit = !isPharmVisit && (visit.targetType === "hospital" || (visit.period || "").toLowerCase() === "am");
+    const expectedPeriod = isPharmVisit ? "pharmacy" : (isHospVisit ? "am" : "pm");
+    const rawPeriod = String(document.getElementById("rescheduleNewPeriod")?.value || expectedPeriod).toLowerCase();
+    const newPeriod = rawPeriod === expectedPeriod ? rawPeriod : expectedPeriod;
 
     if (!newDate) {
       if (typeof showToast === "function") showToast("Please select new date.", "warning");
@@ -566,8 +587,12 @@ function handleRescheduleSubmit(e) {
     const repObjForNotif = (window.store && window.store.users)
       ? window.store.users.getById(targetRepId)
       : ((window.DEMO_DATA && Array.isArray(window.DEMO_DATA.users)) ? window.DEMO_DATA.users.find((u) => u.id === targetRepId) : null);
-    const recipientDmId = (repObjForNotif && repObjForNotif.managerId) || user.managerId || null;
+    const recipientDmId = (repObjForNotif && (repObjForNotif.dmId || repObjForNotif.managerId)) || user.dmId || user.managerId || null;
     const wasAccompanied = checkVisitWasAccompanied(visit, targetRepId, oldDate, recipientDmId);
+    const prevDoubleUserIds = Array.from(new Set([
+      ...(Array.isArray(visit.doubleWithUserIds) ? visit.doubleWithUserIds : []),
+      ...(visit.doubleWithUserId ? [visit.doubleWithUserId] : []),
+    ].filter(Boolean)));
 
     visit.date = newDate;
     visit.period = newPeriod;
@@ -589,7 +614,7 @@ function handleRescheduleSubmit(e) {
       fromOriginalDate: oldDate,
       toNewDate: newDate,
       reason: reason,
-      performedAt: new Date().toISOString(),
+      performedAt: getRescheduleNowIso(),
       performedOnDate: today,
       byUserId: user.id
     });
@@ -614,7 +639,8 @@ function handleRescheduleSubmit(e) {
       reason,
       targetRepId,
       user,
-      wasAccompanied
+      wasAccompanied,
+      prevDoubleUserIds
     });
 
     const successMsg = `Visit rescheduled successfully to ${newDate}.`;
@@ -629,12 +655,13 @@ function handleRescheduleSubmit(e) {
     const repObjForNotif = (window.store && window.store.users)
       ? window.store.users.getById(targetRepId)
       : ((window.DEMO_DATA && Array.isArray(window.DEMO_DATA.users)) ? window.DEMO_DATA.users.find((u) => u.id === targetRepId) : null);
-    const recipientDmId = (repObjForNotif && repObjForNotif.managerId) || user.managerId || null;
+    const recipientDmId = (repObjForNotif && (repObjForNotif.dmId || repObjForNotif.managerId)) || user.dmId || user.managerId || null;
     const wasAccompanied = checkVisitWasAccompanied(visit, targetRepId, visit.date, recipientDmId);
+    const nowIso = getRescheduleNowIso();
 
     visit.status = "missed";
     visit.missedReason = reason;
-    visit.missedAt = new Date().toISOString();
+    visit.missedAt = nowIso;
     visit.missedOnDate = today;
     visit.rescheduledTodayDate = today;
     visit.rescheduleHistory = visit.rescheduleHistory || [];
@@ -642,7 +669,7 @@ function handleRescheduleSubmit(e) {
       action: "missed",
       fromOriginalDate: visit.date,
       reason: reason,
-      performedAt: new Date().toISOString(),
+      performedAt: nowIso,
       performedOnDate: today,
       byUserId: user.id
     });

@@ -176,6 +176,9 @@ function getDynamicCalendarEvents() {
       doctorId: v.doctorId,
       visitType: v.visitType,
       doubleWithUserId: v.doubleWithUserId,
+      doubleWithUserIds: Array.isArray(v.doubleWithUserIds)
+        ? v.doubleWithUserIds
+        : (v.doubleWithUserId ? [v.doubleWithUserId] : []),
       doubleWithUserName: v.doubleWithUserName,
     });
   });
@@ -254,17 +257,18 @@ function getDynamicCalendarEvents() {
         Object.keys(activities).forEach((dateStr) => {
           const dayActs = activities[dateStr] || {};
           ["AM", "PM"].forEach((period) => {
-            const act = dayActs[period];
-            if (act && act.type) {
-              events.push({
-                date: dateStr,
-                type: String(act.type).toLowerCase().replace(/\s+/g, "_"),
-                period: period.toLowerCase(),
-                title: `${act.type}: ${act.notes || "Activity"}`,
-                status: "completed",
-                repId: u.id,
-              });
-            }
+            const act = dayActs[period] || dayActs[period.toLowerCase()];
+            if (!act || !act.type) return;
+            const actStatus = String(act.status || "").trim().toLowerCase();
+            if (actStatus === "rejected" || actStatus === "cancelled" || actStatus === "canceled") return;
+            events.push({
+              date: dateStr,
+              type: String(act.type).toLowerCase().replace(/\s+/g, "_"),
+              period: period.toLowerCase(),
+              title: `${act.type}: ${act.notes || "Activity"}`,
+              status: actStatus || "completed",
+              repId: u.id,
+            });
           });
         });
       }
@@ -360,10 +364,11 @@ function getUserHierarchyBreadcrumb(userId, allUsers) {
     const name = curr.name || curr.nameAr || curr.id;
     crumbs.unshift(`${roleInfo.short}: ${name}`);
     const normRole = getNormalizedRole(curr.role);
-    if (!curr.managerId || normRole === "admin" || normRole === "general_manager") {
+    const parentMgrId = curr.managerId || curr.dmId;
+    if (!parentMgrId || normRole === "admin" || normRole === "general_manager") {
       break;
     }
-    const mgr = allUsers.find((u) => u && u.id === curr.managerId);
+    const mgr = allUsers.find((u) => u && u.id === parentMgrId);
     if (!mgr) break;
     const mgrRole = getNormalizedRole(mgr.role);
     if (mgrRole === "admin") {
@@ -406,7 +411,7 @@ function renderCalendar() {
 
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const prevMonthDays = new Date(year, month, 0).getDate();
-  const _now = new Date();
+  const _now = window.getSystemDate ? window.getSystemDate() : new Date();
   const _todayStrLocal = `${_now.getFullYear()}-${String(_now.getMonth() + 1).padStart(2, "0")}-${String(_now.getDate()).padStart(2, "0")}`;
   const todayStr = window.getSystemTodayStr ? window.getSystemTodayStr() : _todayStrLocal;
 
@@ -445,9 +450,28 @@ function renderCalendar() {
     }
   }
 
-  // Retrieve dynamic events
+  // Retrieve dynamic events & pre-index by date once per render (O(N + 42))
   const allEvents = getDynamicCalendarEvents();
   const selectedLineId = window.selectedCalendarLineId || "all";
+
+  const calSettings = (typeof window !== "undefined" && window.store && window.store.companySettings && typeof window.store.companySettings.get === "function")
+    ? window.store.companySettings.get()
+    : ((typeof window !== "undefined" && window.DEMO_DATA && window.DEMO_DATA.companySettings) || {});
+  const calSecDay = calSettings.secondaryWeekendDay || (calSettings.isThursdayWeekend ? "thursday" : "none");
+
+  const eventsByDate = new Map();
+  allEvents.forEach((e) => {
+    if (!e || !e.date) return;
+    if (!eventsByDate.has(e.date)) eventsByDate.set(e.date, []);
+    eventsByDate.get(e.date).push(e);
+  });
+
+  const holidaysByDate = new Map();
+  publicHolidays.forEach((ph) => {
+    if (!ph || !ph.date) return;
+    if (!holidaysByDate.has(ph.date)) holidaysByDate.set(ph.date, []);
+    holidaysByDate.get(ph.date).push(ph);
+  });
 
   for (let i = 0; i < 42; i++) {
     const cell = document.createElement("div");
@@ -469,10 +493,6 @@ function renderCalendar() {
       cellDateObj = new Date(year, month, dayNum);
     }
 
-    const calSettings = (typeof window !== "undefined" && window.store && window.store.companySettings && typeof window.store.companySettings.get === "function")
-      ? window.store.companySettings.get()
-      : ((typeof window !== "undefined" && window.DEMO_DATA && window.DEMO_DATA.companySettings) || {});
-    const calSecDay = calSettings.secondaryWeekendDay || (calSettings.isThursdayWeekend ? "thursday" : "none");
     const cellDow = cellDateObj.getDay();
     if (cellDow === 5 || (calSecDay === "thursday" && cellDow === 4) || (calSecDay === "saturday" && cellDow === 6)) {
       cell.classList.add("weekend");
@@ -491,13 +511,14 @@ function renderCalendar() {
     dayNumEl.textContent = dayNum;
     cell.appendChild(dayNumEl);
 
-    let dayEvents = allEvents.filter((e) => e.date === cellDateStr);
+    let dayEvents = (eventsByDate.get(cellDateStr) || []).slice();
 
     if (visibleUserIds) {
       dayEvents = dayEvents.filter(
         (e) =>
           visibleUserIds.has(e.repId) ||
-          (e.doubleWithUserId && visibleUserIds.has(e.doubleWithUserId)),
+          (e.doubleWithUserId && visibleUserIds.has(e.doubleWithUserId)) ||
+          (Array.isArray(e.doubleWithUserIds) && e.doubleWithUserIds.some((uid) => visibleUserIds.has(uid))),
       );
     }
 
@@ -513,7 +534,7 @@ function renderCalendar() {
     }
 
     // Match all public holidays on this date (keep raw title; escape only at HTML sink)
-    const matchedHolidays = publicHolidays.filter((ph) => ph && ph.date === cellDateStr);
+    const matchedHolidays = holidaysByDate.get(cellDateStr) || [];
     for (let hIdx = matchedHolidays.length - 1; hIdx >= 0; hIdx--) {
       dayEvents.unshift({
         type: "holiday",
@@ -995,7 +1016,7 @@ function renderOrgTreeNodes(searchTerm = "") {
     const nodeName = userNode.name || userNode.nameAr || userNode.id;
     const roleInfo = getRoleBadgeInfo(userNode.role);
     const directs = allUsers.filter((u) => {
-      if (!u || u.managerId !== userNode.id || nextVisited.has(u.id)) return false;
+      if (!u || (u.managerId || u.dmId) !== userNode.id || nextVisited.has(u.id)) return false;
       const selectedLineId = window.selectedCalendarLineId || "all";
       if (selectedLineId !== "all") {
         const uLines = typeof window.getUserLines === "function" ? window.getUserLines(u.id) : [];
@@ -1081,14 +1102,15 @@ function renderOrgTreeNodes(searchTerm = "") {
       if (!u) return false;
       const r = getNormalizedRole(u.role);
       if (r === "admin" || r === "hr") return false;
+      const uMgrId = u.managerId || u.dmId;
       if (r === "medical_rep" || r === "rep") {
         // Show orphan reps (no manager or deleted manager) at root so they aren't hidden in Admin tree
-        if (!u.managerId) return true;
-        return !allUsers.some((m) => m && m.id === u.managerId);
+        if (!uMgrId) return true;
+        return !allUsers.some((m) => m && m.id === uMgrId);
       }
       if (r === "business_unit" || r === "bu" || r === "general_manager" || r === "gm") {
-        if (!u.managerId) return true;
-        const mgr = allUsers.find((m) => m && m.id === u.managerId);
+        if (!uMgrId) return true;
+        const mgr = allUsers.find((m) => m && m.id === uMgrId);
         if (!mgr) return true;
         const mr = getNormalizedRole(mgr.role);
         return mr === "admin" || mr === "hr";
@@ -1101,8 +1123,8 @@ function renderOrgTreeNodes(searchTerm = "") {
         r === "district_manager" ||
         r === "dm"
       ) {
-        if (!u.managerId) return true;
-        const mgr = allUsers.find((m) => m && m.id === u.managerId);
+        if (!uMgrId) return true;
+        const mgr = allUsers.find((m) => m && m.id === uMgrId);
         if (!mgr) return true;
         const mr = getNormalizedRole(mgr.role);
         return mr === "admin" || mr === "hr";
@@ -1123,7 +1145,7 @@ function renderOrgTreeNodes(searchTerm = "") {
     if (managerNode) {
       treeHtml += renderUserNode(managerNode, 0, new Set());
     } else {
-      let directs = allUsers.filter((u) => u && u.managerId === currentUser.id);
+      let directs = allUsers.filter((u) => u && (u.managerId || u.dmId) === currentUser.id);
       if (selectedLineId !== "all") {
         directs = directs.filter((d) => {
           const dLines = typeof window.getUserLines === "function" ? window.getUserLines(d.id) : [];

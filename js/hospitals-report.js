@@ -56,7 +56,7 @@ function getScopedHospitals(respectActiveFilters = true) {
       allowedAreaIds = null;
       allowedAreaNames = null;
     } else if (role === "district_manager") {
-      const teamRepIds = allUsers.filter((u) => u.managerId === currentUser.id).map((u) => u.id);
+      const teamRepIds = allUsers.filter((u) => u.managerId === currentUser.id || u.dmId === currentUser.id).map((u) => u.id);
       allowedTeamIds = [currentUser.id, ...teamRepIds];
 
       const myVacantAreas = allAreas.filter((a) => {
@@ -84,7 +84,7 @@ function getScopedHospitals(respectActiveFilters = true) {
     } else if (role === "line_manager") {
       const dms = allUsers.filter((u) => u.managerId === currentUser.id && (window.normalizeRole ? window.normalizeRole(u.role) === 'district_manager' : (u.role === 'district_manager' || u.role === 'dm')));
       const dmIds = dms.map((d) => d.id);
-      const repIds = allUsers.filter((u) => dmIds.includes(u.managerId) || u.managerId === currentUser.id).map((u) => u.id);
+      const repIds = allUsers.filter((u) => dmIds.includes(u.managerId) || dmIds.includes(u.dmId) || u.managerId === currentUser.id || u.dmId === currentUser.id).map((u) => u.id);
       allowedTeamIds = [currentUser.id, ...dmIds, ...repIds];
 
       const lmUserLineIds = currentUser.lineIds || (currentUser.lineId ? [currentUser.lineId] : []);
@@ -232,7 +232,7 @@ function getScopedHospitals(respectActiveFilters = true) {
         hosps = hosps.filter((h) => h.repId && repIds.includes(h.repId));
       } else if (repId === "all_dms") {
         const dmIds = allUsers.filter((u) => (window.normalizeRole ? window.normalizeRole(u.role) === "district_manager" : (u.role === "district_manager" || u.role === "dm"))).map((u) => u.id);
-        const dmTeamRepIds = allUsers.filter((u) => dmIds.includes(u.managerId)).map((u) => u.id);
+        const dmTeamRepIds = allUsers.filter((u) => dmIds.includes(u.managerId) || dmIds.includes(u.dmId)).map((u) => u.id);
         hosps = hosps.filter((h) => (h.repId && (dmIds.includes(h.repId) || dmTeamRepIds.includes(h.repId))) || (h.dmId && dmIds.includes(h.dmId)));
       } else {
         const isLM = allUsers.some((u) => {
@@ -246,7 +246,7 @@ function getScopedHospitals(respectActiveFilters = true) {
         if (isLM) {
           const selLmUser = allUsers.find((u) => u.id === repId);
           const dmsUnderLM = allUsers.filter((u) => u.managerId === repId).map((u) => u.id);
-          const repsUnderLM = allUsers.filter((u) => dmsUnderLM.includes(u.managerId) || u.managerId === repId).map((u) => u.id);
+          const repsUnderLM = allUsers.filter((u) => dmsUnderLM.includes(u.managerId) || dmsUnderLM.includes(u.dmId) || u.managerId === repId || u.dmId === repId).map((u) => u.id);
           const lmTeamIds = [repId, ...dmsUnderLM, ...repsUnderLM];
           const lmUserLineIds = selLmUser ? (selLmUser.lineIds || (selLmUser.lineId ? [selLmUser.lineId] : [])) : [];
           const lineLmsCount = (lineId) => allUsers.filter((u) => {
@@ -262,7 +262,7 @@ function getScopedHospitals(respectActiveFilters = true) {
           }).map((a) => a.id);
           hosps = hosps.filter((h) => (h.repId && lmTeamIds.includes(h.repId)) || (h.areaId && lmAreaIds.includes(h.areaId)));
         } else if (isDM) {
-          const repsUnderDM = allUsers.filter((u) => u.managerId === repId).map((u) => u.id);
+          const repsUnderDM = allUsers.filter((u) => u.managerId === repId || u.dmId === repId).map((u) => u.id);
           const dmTeamIds = [repId, ...repsUnderDM];
           const dmUser = allUsers.find((u) => u.id === repId);
           const dmUserAreaIds = dmUser ? (dmUser.areaIds || (dmUser.areaId ? [dmUser.areaId] : [])) : [];
@@ -376,15 +376,19 @@ function renderHospitalsReport() {
   const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
   const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.DEMO_DATA && window.DEMO_DATA.productLines)) || [];
 
+  const areaById = new Map(allAreas.map((a) => [a.id, a]));
+  const userById = new Map(allUsers.map((u) => [u.id, u]));
+  const lineById = new Map(allLines.map((l) => [l.id, l]));
+
   grid.innerHTML = filtered
     .map((h) => {
-      const areaObj = allAreas.find((a) => a.id === h.areaId);
+      const areaObj = areaById.get(h.areaId);
       const areaName = areaObj ? (areaObj.name || areaObj.id) : (h.area || "General");
       const effectiveRepId = h.repId || (areaObj ? (areaObj.repId || null) : null);
-      const repObj = effectiveRepId ? allUsers.find((u) => u.id === effectiveRepId) : null;
+      const repObj = effectiveRepId ? userById.get(effectiveRepId) : null;
       const repName = repObj ? repObj.name : "Unassigned";
       const effectiveLineId = h.lineId || (areaObj ? areaObj.lineId : null);
-      const lineObj = effectiveLineId ? allLines.find((l) => l.id === effectiveLineId) : null;
+      const lineObj = effectiveLineId ? lineById.get(effectiveLineId) : null;
       const lineName = lineObj ? lineObj.name : "";
       const displayName = h.name || h.nameAr;
 
@@ -563,8 +567,9 @@ function saveHospital() {
   let assignedLmId = null;
   if (assignedRepId) {
     const repUserObj = allUsersList.find(u => u.id === assignedRepId);
-    if (repUserObj && repUserObj.managerId) {
-      const directMgr = allUsersList.find(u => u.id === repUserObj.managerId);
+    const directMgrId = repUserObj ? (repUserObj.dmId || repUserObj.managerId) : null;
+    if (directMgrId) {
+      const directMgr = allUsersList.find(u => u.id === directMgrId);
       if (directMgr) {
         const mgrRole = window.normalizeRole ? window.normalizeRole(directMgr.role) : (directMgr.role || '').toLowerCase();
         if (mgrRole === 'district_manager' || mgrRole === 'dm') {
@@ -641,6 +646,7 @@ function saveHospital() {
     if (typeof window.saveDataToStorage === "function") window.saveDataToStorage();
   }
 
+  if (typeof syncReportsData === "function") syncReportsData();
   closeHospitalModal();
   renderHospitalsReport();
   if (typeof showToast === "function") showToast("Hospital saved successfully.", "success");
@@ -694,6 +700,7 @@ function confirmDeleteHospital() {
     if (typeof window.saveDataToStorage === "function") window.saveDataToStorage();
   }
 
+  if (typeof syncReportsData === "function") syncReportsData();
   closeDeleteHospitalModal();
   renderHospitalsReport();
   if (typeof showToast === "function") showToast("Hospital deleted successfully.", "success");
@@ -717,14 +724,17 @@ function exportHospitalsDirectory() {
   const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
 
   const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.DEMO_DATA && window.DEMO_DATA.productLines) || []);
+  const areaById = new Map(allAreas.map((a) => [a.id, a]));
+  const userById = new Map(allUsers.map((u) => [u.id, u]));
+  const lineById = new Map(allLines.map((l) => [l.id, l]));
   const headers = ["ID", "Hospital Name", "Address", "Phone", "Rep", "Area", "Line"];
   const rows = hosps.map((h) => {
-    const areaObj = h.areaId ? allAreas.find((a) => a.id === h.areaId) : null;
+    const areaObj = h.areaId ? areaById.get(h.areaId) : null;
     const resolvedRepId = h.repId || (areaObj && areaObj.repId) || "";
-    const rep = resolvedRepId ? (allUsers.find((u) => u.id === resolvedRepId)?.name || "Unassigned") : "Unassigned";
+    const rep = resolvedRepId ? (userById.get(resolvedRepId)?.name || "Unassigned") : "Unassigned";
     const area = (areaObj && areaObj.name) || h.area || "";
     const effLineId = h.lineId || (areaObj && areaObj.lineId) || "";
-    const lineObj = effLineId ? allLines.find((l) => l.id === effLineId) : null;
+    const lineObj = effLineId ? lineById.get(effLineId) : null;
     const lineName = lineObj ? (lineObj.name || lineObj.nameAr || effLineId) : "";
     return [
       h.id,

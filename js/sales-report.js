@@ -270,7 +270,7 @@ window.populatePharmSalesAreas = function (filterUser) {
   let allAreas = allAreasRaw;
   if (!isOpenRoleScope) {
     if (curRole === 'district_manager' || curRole === 'dm') {
-      const dmReps = allUsersForScope.filter((u) => u.managerId === curUser.id).map((u) => u.id);
+      const dmReps = allUsersForScope.filter((u) => u.managerId === curUser.id || u.dmId === curUser.id).map((u) => u.id);
       allAreas = allAreasRaw.filter((a) => {
         if (a.repId && dmReps.includes(a.repId)) return true;
         const mgrId = typeof window.getAreaManagerId === 'function' ? window.getAreaManagerId(a, allUsersForScope) : null;
@@ -308,21 +308,15 @@ window.populatePharmSalesAreas = function (filterUser) {
     const isDM = selRole === 'district_manager' || selRole === 'dm';
 
     if (isDM) {
-      const repsUnderDM = allUsers.filter((u) => u.managerId === selectedRepVal).map((u) => u.id);
+      const repsUnderDM = allUsers.filter((u) => u.managerId === selectedRepVal || u.dmId === selectedRepVal).map((u) => u.id);
       areasToDisplay = allAreas.filter((a) => {
         if (a.repId && repsUnderDM.includes(a.repId)) return true;
         const mgrId = typeof window.getAreaManagerId === 'function' ? window.getAreaManagerId(a, allUsers) : null;
         return mgrId === selectedRepVal;
       });
     } else if (isLM) {
-      const dms = allUsers.filter((u) => u.managerId === selectedRepVal).map((d) => d.id);
-      const lmTeamSet = new Set(allUsers.filter((u) => u.managerId === selectedRepVal || dms.includes(u.managerId)).map((u) => u.id));
-      areasToDisplay = allAreas.filter((a) => {
-        if (a.repId && lmTeamSet.has(a.repId)) return true;
-        if (selUser.lineId && a.lineId === selUser.lineId) return true;
-        if (selUser.lineIds && selUser.lineIds.includes(a.lineId)) return true;
-        return false;
-      });
+      const lmAreaIds = getLmScopedAreaIds(selUser, allUsers, allAreas);
+      areasToDisplay = allAreas.filter((a) => lmAreaIds.has(a.id));
     } else {
       areasToDisplay = allAreas.filter((a) => a.repId === selectedRepVal);
     }
@@ -432,7 +426,7 @@ function getLmScopedAreaIds(lmUser, allUsers, allAreas) {
   const lmId = lmUser.id;
   const dms = allUsers.filter((u) => u.managerId === lmId && (window.normalizeRole ? window.normalizeRole(u.role) === 'district_manager' : (u.role === 'district_manager' || u.role === 'dm')));
   const dmIds = dms.map((d) => d.id);
-  const teamRepIds = allUsers.filter((u) => u.managerId === lmId || dmIds.includes(u.managerId)).map((u) => u.id);
+  const teamRepIds = allUsers.filter((u) => u.managerId === lmId || dmIds.includes(u.managerId) || dmIds.includes(u.dmId)).map((u) => u.id);
 
   const userLineIds = (lmUser.lineIds && lmUser.lineIds.length > 0) ? lmUser.lineIds : (lmUser.lineId ? [lmUser.lineId] : []);
   const lmsInLine = allUsers.filter((u) =>
@@ -588,7 +582,7 @@ function getFilteredPharmSalesRows() {
       (r.areaId && repAreaIds.has(r.areaId))
     );
   } else if (role === 'district_manager') {
-    const teamRepIds = allUsers.filter((u) => u.managerId === user.id).map((u) => u.id);
+    const teamRepIds = allUsers.filter((u) => u.managerId === user.id || u.dmId === user.id).map((u) => u.id);
     const myAreas = (window.store && window.store.areas ? window.store.areas.getAll() : []).filter(
       (a) => (a.repId && teamRepIds.includes(a.repId)) || a.dmId === user.id || a.districtManagerId === user.id || a.managerId === user.id
     );
@@ -601,7 +595,7 @@ function getFilteredPharmSalesRows() {
   } else if (role === 'line_manager') {
     const dms = allUsers.filter((u) => u.managerId === user.id && (window.normalizeRole ? window.normalizeRole(u.role) === 'district_manager' : (u.role === 'district_manager' || u.role === 'dm')));
     const dmIds = dms.map((d) => d.id);
-    const teamRepIds = allUsers.filter((u) => u.managerId === user.id || dmIds.includes(u.managerId)).map((u) => u.id);
+    const teamRepIds = allUsers.filter((u) => u.managerId === user.id || dmIds.includes(u.managerId) || dmIds.includes(u.dmId)).map((u) => u.id);
     const lmAreaIds = getLmScopedAreaIds(user, allUsers, allAreas);
     rows = rows.filter((r) =>
       r.lmId === user.id ||
@@ -648,7 +642,7 @@ function getFilteredPharmSalesRows() {
         const r = window.normalizeRole ? window.normalizeRole(u.role) : (u.role || '').toLowerCase();
         return r === 'district_manager' || r === 'dm';
       }).map((u) => u.id);
-      rows = rows.filter((r) => (r.dmId && dms.includes(r.dmId)) || (r.repId && dms.some((dId) => allUsers.some((u) => u.id === r.repId && u.managerId === dId))));
+      rows = rows.filter((r) => (r.dmId && dms.includes(r.dmId)) || (r.repId && dms.some((dId) => allUsers.some((u) => u.id === r.repId && (u.managerId === dId || u.dmId === dId)))));
     } else if (selectedRep === 'all_reps') {
       const reps = allUsers.filter((u) => window.isRepRole ? window.isRepRole(u) : (u.role === 'medical_rep' || u.role === 'rep')).map((u) => u.id);
       rows = rows.filter((r) => r.repId && reps.includes(r.repId));
@@ -659,7 +653,7 @@ function getFilteredPharmSalesRows() {
       const isDM = targetRole === 'district_manager' || targetRole === 'dm';
       if (isLM) {
         const dmsUnderLM = allUsers.filter((u) => u.managerId === selectedRep).map((u) => u.id);
-        const repsUnderLM = allUsers.filter((u) => u.managerId === selectedRep || dmsUnderLM.includes(u.managerId)).map((u) => u.id);
+        const repsUnderLM = allUsers.filter((u) => u.managerId === selectedRep || dmsUnderLM.includes(u.managerId) || dmsUnderLM.includes(u.dmId)).map((u) => u.id);
         const lmAreaIds = getLmScopedAreaIds(targetUser, allUsers, allAreas);
         rows = rows.filter((r) =>
           r.lmId === selectedRep ||
@@ -668,7 +662,7 @@ function getFilteredPharmSalesRows() {
           (r.areaId && lmAreaIds.has(r.areaId))
         );
       } else if (isDM) {
-        const repsUnderDM = allUsers.filter((u) => u.managerId === selectedRep).map((u) => u.id);
+        const repsUnderDM = allUsers.filter((u) => u.managerId === selectedRep || u.dmId === selectedRep).map((u) => u.id);
         const dmUser = allUsers.find((u) => u.id === selectedRep);
         const dmUserAreaIds = dmUser ? (dmUser.areaIds || (dmUser.areaId ? [dmUser.areaId] : [])) : [];
         const dmAreaObjs = allAreas.filter((a) => {
@@ -824,8 +818,8 @@ function renderPharmSalesRowsToDom(pageRows, totalRows, totalQuantity, totalValu
         <td style="white-space: nowrap;">${window.escapeHtml(distName)}</td>
         <td style="white-space: nowrap;">${window.escapeHtml(areaLabel)}</td>
         <td style="white-space: nowrap;">${window.escapeHtml(repLabel)}</td>
-        <td style="font-weight: 600;">${qty.toLocaleString()}</td>
-        <td style="font-weight: 700; color: var(--primary);">${value.toLocaleString()}</td>
+        <td style="font-weight: 600;">${(Math.round(qty * 100) / 100).toLocaleString(undefined, { maximumFractionDigits: 2 })}</td>
+        <td style="font-weight: 700; color: var(--primary);">${(Math.round(value * 100) / 100).toLocaleString(undefined, { maximumFractionDigits: 2 })}</td>
         <td>${typeBadge}</td>
       `;
       frag.appendChild(tr);
@@ -876,8 +870,8 @@ function renderPharmSalesRowsToDom(pageRows, totalRows, totalQuantity, totalValu
   const kpiValueEl = document.getElementById('kpiAchievement');
   const kpiPharmEl = document.getElementById('kpiActiveReps');
   if (kpiRowsEl) kpiRowsEl.textContent = totalRows.toLocaleString();
-  if (kpiQtyEl) kpiQtyEl.textContent = totalQuantity.toLocaleString();
-  if (kpiValueEl) kpiValueEl.textContent = totalValue.toLocaleString();
+  if (kpiQtyEl) kpiQtyEl.textContent = (Math.round(totalQuantity * 100) / 100).toLocaleString(undefined, { maximumFractionDigits: 2 });
+  if (kpiValueEl) kpiValueEl.textContent = (Math.round(totalValue * 100) / 100).toLocaleString(undefined, { maximumFractionDigits: 2 });
   if (kpiPharmEl) kpiPharmEl.textContent = uniquePharmaciesCount.toLocaleString();
 }
 
@@ -920,8 +914,8 @@ function applyPharmSalesViewAndSort(rows) {
       g._bulks.add(r.bulkWeight ?? null);
       g.txCount += 1;
       g.product = `${g.txCount} invoices`;
-      g.quantity += parseFloat(r.quantity) || 0;
-      g.value += parseFloat(r.value) || 0;
+      g.quantity = Math.round((g.quantity + (parseFloat(r.quantity) || 0)) * 100) / 100;
+      g.value = Math.round((g.value + (parseFloat(r.value) || 0)) * 100) / 100;
     }
     resultRows = Array.from(gMap.values()).map((g) => {
       if (g._dists.size > 1) g.distributorId = 'Multiple';
@@ -1049,6 +1043,8 @@ async function renderSalesReport(keepPage = false) {
     totalQuantity += parseFloat(r.quantity) || 0;
     if (r.pharmacyName) pharmacySet.add(r.pharmacyName.trim().toLowerCase());
   }
+  totalValue = Math.round(totalValue * 100) / 100;
+  totalQuantity = Math.round(totalQuantity * 100) / 100;
 
   const resultRows = applyPharmSalesViewAndSort(rows);
   const totalPages = Math.max(1, Math.ceil(resultRows.length / PHARM_SALES_PAGE_SIZE));
@@ -1322,6 +1318,13 @@ function handleExcelUpload(e) {
         await new Promise((resolve) => setTimeout(resolve, 0));
       }
 
+      if (imported.length === 0) {
+        if (progress) progress.close();
+        showToast('No valid rows found in this file (previous data was kept untouched). Check the distributor column mapping.', 'warning');
+        e.target.value = '';
+        return;
+      }
+
       if (progress) {
         progress.update(totalRows, totalRows, 'Saving imported records...');
       }
@@ -1341,11 +1344,11 @@ function handleExcelUpload(e) {
           month: monthKey,
           rowCount: imported.length,
           fileName: file.name,
-          uploadedAt: new Date().toISOString(),
+          uploadedAt: ((typeof window.getSystemDate === 'function' ? window.getSystemDate() : new Date())).toISOString(),
         });
       }
 
-      const totalValue = imported.reduce((sum, r) => sum + r.value, 0);
+      const totalValue = Math.round(imported.reduce((sum, r) => sum + r.value, 0) * 100) / 100;
       const panel = document.getElementById('salesImportResultsPanel');
       if (panel) {
         panel.style.display = 'block';
@@ -1414,11 +1417,14 @@ async function exportSalesReport() {
   const legacyDistMap = { dist1: "dist_1790626000001", dist2: "dist_1790626000002", dist3: "dist_1790626000003" };
   const allProducts = typeof getAllProductsFlat === 'function' ? getAllProductsFlat() : [];
   const prodNameMap = new Map(allProducts.map((p) => [p.id, p.name]));
+  const userMap = new Map(allUsers.map((u) => [u.id, u]));
+  const areaMap = new Map(areas.map((a) => [a.id, a]));
+  const distMap = new Map(distributors.map((d) => [d.id, d]));
   const dataRows = rows.map((r) => {
-    const rep = r.repId ? allUsers.find((u) => u.id === r.repId) : null;
-    const area = r.areaId ? areas.find((a) => a.id === r.areaId) : null;
+    const rep = r.repId ? userMap.get(r.repId) : null;
+    const area = r.areaId ? areaMap.get(r.areaId) : null;
     const resolvedDistId = (r.distributorId && legacyDistMap[r.distributorId]) ? legacyDistMap[r.distributorId] : r.distributorId;
-    const dist = resolvedDistId ? (distributors.find((d) => d.id === resolvedDistId || d.id === r.distributorId) || (window.store && window.store.distributors ? window.store.distributors.getById(resolvedDistId) : null)) : null;
+    const dist = resolvedDistId ? (distMap.get(resolvedDistId) || distMap.get(r.distributorId) || (window.store && window.store.distributors ? window.store.distributors.getById(resolvedDistId) : null)) : null;
     const distName = dist ? dist.name : (r.distributorId || '');
     const areaLabel = area ? area.name : (r.areaRaw || '');
     const repLabel = rep ? rep.name : '';
@@ -1794,10 +1800,15 @@ function updateComputedTargetValue() {
   const compValEl = document.getElementById('targetComputedValueDisplay');
   const units = parseFloat(unitsEl ? unitsEl.value : 0) || 0;
   const price = parseFloat(priceEl ? priceEl.value : 0) || 0;
-  if (compValEl) compValEl.value = units * price;
+  if (compValEl) compValEl.value = Math.round(units * price * 100) / 100;
 }
 
 function editTarget(id) {
+  const user = typeof checkAuth === 'function' ? checkAuth() : null;
+  if (!isTargetsAdminUser(user)) {
+    if (typeof showToast === 'function') showToast('Permission Denied: Admin only.', 'error');
+    return;
+  }
   const t = window.store && window.store.targets ? window.store.targets.getById(id) : null;
   if (!t) return;
   const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);

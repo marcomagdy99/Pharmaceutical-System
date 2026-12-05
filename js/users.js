@@ -765,7 +765,9 @@ if (typeof renderSidebar === "function") {
   },
   getManagerNameWithVacant(managerId) {
     if (!managerId) return `<span class="text-muted">None</span>`;
-    const mgrRaw = window.store.users.getById(managerId);
+    const mgrRaw = (window.store && window.store.users)
+      ? window.store.users.getById(managerId)
+      : this.users.find((u) => u.id === managerId);
     if (!mgrRaw) return `<span class="text-muted">None</span>`;
     if ((mgrRaw.status || "Active") === "Inactive") {
       return `<span class="badge bg-warning text-dark me-1">Vacant</span>
@@ -810,7 +812,7 @@ if (typeof renderSidebar === "function") {
 
     // 2. DM: Reps under DM
     if (norm === "DM") {
-      const repIds = new Set(allUsers.filter((u) => u.managerId === user.id).map((u) => u.id));
+      const repIds = new Set(allUsers.filter((u) => u.managerId === user.id || u.dmId === user.id).map((u) => u.id));
       const res = [];
       const seenAreaIds = new Set();
       allAreas.forEach((a) => {
@@ -826,7 +828,7 @@ if (typeof renderSidebar === "function") {
     // 3. LM: DMs under LM, Reps under those DMs or directly under LM
     if (norm === "LM") {
       const dmIds = new Set(allUsers.filter((u) => u.managerId === user.id).map((u) => u.id));
-      const repIds = new Set(allUsers.filter((u) => dmIds.has(u.managerId) || u.managerId === user.id).map((u) => u.id));
+      const repIds = new Set(allUsers.filter((u) => dmIds.has(u.managerId) || dmIds.has(u.dmId) || u.managerId === user.id).map((u) => u.id));
       const res = [];
       const seenAreaIds = new Set();
       allAreas.forEach((a) => {
@@ -1247,7 +1249,7 @@ if (typeof renderSidebar === "function") {
           <td>
             <span class="badge rounded-pill role-badge ${this.getRoleBadgeClass(u.role)}">${this._esc(u.role)}</span>
           </td>
-          <td>${this.getManagerNameWithVacant(u.managerId)}</td>
+          <td>${this.getManagerNameWithVacant(u.managerId || u.dmId)}</td>
           <td>${this.renderLinesSummary(u)}</td>
           <td>${this.renderAreasSummary(u)}</td>
           <td><span class="text-muted small text-nowrap"><svg class="badge-svg-icon" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="4" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> ${safeHireDate}</span></td>
@@ -1734,7 +1736,7 @@ if (typeof renderSidebar === "function") {
               <span class="fw-bold text-dark">${window.escapeHtml(p.toTitle || "Promoted")}</span>
             </div>
             <div class="text-muted" style="font-size:0.75rem;">
-              <span>${dateStr}</span>
+              <span>${this._esc(dateStr)}</span>
               ${p.promotedBy ? `<span class="ms-1 text-secondary">by ${window.escapeHtml(p.promotedBy)}</span>` : ""}
             </div>
           </div>`;
@@ -1797,9 +1799,23 @@ if (typeof renderSidebar === "function") {
   },
 
   async saveUser() {
+    if (this._savingUser) return;
+    this._savingUser = true;
+    try {
+      await this._saveUserInner();
+    } finally {
+      this._savingUser = false;
+    }
+  },
+
+  async _saveUserInner() {
     const authUser = (window.checkAuth && window.checkAuth()) || null;
     if (!this._isAdminOrHr(authUser)) {
       if (typeof showToast === "function") showToast("Permission Denied: Admins & HR only.", "error");
+      return;
+    }
+    if (!window.store || !window.store.users) {
+      if (typeof showToast === "function") showToast("Data store is not ready. Please reload the page.", "error");
       return;
     }
     const id = document.getElementById("userId").value;
@@ -1813,6 +1829,9 @@ if (typeof renderSidebar === "function") {
 
     if (!name || !email || !code || !role) {
       return showToast("Please fill in all required fields.", "warning");
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return showToast("Please enter a valid email address.", "warning");
     }
 
     const duplicateEmail = this.users.find(
@@ -1883,32 +1902,34 @@ if (typeof renderSidebar === "function") {
       try {
         const jwt = (typeof sessionStorage !== "undefined" && sessionStorage.getItem("pharma_jwt")) ||
           (typeof localStorage !== "undefined" && localStorage.getItem("pharma_jwt"));
-        if (jwt) {
-          const res = await fetch(`${window.PHARMA_API_BASE}/api/users`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
-            body: JSON.stringify({
-              id: resolvedUserId,
-              name,
-              nameAr: name,
-              email,
-              password: initialPassword,
-              role: effectiveBaseRole,
-              title: role,
-              phone: document.getElementById("uPhone") ? document.getElementById("uPhone").value.trim() : "",
-              employeeCode: code
-            })
-          });
-          if (!res.ok && res.status !== 409) {
-            const errBody = await res.json().catch(() => ({}));
-            if (typeof showToast === "function") showToast(errBody.error || "Failed to create backend user.", "error");
-            return;
-          }
-          if (res.ok) {
-            const createdBody = await res.json().catch(() => null);
-            if (createdBody && createdBody.data && createdBody.data.id) {
-              syncedBackendUserId = createdBody.data.id;
-            }
+        if (!jwt) {
+          if (typeof showToast === "function") showToast("Session token missing. Please log in again before creating users.", "error");
+          return;
+        }
+        const res = await fetch(`${window.PHARMA_API_BASE}/api/users`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
+          body: JSON.stringify({
+            id: resolvedUserId,
+            name,
+            nameAr: name,
+            email,
+            password: initialPassword,
+            role: effectiveBaseRole,
+            title: role,
+            phone: document.getElementById("uPhone") ? document.getElementById("uPhone").value.trim() : "",
+            employeeCode: code
+          })
+        });
+        if (!res.ok && res.status !== 409) {
+          const errBody = await res.json().catch(() => ({}));
+          if (typeof showToast === "function") showToast(errBody.error || "Failed to create backend user.", "error");
+          return;
+        }
+        if (res.ok) {
+          const createdBody = await res.json().catch(() => null);
+          if (createdBody && createdBody.data && createdBody.data.id) {
+            syncedBackendUserId = createdBody.data.id;
           }
         }
       } catch (apiCreateErr) {
@@ -1919,17 +1940,19 @@ if (typeof renderSidebar === "function") {
       try {
         const jwt = (typeof sessionStorage !== "undefined" && sessionStorage.getItem("pharma_jwt")) ||
           (typeof localStorage !== "undefined" && localStorage.getItem("pharma_jwt"));
-        if (jwt) {
-          const pwdRes = await fetch(`${window.PHARMA_API_BASE}/api/users/${encodeURIComponent(id)}/password`, {
-            method: "PUT",
-            headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
-            body: JSON.stringify({ password: enteredPwd, email, mustChangePassword: true })
-          });
-          if (!pwdRes.ok) {
-            const errBody = await pwdRes.json().catch(() => ({}));
-            if (typeof showToast === "function") showToast(errBody.error || "Failed to update user password on server.", "error");
-            return;
-          }
+        if (!jwt) {
+          if (typeof showToast === "function") showToast("Session token missing. Please log in again before changing passwords.", "error");
+          return;
+        }
+        const pwdRes = await fetch(`${window.PHARMA_API_BASE}/api/users/${encodeURIComponent(id)}/password`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
+          body: JSON.stringify({ password: enteredPwd, email, mustChangePassword: true })
+        });
+        if (!pwdRes.ok) {
+          const errBody = await pwdRes.json().catch(() => ({}));
+          if (typeof showToast === "function") showToast(errBody.error || "Failed to update user password on server.", "error");
+          return;
         }
       } catch (apiPwdErr) {
         if (typeof showToast === "function") showToast("Failed to reach backend API to update password.", "error");
@@ -1995,6 +2018,11 @@ if (typeof renderSidebar === "function") {
         return rawExistingUser?.hireDate || sysTodayStr;
       })(),
       managerId: managerId || null,
+      dmId: (() => {
+        if (effectiveBaseRole !== "medical_rep" || !managerId) return null;
+        const mgrObj = window.store.users.getById(managerId);
+        return mgrObj && this._rawRole(mgrObj) === "district_manager" ? managerId : null;
+      })(),
       previousManagerId: (rawExistingUser && rawExistingUser.managerId === (managerId || null)) ? rawExistingUser.previousManagerId : undefined,
       status: rawExistingUser ? rawExistingUser.status : "Active",
       promotionHistory: (() => {
@@ -2254,6 +2282,11 @@ if (typeof renderSidebar === "function") {
       return;
     }
     if (!this.selectedUserId) return;
+    if (!window.store || !window.store.users) {
+      this.closeModal("deactivate");
+      if (typeof showToast === "function") showToast("Data store is not ready. Please reload the page.", "error");
+      return;
+    }
     const rawUser = window.store.users.getById(this.selectedUserId);
     if (rawUser) {
       if (!this._isRealAdmin(authUser) && this._rawRole(rawUser) === "admin") {
@@ -2273,18 +2306,21 @@ if (typeof renderSidebar === "function") {
         try {
           const jwt = (typeof sessionStorage !== "undefined" && sessionStorage.getItem("pharma_jwt")) ||
             (typeof localStorage !== "undefined" && localStorage.getItem("pharma_jwt"));
-          if (jwt) {
-            const stRes = await fetch(`${window.PHARMA_API_BASE}/api/users/${encodeURIComponent(rawUser.id)}/status`, {
-              method: "PATCH",
-              headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
-              body: JSON.stringify({ status: nextStatus, email: rawUser.email || "" })
-            });
-            if (!stRes.ok) {
-              const errBody = await stRes.json().catch(() => ({}));
-              this.closeModal("deactivate");
-              if (typeof showToast === "function") showToast(errBody.error || "Failed to update user status on server.", "error");
-              return;
-            }
+          if (!jwt) {
+            this.closeModal("deactivate");
+            if (typeof showToast === "function") showToast("Session token missing. Please log in again.", "error");
+            return;
+          }
+          const stRes = await fetch(`${window.PHARMA_API_BASE}/api/users/${encodeURIComponent(rawUser.id)}/status`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
+            body: JSON.stringify({ status: nextStatus, email: rawUser.email || "" })
+          });
+          if (!stRes.ok) {
+            const errBody = await stRes.json().catch(() => ({}));
+            this.closeModal("deactivate");
+            if (typeof showToast === "function") showToast(errBody.error || "Failed to update user status on server.", "error");
+            return;
           }
         } catch (stErr) {
           this.closeModal("deactivate");
@@ -2320,9 +2356,10 @@ if (typeof renderSidebar === "function") {
 
         const updatedSubs = [];
         allSystemUsers.forEach((u) => {
-          if (u.managerId === rawUser.id) {
+          if (u.managerId === rawUser.id || u.dmId === rawUser.id) {
             if (!u.previousManagerId) u.previousManagerId = rawUser.id;
-            u.managerId = rawUser.managerId || null;
+            if (u.managerId === rawUser.id) u.managerId = rawUser.managerId || null;
+            if (u.dmId === rawUser.id) u.dmId = null;
             hasSubordinateUpdates = true;
             updatedSubs.push(u);
           }
@@ -2338,9 +2375,13 @@ if (typeof renderSidebar === "function") {
         });
 
         const restoredSubs = [];
+        const isRestoredDm = this._rawRole(rawUser) === "district_manager";
         allSystemUsers.forEach((u) => {
           if (u.previousManagerId === rawUser.id) {
             u.managerId = rawUser.id;
+            if (isRestoredDm && this._rawRole(u) === "medical_rep") {
+              u.dmId = rawUser.id;
+            }
             delete u.previousManagerId;
             hasSubordinateUpdates = true;
             restoredSubs.push(u);
@@ -2452,6 +2493,7 @@ if (typeof renderSidebar === "function") {
       nameAr: targetUser.nameAr,
       employeeCode: targetUser.employeeCode || targetUser.code,
       managerId: targetUser.managerId || null,
+      dmId: targetUser.dmId || null,
       areaId: targetUser.areaId || null,
       areaIds: targetUser.areaIds || [],
       phone: targetUser.phone || null,

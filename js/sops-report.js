@@ -465,6 +465,7 @@ function getSafeSystemDate() {
            || (window.DEMO_DATA && window.DEMO_DATA.activities && window.DEMO_DATA.activities[rep.id])
            || {});
 
+      let totalRepWorkingDays = 0;
       let totalPeriodVacations = 0;
       let totalPeriodActivities = 0;
       let totalPeriodOfficeWork = 0;
@@ -592,10 +593,14 @@ function getSafeSystemDate() {
           });
 
           distinctActDates.forEach((d) => {
-            monthActivities += (mCal.halfWorkingDates && mCal.halfWorkingDates.has(d)) ? 0.5 : 1;
+            const maxW = (mCal.halfWorkingDates && mCal.halfWorkingDates.has(d)) ? 0.5 : 1;
+            const remW = Math.max(0, maxW - (deductedVacationWeights.get(d) || 0));
+            monthActivities += remW;
           });
           distinctOfficeDates.forEach((d) => {
-            monthOffice += (mCal.halfWorkingDates && mCal.halfWorkingDates.has(d)) ? 0.5 : 1;
+            const maxW = (mCal.halfWorkingDates && mCal.halfWorkingDates.has(d)) ? 0.5 : 1;
+            const remW = Math.max(0, maxW - (deductedVacationWeights.get(d) || 0));
+            monthOffice += remW;
           });
         } catch (actErr) {
           console.warn('[SOPs Activities Warning]:', actErr);
@@ -606,6 +611,7 @@ function getSafeSystemDate() {
         const monthNetDays = Math.max(0, monthStatutoryDays - monthDeductions);
         const monthTarget = Math.round(monthNetDays * dailyTarget * 10) / 10;
 
+        totalRepWorkingDays += monthStatutoryDays;
         totalPeriodVacations += monthVacations;
         totalPeriodActivities += monthActivities;
         totalPeriodOfficeWork += monthOffice;
@@ -634,7 +640,7 @@ function getSafeSystemDate() {
         repName: rep.name,
         repCode: rep.employeeCode || rep.code || 'REP-' + rep.id.slice(-4),
         lineName,
-        workingDays: totalPeriodWorkingDays,
+        workingDays: totalRepWorkingDays,
         daysInMonth: totalPeriodCalendarDays,
         dailyVisitsTarget: dailyTarget,
         vacations: totalPeriodVacations,
@@ -795,12 +801,21 @@ function getSafeSystemDate() {
 
     if (!tbody.dataset.sopsDelegated) {
       tbody.dataset.sopsDelegated = 'true';
-      tbody.addEventListener('click', (e) => {
-        const badge = e.target && e.target.closest ? e.target.closest('[data-action="view-sops-visits"]') : null;
+      const triggerSopsDrilldown = (target) => {
+        const badge = target && target.closest ? target.closest('[data-action="view-sops-visits"]') : null;
         if (!badge) return;
         const repId = badge.dataset.repId;
         if (repId && typeof window.viewSopsRepVisits === 'function') {
           window.viewSopsRepVisits(repId);
+        }
+      };
+      tbody.addEventListener('click', (e) => triggerSopsDrilldown(e.target));
+      tbody.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          const badge = e.target && e.target.closest ? e.target.closest('[data-action="view-sops-visits"]') : null;
+          if (!badge) return;
+          e.preventDefault();
+          triggerSopsDrilldown(badge);
         }
       });
     }

@@ -20,6 +20,8 @@
       if (assignedLines.length > 0) {
         lineSelect.innerHTML = assignedLines.map((l) => `<option value="${l.id}">${Core.escapeHTML(l.name)}</option>`).join("");
         lineSelect.value = assignedLines[0].id;
+      } else {
+        lineSelect.innerHTML = "";
       }
       lineSelect.dataset.lastUser = currentUserId;
     }
@@ -123,6 +125,8 @@
       });
       const myTeamUserIds = new Set([user.id, ...dmIds, ...myReps.map(r => r.id)]);
 
+      const round2 = (v) => (Core.roundCurrency ? Core.roundCurrency(v) : Math.round((Number(v) || 0) * 100) / 100);
+      const isPendingStatus = (st) => String(st || "").toLowerCase().startsWith("pending");
       let directUtilized = 0;
       let directPending = 0;
       allServices.forEach((s) => {
@@ -131,27 +135,29 @@
           const isDirect = item.repId === user.id;
           if (isDirect) {
             if (item.status === Core.REQUEST_STATUS.APPROVED) directUtilized += item.cost;
-            if (item.status && item.status.startsWith("pending")) directPending += item.cost;
+            if (isPendingStatus(item.status)) directPending += item.cost;
           }
           if (myTeamUserIds.has(item.repId) || (!s.isShared && myTeamUserIds.has(s.requesterId))) {
             if (item.status === Core.REQUEST_STATUS.APPROVED) utilized += item.cost;
-            if (item.status && item.status.startsWith("pending")) pending += item.cost;
+            if (isPendingStatus(item.status)) pending += item.cost;
           }
         });
       });
-      // For LM: Remaining is unallocated reserve minus LM direct requests
-      remaining = Math.max(0, (allocated - distributed) - (directUtilized + directPending));
+      // For LM: Remaining is unallocated reserve minus LM direct requests (allow negative to highlight over-allocation)
+      remaining = round2((allocated - distributed) - (directUtilized + directPending));
     } else if (role === Core.ROLES.DM) {
+      const round2 = (v) => (Core.roundCurrency ? Core.roundCurrency(v) : Math.round((Number(v) || 0) * 100) / 100);
+      const isPendingStatus = (st) => String(st || "").toLowerCase().startsWith("pending");
       allocated = (lineBudget.dmAllocations && Number(lineBudget.dmAllocations[user.id])) || 0;
       const allUsers = Core.getAllUsers();
       const myReps = allUsers.filter((u) => {
         const r = Core.getNormalizedRole ? Core.getNormalizedRole(u) : (u.role || "").toLowerCase();
         const isRep = r === Core.ROLES.REP || r === Core.ROLES.REP_ALT;
-        const isSub = u.managerId === user.id;
+        const isSub = u.managerId === user.id || u.dmId === user.id;
         const uLines = u.lineIds || (u.lineId ? [u.lineId] : []);
         return isRep && isSub && uLines.includes(lineId);
       });
-      distributed = myReps.reduce((sum, rep) => sum + ((lineBudget.repAllocations && Number(lineBudget.repAllocations[rep.id])) || 0), 0);
+      distributed = round2(myReps.reduce((sum, rep) => sum + ((lineBudget.repAllocations && Number(lineBudget.repAllocations[rep.id])) || 0), 0));
 
       let directUtilized = 0;
       let directPending = 0;
@@ -162,46 +168,66 @@
           const rep = Core.getUserById(item.repId);
           if (isDirect) {
             if (item.status === Core.REQUEST_STATUS.APPROVED) directUtilized += item.cost;
-            if (item.status && item.status.startsWith("pending")) directPending += item.cost;
+            if (isPendingStatus(item.status)) directPending += item.cost;
           }
-          if (isDirect || (rep && rep.managerId === user.id)) {
+          if (isDirect || (rep && (rep.managerId === user.id || rep.dmId === user.id))) {
             if (item.status === Core.REQUEST_STATUS.APPROVED) utilized += item.cost;
-            if (item.status && item.status.startsWith("pending")) pending += item.cost;
+            if (isPendingStatus(item.status)) pending += item.cost;
           }
         });
       });
-      // For DM: Remaining is unallocated reserve minus DM direct requests
-      remaining = Math.max(0, (allocated - distributed) - (directUtilized + directPending));
+      // For DM: Remaining is unallocated reserve minus DM direct requests (allow negative to highlight over-allocation)
+      remaining = round2((allocated - distributed) - (directUtilized + directPending));
     } else if (role === Core.ROLES.REP || role === Core.ROLES.REP_ALT) {
+      const round2 = (v) => (Core.roundCurrency ? Core.roundCurrency(v) : Math.round((Number(v) || 0) * 100) / 100);
+      const isPendingStatus = (st) => String(st || "").toLowerCase().startsWith("pending");
       allocated = (lineBudget.repAllocations && Number(lineBudget.repAllocations[user.id])) || 0;
       allServices.forEach((s) => {
         const items = getLineSharesList(s);
         items.forEach((item) => {
           if (item.repId === user.id) {
             if (item.status === Core.REQUEST_STATUS.APPROVED) utilized += item.cost;
-            if (item.status && item.status.startsWith("pending")) pending += item.cost;
+            if (isPendingStatus(item.status)) pending += item.cost;
           }
         });
       });
       // For Rep: Remaining deducts both approved utilized and pending requests to prevent over-commitment
-      remaining = allocated - (utilized + pending);
+      remaining = round2(allocated - (utilized + pending));
     } else {
       // BU / Admin
+      const round2 = (v) => (Core.roundCurrency ? Core.roundCurrency(v) : Math.round((Number(v) || 0) * 100) / 100);
+      const isPendingStatus = (st) => String(st || "").toLowerCase().startsWith("pending");
       allocated = Number(lineBudget.totalBudget) || 0;
       if (lineBudget.lmAllocations) {
-        distributed = Object.values(lineBudget.lmAllocations).reduce((sum, v) => sum + Number(v || 0), 0);
+        distributed = round2(Object.values(lineBudget.lmAllocations).reduce((sum, v) => sum + Number(v || 0), 0));
       }
+      let directUtilized = 0;
+      let directPending = 0;
       allServices.forEach((s) => {
         const items = getLineSharesList(s);
         items.forEach((item) => {
+          const itemActor = item.repId ? Core.getUserById(item.repId) : null;
+          const itemActorRole = itemActor ? (Core.getNormalizedRole ? Core.getNormalizedRole(itemActor) : String(itemActor.role || "").toLowerCase()) : "";
+          const isDirectBuOrAdmin = item.repId === user.id || itemActorRole === Core.ROLES.BU || (Core.isAdminRole && Core.isAdminRole(itemActorRole));
+          if (isDirectBuOrAdmin) {
+            if (item.status === Core.REQUEST_STATUS.APPROVED) directUtilized += item.cost;
+            if (isPendingStatus(item.status)) directPending += item.cost;
+          }
           if (item.status === Core.REQUEST_STATUS.APPROVED) utilized += item.cost;
-          if (item.status && item.status.startsWith("pending")) pending += item.cost;
+          if (isPendingStatus(item.status)) pending += item.cost;
         });
       });
-      remaining = Math.max(0, allocated - Math.max(distributed, utilized + pending));
+      remaining = round2((allocated - distributed) - (directUtilized + directPending));
     }
 
-    return { allocated, distributed, utilized, pending, remaining };
+    const roundFinal = (v) => (Core.roundCurrency ? Core.roundCurrency(v) : Math.round((Number(v) || 0) * 100) / 100);
+    return {
+      allocated: roundFinal(allocated),
+      distributed: roundFinal(distributed),
+      utilized: roundFinal(utilized),
+      pending: roundFinal(pending),
+      remaining: roundFinal(remaining),
+    };
   }
 
   function renderServicesBudgetStrip() {
@@ -367,13 +393,23 @@
     const statusFilter = document.getElementById("serviceFilterStatus")?.value || "all";
     const deptFilter = document.getElementById("serviceFilterDept")?.value || "all";
     const empFilter = document.getElementById("serviceFilterEmployee")?.value || "all";
+    const lineFilter =
+      document.getElementById("serviceFilterLine")?.value ||
+      (Core._state.serviceFilter && Core._state.serviceFilter.lineId) ||
+      document.getElementById("serviceBudgetLineSelect")?.value ||
+      "all";
 
     const filtered = allSrv.filter((s) => {
       if (!canUserViewService(s, Core._state.currentUser)) return false;
-      const matchStatus = statusFilter === "all" || s.status === statusFilter || (statusFilter === "pending" && s.status && s.status.startsWith("pending"));
+      const matchLine =
+        !lineFilter ||
+        lineFilter === "all" ||
+        s.lineId === lineFilter ||
+        (s.isShared && Array.isArray(s.shares) && s.shares.some((sh) => sh.lineId === lineFilter));
+      const matchStatus = statusFilter === "all" || s.status === statusFilter || (statusFilter === "pending" && String(s.status || "").toLowerCase().startsWith("pending"));
       const matchDept = deptFilter === "all" || s.department === deptFilter;
       const matchEmp = empFilter === "all" || s.requesterId === empFilter || (s.isShared && Array.isArray(s.shares) && s.shares.some(sh => sh.repId === empFilter));
-      return matchStatus && matchDept && matchEmp;
+      return matchLine && matchStatus && matchDept && matchEmp;
     });
 
     renderServicesTable(filtered);
@@ -468,12 +504,13 @@
         }
 
         const isAM = srv.shift === Core.PERIODS.AM;
+        const isHospitalTarget = srv.targetType ? srv.targetType === "hospital" : isAM;
         const targetCell = `
           <div class="svc-target-cell">
             <div class="svc-target-name">${Core.escapeHTML(targetName)}</div>
             <div class="svc-target-type">
               <span class="svc-shift-badge ${isAM ? 'am' : 'pm'}">${isAM ? 'AM' : 'PM'}</span>
-              <span class="svc-type-text">${isAM ? 'Hospital' : 'Doctor'}</span>
+              <span class="svc-type-text">${isHospitalTarget ? 'Hospital' : 'Doctor'}</span>
             </div>
           </div>
         `;
@@ -836,9 +873,10 @@
     // Disable submit button while converting/compressing to prevent async race condition
     if (submitBtn) submitBtn.disabled = true;
 
-    const MAX_FILE_SIZE = 800 * 1024; // 800KB quota protection
+    const useStorageApi = Boolean(window.USE_SUPABASE_BACKEND && window.PHARMA_API_BASE);
+    const MAX_FILE_SIZE = useStorageApi ? (5 * 1024 * 1024) : (800 * 1024);
     if (file.size > MAX_FILE_SIZE) {
-      Core.safeShowToast(Core.t("fileTooLarge") || "Receipt file is too large. Maximum size is 800KB.", "warning");
+      Core.safeShowToast(Core.t("fileTooLarge") || (useStorageApi ? "Receipt file is too large. Maximum size is 5MB." : "Receipt file is too large. Maximum size is 800KB."), "warning");
       Core._state.currentServiceFileBase64 = null;
       if (input) input.value = "";
       if (submitBtn) submitBtn.disabled = false;
@@ -860,6 +898,40 @@
     }
 
     const isPdf = file.type === "application/pdf" || (file.name && file.name.toLowerCase().endsWith(".pdf"));
+
+    if (useStorageApi && navigator.onLine !== false) {
+      const jwt = (typeof sessionStorage !== "undefined" && sessionStorage.getItem("pharma_jwt")) ||
+        (typeof localStorage !== "undefined" && localStorage.getItem("pharma_jwt"));
+      if (jwt) {
+        const fd = new FormData();
+        fd.append("file", file);
+        fetch(`${window.PHARMA_API_BASE}/api/uploads/receipts`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${jwt}` },
+          body: fd
+        })
+          .then((r) => r.json().then((d) => ({ ok: r.ok, data: d })))
+          .then(({ ok, data }) => {
+            if (!ok || !data.url) {
+              Core._state.currentServiceFileBase64 = null;
+              Core.safeShowToast((data && data.error) || "Cloud receipt upload failed.", "error");
+              if (input) input.value = "";
+              return;
+            }
+            Core._state.currentServiceFileBase64 = data.url;
+            Core.safeShowToast("Attachment uploaded securely to cloud storage.", "success");
+          })
+          .catch(() => {
+            Core._state.currentServiceFileBase64 = null;
+            Core.safeShowToast("Network error while uploading attachment.", "error");
+          })
+          .finally(() => {
+            if (submitBtn) submitBtn.disabled = false;
+          });
+        return;
+      }
+    }
+
     const reader = new FileReader();
     reader.onerror = function () {
       Core._state.currentServiceFileBase64 = null;
@@ -891,6 +963,8 @@
         canvas.width = width;
         canvas.height = height;
         const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, width, height);
         ctx.drawImage(img, 0, 0, width, height);
         Core._state.currentServiceFileBase64 = canvas.toDataURL("image/jpeg", 0.6);
         if (submitBtn) submitBtn.disabled = false;
@@ -1138,55 +1212,58 @@
       return;
     }
 
+    const round2 = (v) => (Core.roundCurrency ? Core.roundCurrency(v) : Math.round((Number(v) || 0) * 100) / 100);
     const costInp = document.getElementById("serviceFormCostInput");
-    const totalCost = parseFloat(costInp?.value) || 0;
+    const totalCost = round2(parseFloat(costInp?.value) || 0);
     const primaryInput = document.getElementById("sharedPrimaryPercentInput");
     const primaryPercent = parseFloat(primaryInput?.value) || 0;
 
     let partPercentSum = 0;
+    let allPercentsValid = Number.isFinite(primaryPercent) && primaryPercent > 0 && primaryPercent <= 100;
     Core._state.sharedLines.forEach((row, idx) => {
       const p = parseFloat(row.sharePercent) || 0;
+      if (!Number.isFinite(p) || p <= 0 || p > 100) allPercentsValid = false;
       partPercentSum += p;
-      row.shareAmount = Math.round((totalCost * p) / 100);
+      row.shareAmount = round2((totalCost * p) / 100);
       const rowBadge = document.getElementById(`sharedRowAmountBadge_${idx}`);
-      if (rowBadge) rowBadge.textContent = `${Number(row.shareAmount || 0).toLocaleString("en-US")} EGP`;
+      if (rowBadge) rowBadge.textContent = `${Number(row.shareAmount || 0).toLocaleString("en-US", { maximumFractionDigits: 2 })} EGP`;
     });
 
-    const primaryAmount = Math.round((totalCost * primaryPercent) / 100);
+    const primaryAmount = round2((totalCost * primaryPercent) / 100);
     const primaryBadge = document.getElementById("sharedPrimaryAmountBadge");
-    if (primaryBadge) primaryBadge.textContent = `${primaryAmount.toLocaleString()} EGP`;
+    if (primaryBadge) primaryBadge.textContent = `${primaryAmount.toLocaleString("en-US", { maximumFractionDigits: 2 })} EGP`;
 
-    const totalAllocatedPercent = primaryPercent + partPercentSum;
+    const totalAllocatedPercent = round2(primaryPercent + partPercentSum);
 
     // Absorb rounding discrepancy if 100% allocated so preview matches exact totalCost
     if (Math.abs(totalAllocatedPercent - 100) < 0.01 && Core._state.sharedLines.length > 0) {
       let allocatedBeforeLast = primaryAmount;
       for (let i = 0; i < Core._state.sharedLines.length - 1; i++) {
-        allocatedBeforeLast += Core._state.sharedLines[i].shareAmount || 0;
+        allocatedBeforeLast = round2(allocatedBeforeLast + (Core._state.sharedLines[i].shareAmount || 0));
       }
       const lastIdx = Core._state.sharedLines.length - 1;
-      const absorbedShare = totalCost - allocatedBeforeLast;
+      const absorbedShare = round2(totalCost - allocatedBeforeLast);
       Core._state.sharedLines[lastIdx].shareAmount = absorbedShare;
       const lastBadge = document.getElementById(`sharedRowAmountBadge_${lastIdx}`);
-      if (lastBadge) lastBadge.textContent = `${Number(absorbedShare || 0).toLocaleString("en-US")} EGP`;
+      if (lastBadge) lastBadge.textContent = `${Number(absorbedShare || 0).toLocaleString("en-US", { maximumFractionDigits: 2 })} EGP`;
     }
 
-    const totalAllocatedAmount = primaryAmount + Core._state.sharedLines.reduce((s, r) => s + (r.shareAmount || 0), 0);
+    const totalAllocatedAmount = round2(primaryAmount + Core._state.sharedLines.reduce((s, r) => s + (r.shareAmount || 0), 0));
 
     const costText = document.getElementById("sharedValidatorTotalCost");
-    if (costText) costText.textContent = `${totalCost.toLocaleString()} EGP`;
+    if (costText) costText.textContent = `${totalCost.toLocaleString("en-US", { maximumFractionDigits: 2 })} EGP`;
 
     const allocText = document.getElementById("sharedValidatorAllocated");
-    if (allocText) allocText.textContent = `${totalAllocatedPercent}% (${totalAllocatedAmount.toLocaleString()} EGP)`;
+    if (allocText) allocText.textContent = `${totalAllocatedPercent}% (${totalAllocatedAmount.toLocaleString("en-US", { maximumFractionDigits: 2 })} EGP)`;
 
     const badgeContainer = document.getElementById("sharedValidatorStatusBadge");
 
     if (badgeContainer) {
-      if (totalAllocatedPercent === 100) {
+      if (Math.abs(totalAllocatedPercent - 100) < 0.01 && allPercentsValid && Core._state.sharedLines.length > 0) {
         badgeContainer.innerHTML = `<span class="shared-status-pill success"><svg class="badge-svg-icon" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg> ${Core.t("sharedValidationComplete")}</span>`;
         if (submitBtn) submitBtn.disabled = false;
       } else {
-        const rem = 100 - totalAllocatedPercent;
+        const rem = round2(100 - totalAllocatedPercent);
         const msg = Core.t("sharedValidationIncomplete").replace("{pct}", totalAllocatedPercent).replace("{rem}", rem);
         badgeContainer.innerHTML = `<span class="shared-status-pill warning"><svg class="badge-svg-icon text-warning" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg> ${msg}</span>`;
         if (submitBtn) submitBtn.disabled = true;
@@ -1264,7 +1341,7 @@
 
     const [sy, sm, sd] = (date || "").split("-").map(Number);
     const srvDate = new Date(sy, sm - 1, sd);
-    const now = new Date();
+    const now = (window.getSystemDate && window.getSystemDate()) || new Date();
     const ninetyDaysAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 90, 0, 0, 0, 0);
     const futureLimit = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 30, 23, 59, 59, 999);
 
@@ -1359,8 +1436,10 @@
     }
 
     // Budget validation for requesting user (enforce across Rep, DM, LM unless Admin or GM)
+    const round2 = (v) => (Core.roundCurrency ? Core.roundCurrency(v) : Math.round((Number(v) || 0) * 100) / 100);
+    const roundedCost = round2(cost);
     const userRole = Core.getNormalizedRole ? Core.getNormalizedRole(Core._state.currentUser) : (Core._state.currentUser?.role || "").toLowerCase();
-    const myShareCost = isShared ? Math.round((cost * primaryPercent) / 100) : cost;
+    const myShareCost = isShared ? round2((roundedCost * primaryPercent) / 100) : roundedCost;
 
     if (userRole !== Core.ROLES.ADMIN) {
       const budgetMetrics = getBudgetMetricsForUser(lineId, Core._state.currentUser);
@@ -1373,7 +1452,7 @@
         return;
       }
       if (myShareCost > budgetMetrics.remaining) {
-        const errMsg = `Requested cost (${myShareCost.toLocaleString("en-US")} EGP) exceeds your available promotional budget (${budgetMetrics.remaining.toLocaleString("en-US")} EGP).`;
+        const errMsg = `Requested cost (${myShareCost.toLocaleString("en-US", { maximumFractionDigits: 2 })} EGP) exceeds your available promotional budget (${budgetMetrics.remaining.toLocaleString("en-US", { maximumFractionDigits: 2 })} EGP).`;
         Core.safeShowToast(errMsg, "danger");
         if (submitBtn) submitBtn.disabled = false;
         return;
@@ -1394,35 +1473,31 @@
         primaryShareStatus = Core.REQUEST_STATUS.PENDING_LM;
       }
       let primaryNextApproverId = null;
-      if (userRole === Core.ROLES.DM) {
+      if (userRole === Core.ROLES.ADMIN) {
+        primaryShareStatus = Core.REQUEST_STATUS.APPROVED;
+      } else if (userRole === Core.ROLES.BU && assignedLines.includes(lineId)) {
+        primaryShareStatus = Core.REQUEST_STATUS.APPROVED;
+      } else if (window.WorkflowEngine && typeof window.WorkflowEngine.resolveInitialServiceStatus === "function") {
+        const initRes = window.WorkflowEngine.resolveInitialServiceStatus({
+          department: department,
+          cost: myShareCost,
+          lineId: lineId,
+          areaId: areaId
+        }, Core._state.currentUser);
+        primaryShareStatus = initRes.status;
+        primaryNextApproverId = initRes.nextApproverId || null;
+      } else if (userRole === Core.ROLES.DM) {
         primaryShareStatus = Core.REQUEST_STATUS.PENDING_LM;
         primaryNextApproverId = primaryLmId;
       } else if (userRole === Core.ROLES.LM) {
-        if (window.WorkflowEngine && typeof window.WorkflowEngine.resolveInitialServiceStatus === "function") {
-          const initRes = window.WorkflowEngine.resolveInitialServiceStatus({
-            department: department,
-            cost: Math.round((cost * primaryPercent) / 100),
-            lineId: lineId,
-            areaId: areaId
-          }, Core._state.currentUser);
-          primaryShareStatus = initRes.status;
-          primaryNextApproverId = initRes.nextApproverId || null;
-        } else {
-          primaryShareStatus = Core.REQUEST_STATUS.PENDING_BU;
-        }
-      } else if (userRole === Core.ROLES.BU && assignedLines.includes(lineId)) primaryShareStatus = Core.REQUEST_STATUS.APPROVED;
-      else if (userRole === Core.ROLES.ADMIN) primaryShareStatus = Core.REQUEST_STATUS.APPROVED;
-
-      if (primaryShareStatus === Core.REQUEST_STATUS.PENDING_DM) primaryNextApproverId = primaryDmId;
-      else if (primaryShareStatus === Core.REQUEST_STATUS.PENDING_LM) primaryNextApproverId = primaryLmId;
-
-      if (primaryShareStatus === Core.REQUEST_STATUS.PENDING_DM && !primaryDmId) {
-        Core.safeShowToast(Core.t("noApproverConfigured") || "Cannot submit shared service: Primary line has no DM configured to approve. Please contact administrator.", "danger");
-        if (submitBtn) submitBtn.disabled = false;
-        return;
+        primaryShareStatus = Core.REQUEST_STATUS.PENDING_BU;
       }
-      if (primaryShareStatus === Core.REQUEST_STATUS.PENDING_LM && !primaryLmId) {
-        Core.safeShowToast(Core.t("noApproverConfigured") || "Cannot submit shared service: Primary line has no LM configured to approve. Please contact administrator.", "danger");
+
+      if (primaryShareStatus === Core.REQUEST_STATUS.PENDING_DM && !primaryNextApproverId) primaryNextApproverId = primaryDmId;
+      else if (primaryShareStatus === Core.REQUEST_STATUS.PENDING_LM && !primaryNextApproverId) primaryNextApproverId = primaryLmId;
+
+      if (String(primaryShareStatus || "").startsWith("pending_") && !primaryNextApproverId) {
+        Core.safeShowToast(Core.t("noApproverConfigured") || "Cannot submit shared service: Primary line has no approver configured. Please contact administrator.", "danger");
         if (submitBtn) submitBtn.disabled = false;
         return;
       }
@@ -1434,13 +1509,14 @@
         dmId: primaryDmId,
         lmId: primaryLmId,
         sharePercent: primaryPercent,
-        shareAmount: Math.round((cost * primaryPercent) / 100),
+        shareAmount: myShareCost,
         status: primaryShareStatus,
         nextApproverId: primaryNextApproverId,
         approvedBy: primaryShareStatus === Core.REQUEST_STATUS.APPROVED ? [Core._state.currentUser.id] : []
       });
 
-      for (const row of Core._state.sharedLines) {
+      for (let rowIdx = 0; rowIdx < Core._state.sharedLines.length; rowIdx++) {
+        const row = Core._state.sharedLines[rowIdx];
         if (!row.areaId) {
           Core.safeShowToast("Please select the area for each shared line.", "warning");
           if (submitBtn) submitBtn.disabled = false;
@@ -1451,78 +1527,92 @@
         const rowDmId = rowHierarchy.dmId;
         const rowLmId = rowHierarchy.lmId;
 
+        // Exact 2-decimal rounding: the last share absorbs rounding difference so sum equals exact roundedCost
+        let shareAmt = round2((roundedCost * row.sharePercent) / 100);
+        if (rowIdx === Core._state.sharedLines.length - 1) {
+          const prevSum = round2(shares.reduce((sum, s) => sum + Number(s.shareAmount || 0), 0));
+          shareAmt = round2(roundedCost - prevSum);
+        }
+
         let rowShareStatus = Core.REQUEST_STATUS.PENDING_DM;
         if (rowDmId) {
           rowShareStatus = Core.REQUEST_STATUS.PENDING_DM;
         } else if (rowLmId) {
-          // Direct rep to LM (no DM on this line)
           rowShareStatus = Core.REQUEST_STATUS.PENDING_LM;
         }
         let rowNextApproverId = null;
-        if (userRole === Core.ROLES.DM && rowDmId === Core._state.currentUser.id) {
+        if (userRole === Core.ROLES.ADMIN) {
+          rowShareStatus = Core.REQUEST_STATUS.APPROVED;
+        } else if (userRole === Core.ROLES.BU && assignedLines.includes(row.lineId)) {
+          rowShareStatus = Core.REQUEST_STATUS.APPROVED;
+        } else if (window.WorkflowEngine && typeof window.WorkflowEngine.resolveInitialServiceStatus === "function") {
+          const shareActor =
+            (userRole === Core.ROLES.LM && rowLmId === Core._state.currentUser.id) ||
+            (userRole === Core.ROLES.DM && rowDmId === Core._state.currentUser.id)
+              ? Core._state.currentUser
+              : (rowRepId ? Core.getUserById(rowRepId) : null) ||
+                (rowDmId ? Core.getUserById(rowDmId) : null) ||
+                Core._state.currentUser;
+          const initRow = window.WorkflowEngine.resolveInitialServiceStatus({
+            department: department,
+            cost: shareAmt,
+            lineId: row.lineId,
+            areaId: row.areaId
+          }, shareActor);
+          rowShareStatus = initRow.status;
+          rowNextApproverId = initRow.nextApproverId || null;
+        } else if (userRole === Core.ROLES.DM && rowDmId === Core._state.currentUser.id) {
           rowShareStatus = Core.REQUEST_STATUS.PENDING_LM;
           rowNextApproverId = rowLmId;
         } else if (userRole === Core.ROLES.LM && rowLmId === Core._state.currentUser.id) {
-          if (window.WorkflowEngine && typeof window.WorkflowEngine.resolveInitialServiceStatus === "function") {
-            const initRow = window.WorkflowEngine.resolveInitialServiceStatus({
-              department: department,
-              cost: Math.round((cost * row.sharePercent) / 100),
-              lineId: row.lineId,
-              areaId: row.areaId
-            }, Core._state.currentUser);
-            rowShareStatus = initRow.status;
-            rowNextApproverId = initRow.nextApproverId || null;
-          } else {
-            rowShareStatus = Core.REQUEST_STATUS.PENDING_BU;
+          rowShareStatus = Core.REQUEST_STATUS.PENDING_BU;
+        }
+
+        if (rowShareStatus === Core.REQUEST_STATUS.PENDING_DM && !rowNextApproverId) rowNextApproverId = rowDmId;
+        else if (rowShareStatus === Core.REQUEST_STATUS.PENDING_LM && !rowNextApproverId) rowNextApproverId = rowLmId;
+
+        if (String(rowShareStatus || "").startsWith("pending_") && !rowNextApproverId) {
+          Core.safeShowToast(Core.t("noApproverConfigured") || "Cannot submit shared service: One of the shared lines has no approver assigned. Please contact administrator.", "danger");
+          if (submitBtn) submitBtn.disabled = false;
+          return;
+        }
+
+        // Budget check for partner (including vacant territory fallback to DM/LM)
+        if (shareAmt > 0) {
+          const budgetOwnerId = rowRepId || rowDmId || rowLmId || null;
+          if (!budgetOwnerId) {
+            const lineName = Core.getLineName(row.lineId);
+            Core.safeShowToast(`Cannot add share: Vacant territory on line "${lineName}" has no assigned DM or LM budget owner.`, "danger");
+            if (submitBtn) submitBtn.disabled = false;
+            return;
           }
-        } else if (userRole === Core.ROLES.BU && assignedLines.includes(row.lineId)) {
-          rowShareStatus = Core.REQUEST_STATUS.APPROVED;
-        } else if (userRole === Core.ROLES.ADMIN) {
-          rowShareStatus = Core.REQUEST_STATUS.APPROVED;
-        }
-        if (rowShareStatus === Core.REQUEST_STATUS.PENDING_DM) rowNextApproverId = rowDmId;
-        else if (rowShareStatus === Core.REQUEST_STATUS.PENDING_LM) rowNextApproverId = rowLmId;
-
-        if (rowShareStatus === Core.REQUEST_STATUS.PENDING_DM && !rowDmId) {
-          Core.safeShowToast(Core.t("noApproverConfigured") || "Cannot submit shared service: One of the shared lines has no DM assigned. Please contact administrator.", "danger");
-          if (submitBtn) submitBtn.disabled = false;
-          return;
-        }
-        if (rowShareStatus === Core.REQUEST_STATUS.PENDING_LM && !rowLmId) {
-          Core.safeShowToast(Core.t("noApproverConfigured") || "Cannot submit shared service: One of the shared lines has no LM assigned. Please contact administrator.", "danger");
-          if (submitBtn) submitBtn.disabled = false;
-          return;
-        }
-
-        // Exact rounding: the last share absorbs rounding difference so sum equals exact cost
-        let shareAmt = Math.round((cost * row.sharePercent) / 100);
-        if (Core._state.sharedLines.indexOf(row) === Core._state.sharedLines.length - 1) {
-          const prevSum = shares.reduce((sum, s) => sum + s.shareAmount, 0);
-          shareAmt = cost - prevSum;
-        }
-
-        // Budget check for partner (Rep, DM, LM, BU)
-        if (rowRepId && shareAmt > 0) {
-          const partnerUser = Core.getUserById(rowRepId);
+          const partnerUser = Core.getUserById(budgetOwnerId);
           const partnerRole = Core.getNormalizedRole ? Core.getNormalizedRole(partnerUser) : (partnerUser?.role || "");
-          if (partnerUser && partnerRole !== Core.ROLES.ADMIN) {
+          if (!partnerUser) {
+            Core.safeShowToast("Cannot add share: Budget owner user record not found.", "danger");
+            if (submitBtn) submitBtn.disabled = false;
+            return;
+          }
+          if (partnerRole !== Core.ROLES.ADMIN) {
             const partnerMetrics = getBudgetMetricsForUser(row.lineId, partnerUser);
             const roleName = Core.getUserRoleLabel ? Core.getUserRoleLabel(partnerUser.role) : "Participant";
             if (partnerMetrics.allocated <= 0) {
               const lineName = Core.getLineName(row.lineId);
               Core.safeShowToast(
-                `Cannot add share: Doctor services budget has not been allocated for line "${lineName}" for ${roleName} ${Core.getUserDisplayName(rowRepId)}.`,
+                `Cannot add share: Doctor services budget has not been allocated for line "${lineName}" for ${roleName} ${Core.getUserDisplayName(budgetOwnerId)}.`,
                 "danger"
               );
               if (submitBtn) submitBtn.disabled = false;
               return;
             }
-            const cumulativeSameLineShareAmt = shares
-              .filter((s) => s.lineId === row.lineId && s.repId === rowRepId)
-              .reduce((sum, s) => sum + Number(s.shareAmount || 0), 0) + shareAmt;
+            const cumulativeSameLineShareAmt = round2(
+              shares
+                .filter((s) => s.lineId === row.lineId && (s.repId || s.dmId || s.lmId) === budgetOwnerId)
+                .reduce((sum, s) => sum + Number(s.shareAmount || 0), 0) + shareAmt
+            );
             if (cumulativeSameLineShareAmt > partnerMetrics.remaining) {
               Core.safeShowToast(
-                `Requested share (${cumulativeSameLineShareAmt.toLocaleString("en-US")} EGP) exceeds available budget for ${roleName} ${Core.getUserDisplayName(rowRepId)} (${Math.max(0, partnerMetrics.remaining).toLocaleString("en-US")} EGP remaining).`,
+                `Requested share (${cumulativeSameLineShareAmt.toLocaleString("en-US", { maximumFractionDigits: 2 })} EGP) exceeds available budget for ${roleName} ${Core.getUserDisplayName(budgetOwnerId)} (${Math.max(0, partnerMetrics.remaining).toLocaleString("en-US", { maximumFractionDigits: 2 })} EGP remaining).`,
                 "danger"
               );
               if (submitBtn) submitBtn.disabled = false;
@@ -1559,7 +1649,7 @@
           department,
           lineId,
           areaId,
-          cost,
+          cost: roundedCost,
         }, Core._state.currentUser);
         globalStatus = initRes.status;
         nextApprover = initRes.nextApproverId;
@@ -1580,16 +1670,19 @@
           globalStatus = Core.REQUEST_STATUS.PENDING_BU;
           const buUser = Core.getAllUsers().find((u) => (Core.getNormalizedRole ? Core.getNormalizedRole(u) : (u.role || "").toLowerCase()) === Core.ROLES.BU && (u.lineIds && u.lineIds.includes(lineId) || u.lineId === lineId));
           nextApprover = buUser ? buUser.id : (Core._state.currentUser.managerId || null);
+        } else if (userRole === Core.ROLES.ADMIN) {
+          globalStatus = Core.REQUEST_STATUS.APPROVED;
+          nextApprover = null;
         } else {
-          // BU, PM, HR, GM, Admin route to Admin (or approve immediately for Admin)
+          // Non-Admin roles (BU, PM, HR, GM) fail-closed if no distinct Admin approver exists
           const adminUser = Core.getAllUsers().find((u) => (Core.getNormalizedRole ? Core.getNormalizedRole(u) : u.role) === Core.ROLES.ADMIN);
-          if (userRole === Core.ROLES.ADMIN || !adminUser || adminUser.id === Core._state.currentUser.id) {
-            globalStatus = Core.REQUEST_STATUS.APPROVED;
-            nextApprover = null;
-          } else {
-            globalStatus = "pending_admin";
-            nextApprover = adminUser.id;
+          if (!adminUser || adminUser.id === Core._state.currentUser.id) {
+            Core.safeShowToast(Core.t("noApproverConfigured") || "Cannot submit service request: No administrator approver configured.", "danger");
+            if (submitBtn) submitBtn.disabled = false;
+            return;
           }
+          globalStatus = "pending_admin";
+          nextApprover = adminUser.id;
         }
       }
 
@@ -1613,7 +1706,7 @@
       targetName: targetName,
       category: category,
       title: title,
-      cost: cost,
+      cost: roundedCost,
       date: date,
       notes: notes,
       supplierName: supplierName || null,
@@ -1633,7 +1726,17 @@
       ],
     };
 
-    Core.StoreAdapter.saveService(newService);
+    let savedService = null;
+    try {
+      savedService = Core.StoreAdapter.saveService(newService);
+    } catch (saveErr) {
+      console.error("[ActivitiesServices] Failed to save service:", saveErr);
+    }
+    if (!savedService) {
+      Core.safeShowToast(Core.t("saveFailed") || "Failed to save service request. Please try again.", "danger");
+      if (submitBtn) submitBtn.disabled = false;
+      return;
+    }
 
     const creatorName = Core.getUserDisplayName(Core._state.currentUser.id);
     if (isShared) {

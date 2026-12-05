@@ -42,15 +42,55 @@ const ACH_MONTHS = (typeof window !== 'undefined' && Array.isArray(window.MONTH_
   ? window.MONTH_NAMES
   : ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
+function ensureAchMonthCheckboxes() {
+  const container = document.getElementById('achMonthCheckboxList');
+  if (!container) return;
+  const lang = typeof getCurrentLang === 'function' ? getCurrentLang() : 'en';
+  if (container.dataset.populated && container.dataset.lang === lang) return;
+  const now = (window.getSystemDate && window.getSystemDate()) || new Date();
+  const monthsList = ACH_MONTHS;
+  const prevChecked = container.dataset.populated
+    ? new Set(Array.from(container.querySelectorAll('.ach-month-checkbox:checked')).map((cb) => cb.value))
+    : null;
+  container.textContent = '';
+  const currentMonthVal = String(now.getMonth() + 1).padStart(2, '0');
+  monthsList.forEach((m, idx) => {
+    const val = String(idx + 1).padStart(2, '0');
+    const label = document.createElement('label');
+    label.className = 'multi-select-item';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.className = 'ach-month-checkbox';
+    cb.value = val;
+    if (prevChecked ? prevChecked.has(val) : val === currentMonthVal) cb.checked = true;
+    cb.addEventListener('change', window.onAchMonthCheckboxChange);
+    const span = document.createElement('span');
+    span.textContent = m;
+    label.appendChild(cb);
+    label.appendChild(span);
+    container.appendChild(label);
+  });
+  container.dataset.populated = 'true';
+  container.dataset.lang = lang;
+  updateAchMonthDropdownLabel();
+}
+
 window.toggleAchMonthDropdown = function(e) {
   if (e) {
     if (typeof e.stopPropagation === 'function') e.stopPropagation();
     if (typeof e.preventDefault === 'function') e.preventDefault();
   }
-  populateAchFilters();
+  ensureAchMonthCheckboxes();
   const menu = document.getElementById('achMonthDropdownMenu');
   if (menu) menu.classList.toggle('show');
 };
+
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+  document.addEventListener('languageChanged', function() {
+    ensureAchMonthCheckboxes();
+    updateAchMonthDropdownLabel();
+  });
+}
 
 window.closeAchMonthDropdown = function() {
   const menu = document.getElementById('achMonthDropdownMenu');
@@ -112,46 +152,17 @@ function getSelectedAchMonths() {
 }
 
 function populateAchFilters() {
-  const container = document.getElementById('achMonthCheckboxList');
   const yearSelect = document.getElementById('achYearSelect');
-  const lang = typeof getCurrentLang === 'function' ? getCurrentLang() : 'en';
-  const now = new Date();
+  const now = (window.getSystemDate && window.getSystemDate()) || new Date();
 
-  const monthsList = ACH_MONTHS;
-
-  if (container && (!container.dataset.populated || container.dataset.lang !== lang)) {
-    const prevChecked = container.dataset.populated
-      ? new Set(Array.from(container.querySelectorAll('.ach-month-checkbox:checked')).map((cb) => cb.value))
-      : null;
-    container.textContent = '';
-    const currentMonthVal = String(now.getMonth() + 1).padStart(2, '0');
-    monthsList.forEach((m, idx) => {
-      const val = String(idx + 1).padStart(2, '0');
-      const label = document.createElement('label');
-      label.className = 'multi-select-item';
-      const cb = document.createElement('input');
-      cb.type = 'checkbox';
-      cb.className = 'ach-month-checkbox';
-      cb.value = val;
-      if (prevChecked ? prevChecked.has(val) : val === currentMonthVal) cb.checked = true;
-      cb.addEventListener('change', window.onAchMonthCheckboxChange);
-      const span = document.createElement('span');
-      span.textContent = m;
-      label.appendChild(cb);
-      label.appendChild(span);
-      container.appendChild(label);
-    });
-    container.dataset.populated = 'true';
-    container.dataset.lang = lang;
-    updateAchMonthDropdownLabel();
-  }
+  ensureAchMonthCheckboxes();
 
   if (yearSelect && !yearSelect.dataset.populated) {
     if (yearSelect.options.length === 0) {
       const currentYear = String(now.getFullYear());
-      const curYearNum = new Date().getFullYear();
-  const defaultYears = [String(curYearNum - 1), String(curYearNum), String(curYearNum + 1)];
-  const yearsList = typeof window.getDynamicYears === 'function' ? window.getDynamicYears() : defaultYears;
+      const curYearNum = now.getFullYear();
+      const defaultYears = [String(curYearNum - 1), String(curYearNum), String(curYearNum + 1)];
+      const yearsList = typeof window.getDynamicYears === 'function' ? window.getDynamicYears() : defaultYears;
       yearsList.forEach((y) => {
         const opt = document.createElement('option');
         opt.value = y;
@@ -187,7 +198,7 @@ function populateAchAreas(filterUser) {
   const dmSelect = document.getElementById('achDmSelect');
   const repSelect = document.getElementById('achRepSelect');
   const selectedRepVal = (repSelect && repSelect.value !== 'all') ? repSelect.value : ((dmSelect && dmSelect.value !== 'all') ? dmSelect.value : ((lmSelect && lmSelect.value !== 'all') ? lmSelect.value : 'all'));
-  const selectedLineId = window.selectedReportLineId || document.getElementById('reportLineFilter')?.value || 'all';
+  const selectedLineId = document.getElementById('reportLineFilter')?.value || window.selectedReportLineId || 'all';
 
   const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
   let areasToDisplay = [];
@@ -387,13 +398,14 @@ function getAchievementsScopeRepIds(user) {
     if (selectedRep === 'all_reps' || selectedRep === 'all_dms') {
       return allowedRepIds;
     }
-    const isLM = allUsers.some((u) => u.id === selectedRep && (u.role === 'line_manager' || u.role === 'lm'));
+    const normRoleFn = (u) => (window.normalizeRole ? window.normalizeRole(u && u.role) : String((u && u.role) || '').toLowerCase());
+    const isLM = allUsers.some((u) => u.id === selectedRep && normRoleFn(u) === 'line_manager');
     if (isLM) {
       const dmsUnderLM = allUsers.filter((u) => u.managerId === selectedRep).map((u) => u.id);
       const repsUnderLM = allUsers.filter((u) => u.managerId === selectedRep || dmsUnderLM.includes(u.managerId)).map((u) => u.id);
       return allowedRepIds ? repsUnderLM.filter((id) => allowedRepIds.includes(id)) : repsUnderLM;
     }
-    const isDM = allUsers.some((u) => u.id === selectedRep && (u.role === 'district_manager' || u.role === 'dm'));
+    const isDM = allUsers.some((u) => u.id === selectedRep && normRoleFn(u) === 'district_manager');
     if (isDM) {
       const repsUnderDM = allUsers.filter((u) => u.managerId === selectedRep).map((u) => u.id);
       return allowedRepIds ? repsUnderDM.filter((id) => allowedRepIds.includes(id)) : repsUnderDM;
@@ -404,7 +416,7 @@ function getAchievementsScopeRepIds(user) {
     return [selectedRep];
   }
 
-  const selectedLineId = window.selectedReportLineId || document.getElementById('reportLineFilter')?.value || 'all';
+  const selectedLineId = document.getElementById('reportLineFilter')?.value || window.selectedReportLineId || 'all';
   if (selectedLineId !== 'all') {
     const repsForLine = allUsers
       .filter((u) => (window.isRepRole ? window.isRepRole(u) : (u.role === 'medical_rep' || u.role === 'rep')))
@@ -434,7 +446,7 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
   const userRole = window.normalizeRole ? window.normalizeRole(curUser.role) : (curUser.role || '').toLowerCase();
 
   const keysSet = new Set(keys);
-  const selectedLineId = window.selectedReportLineId || document.getElementById('reportLineFilter')?.value || 'all';
+  const selectedLineId = document.getElementById('reportLineFilter')?.value || window.selectedReportLineId || 'all';
 
   const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
   const allUsers = (window.store && window.store.users ? window.store.users.getAll() : []);
@@ -578,7 +590,8 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
         if (matched && (matched.repId || matched.userId)) {
           return matched.repId || matched.userId;
         }
-        return fallbackRepId || null;
+        // Area has recorded handover history, and monthKey falls outside all intervals (vacant period)
+        return null;
       }
     }
     return fallbackRepId || null;
@@ -898,20 +911,25 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
         g.byMonth[mKey].actual += cell.byMonth[mKey].actual || 0;
       });
     }
+    const roundAch2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
     const prod = productsMap.get(cell.productId);
+    const sUnitR = roundAch2(cell.sUnit);
+    const sValueR = roundAch2(cell.sValue);
+    const tUnitR = roundAch2(cell.tUnit);
+    const tValueR = roundAch2(cell.tValue);
     g.products.push({
       productId: cell.productId,
       productName: prod ? prod.name : cell.productId,
-      sUnit: cell.sUnit,
-      sValue: cell.sValue,
-      tUnit: cell.tUnit,
-      tValue: cell.tValue,
-      pct: cell.tValue > 0 ? (cell.sValue / cell.tValue) * 100 : null,
+      sUnit: sUnitR,
+      sValue: sValueR,
+      tUnit: tUnitR,
+      tValue: tValueR,
+      pct: tValueR > 0 ? (sValueR / tValueR) * 100 : null,
     });
-    g.totalSUnit += cell.sUnit;
-    g.totalSValue += cell.sValue;
-    g.totalTUnit += cell.tUnit;
-    g.totalTValue += cell.tValue;
+    g.totalSUnit = roundAch2(g.totalSUnit + sUnitR);
+    g.totalSValue = roundAch2(g.totalSValue + sValueR);
+    g.totalTUnit = roundAch2(g.totalTUnit + tUnitR);
+    g.totalTValue = roundAch2(g.totalTValue + tValueR);
   });
 
   // Ensure every brick/territory group displays all products belonging to its line (even with 0 sales/target)
@@ -964,8 +982,9 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
     }
   });
 
-  // If a specific individual representative is filtered, retain their assigned groups
-  if (selectedRepVal && selectedRepVal !== 'all' && selectedRepVal !== 'all_reps' && selectedRepVal !== 'all_dms' && !selectedRepVal.startsWith('vacant:') && (!selRole || (selRole !== 'district_manager' && selRole !== 'dm' && selRole !== 'line_manager' && selRole !== 'lm'))) {
+  // If a manager explicitly filtered a single rep, retain only their assigned groups;
+  // for a logged-in Rep viewing their own territory, preserve handover history months.
+  if (!isRep && selectedRepVal && selectedRepVal !== 'all' && selectedRepVal !== 'all_reps' && selectedRepVal !== 'all_dms' && !selectedRepVal.startsWith('vacant:') && (!selRole || (selRole !== 'district_manager' && selRole !== 'dm' && selRole !== 'line_manager' && selRole !== 'lm'))) {
     groups = groups.filter((g) => g.repId === selectedRepVal);
   }
 
@@ -1046,7 +1065,7 @@ function renderAchievementsReport() {
     const tbody = document.getElementById('achievementsReportTbody');
     if (!tbody) return;
 
-    const now = new Date();
+    const now = (window.getSystemDate && window.getSystemDate()) || new Date();
     const year = yearSelect ? yearSelect.value : String(now.getFullYear());
     const selectedMonths = getSelectedAchMonths();
     const monthKeys = selectedMonths.map((m) => `${year}-${m}`);
@@ -1128,13 +1147,14 @@ function renderAchievementsReport() {
         : `<div><strong>${window.escapeHtml(g.repName)}</strong>${handoverBadge}</div>
            <div style="font-size: 0.75rem; font-weight: 500; color: var(--gray-500);">${window.escapeHtml(g.areaName)}${g.areaCode ? ' (' + window.escapeHtml(g.areaCode) + ')' : ''}</div>`;
 
+      const fmtNum = (n) => (Math.round((Number(n) || 0) * 100) / 100).toLocaleString("en-US", { maximumFractionDigits: 2 });
       totalRow.innerHTML = `
         <td>${titleCellHtml}</td>
         <td>TOTAL</td>
-        <td>${g.totalTUnit.toLocaleString("en-US")}</td>
-        <td>${g.totalSUnit.toLocaleString("en-US")}</td>
-        <td>${g.totalTValue.toLocaleString("en-US")}</td>
-        <td style="color: var(--primary);">${g.totalSValue.toLocaleString("en-US")}</td>
+        <td>${fmtNum(g.totalTUnit)}</td>
+        <td>${fmtNum(g.totalSUnit)}</td>
+        <td>${fmtNum(g.totalTValue)}</td>
+        <td style="color: var(--primary);">${fmtNum(g.totalSValue)}</td>
         <td style="color: ${totalPctColor};">${totalPctLabel}</td>
       `;
       tbody.appendChild(totalRow);
@@ -1146,10 +1166,10 @@ function renderAchievementsReport() {
         row.innerHTML = `
           <td></td>
           <td style="padding-inline-start: 24px; color: var(--gray-600);">${window.escapeHtml(p.productName)}</td>
-          <td>${p.tUnit.toLocaleString("en-US")}</td>
-          <td>${p.sUnit.toLocaleString("en-US")}</td>
-          <td>${p.tValue.toLocaleString("en-US")}</td>
-          <td>${p.sValue.toLocaleString("en-US")}</td>
+          <td>${fmtNum(p.tUnit)}</td>
+          <td>${fmtNum(p.sUnit)}</td>
+          <td>${fmtNum(p.tValue)}</td>
+          <td>${fmtNum(p.sValue)}</td>
           <td style="color: ${pctColor};">${pctLabel}</td>
         `;
         tbody.appendChild(row);
@@ -1157,6 +1177,7 @@ function renderAchievementsReport() {
     });
 
     if (groups.length > 1) {
+      const fmtNumG = (n) => (Math.round((Number(n) || 0) * 100) / 100).toLocaleString("en-US", { maximumFractionDigits: 2 });
       const overallPct = grandTarget > 0 ? (grandActual / grandTarget) * 100 : null;
       const overallPctLabel = overallPct !== null ? overallPct.toFixed(1) + '%' : '—';
       const overallPctColor = overallPct !== null && overallPct >= 100 ? 'var(--success)' : 'var(--warning)';
@@ -1167,10 +1188,10 @@ function renderAchievementsReport() {
       grandRow.innerHTML = `
         <td style="color: var(--primary); font-size: 0.95rem;">OVERALL GRAND TOTAL</td>
         <td style="color: var(--gray-600);">ALL PRODUCTS</td>
-        <td>${grandTUnit.toLocaleString("en-US")}</td>
-        <td>${grandSUnit.toLocaleString("en-US")}</td>
-        <td>${grandTarget.toLocaleString("en-US")}</td>
-        <td style="color: var(--primary);">${grandActual.toLocaleString("en-US")}</td>
+        <td>${fmtNumG(grandTUnit)}</td>
+        <td>${fmtNumG(grandSUnit)}</td>
+        <td>${fmtNumG(grandTarget)}</td>
+        <td style="color: var(--primary);">${fmtNumG(grandActual)}</td>
         <td style="color: ${overallPctColor}; font-size: 1.05rem;">${overallPctLabel}</td>
       `;
       tbody.appendChild(grandRow);
@@ -1185,18 +1206,19 @@ function renderAchievementsReport() {
         row.innerHTML = `
           <td></td>
           <td style="padding-inline-start: 24px; color: var(--gray-700, #334155);">${window.escapeHtml(p.productName)}</td>
-          <td>${p.tUnit.toLocaleString("en-US")}</td>
-          <td>${p.sUnit.toLocaleString("en-US")}</td>
-          <td>${p.tValue.toLocaleString("en-US")}</td>
-          <td>${p.sValue.toLocaleString("en-US")}</td>
+          <td>${fmtNumG(p.tUnit)}</td>
+          <td>${fmtNumG(p.sUnit)}</td>
+          <td>${fmtNumG(p.tValue)}</td>
+          <td>${fmtNumG(p.sValue)}</td>
           <td style="color: ${pctColor};">${pctLabel}</td>
         `;
         tbody.appendChild(row);
       });
     }
 
-  if (kpiTarget) kpiTarget.textContent = grandTarget.toLocaleString("en-US");
-  if (kpiActual) kpiActual.textContent = grandActual.toLocaleString("en-US");
+  const fmtKpi = (n) => (Math.round((Number(n) || 0) * 100) / 100).toLocaleString("en-US", { maximumFractionDigits: 2 });
+  if (kpiTarget) kpiTarget.textContent = fmtKpi(grandTarget);
+  if (kpiActual) kpiActual.textContent = fmtKpi(grandActual);
   if (kpiPct) kpiPct.textContent = grandTarget > 0 ? ((grandActual / grandTarget) * 100).toFixed(1) + '%' : '—';
   if (kpiReps) {
     const uniqueReps = new Set(groups.filter((g) => !g.isVacant && g.repId).map((g) => g.repId));

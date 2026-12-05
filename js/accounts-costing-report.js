@@ -403,10 +403,12 @@
         subUsers = allUsers.filter((u) => subSet.has(u.id));
       }
       const subIds = new Set([user.id, ...subUsers.map((u) => u.id)]);
+      const gmLMs = subUsers.filter((u) => getNormalizedRole(u) === "line_manager");
+      const gmLmIds = new Set(gmLMs.map((l) => l.id));
       const gmDMs = subUsers.filter((u) => getNormalizedRole(u) === "district_manager");
       const gmDmIds = new Set(gmDMs.map((d) => d.id));
       const gmReps = subUsers.filter((u) => getNormalizedRole(u) === "medical_rep");
-      const gmRepIds = new Set([user.id, ...gmDmIds, ...gmReps.map((r) => r.id)]);
+      const gmRepIds = new Set([user.id, ...gmLmIds, ...gmDmIds, ...gmReps.map((r) => r.id)]);
 
       const gmAreas = allAreas.filter((a) => {
         const mgrId = typeof window.getAreaManagerId === "function" ? window.getAreaManagerId(a, allUsers) : (a.dmId || a.managerId);
@@ -742,11 +744,20 @@
       const allUsers = (window.store && window.store.users && window.store.users.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.users) || [];
       const lmSubUsers = typeof window.getAllSubordinates === "function"
         ? window.getAllSubordinates(lmVal)
-        : allUsers.filter((u) => u.managerId === lmVal);
+        : (() => {
+            const directSubs = allUsers.filter((u) => u.managerId === lmVal);
+            const dmIds = new Set(directSubs.map((u) => u.id));
+            const secondLevel = allUsers.filter((u) => dmIds.has(u.managerId) || dmIds.has(u.dmId));
+            return [...directSubs, ...secondLevel];
+          })();
       const lmRepIds = new Set([lmVal, ...lmSubUsers.map((u) => u.id)]);
       const lmUser = allUsers.find((u) => u.id === lmVal);
       const lmLineIds = lmUser ? (lmUser.lineIds || (lmUser.lineId ? [lmUser.lineId] : [])) : [];
-      areas = areas.filter((a) => (a.repId && lmRepIds.has(a.repId)) || (!a.repId && a.lineId && lmLineIds.includes(a.lineId)));
+      const multiLmLines = new Set(lmLineIds.filter((lId) => {
+        const lmsOnLine = allUsers.filter((u) => getNormalizedRole(u) === "line_manager" && ((u.lineIds && u.lineIds.includes(lId)) || u.lineId === lId));
+        return lmsOnLine.length > 1;
+      }));
+      areas = areas.filter((a) => (a.repId && lmRepIds.has(a.repId)) || (!a.repId && a.lineId && lmLineIds.includes(a.lineId) && !multiLmLines.has(a.lineId)));
     }
 
     const allLabel = scope.isDM ? "All District Areas" : "All Territories / Areas";
@@ -879,7 +890,9 @@
   function fetchRawCostingTransactions(scope) {
     const rawServices = (window.store && window.store.services && window.store.services.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.services) || [];
     const allDoctors = (window.store && window.store.doctors && window.store.doctors.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.doctors) || [];
+    const allHospitals = (window.store && window.store.hospitals && window.store.hospitals.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.hospitals) || [];
     const doctorMap = new Map(allDoctors.map((d) => [String(d.id), d]));
+    const hospitalMap = new Map(allHospitals.map((h) => [String(h.id), h]));
 
     const safeDateSub = (val) => {
       if (!val) return "";
@@ -895,17 +908,21 @@
     // Map approved services and unpack shared service allocations
     rawServices.forEach((s) => {
       const isShared = s.isShared === true && Array.isArray(s.shares) && s.shares.length > 0;
-      const matchedDoc = s.targetId ? doctorMap.get(String(s.targetId)) : null;
+      const isHospitalTarget = String(s.targetType || "").toLowerCase() === "hospital";
+      const matchedDoc = s.targetId
+        ? (isHospitalTarget ? (hospitalMap.get(String(s.targetId)) || doctorMap.get(String(s.targetId))) : (doctorMap.get(String(s.targetId)) || hospitalMap.get(String(s.targetId))))
+        : null;
       const sDate = safeDateSub(s.date || s.serviceDate || s.executionDate || s.createdAt || (s.history && s.history[0]?.at) || "");
 
       if (isShared) {
+        const parentStatus = String(s.status || "").toLowerCase();
+        // Gate shared services on full parent approval so pending_shared/partially-rejected services are not ledgered early
+        if (parentStatus !== "approved" && parentStatus !== "accepted") return;
         // Iterate through each share allocation
         s.shares.forEach((sh, shIdx) => {
           const shStatus = String(sh.status || s.status || "").toLowerCase();
-          const parentStatus = String(s.status || "").toLowerCase();
-          // If the parent shared service was rejected, no shares should ever be counted in costing
-          if (parentStatus === "rejected") return;
-          const isApproved = shStatus === "approved" || shStatus === "accepted" || ((parentStatus === "approved" || parentStatus === "accepted") && shStatus !== "rejected");
+          if (shStatus === "rejected" || shStatus === "cancelled") return;
+          const isApproved = shStatus === "approved" || shStatus === "accepted";
           if (!isApproved) return;
 
           const shareCost = (window.ActivitiesCore && typeof window.ActivitiesCore.getShareCost === "function")
@@ -1004,12 +1021,18 @@
             const actStatus = String(act.status || "").toLowerCase();
             if (actStatus !== "approved" && actStatus !== "accepted") return;
             if (Number(act.cost) > 0 && Array.isArray(act.doctors) && act.doctors.length > 0) {
-              const perDoctorCost = Math.round((Number(act.cost) / act.doctors.length) * 100) / 100;
+              const totalActCost = Math.round(Number(act.cost) * 100) / 100;
+              const perDoctorCost = Math.round((totalActCost / act.doctors.length) * 100) / 100;
               const catName = determineCategoryName(act.activityType || act.type || "Event");
               const actLineId = act.lineId || u.lineId || null;
               const actAreaId = act.areaId || u.areaId || null;
               const normDate = safeDateSub(dateStr);
-              act.doctors.forEach((docRef) => {
+              let sumBeforeLast = 0;
+              act.doctors.forEach((docRef, docIdx) => {
+                const docCost = docIdx === act.doctors.length - 1
+                  ? Math.round((totalActCost - sumBeforeLast) * 100) / 100
+                  : perDoctorCost;
+                sumBeforeLast = Math.round((sumBeforeLast + docCost) * 100) / 100;
                 const docId = typeof docRef === "object" ? docRef.id : docRef;
                 const docName = typeof docRef === "object" ? docRef.name : "";
 
@@ -1026,7 +1049,7 @@
                   targetType: "doctor",
                   category: catName,
                   title: act.notes || act.title || catName,
-                  cost: perDoctorCost,
+                  cost: docCost,
                   repId: u.id,
                   lineId: actLineId,
                   areaId: actAreaId,
@@ -1137,11 +1160,20 @@
     if (lmVal && lmVal !== "all" && !scope.isLM && !scope.isDM && !scope.isRep) {
       const lmSubUsers = typeof window.getAllSubordinates === "function"
         ? window.getAllSubordinates(lmVal)
-        : allUsers.filter((u) => u.managerId === lmVal);
+        : (() => {
+            const directSubs = allUsers.filter((u) => u.managerId === lmVal);
+            const dmIds = new Set(directSubs.map((u) => u.id));
+            const secondLevel = allUsers.filter((u) => dmIds.has(u.managerId) || dmIds.has(u.dmId));
+            return [...directSubs, ...secondLevel];
+          })();
       allowedLmRepIds = new Set([lmVal, ...lmSubUsers.map((u) => u.id)]);
       const lmUser = allUsers.find((u) => u.id === lmVal);
       const lmUserLineIds = lmUser ? (lmUser.lineIds || (lmUser.lineId ? [lmUser.lineId] : [])) : [];
-      allowedLmAreaIds = new Set(allAreas.filter((a) => (a.repId && allowedLmRepIds.has(a.repId)) || (a.lineId && lmUserLineIds.includes(a.lineId))).map((a) => a.id));
+      const multiLmLines = new Set(lmUserLineIds.filter((lId) => {
+        const lmsOnLine = allUsers.filter((u) => getNormalizedRole(u) === "line_manager" && ((u.lineIds && u.lineIds.includes(lId)) || u.lineId === lId));
+        return lmsOnLine.length > 1;
+      }));
+      allowedLmAreaIds = new Set(allAreas.filter((a) => (a.repId && allowedLmRepIds.has(a.repId)) || (!a.repId && a.lineId && lmUserLineIds.includes(a.lineId) && !multiLmLines.has(a.lineId))).map((a) => a.id));
     }
 
     // Determine DM filtered subordinates and areas if DM filter is applied
@@ -1186,20 +1218,24 @@
     }
 
     // Ensure any active transaction target not yet registered in master doctors is synthesized
+    const allHospitalsList = (window.store && window.store.hospitals && window.store.hospitals.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.hospitals) || [];
+    const hospitalLookup = new Map(allHospitalsList.map((h) => [String(h.id), h]));
     const knownDocIds = new Set(scopedDoctors.map((d) => String(d.id)));
     filteredTransactions.forEach((tx) => {
       const tId = String(tx.targetId || "").trim();
       if (tId && !knownDocIds.has(tId)) {
         knownDocIds.add(tId);
+        const isHosp = String(tx.targetType || "").toLowerCase() === "hospital" || hospitalLookup.has(tId);
+        const hospObj = hospitalLookup.get(tId);
         scopedDoctors.push({
           id: tId,
-          name: tx.targetName || `Account #${tId}`,
-          clinicName: `Account - ${tx.targetName || tId}`,
-          class: "A",
-          specialty: "General",
-          lineId: tx.lineId || "",
-          areaId: tx.areaId || "",
-          repId: tx.repId || "",
+          name: (hospObj && hospObj.name) || tx.targetName || (isHosp ? `Hospital #${tId}` : `Account #${tId}`),
+          clinicName: isHosp ? ((hospObj && hospObj.name) || tx.targetName || `Hospital #${tId}`) : `Account - ${tx.targetName || tId}`,
+          class: isHosp ? "Hospital" : "A",
+          specialty: isHosp ? "Institutional" : "General",
+          lineId: (hospObj && hospObj.lineId) || tx.lineId || "",
+          areaId: (hospObj && hospObj.areaId) || tx.areaId || "",
+          repId: (hospObj && hospObj.repId) || tx.repId || "",
         });
       }
     });
@@ -1376,13 +1412,8 @@
       );
     }
     if (lmVal && lmVal !== "all" && !scope.isLM && !scope.isDM && !scope.isRep) {
-      const lmSubUsers = typeof window.getAllSubordinates === "function"
-        ? window.getAllSubordinates(lmVal)
-        : allUsers.filter((u) => u.managerId === lmVal);
-      const lmRepIds = new Set([lmVal, ...lmSubUsers.map((u) => u.id)]);
-      const lmUser = allUsers.find((u) => u.id === lmVal);
-      const lmUserAreaIds = lmUser ? (lmUser.areaIds || (lmUser.areaId ? [lmUser.areaId] : [])) : [];
-      const lmAreaIds = new Set(allAreas.filter((a) => (a.repId && lmRepIds.has(a.repId)) || lmUserAreaIds.includes(a.id)).map((a) => a.id));
+      const lmRepIds = allowedLmRepIds || new Set([lmVal]);
+      const lmAreaIds = allowedLmAreaIds || new Set();
       accountRows = accountRows.filter((r) =>
         lmRepIds.has(r.repId) ||
         (r.areaId && lmAreaIds.has(r.areaId)) ||
@@ -1660,6 +1691,7 @@
                   }
                   const win = window.open("", "_blank");
                   if (win) {
+                    win.opener = null;
                     win.document.open();
                     win.document.write("<!doctype html><html><head><title>Receipt Preview</title></head><body style='margin:0;'></body></html>");
                     const docBody = win.document.body;
@@ -1681,6 +1713,8 @@
                       docBody.appendChild(img);
                     }
                     win.document.close();
+                  } else if (typeof window.showToast === "function") {
+                    window.showToast("Popup blocked by browser. Please allow popups to preview this receipt.", "warning");
                   }
                 }
               }
@@ -1740,7 +1774,7 @@
     // Sanitize string cells to prevent CSV/Excel Formula Injection (DDE)
     const sanitizeExcelField = (val) => {
       let s = String(val ?? "");
-      if (/^[=+\-@\t\r]/.test(s)) {
+      if (/^[\s]*[=+\-@\t\r]/.test(s)) {
         s = "'" + s;
       }
       return s;

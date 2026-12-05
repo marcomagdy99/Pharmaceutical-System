@@ -35,7 +35,7 @@ function _covEsc(val) {
 
 function _covCsvCell(val) {
   let s = String(val == null ? '' : val);
-  if (/^[=+\-@\t\r]/.test(s)) {
+  if (/^\s*[=+\-@\t\r]/.test(s)) {
     s = "'" + s;
   }
   return '"' + s.replace(/"/g, '""') + '"';
@@ -106,8 +106,8 @@ function _covGetUserLineIds(userId) {
 function _covGetLmSubordinates(lmId, allUsers) {
   const dms = allUsers.filter((u) => u && u.managerId === lmId && _covNormRole(u.role) === 'district_manager');
   const dmIds = dms.map((d) => d.id);
-  const directReps = allUsers.filter((u) => u && u.managerId === lmId && _covIsRep(u));
-  const dmReps = allUsers.filter((u) => u && dmIds.includes(u.managerId));
+  const directReps = allUsers.filter((u) => u && (u.managerId === lmId || u.dmId === lmId) && _covIsRep(u));
+  const dmReps = allUsers.filter((u) => u && (dmIds.includes(u.managerId) || dmIds.includes(u.dmId)));
   const repMap = new Map();
   [...directReps, ...dmReps].forEach((r) => {
     if (r && r.id) repMap.set(r.id, r);
@@ -387,7 +387,7 @@ function buildCoverageDataset() {
           targetList = targetList.filter((d) => d.repId && repIds.includes(d.repId));
         } else if (selectedRep === 'all_dms') {
           const dmIds = allUsers.filter((u) => _covNormRole(u.role) === 'district_manager').map((u) => u.id);
-          const dmTeamRepIds = allUsers.filter((u) => dmIds.includes(u.managerId)).map((u) => u.id);
+          const dmTeamRepIds = allUsers.filter((u) => dmIds.includes(u.managerId) || dmIds.includes(u.dmId)).map((u) => u.id);
           targetList = targetList.filter((d) => d.repId && (dmIds.includes(d.repId) || dmTeamRepIds.includes(d.repId)));
         } else {
           const selRole = _covNormRole((allUsers.find((u) => u && u.id === selectedRep) || {}).role);
@@ -399,7 +399,7 @@ function buildCoverageDataset() {
             targetList = targetList.filter((d) => d.repId && lmTeamIds.includes(d.repId));
             scopedReps = lmScopedReps.length ? lmScopedReps : lmScopedDms;
           } else if (selRole === 'district_manager') {
-            const dmRepsAll = allUsers.filter((u) => u && u.managerId === selectedRep);
+            const dmRepsAll = allUsers.filter((u) => u && (u.managerId === selectedRep || u.dmId === selectedRep));
             const dmReps = isPM ? dmRepsAll.filter((r) => _covGetUserLineIds(r.id).some((lid) => userLineIds.includes(lid))) : dmRepsAll;
             const dmTeamIds = [selectedRep, ...dmReps.map((r) => r.id)];
             targetList = targetList.filter((d) => d.repId && dmTeamIds.includes(d.repId));
@@ -420,7 +420,7 @@ function buildCoverageDataset() {
       }
     }
   } else if (role === 'district_manager') {
-    const teamReps = allUsers.filter((u) => u && u.managerId === user.id);
+    const teamReps = allUsers.filter((u) => u && (u.managerId === user.id || u.dmId === user.id));
     const teamRepIds = teamReps.map((u) => u.id);
     const allowedIds = new Set([user.id, ...teamRepIds]);
 
@@ -455,7 +455,7 @@ function buildCoverageDataset() {
       targetList = targetList.filter((d) => d.repId && repIds.includes(d.repId));
       scopedReps = reps;
     } else if (dmIds.includes(selectedRep)) {
-      const dmReps = reps.filter((r) => r.managerId === selectedRep);
+      const dmReps = reps.filter((r) => r.managerId === selectedRep || r.dmId === selectedRep);
       const dmTeamIds = new Set([selectedRep, ...dmReps.map((r) => r.id)]);
       targetList = targetList.filter((d) => d.repId && dmTeamIds.has(d.repId) && allowedIds.has(d.repId));
       scopedReps = dmReps.length ? dmReps : [allUsers.find((u) => u && u.id === selectedRep)].filter(Boolean);
@@ -486,7 +486,7 @@ function buildCoverageDataset() {
     } else if (selectedRep === 'all_dms') {
       const downstreamDms = buSubordinates.filter((u) => _covNormRole(u.role) === 'district_manager');
       const dmIds = downstreamDms.map((d) => d.id);
-      const dmTeamRepIds = buSubordinates.filter((u) => dmIds.includes(u.managerId)).map((u) => u.id);
+      const dmTeamRepIds = buSubordinates.filter((u) => dmIds.includes(u.managerId) || dmIds.includes(u.dmId)).map((u) => u.id);
       const dmScopeIds = new Set([...dmIds, ...dmTeamRepIds]);
       targetList = targetList.filter((d) => d.repId && dmScopeIds.has(d.repId));
       scopedReps = downstreamDms;
@@ -499,7 +499,7 @@ function buildCoverageDataset() {
         targetList = targetList.filter((d) => d.repId && lmTeamIds.has(d.repId) && allowedTeamIds.has(d.repId));
         scopedReps = lmSub.reps.length ? lmSub.reps : (lmSub.dms.length ? lmSub.dms : [selUser]);
       } else if (selRole === 'district_manager') {
-        const dmReps = allUsers.filter((u) => u && u.managerId === selectedRep && allowedTeamIds.has(u.id));
+        const dmReps = allUsers.filter((u) => u && (u.managerId === selectedRep || u.dmId === selectedRep) && allowedTeamIds.has(u.id));
         const dmTeamIds = new Set([selectedRep, ...dmReps.map((r) => r.id)]);
         targetList = targetList.filter((d) => d.repId && dmTeamIds.has(d.repId) && allowedTeamIds.has(d.repId));
         scopedReps = dmReps.length ? dmReps : [selUser];
@@ -524,7 +524,7 @@ function buildCoverageDataset() {
       } else if (selectedRep === 'all_dms') {
         const dmsOnly = allUsers.filter((u) => _covNormRole(u.role) === 'district_manager');
         const dmIds = dmsOnly.map((u) => u.id);
-        const dmTeamRepIds = allUsers.filter((u) => u && dmIds.includes(u.managerId)).map((u) => u.id);
+        const dmTeamRepIds = allUsers.filter((u) => u && (dmIds.includes(u.managerId) || dmIds.includes(u.dmId))).map((u) => u.id);
         targetList = targetList.filter((d) => d.repId && (dmIds.includes(d.repId) || dmTeamRepIds.includes(d.repId)));
         scopedReps = dmsOnly;
       } else {
@@ -536,7 +536,7 @@ function buildCoverageDataset() {
           targetList = targetList.filter((d) => d.repId && lmTeamIds.has(d.repId));
           scopedReps = lmSub.reps.length ? lmSub.reps : (lmSub.dms.length ? lmSub.dms : [selUser].filter(Boolean));
         } else if (selRole === 'district_manager') {
-          const dmReps = allUsers.filter((u) => u && u.managerId === selectedRep);
+          const dmReps = allUsers.filter((u) => u && (u.managerId === selectedRep || u.dmId === selectedRep));
           const dmTeamIds = new Set([selectedRep, ...dmReps.map((r) => r.id)]);
           targetList = targetList.filter((d) => d.repId && dmTeamIds.has(d.repId));
           scopedReps = dmReps.length ? dmReps : [selUser].filter(Boolean);
@@ -558,22 +558,33 @@ function buildCoverageDataset() {
   }
 
   // 5. Compute visits and target frequencies on shallow copies (never mutate store doctor records!)
+  // Pre-filter and index completed visits in date range for O(N+M) lookup and strict rep ownership
   const visits = Array.isArray(reportsData.visits) ? reportsData.visits : [];
+  const visitsByDocId = new Map();
+  const visitsByName = new Map();
+  visits.forEach((v) => {
+    if (!v) return;
+    const vStatus = String(v.status || '').toLowerCase();
+    if (vStatus === 'rejected' || vStatus === 'missed' || vStatus === 'cancelled') return;
+    const vSource = String(v.source || '').toLowerCase();
+    const isCompleted = vStatus === 'completed' || Boolean(v.isActual) || vSource === 'actual';
+    if (!isCompleted) return;
+    const vDateStr = _covNormalizeDateStr(v.date);
+    if (!vDateStr || vDateStr < startDate || vDateStr > endDate) return;
+    if (v.doctorId) {
+      if (!visitsByDocId.has(v.doctorId)) visitsByDocId.set(v.doctorId, []);
+      visitsByDocId.get(v.doctorId).push(v);
+    } else if (v.targetName) {
+      if (!visitsByName.has(v.targetName)) visitsByName.set(v.targetName, []);
+      visitsByName.get(v.targetName).push(v);
+    }
+  });
+
   const enrichedTargets = targetList.map((rawTarget) => {
-    const matchingVisits = visits.filter((v) => {
-      if (!v) return false;
-      const vStatus = String(v.status || '').toLowerCase();
-      if (vStatus === 'rejected' || vStatus === 'missed' || vStatus === 'cancelled') return false;
-      const vSource = String(v.source || '').toLowerCase();
-      const isCompleted = vStatus === 'completed' || Boolean(v.isActual) || vSource === 'actual';
-      if (!isCompleted) return false;
-      const matchesTarget = (v.doctorId && rawTarget.id)
-        ? (v.doctorId === rawTarget.id)
-        : (v.targetName && rawTarget.name && v.targetName === rawTarget.name);
-      if (!matchesTarget) return false;
-      const vDateStr = _covNormalizeDateStr(v.date);
-      return Boolean(vDateStr && vDateStr >= startDate && vDateStr <= endDate);
-    });
+    const candidates = rawTarget.id
+      ? (visitsByDocId.get(rawTarget.id) || (rawTarget.name ? (visitsByName.get(rawTarget.name) || []) : []))
+      : (rawTarget.name ? (visitsByName.get(rawTarget.name) || []) : []);
+    const matchingVisits = candidates.filter((v) => !(rawTarget.repId && v.repId && v.repId !== rawTarget.repId));
 
     const clsUpper = String(rawTarget.class || '').toUpperCase();
     const defaultQuarterlyRate = clsUpper === 'A'
@@ -720,11 +731,11 @@ function renderCoverageReportView() {
     } else if (_covNormRole(rep.role) === 'district_manager' && selectedRep === 'all_dms') {
       const dmTeamIds = new Set([
         rep.id,
-        ...(allUsers || []).filter((u) => u && u.managerId === rep.id && !scopedRepIdsSet.has(u.id)).map((u) => u.id),
+        ...(allUsers || []).filter((u) => u && (u.managerId === rep.id || u.dmId === rep.id) && !scopedRepIdsSet.has(u.id)).map((u) => u.id),
       ]);
       repTargets = targetList.filter((d) => d.repId && dmTeamIds.has(d.repId));
     } else {
-      repTargets = targetList.filter((d) => d.repId === rep.id);
+      repTargets = targetList.filter((d) => d.repId === rep.id || (!d.repId && scopedReps.length === 1));
     }
 
     const doctorsCount = repTargets.length;

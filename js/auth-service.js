@@ -120,12 +120,16 @@
       if (typeof sessionStorage !== "undefined") {
         sessionStorage.removeItem("pharmaUser");
         sessionStorage.removeItem("impersonating_admin");
+        sessionStorage.removeItem("impersonating_admin_jwt");
+        sessionStorage.removeItem("pharma_jwt");
       }
       if (typeof localStorage !== "undefined") {
         localStorage.removeItem("pharmaUser");
         localStorage.removeItem("userRole");
         localStorage.removeItem("userId");
         localStorage.removeItem("impersonating_admin");
+        localStorage.removeItem("impersonating_admin_jwt");
+        localStorage.removeItem("pharma_jwt");
         localStorage.removeItem("pharma_master_updated_at");
         localStorage.removeItem("pharma_master_data");
         localStorage.removeItem("pharma_sales_data");
@@ -225,6 +229,9 @@
         }
         if (registered.managerId !== undefined) {
           parsed.managerId = registered.managerId;
+        }
+        if (registered.dmId !== undefined) {
+          parsed.dmId = registered.dmId;
         }
         if (registered.lineId !== undefined) {
           parsed.lineId = registered.lineId;
@@ -365,6 +372,7 @@
         localStorage.removeItem("userRole");
         localStorage.removeItem("userId");
         localStorage.removeItem("impersonating_admin");
+        localStorage.removeItem("impersonating_admin_jwt");
         localStorage.removeItem("pharma_master_updated_at");
         localStorage.removeItem("pharma_master_data");
         localStorage.removeItem("pharma_sales_data");
@@ -494,6 +502,21 @@
       return;
     }
 
+    const savedAdminJwt = (() => {
+      try {
+        return (typeof sessionStorage !== "undefined" && sessionStorage.getItem("impersonating_admin_jwt"))
+          || (typeof localStorage !== "undefined" && localStorage.getItem("impersonating_admin_jwt"))
+          || null;
+      } catch (e) {
+        return null;
+      }
+    })();
+
+    if (typeof window !== "undefined" && window.USE_SUPABASE_BACKEND && !savedAdminJwt) {
+      purgeTamperedSession("Original admin session token missing on exitImpersonation");
+      return;
+    }
+
     const restoredSession = {
       id: admin.id,
       email: admin.email || "",
@@ -527,8 +550,6 @@
     if (typeof window !== "undefined") window.currentUser = restoredSession;
 
     try {
-      const savedAdminJwt = (typeof sessionStorage !== "undefined" && sessionStorage.getItem("impersonating_admin_jwt"))
-        || (typeof localStorage !== "undefined" && localStorage.getItem("impersonating_admin_jwt"));
       if (savedAdminJwt) {
         if (typeof sessionStorage !== "undefined") sessionStorage.setItem("pharma_jwt", savedAdminJwt);
         if (typeof localStorage !== "undefined" && localStorage.getItem("pharma_jwt") !== null) {

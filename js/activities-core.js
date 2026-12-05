@@ -496,6 +496,16 @@
     },
 
     saveActivity(userId, dateStr, period, activityData) {
+      const authUser = getAuthUser();
+      if (!authUser) {
+        console.warn("[ActivitiesCore] Blocked saveActivity: unauthenticated");
+        return null;
+      }
+      const authRole = getNormalizedRole(authUser);
+      if (!isAdminRole(authRole) && authUser.id !== userId) {
+        console.warn("[ActivitiesCore] Blocked saveActivity: unauthorized userId", userId);
+        return null;
+      }
       if (window.store && window.store.activities) {
         return window.store.activities.save(userId, dateStr, period, activityData);
       }
@@ -509,6 +519,16 @@
     },
 
     deleteActivity(userId, dateStr, period) {
+      const authUser = getAuthUser();
+      if (!authUser) {
+        console.warn("[ActivitiesCore] Blocked deleteActivity: unauthenticated");
+        return false;
+      }
+      const authRole = getNormalizedRole(authUser);
+      if (!isAdminRole(authRole) && authUser.id !== userId) {
+        console.warn("[ActivitiesCore] Blocked deleteActivity: unauthorized userId", userId);
+        return false;
+      }
       if (window.store && window.store.activities) {
         return window.store.activities.delete(userId, dateStr, period);
       }
@@ -729,6 +749,16 @@
     },
 
     saveBudgets(budgetsObj) {
+      const authUser = getAuthUser();
+      if (!authUser) {
+        console.warn("[ActivitiesCore] Blocked saveBudgets: unauthenticated");
+        return null;
+      }
+      const authRole = getNormalizedRole(authUser);
+      if (!isAdminRole(authRole) && authRole !== ROLES.BU && authRole !== ROLES.LM && authRole !== ROLES.DM) {
+        console.warn("[ActivitiesCore] Blocked saveBudgets: unauthorized role", authRole);
+        return null;
+      }
       if (window.store && window.store.budgets) {
         return window.store.budgets.saveAll(budgetsObj);
       }
@@ -890,9 +920,10 @@
         return window.WorkflowEngine.isServiceAuthorized(resource, user, action);
       }
       if (!resource) return false;
-      if (resource.requesterId === user.id) return false;
+      const isSelfRequester = resource.requesterId === user.id;
       if (role === ROLES.REP || role === ROLES.REP_ALT) return false;
       if (role === ROLES.DM) {
+        if (isSelfRequester) return false;
         if (resource.isShared && Array.isArray(resource.shares)) {
           return resource.shares.some(sh => sh.dmId === user.id && sh.status === REQUEST_STATUS.PENDING_DM);
         }
@@ -900,23 +931,32 @@
       }
       if (role === ROLES.LM) {
         if (resource.isShared && Array.isArray(resource.shares)) {
-          return resource.shares.some(sh => sh.lmId === user.id && sh.status === REQUEST_STATUS.PENDING_LM);
+          // Allow LM who initiated an intra-line shared service to approve subordinate DM shares at PENDING_LM (never own share)
+          return resource.shares.some(sh =>
+            sh.lmId === user.id &&
+            sh.status === REQUEST_STATUS.PENDING_LM &&
+            sh.repId !== user.id &&
+            (!isSelfRequester || Boolean(sh.dmId && sh.dmId !== user.id))
+          );
         }
+        if (isSelfRequester) return false;
         return resource.status === REQUEST_STATUS.PENDING_LM && resource.nextApproverId === user.id;
       }
       if (role === "general_manager" || role === "gm") {
         return false;
       }
       if (role === ROLES.BU) {
-        if (typeof window.canApproveFor !== "function" || !window.canApproveFor(resource.requesterId)) return false;
+        if (isSelfRequester) return false;
         const uLines = typeof window.getUserLines === "function" ? window.getUserLines(user.id).map(l => l.id) : (user.lineIds || (user.lineId ? [user.lineId] : []));
         if (uLines.length === 0) return false;
         if (resource.isShared && Array.isArray(resource.shares)) {
-          return resource.shares.some(sh => uLines.includes(sh.lineId) && sh.status === REQUEST_STATUS.PENDING_BU);
+          return resource.shares.some(sh => uLines.includes(sh.lineId) && sh.status === REQUEST_STATUS.PENDING_BU && sh.repId !== user.id);
         }
+        if (typeof window.canApproveFor !== "function" || !window.canApproveFor(resource.requesterId)) return false;
         return uLines.includes(resource.lineId) && resource.status === REQUEST_STATUS.PENDING_BU;
       }
       if (role === ROLES.PM) {
+        if (isSelfRequester) return false;
         const userLines = user.lineIds || (user.lineId ? [user.lineId] : []);
         if (resource.department === "marketing") {
           if (resource.isShared && Array.isArray(resource.shares)) {
@@ -943,7 +983,8 @@
       }
       if (role === ROLES.BU) {
         if (typeof window.canApproveFor !== "function" || !window.canApproveFor(resource.requesterId)) return false;
-        return resource.status && resource.status.startsWith("pending");
+        const st = String(resource.status || "").toLowerCase();
+        return st.startsWith("pending") && st !== REQUEST_STATUS.PENDING_HR;
       }
       return false;
     }
@@ -1101,6 +1142,7 @@
 
   function getLiveHierarchyForArea(areaId, fallbackUserId) {
     const allUsers = getAllUsers();
+    const area = getLiveAreaById(areaId);
     const liveRep = getLiveRepForArea(areaId);
     const creatorUser = fallbackUserId ? allUsers.find(u => u.id === fallbackUserId) : null;
     const rep = liveRep || creatorUser;
@@ -1117,23 +1159,48 @@
       } else if (repRole === ROLES.LM) {
         dmId = null;
         lmId = rep.id;
-      } else {
-        const mgr = rep.managerId ? allUsers.find((u) => u.id === rep.managerId) : null;
+      } else if (repRole !== ROLES.BU && !isAdminRole(repRole)) {
+        const directMgrId = rep.managerId || rep.dmId || null;
+        const mgr = directMgrId ? allUsers.find((u) => u.id === directMgrId) : null;
         const mgrRole = mgr ? getNormalizedRole(mgr) : null;
         if (mgrRole === ROLES.LM) {
           // Rep reports directly to Line Manager (no intermediary DM)
           dmId = null;
           lmId = mgr.id;
+        } else if (mgrRole === ROLES.BU) {
+          // Never place a BU ID into dmId
+          dmId = null;
+          lmId = null;
         } else {
-          dmId = mgr ? mgr.id : (rep.managerId || null);
-          lmId = mgr ? mgr.managerId : null;
+          dmId = mgr ? mgr.id : directMgrId;
+          const dmMgr = mgr && mgr.managerId ? allUsers.find((u) => u.id === mgr.managerId) : null;
+          lmId = dmMgr && getNormalizedRole(dmMgr) === ROLES.LM ? dmMgr.id : (mgr ? mgr.managerId : null);
+        }
+      }
+    }
+
+    // Check explicit area.dmId / area.managerId when rep-based lookup left dmId or lmId unresolved
+    if (area && (!dmId || !lmId)) {
+      const areaMgrId = area.dmId || area.managerId || null;
+      if (areaMgrId) {
+        const areaMgr = allUsers.find((u) => u.id === areaMgrId);
+        const areaMgrRole = areaMgr ? getNormalizedRole(areaMgr) : null;
+        if (areaMgrRole === ROLES.LM) {
+          if (!lmId) lmId = areaMgr.id;
+        } else if (areaMgrRole && areaMgrRole !== ROLES.BU && !isAdminRole(areaMgrRole)) {
+          if (!dmId) dmId = areaMgr.id;
+          if (!lmId && areaMgr.managerId) {
+            const lmCandidate = allUsers.find((u) => u.id === areaMgr.managerId);
+            if (!lmCandidate || getNormalizedRole(lmCandidate) === ROLES.LM) {
+              lmId = areaMgr.managerId;
+            }
+          }
         }
       }
     }
 
     // Defensive fallback: only attempt line-level derivation if NEITHER DM nor LM could be determined
     if (!dmId && !lmId) {
-      const area = getLiveAreaById(areaId);
       if (area && area.lineId) {
         const dmsInLine = allUsers.filter(u => getNormalizedRole(u) === ROLES.DM && ((u.lineIds && u.lineIds.includes(area.lineId)) || u.lineId === area.lineId));
         const lmsInLine = allUsers.filter(u => getNormalizedRole(u) === ROLES.LM && ((u.lineIds && u.lineIds.includes(area.lineId)) || u.lineId === area.lineId));
@@ -1148,7 +1215,6 @@
     }
 
     if (!lmId) {
-      const area = getLiveAreaById(areaId);
       if (area && area.lineId) {
         const lmsInLine = allUsers.filter(u => getNormalizedRole(u) === ROLES.LM && ((u.lineIds && u.lineIds.includes(area.lineId)) || u.lineId === area.lineId));
         if (lmsInLine.length === 1) {
@@ -1312,13 +1378,26 @@
     if (role === ROLES.LM) {
       const myDms = allUsers.filter(u => isDmRole(u) && u.managerId === user.id);
       const dmIds = myDms.map(d => d.id);
-      const myReps = allUsers.filter(u => isRepRole(u) && (u.managerId === user.id || dmIds.includes(u.managerId)));
+      const myReps = allUsers.filter(u => isRepRole(u) && (u.managerId === user.id || dmIds.includes(u.managerId) || dmIds.includes(u.dmId)));
       return [...myDms, ...myReps].filter(matchLine);
     }
     if (role === ROLES.DM) {
-      return allUsers.filter(u => isRepRole(u) && u.managerId === user.id && matchLine(u));
+      return allUsers.filter(u => isRepRole(u) && (u.managerId === user.id || u.dmId === user.id) && matchLine(u));
+    }
+    if (role === ROLES.PM) {
+      const pmLines = user.lineIds || (user.lineId ? [user.lineId] : []);
+      if (pmLines.length === 0) return [];
+      return allUsers.filter(u => {
+        if (u.id === user.id) return false;
+        const uLines = u.lineIds || (u.lineId ? [u.lineId] : []);
+        return uLines.some(l => pmLines.includes(l)) && matchLine(u);
+      });
     }
     return [];
+  }
+
+  function roundCurrency(val) {
+    return Math.round((Number(val) || 0) * 100) / 100;
   }
 
   function dispatchWorkflowNotification(notif) {
@@ -1385,5 +1464,6 @@
     isHrRole,
     isPmRole,
     getShareCost,
+    roundCurrency,
   };
 })(window);

@@ -83,8 +83,12 @@ const REPORTS_DATA = {
 // ============================================================================
 function syncReportsData() {
   if (typeof window.DEMO_DATA !== 'undefined' && window.DEMO_DATA) {
-    // 1. Sync Doctors & Hospitals
+    // 1. Sync Doctors & Hospitals (rebuild cleanly so deleted records never persist as ghosts)
     const syncDoctors = (window.store && window.store.doctors ? window.store.doctors.getAll() : (window.DEMO_DATA && window.DEMO_DATA.doctors)) || [];
+    const syncHospitals = (window.store && window.store.hospitals ? window.store.hospitals.getAll() : (window.DEMO_DATA && window.DEMO_DATA.hospitals)) || [];
+    const nextDoctors = [];
+    const seenDocKeys = new Map();
+
     if (Array.isArray(syncDoctors) && syncDoctors.length > 0) {
       syncDoctors.forEach((doc) => {
         const mappedDoc = {
@@ -100,15 +104,15 @@ function syncReportsData() {
             ? window.getDoctorCallTarget(doc)
             : (doc.class === 'A' ? 4 : 3)
         };
-        const existingIdx = REPORTS_DATA.doctors.findIndex((d) => (doc.id ? d.id === doc.id : d.name === doc.name));
-        if (existingIdx !== -1) {
-          REPORTS_DATA.doctors[existingIdx] = mappedDoc;
+        const key = doc.id ? `id:${doc.id}` : `name:${doc.name}`;
+        if (seenDocKeys.has(key)) {
+          nextDoctors[seenDocKeys.get(key)] = mappedDoc;
         } else {
-          REPORTS_DATA.doctors.push(mappedDoc);
+          seenDocKeys.set(key, nextDoctors.length);
+          nextDoctors.push(mappedDoc);
         }
       });
     }
-    const syncHospitals = (window.store && window.store.hospitals ? window.store.hospitals.getAll() : (window.DEMO_DATA && window.DEMO_DATA.hospitals)) || [];
     if (Array.isArray(syncHospitals) && syncHospitals.length > 0) {
       syncHospitals.forEach((hosp) => {
         const mappedHosp = {
@@ -122,36 +126,36 @@ function syncReportsData() {
           repId: hosp.repId || null,
           targetQuarterly: 6
         };
-        const existingIdx = REPORTS_DATA.doctors.findIndex((d) => (hosp.id ? d.id === hosp.id : d.name === hosp.name));
-        if (existingIdx !== -1) {
-          REPORTS_DATA.doctors[existingIdx] = mappedHosp;
+        const key = hosp.id ? `id:${hosp.id}` : `name:${hosp.name}`;
+        if (seenDocKeys.has(key)) {
+          nextDoctors[seenDocKeys.get(key)] = mappedHosp;
         } else {
-          REPORTS_DATA.doctors.push(mappedHosp);
+          seenDocKeys.set(key, nextDoctors.length);
+          nextDoctors.push(mappedHosp);
         }
       });
     }
+    REPORTS_DATA.doctors = nextDoctors;
+
     // 2. Sync Visits from visits module or store.visits (only completed or actual visits)
     const sourceVisits = (window.store && window.store.visits ? window.store.visits.getAll() : null) ||
                          (window.DEMO_DATA && window.DEMO_DATA.visits) || [];
+    const nextVisits = [];
     if (Array.isArray(sourceVisits) && sourceVisits.length > 0) {
       const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users)) || [];
-      const allDoctors = syncDoctors;
-      const allHospitals = syncHospitals;
+      const userById = new Map(allUsers.map((u) => [u.id, u]));
+      const docById = new Map();
+      syncDoctors.forEach((d) => { if (d && d.id) docById.set(d.id, d); });
+      syncHospitals.forEach((h) => { if (h && h.id && !docById.has(h.id)) docById.set(h.id, h); });
+      const seenVisitIdx = new Map();
 
       sourceVisits.forEach((v) => {
         const isCompleted = v.status === 'completed' || Boolean(v.isActual) || v.source === 'actual';
-        const existingIdx = REPORTS_DATA.visits.findIndex((rv) => rv.id === v.id);
-        if (!isCompleted) {
-          if (existingIdx >= 0) {
-            REPORTS_DATA.visits.splice(existingIdx, 1);
-          }
-          return;
-        }
+        if (!isCompleted) return;
 
-        const rep = allUsers.find((u) => u.id === v.repId);
+        const rep = userById.get(v.repId);
         const repName = rep ? rep.name : (v.repName || 'Unknown Rep');
-        const doc = allDoctors.find((d) => d.id === v.doctorId) ||
-                    allHospitals.find((h) => h.id === v.doctorId);
+        const doc = docById.get(v.doctorId);
         const isPharm =
           v.targetType === 'pharmacy' ||
           (v.period && v.period.toLowerCase() === 'pharmacy') ||
@@ -186,13 +190,15 @@ function syncReportsData() {
           productIds: v.productIds || [],
           products: v.products || []
         };
-        if (existingIdx >= 0) {
-          REPORTS_DATA.visits[existingIdx] = mappedVisit;
+        if (v.id && seenVisitIdx.has(v.id)) {
+          nextVisits[seenVisitIdx.get(v.id)] = mappedVisit;
         } else {
-          REPORTS_DATA.visits.push(mappedVisit);
+          if (v.id) seenVisitIdx.set(v.id, nextVisits.length);
+          nextVisits.push(mappedVisit);
         }
       });
     }
+    REPORTS_DATA.visits = nextVisits;
 
     // Purge any legacy mock visits
     REPORTS_DATA.visits = REPORTS_DATA.visits.filter((rv) => {
@@ -587,7 +593,13 @@ function switchReportTab(tabKey) {
   }
   if (tabKey === 'missing-days') {
     if (typeof window.initMissingDaysTab === 'function') window.initMissingDaysTab();
-    const missingLine = document.getElementById('missingLineSelect');
+    const sopsLine = document.getElementById('sopsLineSelect');
+  if (sopsLine && !sopsLine.disabled) {
+    if (Array.from(sopsLine.options).some((o) => o.value === selectedLineId)) {
+      sopsLine.value = selectedLineId;
+    }
+  }
+  const missingLine = document.getElementById('missingLineSelect');
     if (missingLine && window.selectedReportLineId && Array.from(missingLine.options).some((o) => o.value === window.selectedReportLineId)) {
       missingLine.value = window.selectedReportLineId;
       try { if (typeof window.onMissingDaysLineChange === 'function') window.onMissingDaysLineChange(); } catch (e) {}
@@ -755,6 +767,12 @@ window.onReportLineFilterChange = function (selectedLineId) {
     window.populateAchAreas();
   }
 
+  const sopsLine = document.getElementById('sopsLineSelect');
+  if (sopsLine && !sopsLine.disabled) {
+    if (Array.from(sopsLine.options).some((o) => o.value === selectedLineId)) {
+      sopsLine.value = selectedLineId;
+    }
+  }
   const missingLine = document.getElementById('missingLineSelect');
   if (missingLine && !missingLine.disabled) {
     if (Array.from(missingLine.options).some((o) => o.value === selectedLineId)) {
@@ -912,10 +930,10 @@ function getLmTeamUserIds(allUsers, lmId) {
   if (Array.isArray(subs) && subs.length > 0) {
     return new Set(subs.map((u) => u.id));
   }
-  const dmIds = new Set(allUsers.filter((u) => u.managerId === lmId).map((u) => u.id));
+  const dmIds = new Set(allUsers.filter((u) => u.managerId === lmId || u.dmId === lmId).map((u) => u.id));
   const teamIds = new Set(dmIds);
   allUsers.forEach((u) => {
-    if (u.managerId === lmId || dmIds.has(u.managerId)) {
+    if (u.managerId === lmId || u.dmId === lmId || dmIds.has(u.managerId) || dmIds.has(u.dmId)) {
       teamIds.add(u.id);
     }
   });
@@ -951,7 +969,8 @@ function populateTabLmOptions(tabKey, user, lineId) {
   });
 
   if (isRep) {
-    const myDm = allUsers.find(u => u.id === effectiveUser.managerId);
+    const repDmId = effectiveUser.dmId || effectiveUser.managerId;
+    const myDm = allUsers.find(u => u.id === repDmId);
     const myLm = myDm ? allUsers.find(u => u.id === myDm.managerId) : null;
     const opt = document.createElement('option');
     opt.value = myLm ? myLm.id : (myDm ? myDm.id : '');
@@ -1066,9 +1085,10 @@ function populateTabDmOptions(tabKey, user, lineId) {
   });
 
   if (isRep) {
-    const myDm = allUsers.find(u => u.id === effectiveUser.managerId);
+    const repDmId = effectiveUser.dmId || effectiveUser.managerId;
+    const myDm = allUsers.find(u => u.id === repDmId);
     const opt = document.createElement('option');
-    opt.value = myDm ? myDm.id : (effectiveUser.managerId || '');
+    opt.value = myDm ? myDm.id : (repDmId || '');
     opt.textContent = myDm ? `${myDm.name} (${myDm.employeeCode || 'DM'})` : 'District Manager';
     opt.selected = true;
     dmSelect.appendChild(opt);
@@ -1187,19 +1207,19 @@ function populateTabRepOptions(tabKey, user, lineId) {
   let availableReps = allReps.filter(rep => isUserInLine(rep, lineId));
 
   if (isDM) {
-    availableReps = availableReps.filter(rep => rep.managerId === effectiveUser.id);
+    availableReps = availableReps.filter(rep => rep.managerId === effectiveUser.id || rep.dmId === effectiveUser.id);
   } else if (isLM) {
     const lmTeamIds = getLmTeamUserIds(allUsers, effectiveUser.id);
     availableReps = availableReps.filter(rep => lmTeamIds.has(rep.id));
     if (selectedDmId && selectedDmId !== 'all') {
-      availableReps = availableReps.filter(rep => rep.managerId === selectedDmId);
+      availableReps = availableReps.filter(rep => rep.managerId === selectedDmId || rep.dmId === selectedDmId);
     }
   } else if (isBU) {
     const subs = typeof window.getAllSubordinates === 'function' ? window.getAllSubordinates(effectiveUser.id) : [];
     const subIds = new Set(subs.map(s => s.id));
     availableReps = availableReps.filter(rep => subIds.has(rep.id));
     if (selectedDmId && selectedDmId !== 'all') {
-      availableReps = availableReps.filter(rep => rep.managerId === selectedDmId);
+      availableReps = availableReps.filter(rep => rep.managerId === selectedDmId || rep.dmId === selectedDmId);
     } else if (selectedLmId && selectedLmId !== 'all') {
       const lmTeamIds = getLmTeamUserIds(allUsers, selectedLmId);
       availableReps = availableReps.filter(rep => lmTeamIds.has(rep.id));
@@ -1208,13 +1228,13 @@ function populateTabRepOptions(tabKey, user, lineId) {
     const pmLineIds = getEffectiveLineIdsForUser(effectiveUser);
     availableReps = availableReps.filter(rep => isUserInAnyLine(rep, pmLineIds));
     if (selectedDmId && selectedDmId !== 'all') {
-      availableReps = availableReps.filter(rep => rep.managerId === selectedDmId);
+      availableReps = availableReps.filter(rep => rep.managerId === selectedDmId || rep.dmId === selectedDmId);
     } else if (selectedLmId && selectedLmId !== 'all') {
       const lmTeamIds = getLmTeamUserIds(allUsers, selectedLmId);
       availableReps = availableReps.filter(rep => lmTeamIds.has(rep.id));
     }
   } else if (selectedDmId && selectedDmId !== 'all') {
-    availableReps = availableReps.filter(rep => rep.managerId === selectedDmId);
+    availableReps = availableReps.filter(rep => rep.managerId === selectedDmId || rep.dmId === selectedDmId);
   } else if (selectedLmId && selectedLmId !== 'all') {
     const lmTeamIds = getLmTeamUserIds(allUsers, selectedLmId);
     availableReps = availableReps.filter(rep => lmTeamIds.has(rep.id));
@@ -1230,7 +1250,7 @@ function populateTabRepOptions(tabKey, user, lineId) {
   availableReps.forEach(rep => {
     const opt = document.createElement('option');
     opt.value = rep.id;
-    const dm = allUsers.find(u => u.id === rep.managerId);
+    const dm = allUsers.find(u => u.id === (rep.dmId || rep.managerId));
     const dmSuffix = (selectedDmId === 'all' && dm) ? ` - DM: ${dm.name}` : '';
     opt.textContent = `🩺 ${rep.name} (${rep.employeeCode || 'Rep'}${dmSuffix})`;
     repSelect.appendChild(opt);
@@ -1457,7 +1477,7 @@ window.getReportHierarchyFilterScope = function (tabKey) {
   if (isRep) {
     allowedReps = allowedReps.filter(u => u.id === user.id);
   } else if (isDM) {
-    allowedReps = allowedReps.filter(u => u.managerId === user.id);
+    allowedReps = allowedReps.filter(u => u.managerId === user.id || u.dmId === user.id);
   } else if (isLM) {
     const lmTeamIds = getLmTeamUserIds(allUsers, user.id);
     allowedReps = allowedReps.filter(u => lmTeamIds.has(u.id));
@@ -1480,7 +1500,7 @@ window.getReportHierarchyFilterScope = function (tabKey) {
   }
 
   if (dmId && dmId !== 'all') {
-    allowedReps = allowedReps.filter(r => r.managerId === dmId);
+    allowedReps = allowedReps.filter(r => r.managerId === dmId || r.dmId === dmId);
   }
 
   const isVacant = Boolean(repId && repId.startsWith('vacant:'));
@@ -1614,7 +1634,7 @@ function populateRepsFilter(repSelect, dmId = null, lineId = null) {
     const lmTeamIds = getLmTeamUserIds(allUsers, currentUser.id);
     reps = reps.filter((u) => lmTeamIds.has(u.id));
   } else if (role === 'district_manager') {
-    reps = reps.filter((u) => u.managerId === currentUser.id);
+    reps = reps.filter((u) => u.managerId === currentUser.id || u.dmId === currentUser.id);
   } else if (role === 'medical_rep') {
     reps = reps.filter((u) => u.id === currentUser.id);
   } else if (role === 'product_manager') {
@@ -1625,7 +1645,7 @@ function populateRepsFilter(repSelect, dmId = null, lineId = null) {
   }
 
   if (dmId && dmId !== 'all') {
-    reps = reps.filter((u) => u.managerId === dmId);
+    reps = reps.filter((u) => u.managerId === dmId || u.dmId === dmId);
   }
   if (lineId && lineId !== 'all') {
     reps = reps.filter((u) => isUserInLine(u, lineId));
@@ -1673,8 +1693,9 @@ function populateModalHierarchy(lmSelectId, dmSelectId, repSelectId, targetRepId
 
   if (targetRepId) {
     const rep = allUsers.find((u) => u.id === targetRepId);
-    if (rep && rep.managerId) {
-      selectedDmId = rep.managerId;
+    const repDmId = rep ? (rep.dmId || rep.managerId) : null;
+    if (repDmId) {
+      selectedDmId = repDmId;
       const dm = allUsers.find((u) => u.id === selectedDmId);
       if (dm && (dm.lineId || dm.managerId)) {
         const line = lines.find((l) => l.lineManagerId === dm.managerId || l.id === dm.lineId);
@@ -1731,7 +1752,7 @@ function updateModalReps(dmSelectId, repSelectId, targetRepId = null, areaSelect
   const currentDmId = dmSelect ? dmSelect.value : '';
 
   // Filter Medical Reps under selected DM
-  const reps = allUsers.filter((u) => (window.isRepRole ? window.isRepRole(u) : (u.role === 'medical_rep' || u.role === 'rep')) && (!currentDmId || u.managerId === currentDmId));
+  const reps = allUsers.filter((u) => (window.isRepRole ? window.isRepRole(u) : (u.role === 'medical_rep' || u.role === 'rep')) && (!currentDmId || u.managerId === currentDmId || u.dmId === currentDmId));
   renderSelectOptions(repSelect, reps, (r) => r.id, (r) => `${r.name} (${r.employeeCode || 'Rep'})`);
 
   if (targetRepId && reps.some((r) => r.id === targetRepId)) {
@@ -2190,8 +2211,9 @@ function resolveImportHierarchyBindings(repId, defaultArea, allUsers, allLines) 
 
   if (repId) {
     const repObj = allUsers.find((u) => u.id === repId);
-    if (repObj && repObj.managerId) {
-      const directMgr = allUsers.find((u) => u.id === repObj.managerId);
+    const directMgrId = repObj ? (repObj.dmId || repObj.managerId) : null;
+    if (directMgrId) {
+      const directMgr = allUsers.find((u) => u.id === directMgrId);
       if (directMgr) {
         const mgrRole = window.normalizeRole ? window.normalizeRole(directMgr.role) : (directMgr.role || '').toLowerCase();
         if (mgrRole === 'district_manager' || mgrRole === 'dm') {
@@ -2516,13 +2538,25 @@ function confirmImportPharmacies() {
   const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.DEMO_DATA && window.DEMO_DATA.productLines)) || [];
 
   const existingPharms = (window.store && window.store.pharmacies ? window.store.pharmacies.getAll() : (window.DEMO_DATA && window.DEMO_DATA.pharmacies)) || [];
+  const seenPharmKeys = new Set();
+  existingPharms.forEach((p) => {
+    const n = String(p.name || '').trim().toLowerCase();
+    if (!n) return;
+    if (p.repId) seenPharmKeys.add(`rep:${n}::${p.repId}`);
+    const a = String(p.address || '').trim().toLowerCase();
+    if (a) seenPharmKeys.add(`addr:${n}::${a}`);
+  });
   let importedCount = 0;
   pendingPharmaciesImport.forEach((item, index) => {
     const normName = String(item.name || '').trim().toLowerCase();
     const normAddr = String(item.address || '').trim().toLowerCase();
-    if (existingPharms.some((p) => String(p.name || '').trim().toLowerCase() === normName && ((item.repId && p.repId === item.repId) || (normAddr && String(p.address || '').trim().toLowerCase() === normAddr)))) {
+    const repKey = item.repId ? `rep:${normName}::${item.repId}` : null;
+    const addrKey = normAddr ? `addr:${normName}::${normAddr}` : null;
+    if ((repKey && seenPharmKeys.has(repKey)) || (addrKey && seenPharmKeys.has(addrKey))) {
       return;
     }
+    if (repKey) seenPharmKeys.add(repKey);
+    if (addrKey) seenPharmKeys.add(addrKey);
     importedCount++;
     const repAreas = item.repId ? allAreas.filter((a) => a.repId === item.repId) : [];
     const defaultArea = repAreas.length > 0 ? repAreas[0] : null;
@@ -2591,7 +2625,7 @@ function parseExcelFile(file, callback) {
       const workbook = XLSX.read(data, { type: 'array' });
       const firstSheetName = workbook.SheetNames[0];
       const worksheet = workbook.Sheets[firstSheetName];
-      const matrix = XLSX.utils.sheet_to_json(worksheet, { header: 1, blankrows: false, defval: '' });
+      const matrix = XLSX.utils.sheet_to_json(worksheet, { header: 1, blankrows: true, defval: '' });
       const headerKeywords = ['name', 'doctor', 'pharmacy', 'specialty', 'class', 'address', 'phone', 'contact', 'rep', 'code', 'الاسم', 'الدكتور', 'الصيدلية', 'التخصص', 'العنوان', 'الهاتف'];
       let headerRowIdx = 0;
       let bestScore = -1;
@@ -2611,7 +2645,8 @@ function parseExcelFile(file, callback) {
           headerRowIdx = i;
         }
       }
-      const rawJson = XLSX.utils.sheet_to_json(worksheet, { range: headerRowIdx, defval: '' });
+      const refStartRow = worksheet['!ref'] ? XLSX.utils.decode_range(worksheet['!ref']).s.r : 0;
+      const rawJson = XLSX.utils.sheet_to_json(worksheet, { range: refStartRow + headerRowIdx, defval: '' });
       // Normalize object keys to lowercase alphanumeric (same as parseCSV)
       const normalizedRows = rawJson.map((row) => {
         const cleanObj = {};

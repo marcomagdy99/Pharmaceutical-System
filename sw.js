@@ -1,9 +1,9 @@
-﻿/**
+/**
  * @file sw.js
  * @description Service Worker for PharmaCare PWA offline caching and reliable field performance.
  */
 
-const CACHE_VERSION = 'v427';
+const CACHE_VERSION = 'v428';
 const CACHE_NAME = `pharmacare-${CACHE_VERSION}`;
 const ASSETS_TO_CACHE = [
   './',

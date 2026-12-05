@@ -47,8 +47,7 @@
       if (
         activeConversationId &&
         (!conversationId || activeConversationId === conversationId) &&
-        message &&
-        message.senderId !== currentUser.id &&
+        (!message || message.senderId !== currentUser.id) &&
         (typeof document === "undefined" || !document.hidden)
       ) {
         window.ChatService.markAsRead(activeConversationId, currentUser.id);
@@ -200,6 +199,7 @@
 
   function selectConversation(conversationId) {
     activeConversationId = conversationId;
+    if (window.ChatService) window.ChatService.activeConversationId = conversationId;
 
     const convs = window.ChatService.getConversations(currentUser);
     const conv = convs.find((c) => c.id === conversationId);
@@ -380,7 +380,7 @@
 
     // District Manager (DM): doctors of reps under this DM or areas in this DM's territory
     if (role === "district_manager" || role === "dm") {
-      const subReps = allUsers.filter((u) => u.managerId === user.id);
+      const subReps = allUsers.filter((u) => u.managerId === user.id || u.dmId === user.id);
       const subRepIds = subReps.map((u) => u.id);
       const dmAreaIds = allAreas.filter((a) => a.dmId === user.id || (a.repId && subRepIds.includes(a.repId))).map((a) => a.id);
       return allDoctors.filter((d) => (d.repId && subRepIds.includes(d.repId)) || (d.areaId && dmAreaIds.includes(d.areaId)));

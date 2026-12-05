@@ -27,6 +27,12 @@ function renderDailyTimeline() {
   const toInput   = document.getElementById('timelineDateTo');
   const fromDate  = (fromInput && fromInput.value) ? fromInput.value : _todayStr;
   const toDate    = (toInput   && toInput.value)   ? toInput.value   : _todayStr;
+  if (toDate < fromDate) {
+    if (typeof window.showToast === 'function') {
+      window.showToast('End date cannot be earlier than start date.', 'warning');
+    }
+    return;
+  }
 
   const lmSelect   = document.getElementById('timelineLmSelect');
   const dmSelect   = document.getElementById('timelineDmSelect');
@@ -68,14 +74,14 @@ function renderDailyTimeline() {
   if (isRep) {
     allowedTeamIds = [user.id];
   } else if (role === 'district_manager') {
-    const teamReps = allUsers.filter((u) => u.managerId === user.id);
+    const teamReps = allUsers.filter((u) => u.managerId === user.id || u.dmId === user.id);
     allowedTeamIds = [user.id, ...teamReps.map((r) => r.id)];
   } else if (role === 'line_manager') {
     if (typeof getLmTeamUserIds === 'function') {
       allowedTeamIds = [user.id, ...Array.from(getLmTeamUserIds(allUsers, user.id))];
     } else {
       const dmIds = new Set(allUsers.filter((u) => u.managerId === user.id).map((d) => d.id));
-      const directAndDmReps = allUsers.filter((u) => u.managerId === user.id || dmIds.has(u.managerId));
+      const directAndDmReps = allUsers.filter((u) => u.managerId === user.id || u.dmId === user.id || dmIds.has(u.managerId) || dmIds.has(u.dmId));
       allowedTeamIds = Array.from(new Set([user.id, ...dmIds, ...directAndDmReps.map((r) => r.id)]));
     }
   } else if (role === 'business_unit' || role === 'general_manager') {
@@ -85,7 +91,7 @@ function renderDailyTimeline() {
     } else {
       const lmIds = allUsers.filter((u) => u.managerId === user.id).map((u) => u.id);
       const dmIds = allUsers.filter((u) => lmIds.includes(u.managerId)).map((u) => u.id);
-      const repIds = allUsers.filter((u) => lmIds.includes(u.managerId) || dmIds.includes(u.managerId)).map((u) => u.id);
+      const repIds = allUsers.filter((u) => lmIds.includes(u.managerId) || lmIds.includes(u.dmId) || dmIds.includes(u.managerId) || dmIds.includes(u.dmId)).map((u) => u.id);
       allowedTeamIds = Array.from(new Set([user.id, ...lmIds, ...dmIds, ...repIds]));
     }
   } else if (isPM) {
@@ -110,6 +116,12 @@ function renderDailyTimeline() {
     const dStr = v.date ? String(v.date).slice(0, 10) : '';
     return dStr >= fromDate && dStr <= toDate;
   });
+
+  const matchesCompanionSet = (v, idSet) => {
+    if (v.doubleWithUserId && idSet.has(v.doubleWithUserId)) return true;
+    if (Array.isArray(v.doubleWithUserIds) && v.doubleWithUserIds.some((id) => idSet.has(id))) return true;
+    return false;
+  };
 
   const isVacantSelected = Boolean(selectedRep && selectedRep.startsWith('vacant:'));
   if (isVacantSelected) {
@@ -146,14 +158,14 @@ function renderDailyTimeline() {
   } else if (isRep) {
     visitsInRange = visitsInRange.filter((v) => v.repId === user.id);
   } else if (selectedRep === 'all') {
-    visitsInRange = visitsInRange.filter((v) => allowedTeamSet.has(v.repId) || allowedTeamSet.has(v.doubleWithUserId));
+    visitsInRange = visitsInRange.filter((v) => allowedTeamSet.has(v.repId) || matchesCompanionSet(v, allowedTeamSet));
   } else if (selectedRep === 'all_reps') {
     const allowedRepIds = new Set(
       allUsers
         .filter((u) => allowedTeamSet.has(u.id) && (window.isRepRole ? window.isRepRole(u) : (u.role === 'medical_rep' || u.role === 'rep')))
         .map((u) => u.id)
     );
-    visitsInRange = visitsInRange.filter((v) => (v.repId && allowedRepIds.has(v.repId)) || (v.doubleWithUserId && allowedRepIds.has(v.doubleWithUserId)));
+    visitsInRange = visitsInRange.filter((v) => (v.repId && allowedRepIds.has(v.repId)) || matchesCompanionSet(v, allowedRepIds));
   } else if (selectedRep === 'all_dms') {
     const allDmIds = allUsers
       .filter((u) => {
@@ -161,9 +173,9 @@ function renderDailyTimeline() {
         return allowedTeamSet.has(u.id) && r === 'district_manager';
       })
       .map((u) => u.id);
-    const dmTeamRepIds = allUsers.filter((u) => allowedTeamSet.has(u.id) && allDmIds.includes(u.managerId)).map((u) => u.id);
+    const dmTeamRepIds = allUsers.filter((u) => allowedTeamSet.has(u.id) && (allDmIds.includes(u.managerId) || allDmIds.includes(u.dmId))).map((u) => u.id);
     const combinedDmIds = new Set([...allDmIds, ...dmTeamRepIds]);
-    visitsInRange = visitsInRange.filter((v) => (v.repId && combinedDmIds.has(v.repId)) || (v.doubleWithUserId && combinedDmIds.has(v.doubleWithUserId)));
+    visitsInRange = visitsInRange.filter((v) => (v.repId && combinedDmIds.has(v.repId)) || matchesCompanionSet(v, combinedDmIds));
   } else if (selectedRep) {
     const selectedUserObj = allUsers.find((u) => u.id === selectedRep);
     const selRole = selectedUserObj ? (window.normalizeRole ? window.normalizeRole(selectedUserObj.role) : String(selectedUserObj.role || '').toLowerCase()) : '';
@@ -172,15 +184,16 @@ function renderDailyTimeline() {
     if (isLM) {
       const lmIds = typeof getLmTeamUserIds === 'function'
         ? getLmTeamUserIds(allUsers, selectedRep)
-        : new Set(allUsers.filter((u) => u.managerId === selectedRep).map((u) => u.id));
+        : new Set(allUsers.filter((u) => u.managerId === selectedRep || u.dmId === selectedRep).map((u) => u.id));
       const lmTeamSet = new Set([selectedRep, ...Array.from(lmIds)].filter((id) => allowedTeamSet.has(id)));
-      visitsInRange = visitsInRange.filter((v) => (v.repId && lmTeamSet.has(v.repId)) || (v.doubleWithUserId && lmTeamSet.has(v.doubleWithUserId)));
+      visitsInRange = visitsInRange.filter((v) => (v.repId && lmTeamSet.has(v.repId)) || matchesCompanionSet(v, lmTeamSet));
     } else if (isDM) {
-      const dmReps = allUsers.filter((u) => u.managerId === selectedRep && allowedTeamSet.has(u.id)).map((u) => u.id);
+      const dmReps = allUsers.filter((u) => (u.managerId === selectedRep || u.dmId === selectedRep) && allowedTeamSet.has(u.id)).map((u) => u.id);
       const dmTeamSet = new Set([selectedRep, ...dmReps].filter((id) => allowedTeamSet.has(id)));
-      visitsInRange = visitsInRange.filter((v) => (v.repId && dmTeamSet.has(v.repId)) || (v.doubleWithUserId && dmTeamSet.has(v.doubleWithUserId)));
+      visitsInRange = visitsInRange.filter((v) => (v.repId && dmTeamSet.has(v.repId)) || matchesCompanionSet(v, dmTeamSet));
     } else if (allowedTeamSet.has(selectedRep)) {
-      visitsInRange = visitsInRange.filter((v) => v.repId === selectedRep || v.doubleWithUserId === selectedRep);
+      const singleSet = new Set([selectedRep]);
+      visitsInRange = visitsInRange.filter((v) => v.repId === selectedRep || matchesCompanionSet(v, singleSet));
     } else {
       visitsInRange = [];
     }
@@ -222,7 +235,7 @@ function renderDailyTimeline() {
         return allowedTeamSet.has(u.id) && r === 'district_manager';
       })
       .map((u) => u.id);
-    const dmTeamRepIds = allUsers.filter((u) => allowedTeamSet.has(u.id) && allDmIds.includes(u.managerId)).map((u) => u.id);
+    const dmTeamRepIds = allUsers.filter((u) => allowedTeamSet.has(u.id) && (allDmIds.includes(u.managerId) || allDmIds.includes(u.dmId))).map((u) => u.id);
     activityTargetIds = Array.from(new Set([...allDmIds, ...dmTeamRepIds]));
   } else if (selectedRep && selectedRep !== 'all') {
     const selectedUserObj = allUsers.find((u) => u.id === selectedRep);
@@ -230,10 +243,10 @@ function renderDailyTimeline() {
     if (selRole === 'line_manager' || selRole === 'lm') {
       const lmIds = typeof getLmTeamUserIds === 'function'
         ? getLmTeamUserIds(allUsers, selectedRep)
-        : new Set(allUsers.filter((u) => u.managerId === selectedRep).map((u) => u.id));
+        : new Set(allUsers.filter((u) => u.managerId === selectedRep || u.dmId === selectedRep).map((u) => u.id));
       activityTargetIds = [selectedRep, ...Array.from(lmIds)].filter((id) => allowedTeamSet.has(id));
     } else if (selRole === 'district_manager' || selRole === 'dm') {
-      const dmReps = allUsers.filter((u) => u.managerId === selectedRep && allowedTeamSet.has(u.id)).map((u) => u.id);
+      const dmReps = allUsers.filter((u) => (u.managerId === selectedRep || u.dmId === selectedRep) && allowedTeamSet.has(u.id)).map((u) => u.id);
       activityTargetIds = [selectedRep, ...dmReps].filter((id) => allowedTeamSet.has(id));
     } else {
       activityTargetIds = allowedTeamSet.has(selectedRep) ? [selectedRep] : [];
@@ -267,7 +280,7 @@ function renderDailyTimeline() {
       if (dateKey < fromDate || dateKey > toDate) return;
       const dayActs = repStoredActivities[dateKey] || {};
       ['AM', 'PM'].forEach((period) => {
-        const act = dayActs[period];
+        const act = dayActs[period] || dayActs[period.toLowerCase()];
         const actStatus = act ? String(act.status || '').toLowerCase() : '';
         if (act && act.type && actStatus !== 'rejected' && actStatus !== 'cancelled') {
           const actTypeTrans = (window.translations && window.translations[lang] && window.translations[lang][`type${act.type}`]) || act.type;
@@ -406,7 +419,7 @@ function renderDailyTimeline() {
     const safeInsDate = esc(v.insertionDate || (v.createdAt ? String(v.createdAt).slice(0, 10) : (v.date || '')));
     const safeInsTime = esc(v.insertionTime || (v.createdAt ? new Date(v.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) : (v.time || '10:00')));
 
-    const isDoubleVisit = !isActivity && (v.visitType === 'double' || v.isAccompanied || Boolean(v.doubleWithUserId));
+    const isDoubleVisit = !isActivity && (v.visitType === 'double' || v.isAccompanied || Boolean(v.doubleWithUserId) || (Array.isArray(v.doubleWithUserIds) && v.doubleWithUserIds.length > 0));
     const safeDoubleWith = esc(v.doubleWithUserName || '');
     const doubleBadgeHtml = isDoubleVisit
       ? `<span class="badge bg-info-subtle text-info border border-info-subtle ms-1" style="font-size:0.7rem;">Joint Visit${safeDoubleWith ? ` w/ ${safeDoubleWith}` : ''}</span>`

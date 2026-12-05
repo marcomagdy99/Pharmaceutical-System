@@ -392,7 +392,7 @@ function openAddModal() {
   document.getElementById("distributorType").value = "commercial";
   document.getElementById("distributorModalTitle").textContent =
     distributorTranslations.en.add_distributor;
-  distributorModal.show();
+  if (distributorModal) distributorModal.show();
 }
 
 function openEditModal(id) {
@@ -408,7 +408,7 @@ function openEditModal(id) {
       dist.type === "tender" ? "tender" : "commercial";
     document.getElementById("distributorModalTitle").textContent =
       distributorTranslations.en.edit;
-    distributorModal.show();
+    if (distributorModal) distributorModal.show();
   }
 }
 
@@ -450,9 +450,12 @@ function saveDistributor() {
     window.store.distributors.save({ id: targetId, name, type });
   }
 
-  distributorModal.hide();
+  if (distributorModal) distributorModal.hide();
   renderDistributors();
   updateStats();
+  populateUploadControls();
+  renderMappedAliases();
+  renderImportBatches();
   if (typeof showToast === "function")
     showToast("Distributor saved successfully.", "success");
 }
@@ -463,7 +466,7 @@ function openDeleteModal(id) {
     return;
   }
   document.getElementById("deleteDistributorId").value = id;
-  deleteModal.show();
+  if (deleteModal) deleteModal.show();
 }
 
 function confirmDelete() {
@@ -479,9 +482,12 @@ function confirmDelete() {
     window.store.distributors.delete(id);
   }
 
-  deleteModal.hide();
+  if (deleteModal) deleteModal.hide();
   renderDistributors();
   updateStats();
+  populateUploadControls();
+  renderMappedAliases();
+  renderImportBatches();
   if (typeof showToast === "function")
     showToast("Distributor deleted successfully.", "info");
 }
@@ -524,7 +530,7 @@ function openMappingModal(id) {
     document.getElementById("mappingRolesStep").style.display = "block";
     document.getElementById("saveMappingBtn").style.display = "inline-block";
   }
-  mappingModal.show();
+  if (mappingModal) mappingModal.show();
 }
 
 function resetMappingUpload() {
@@ -882,9 +888,10 @@ function saveMapping() {
     });
   }
 
-  mappingModal.hide();
+  if (mappingModal) mappingModal.hide();
   renderDistributors();
   updateStats();
+  populateUploadControls();
   if (typeof showToast === "function")
     showToast("Mapping saved successfully.", "success");
 }
@@ -1260,13 +1267,15 @@ function renderMappedAliases() {
   const t = distributorTranslations.en;
   const distributors = getDistributorsList();
 
-  // Populate distributor filter dropdown once or keep in sync
+  // Keep distributor filter dropdown in sync with current distributors
   const distFilterSelect = document.getElementById("aliasDistributorFilter");
-  if (distFilterSelect && distFilterSelect.options.length <= 1) {
+  if (distFilterSelect) {
     const currentVal = distFilterSelect.value;
     distFilterSelect.innerHTML = `<option value="">All Distributors</option>` +
       distributors.map(d => `<option value="${window.escapeHtml(d.id)}">${window.escapeHtml(d.name)}</option>`).join("");
-    if (currentVal) distFilterSelect.value = currentVal;
+    if (currentVal && distributors.some(d => d.id === currentVal)) {
+      distFilterSelect.value = currentVal;
+    }
   }
 
   const query = aliasSearchQuery;
@@ -1508,13 +1517,17 @@ function renderMappedAliases() {
       pharmsTbody.innerHTML = "";
       const areas = (window.store.areas && window.store.areas.getAll()) || [];
       const users = (window.store.users && window.store.users.getAll()) || [];
+      const allLines = (window.store.productLines && window.store.productLines.getAll()) || [];
+      const areaById = new Map(areas.map((a) => [a.id, a]));
+      const userById = new Map(users.map((u) => [u.id, u]));
+      const lineById = new Map(allLines.map((l) => [l.id, l]));
 
       overrides.forEach((entry) => {
         const dist = resolveDistributorItem(entry.distributorId, distributors);
         const distName = dist ? dist.name : entry.distributorId;
-        const area = areas.find((a) => a.id === entry.areaId);
+        const area = areaById.get(entry.areaId) || null;
         const rep =
-          area && area.repId ? users.find((u) => u.id === area.repId) : null;
+          area && area.repId ? (userById.get(area.repId) || null) : null;
         const povrTx = getPovrTexts();
         const entryMode = entry.mode || "single";
         let areaCellHtml;
@@ -1522,20 +1535,19 @@ function renderMappedAliases() {
         if (entryMode === "split" && Array.isArray(entry.splits)) {
           areaCellHtml = entry.splits
             .map((sp) => {
-              const a = areas.find((x) => x.id === sp.areaId);
+              const a = areaById.get(sp.areaId);
               return `<div><i class="fas fa-map-marker-alt me-1 text-danger"></i>${window.escapeHtml(a ? a.name : sp.areaId)} <span class="badge bg-primary-subtle text-primary border">${window.escapeHtml(String(sp.percent))}%</span></div>`;
             })
             .join("");
           repCellHtml = entry.splits
             .map((sp) => {
-              const a = areas.find((x) => x.id === sp.areaId);
-              const r = a && a.repId ? users.find((u) => u.id === a.repId) : null;
+              const a = areaById.get(sp.areaId);
+              const r = a && a.repId ? userById.get(a.repId) : null;
               return `<div>${window.escapeHtml(r ? r.name : "Unassigned")}</div>`;
             })
             .join("");
         } else if (entryMode === "bulk") {
-          const allLines = (window.store.productLines && window.store.productLines.getAll()) || [];
-          const bl = allLines.find((l) => l.id === entry.lineId);
+          const bl = lineById.get(entry.lineId);
           areaCellHtml = `<span class="badge bg-warning-subtle text-dark border"><i class="fas fa-boxes me-1"></i>${window.escapeHtml(povrTx.mode_bulk_badge)}</span>${bl ? ` <small class="text-muted">${window.escapeHtml(bl.name)}</small>` : ""}`;
           repCellHtml = "—";
         } else {
@@ -2088,6 +2100,9 @@ function unlinkProductAlias(lineId, productId, distributorId, rawText) {
   }
   if (window.store && window.store.distributorSales && typeof window.store.distributorSales.applyProductMatching === "function") {
     window.store.distributorSales.applyProductMatching();
+    if (typeof window.store.distributorSales.applyAreaMatching === "function") {
+      window.store.distributorSales.applyAreaMatching();
+    }
   }
   renderPendingAreas();
   renderPendingProducts();
@@ -2349,13 +2364,15 @@ function renderImportBatches() {
     .sort((a, b) => (b.uploadedAt || "").localeCompare(a.uploadedAt || ""));
   const distributors = getDistributorsList();
 
-  // Populate distributor filter dropdown once or keep in sync
+  // Keep distributor filter dropdown in sync with current distributors
   const distFilterSelect = document.getElementById("historyDistributorFilter");
-  if (distFilterSelect && distFilterSelect.options.length <= 1) {
+  if (distFilterSelect) {
     const currentVal = distFilterSelect.value;
     distFilterSelect.innerHTML = `<option value="">All Distributors</option>` +
       distributors.map(d => `<option value="${window.escapeHtml(d.id)}">${window.escapeHtml(d.name)}</option>`).join("");
-    if (currentVal) distFilterSelect.value = currentVal;
+    if (currentVal && distributors.some(d => d.id === currentVal)) {
+      distFilterSelect.value = currentVal;
+    }
   }
 
   const query = historySearchQuery;
@@ -2520,7 +2537,8 @@ function populateUploadControls() {
       "November",
       "December",
     ];
-    const currentMonth = String(new Date().getMonth() + 1).padStart(2, "0");
+    const sysNow = (typeof window.getSystemDate === "function" ? window.getSystemDate() : new Date());
+    const currentMonth = String(sysNow.getMonth() + 1).padStart(2, "0");
     monthNamesEn.forEach((m, idx) => {
       const val = String(idx + 1).padStart(2, "0");
       const opt = document.createElement("option");
@@ -2532,7 +2550,8 @@ function populateUploadControls() {
   }
 
   if (yearSelect && yearSelect.options.length === 0) {
-    const currentYear = String(new Date().getFullYear());
+    const sysNow = (typeof window.getSystemDate === "function" ? window.getSystemDate() : new Date());
+    const currentYear = String(sysNow.getFullYear());
     const yearsList =
       typeof window.getDynamicYears === "function"
         ? window.getDynamicYears()
@@ -2585,9 +2604,16 @@ function triggerExcelUpload() {
   if (fileInput) fileInput.click();
 }
 
+let _excelUploadInProgress = false;
+
 function handleExcelUpload(e) {
   if (!isDistributorAdmin()) {
     if (typeof showToast === "function") showToast("Access Denied: Admins only.", "error");
+    return;
+  }
+  if (_excelUploadInProgress) {
+    if (typeof showToast === "function") showToast("An upload is already in progress. Please wait.", "warning");
+    if (e && e.target) e.target.value = "";
     return;
   }
   const file = e.target.files[0];
@@ -2678,8 +2704,10 @@ function handleExcelUpload(e) {
     );
   }
 
+  _excelUploadInProgress = true;
   const reader = new FileReader();
   reader.onerror = function () {
+    _excelUploadInProgress = false;
     if (typeof showToast === "function") {
       showToast("Failed to read Excel file. Please try again.", "error");
     }
@@ -2840,6 +2868,17 @@ function handleExcelUpload(e) {
         await new Promise((resolve) => setTimeout(resolve, 0));
       }
 
+      if (imported.length === 0) {
+        if (progress) progress.close();
+        if (typeof showToast === "function") {
+          showToast(
+            "No valid sales rows were found in this file. Previous data was not modified.",
+            "warning",
+          );
+        }
+        return;
+      }
+
       if (progress) {
         progress.update(
           totalRows,
@@ -2856,13 +2895,14 @@ function handleExcelUpload(e) {
           window.store.distributorSales.addBatch(imported);
         }
         if (window.store && window.store.importBatches) {
+          const uploadNow = (typeof window.getSystemDate === "function" ? window.getSystemDate() : new Date());
           window.store.importBatches.save({
             id: batchId,
             distributorId: distId,
             month: monthKey,
             rowCount: imported.length,
             fileName: file.name,
-            uploadedAt: new Date().toISOString(),
+            uploadedAt: uploadNow.toISOString(),
           });
         }
         if (
@@ -2915,8 +2955,10 @@ function handleExcelUpload(e) {
           "error",
         );
       }
+    } finally {
+      _excelUploadInProgress = false;
+      if (e && e.target) e.target.value = "";
     }
-    e.target.value = "";
   };
   reader.readAsArrayBuffer(file);
 }

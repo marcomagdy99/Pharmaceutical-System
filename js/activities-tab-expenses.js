@@ -19,12 +19,12 @@
       const userRole = Core.getNormalizedRole ? Core.getNormalizedRole(user) : (user?.role || "").toLowerCase();
       const canSeeAll = user && (userRole === Core.ROLES.ADMIN || userRole === Core.ROLES.HR);
       let html = "";
-      if (canSeeAll || assignedLines.length > 1) {
+      if (canSeeAll || assignedLines.length > 1 || assignedLines.length === 0) {
         html += `<option value="all">${Core.t("allLines")}</option>`;
       }
       html += assignedLines.map((l) => `<option value="${l.id}">${Core.escapeHTML(l.name)}</option>`).join("");
       lineSelect.innerHTML = html;
-      lineSelect.value = canSeeAll || assignedLines.length > 1 ? "all" : (assignedLines[0]?.id || "all");
+      lineSelect.value = canSeeAll || assignedLines.length !== 1 ? "all" : assignedLines[0].id;
       lineSelect.dataset.lastUser = currentUserId;
     }
 
@@ -46,9 +46,14 @@
       return;
     }
 
-    empSelect.style.display = "inline-block";
     const selectedLine = document.getElementById("expenseFilterLine")?.value || "all";
     const subs = Core.getSubordinatesForUser(user, selectedLine);
+    if (role === Core.ROLES.PM && subs.length === 0) {
+      empSelect.style.display = "none";
+      empSelect.value = "all";
+      return;
+    }
+    empSelect.style.display = "inline-block";
     const curVal = empSelect.value;
 
     empSelect.innerHTML = `
@@ -103,7 +108,7 @@
       return matchLine && matchEmp && matchStatus && matchCat;
     });
 
-    renderExpensesMetrics(viewableExp);
+    renderExpensesMetrics(viewableExp, true);
     renderExpensesTable(filtered);
   }
 
@@ -133,16 +138,18 @@
     if (role === Core.ROLES.LM) {
       const requester = Core.getUserById(exp.requesterId);
       if (!requester) return false;
-      if (requester.managerId === user.id) return true;
-      const directMgr = Core.getUserById(requester.managerId);
-      return directMgr && directMgr.managerId === user.id;
+      const directMgrId = requester.managerId || requester.dmId;
+      if (directMgrId === user.id) return true;
+      const directMgr = directMgrId ? Core.getUserById(directMgrId) : null;
+      return Boolean(directMgr && directMgr.managerId === user.id);
     }
     return false;
   }
 
-  function renderExpensesMetrics(allList) {
+  function renderExpensesMetrics(allList, alreadyFiltered = false) {
     const user = Core._state.currentUser;
-    const userVisible = allList.filter((e) => canUserViewExpense(e, user));
+    const userVisible = alreadyFiltered ? (Array.isArray(allList) ? allList : []) : (Array.isArray(allList) ? allList : []).filter((e) => canUserViewExpense(e, user));
+    const round2 = (v) => (Core.roundCurrency ? Core.roundCurrency(v) : Math.round((Number(v) || 0) * 100) / 100);
 
     let pendingTotal = 0;
     let approvedTotal = 0;
@@ -150,11 +157,11 @@
 
     userVisible.forEach((e) => {
       const amt = Number(e.amount) || 0;
-      if (String(e.status || "").startsWith("pending")) {
-        pendingTotal += amt;
+      if (String(e.status || "").toLowerCase().startsWith("pending")) {
+        pendingTotal = round2(pendingTotal + amt);
       }
-      if (e.status === Core.REQUEST_STATUS.APPROVED) approvedTotal += amt;
-      if (e.status === Core.REQUEST_STATUS.DISBURSED) disbursedTotal += amt;
+      if (e.status === Core.REQUEST_STATUS.APPROVED) approvedTotal = round2(approvedTotal + amt);
+      if (e.status === Core.REQUEST_STATUS.DISBURSED) disbursedTotal = round2(disbursedTotal + amt);
     });
 
     const pEl = document.getElementById("expMetricPending") || document.getElementById("expensesPendingCount");
@@ -362,12 +369,18 @@
     // Disable submit button while converting/compressing to prevent async race condition
     if (submitBtn) submitBtn.disabled = true;
 
+    const hidePreviewBox = () => {
+      const previewBox = document.getElementById("receiptPreviewBox");
+      if (previewBox) previewBox.style.display = "none";
+    };
+
     const useStorageApi = Boolean(window.USE_SUPABASE_BACKEND && window.PHARMA_API_BASE);
     // File size guard (5MB on Supabase Storage, 800KB fallback for localStorage)
     const MAX_FILE_SIZE = useStorageApi ? (5 * 1024 * 1024) : (800 * 1024);
     if (file.size > MAX_FILE_SIZE) {
       Core.safeShowToast(Core.t("fileTooLarge") || (useStorageApi ? "Receipt file is too large. Maximum size is 5MB." : "Receipt file is too large. Maximum size is 800KB."), "warning");
       Core._state.currentReceiptBase64 = null;
+      hidePreviewBox();
       if (input) input.value = "";
       if (submitBtn) submitBtn.disabled = false;
       return;
@@ -382,6 +395,7 @@
     if (!isMimeValid || !isExtValid) {
       Core.safeShowToast("Unsupported file type. Please upload a valid JPG, PNG, WEBP, or PDF file.", "warning");
       Core._state.currentReceiptBase64 = null;
+      hidePreviewBox();
       if (input) input.value = "";
       if (submitBtn) submitBtn.disabled = false;
       return;
@@ -404,6 +418,7 @@
           .then(({ ok, data }) => {
             if (!ok || !data.url) {
               Core._state.currentReceiptBase64 = null;
+              hidePreviewBox();
               Core.safeShowToast((data && data.error) || "Cloud receipt upload failed.", "error");
               if (input) input.value = "";
               return;
@@ -423,6 +438,7 @@
           })
           .catch(() => {
             Core._state.currentReceiptBase64 = null;
+            hidePreviewBox();
             Core.safeShowToast("Network error while uploading receipt.", "error");
           })
           .finally(() => {
@@ -434,6 +450,7 @@
     const reader = new FileReader();
     reader.onerror = function () {
       Core._state.currentReceiptBase64 = null;
+      hidePreviewBox();
       Core.safeShowToast("Failed to read file.", "warning");
       if (submitBtn) submitBtn.disabled = false;
     };
@@ -456,6 +473,7 @@
       const img = new Image();
       img.onerror = function () {
         Core._state.currentReceiptBase64 = null;
+        hidePreviewBox();
         Core.safeShowToast("Failed to load image file.", "warning");
         if (submitBtn) submitBtn.disabled = false;
       };
@@ -502,6 +520,7 @@
 
     const isPdf = trimmedUrl.startsWith("data:application/pdf") || trimmedUrl.toLowerCase().includes(".pdf");
     let iframe = document.getElementById("receiptModalPdfFrame");
+    let extLink = document.getElementById("receiptModalPdfExternalLink");
 
     if (isPdf) {
       if (img) img.style.display = "none";
@@ -514,15 +533,29 @@
         iframe.style.borderRadius = "8px";
         if (img && img.parentNode) img.parentNode.appendChild(iframe);
       }
-      if (!trimmedUrl.startsWith("data:application/pdf")) {
-        iframe.setAttribute("sandbox", "");
-      } else {
-        iframe.removeAttribute("sandbox");
-      }
+      // Do not apply restrictive sandbox="" which breaks built-in PDF viewers on HTTPS URLs
+      iframe.removeAttribute("sandbox");
       iframe.src = trimmedUrl;
       iframe.style.display = "block";
+      if (/^https?:\/\//i.test(trimmedUrl) && img && img.parentNode) {
+        if (!extLink) {
+          extLink = document.createElement("a");
+          extLink.id = "receiptModalPdfExternalLink";
+          extLink.target = "_blank";
+          extLink.rel = "noopener noreferrer";
+          extLink.className = "btn btn-sm btn-outline";
+          extLink.style.marginTop = "8px";
+          extLink.textContent = Core.t("openInNewTab") || "Open PDF in New Tab";
+          img.parentNode.appendChild(extLink);
+        }
+        extLink.href = trimmedUrl;
+        extLink.style.display = "inline-block";
+      } else if (extLink) {
+        extLink.style.display = "none";
+      }
     } else {
       if (iframe) iframe.style.display = "none";
+      if (extLink) extLink.style.display = "none";
       if (img) {
         img.src = trimmedUrl;
         img.style.display = "block";
@@ -555,7 +588,10 @@
 
     const submitBtn = document.getElementById("btnSubmitExpense") || e.target?.querySelector("button[type='submit']");
     if (submitBtn) {
-      if (submitBtn.disabled) return;
+      if (submitBtn.disabled) {
+        Core.safeShowToast(Core.t("uploadInProgress") || "Please wait until the receipt upload finishes.", "info");
+        return;
+      }
       submitBtn.disabled = true;
     }
 
@@ -566,7 +602,8 @@
     const lineSelect = document.getElementById("expenseFormLineSelect") || document.getElementById("expenseLineSelect");
 
     const category = catSelect ? catSelect.value : "travel";
-    const amount = parseFloat(amountInp?.value || 0);
+    const rawAmount = parseFloat(amountInp?.value || 0);
+    const amount = Core.roundCurrency ? Core.roundCurrency(rawAmount) : Math.round(rawAmount * 100) / 100;
     const date = dateInp?.value || Core.formatDate(Core._state.currentDate);
     const notes = notesInp ? notesInp.value.trim() : "";
 
@@ -606,14 +643,15 @@
 
     const role = Core.getNormalizedRole ? Core.getNormalizedRole(Core._state.currentUser) : (Core._state.currentUser.role || "").toLowerCase();
     if (role === Core.ROLES.REP || role === Core.ROLES.REP_ALT) {
-      const directMgr = Core.getUserById(Core._state.currentUser.managerId);
+      const directMgrId = Core._state.currentUser.managerId || Core._state.currentUser.dmId || null;
+      const directMgr = directMgrId ? Core.getUserById(directMgrId) : null;
       const directMgrRole = directMgr ? (Core.getNormalizedRole ? Core.getNormalizedRole(directMgr) : (directMgr.role || "").toLowerCase()) : "";
       if (directMgrRole === Core.ROLES.LM || directMgrRole === "lm" || directMgrRole === "line_manager") {
         initialStatus = Core.REQUEST_STATUS.PENDING_LM;
       } else {
         initialStatus = Core.REQUEST_STATUS.PENDING_DM;
       }
-      nextApprover = Core._state.currentUser.managerId || null;
+      nextApprover = directMgrId;
     } else if (role === Core.ROLES.DM) {
       initialStatus = Core.REQUEST_STATUS.PENDING_LM;
       nextApprover = Core._state.currentUser.managerId || null;
@@ -691,7 +729,11 @@
     };
 
     try {
-      Core.StoreAdapter.saveExpense(newExpense);
+      const savedExp = Core.StoreAdapter.saveExpense(newExpense);
+      if (!savedExp) {
+        Core.safeShowToast(Core.t("saveFailed") || "Failed to save expense claim. Please try again.", "danger");
+        return;
+      }
       if (newExpense.nextApproverId) {
         const reqName = Core.getUserDisplayName(Core._state.currentUser.id);
         Core.dispatchWorkflowNotification({

@@ -71,7 +71,7 @@
         if (typeof val === "number" || typeof val === "boolean") return val;
         const s = String(val);
         const trimmed = s.trimStart();
-        if (/^[=@\t\r]/.test(trimmed) || (/^[+-]/.test(trimmed) && !/^[+-]?\d+(\.\d+)?$/.test(trimmed))) {
+        if (/^[\t\r]/.test(s) || /^[=@]/.test(trimmed) || (/^[+-]/.test(trimmed) && !/^[+-]?\d+(\.\d+)?$/.test(trimmed))) {
           return "'" + s;
         }
         return s;
@@ -153,7 +153,7 @@
         : Array.from(el.querySelectorAll("thead th"));
       let headerColIndex = 0;
       thList.forEach((th) => {
-        const span = parseInt(th.getAttribute("colspan") || "1", 10);
+        const span = Math.max(1, parseInt(th.getAttribute("colspan") || "1", 10) || 1);
         const txt = th.innerText.trim().toLowerCase();
         const isAction = th.classList.contains("table-actions-cell") ||
           th.classList.contains("actions-cell") ||
@@ -167,6 +167,7 @@
         }
         if (!isAction) {
           headers.push(th.innerText.trim());
+          for (let i = 1; i < span; i++) headers.push("");
         }
         headerColIndex += span;
       });
@@ -181,7 +182,7 @@
         const rowData = [];
         let colIndex = 0;
         tdList.forEach((td) => {
-          const span = parseInt(td.getAttribute("colspan") || "1", 10);
+          const span = Math.max(1, parseInt(td.getAttribute("colspan") || "1", 10) || 1);
           let allIgnored = true;
           for (let i = 0; i < span; i++) {
             if (!ignoredColIndices.has(colIndex + i)) {
@@ -196,6 +197,9 @@
 
           if (!isIgnored) {
             rowData.push(td.innerText.trim());
+            for (let i = 1; i < span; i++) {
+              if (!ignoredColIndices.has(colIndex + i)) rowData.push("");
+            }
           }
           colIndex += span;
         });

@@ -245,6 +245,23 @@ function isRepDmActive(rep, allUsers) {
   return status === "active";
 }
 
+function _getPlanNowIso() {
+  return ((window.getSystemDate && window.getSystemDate()) || new Date()).toISOString();
+}
+
+function _resolvePlanActorTitle(role, t, rep, allUsers) {
+  if (role === "admin") return t.actorTitleAdmin;
+  if (role === "district_manager" || role === "dm") return t.actorTitleDm;
+  const dmActive = rep ? isRepDmActive(rep, allUsers) : true;
+  if (role === "business_unit" || role === "bu") {
+    return !dmActive ? "Business Unit Manager (Acting DM)" : "Business Unit Manager";
+  }
+  if (role === "line_manager" || role === "lm") {
+    return !dmActive ? t.actorTitleActingDm : "Line Manager";
+  }
+  return t.actorTitleDm;
+}
+
 function getPlansWfConfig() {
   return (window.WorkflowEngine && typeof window.WorkflowEngine.getWorkflows === "function" && window.WorkflowEngine.getWorkflows().plans) || {
     requireDm: true,
@@ -268,7 +285,33 @@ function advancePlanVisitStep(visit, currentUser) {
     ? window.normalizeRole(currentUser.role)
     : (currentUser.role || "").toLowerCase();
   const stage = getEffectivePlanStage(visit);
-  const nowIso = new Date().toISOString();
+
+  let nextStatus = null;
+  let nextPlanStage = null;
+  if (role === "admin" || stage === "bu" || stage === "final") {
+    nextStatus = "planned";
+  } else if (stage === "dm") {
+    if (wf.requireLm) {
+      nextStatus = "pending_approval";
+      nextPlanStage = "lm";
+    } else if (wf.requireBu) {
+      nextStatus = "pending_approval";
+      nextPlanStage = "bu";
+    } else {
+      nextStatus = "planned";
+    }
+  } else if (stage === "lm") {
+    if (wf.requireBu) {
+      nextStatus = "pending_approval";
+      nextPlanStage = "bu";
+    } else {
+      nextStatus = "planned";
+    }
+  } else {
+    return null;
+  }
+
+  const nowIso = _getPlanNowIso();
   if (!visit.planApprovals) visit.planApprovals = {};
   visit.planApprovals[stage] = {
     by: currentUser.id,
@@ -280,36 +323,13 @@ function advancePlanVisitStep(visit, currentUser) {
   visit.approvedByName = currentUser.name;
   visit.approvedAt = nowIso;
 
-  if (role === "admin" || stage === "bu" || stage === "final") {
-    visit.status = "planned";
+  if (nextPlanStage) {
+    visit.planStage = nextPlanStage;
+  } else {
+    visit.status = nextStatus;
     delete visit.planStage;
-    return "planned";
   }
-  if (stage === "dm") {
-    if (wf.requireLm) {
-      visit.planStage = "lm";
-      return "pending_approval";
-    }
-    if (wf.requireBu) {
-      visit.planStage = "bu";
-      return "pending_approval";
-    }
-    visit.status = "planned";
-    delete visit.planStage;
-    return "planned";
-  }
-  if (stage === "lm") {
-    if (wf.requireBu) {
-      visit.planStage = "bu";
-      return "pending_approval";
-    }
-    visit.status = "planned";
-    delete visit.planStage;
-    return "planned";
-  }
-  visit.status = "planned";
-  delete visit.planStage;
-  return "planned";
+  return nextStatus;
 }
 
 function canUserApproveForRep(currentUser, rep, allUsers, visit = null) {
@@ -423,12 +443,17 @@ function populatePlansLineFilter(currentUser) {
     ? window.normalizeRole(currentUser.role)
     : (currentUser.role || "").toLowerCase();
   const lang = (window.getCurrentLang && window.getCurrentLang()) || "en";
-    const userLines = window.getUserLines ? window.getUserLines(currentUser.id) : [];
+  const isFullAdmin = role === "admin" || role === "hr";
+  const allActiveLines = window.store && window.store.productLines
+    ? window.store.productLines.getAll().filter((l) => (l.status || "Active") === "Active")
+    : ((window.DEMO_DATA && window.DEMO_DATA.productLines) || []);
+  const userLines = isFullAdmin
+    ? allActiveLines
+    : (window.getUserLines ? window.getUserLines(currentUser.id) : []);
   const curVal = lineSelect.value;
 
   lineSelect.replaceChildren();
 
-  const isFullAdmin = role === "admin" || role === "hr";
   if (isFullAdmin || userLines.length > 1) {
     const optAll = document.createElement("option");
     optAll.value = "all";
@@ -555,7 +580,7 @@ function renderPlansReview(currentUser) {
     const allUsers = getPlanStoreUsers();
     const canApproveAny = pendingVisits.some((v) => {
       const rep = scopedReps.find((r) => r.id === v.repId);
-      return rep && canUserApproveForRep(currentUser, rep, allUsers);
+      return rep && canUserApproveForRep(currentUser, rep, allUsers, v);
     });
     btnApproveAll.style.display =
       (canApproveAny && pendingVisits.length > 0) ? "inline-flex" : "none";
@@ -629,12 +654,12 @@ function renderPlansReview(currentUser) {
       employeeCode: "Rep",
     };
     const area = allAreas.find((a) => a.repId === repId || a.id === rep.areaId);
-    const dm = allUsers.find((u) => u.id === rep.managerId);
+    const dm = allUsers.find((u) => u.id === (rep.dmId || rep.managerId));
     const repVisits = grouped[repId];
 
-    // Check if the current user can approve for this specific rep (including Acting DM logic)
-    const canApproveRep = canUserApproveForRep(currentUser, rep, allUsers);
-    const hasActiveDm = Boolean(dm && (dm.status || "Active").toLowerCase() === "active");
+    // Check if the current user can approve for this specific rep (including stage & Acting DM logic)
+    const canApproveRep = repVisits.some((v) => canUserApproveForRep(currentUser, rep, allUsers, v));
+    const hasActiveDm = isRepDmActive(rep, allUsers);
     const isActingAsDm = !hasActiveDm && canApproveRep && (role === "line_manager" || role === "lm" || role === "business_unit" || role === "bu");
 
     // Group rep visits by date
@@ -917,15 +942,20 @@ const plansReview = {
 
     const allUsers = getPlanStoreUsers();
 
-    // 3. District Manager: allowed only for direct reports
+    // 3. District Manager: allowed only for direct reports and authorized stage
     if (role === "district_manager" || role === "dm") {
       if (targetRepId) {
         const rep = allUsers.find((u) => u.id === targetRepId);
-        if (!rep || (rep.managerId !== currentUser.id && rep.dmId !== currentUser.id)) {
-          const msg = "Notice: You can only approve plans for representatives in your direct district.";
+        if (!rep || !canUserApproveForRep(currentUser, rep, allUsers, targetVisit)) {
+          const msg = "Notice: You can only approve plans for representatives in your direct district at the DM review stage.";
           if (typeof window.showToast === "function") window.showToast(msg, "warning");
           return false;
         }
+        return true;
+      }
+      if (getPlansWfConfig().requireDm === false) {
+        if (typeof window.showToast === "function") window.showToast("Notice: DM stage is not enabled in the current plan approval workflow.", "warning");
+        return false;
       }
       return true;
     }
@@ -967,11 +997,15 @@ const plansReview = {
     const lang = (window.getCurrentLang && window.getCurrentLang()) || "en";
     const t = plansReviewTranslations[lang] || plansReviewTranslations.en;
 
+    const allUsers = getPlanStoreUsers();
+    const repObj = allUsers.find((u) => u.id === repId);
+    const role = window.normalizeRole ? window.normalizeRole(currentUser.role) : (currentUser.role || "").toLowerCase();
     const eligibleVisits = visits.filter(
       (v) =>
         v.repId === repId &&
         v.date === dateStr &&
-        (v.status === "pending_approval" || v.status === "pending" || v.status === "planned")
+        (v.status === "pending_approval" || v.status === "pending" || v.status === "planned") &&
+        (v.status === "planned" || role === "admin" || (repObj && canUserApproveForRep(currentUser, repObj, allUsers, v)))
     );
 
     if (eligibleVisits.length === 0) {
@@ -1004,7 +1038,7 @@ const plansReview = {
         v.status = "planned";
         v.approvedBy = currentUser.id;
         v.approvedByName = currentUser.name;
-        v.approvedAt = new Date().toISOString();
+        v.approvedAt = _getPlanNowIso();
       }
       v.visitType = "double";
       v.doubleWithUserId = currentUser.id;
@@ -1028,16 +1062,18 @@ const plansReview = {
     const visits = getMasterVisits();
     const allUsers = getPlanStoreUsers();
     const repObj = allUsers.find((u) => u.id === repId);
+    const role = window.normalizeRole ? window.normalizeRole(currentUser.role) : (currentUser.role || "").toLowerCase();
     const modifiedVisits = [];
     visits.forEach((v) => {
       if (
         v.repId === repId &&
         v.date === dateStr &&
         v.status === "pending_approval" &&
-        (!repObj || canUserApproveForRep(currentUser, repObj, allUsers, v))
+        (role === "admin" || (repObj && canUserApproveForRep(currentUser, repObj, allUsers, v)))
       ) {
-        advancePlanVisitStep(v, currentUser);
-        modifiedVisits.push(v);
+        if (advancePlanVisitStep(v, currentUser)) {
+          modifiedVisits.push(v);
+        }
       }
     });
 
@@ -1087,7 +1123,7 @@ const plansReview = {
       visit.status = "planned";
       visit.approvedBy = currentUser.id;
       visit.approvedByName = currentUser.name;
-      visit.approvedAt = new Date().toISOString();
+      visit.approvedAt = _getPlanNowIso();
     }
     visit.visitType = "double";
     visit.doubleWithUserId = currentUser.id;
@@ -1125,15 +1161,20 @@ const plansReview = {
     }
 
     const finalStatus = advancePlanVisitStep(visit, currentUser);
+    if (!finalStatus) {
+      if (typeof window.showToast === "function") window.showToast("Unable to advance this visit stage.", "warning");
+      return;
+    }
     saveMasterVisits(visits, [visit]);
 
     const doc = getPlanStoreDoctors().find((d) => d.id === visit.doctorId);
     const docName = doc ? doc.name : (visit.doctorName || "Medical Visit");
     const role = window.normalizeRole ? window.normalizeRole(currentUser.role) : (currentUser.role || "").toLowerCase();
-    const isActingDm = (role === "line_manager" || role === "lm" || role === "business_unit" || role === "bu");
+    const allUsersNotif = getPlanStoreUsers();
+    const repObjNotif = allUsersNotif.find((u) => u.id === visit.repId);
     const lang = (window.getCurrentLang && window.getCurrentLang()) || "en";
     const t = plansReviewTranslations[lang] || plansReviewTranslations.en;
-    const actorTitle = isActingDm ? t.actorTitleActingDm : (role === "admin" ? t.actorTitleAdmin : t.actorTitleDm);
+    const actorTitle = _resolvePlanActorTitle(role, t, repObjNotif, allUsersNotif);
 
     if (typeof window.addWorkflowNotification === "function") {
       window.addWorkflowNotification({
@@ -1185,10 +1226,9 @@ const plansReview = {
     saveMasterVisits(visits, modifiedVisits);
 
     const role = window.normalizeRole ? window.normalizeRole(currentUser.role) : (currentUser.role || "").toLowerCase();
-    const isActingDm = (role === "line_manager" || role === "lm" || role === "business_unit" || role === "bu");
     const lang = (window.getCurrentLang && window.getCurrentLang()) || "en";
     const t = plansReviewTranslations[lang] || plansReviewTranslations.en;
-    const actorTitle = isActingDm ? t.actorTitleActingDm : (role === "admin" ? t.actorTitleAdmin : t.actorTitleDm);
+    const actorTitle = _resolvePlanActorTitle(role, t, repObj, allUsers);
 
     const sortedDates = Array.from(approvedDates).sort();
     let dateTextEn = "";
@@ -1266,13 +1306,13 @@ const plansReview = {
     saveMasterVisits(visits, modifiedVisits);
 
     const role = window.normalizeRole ? window.normalizeRole(currentUser.role) : (currentUser.role || "").toLowerCase();
-    const isActingDm = (role === "line_manager" || role === "lm" || role === "business_unit" || role === "bu");
     const lang = (window.getCurrentLang && window.getCurrentLang()) || "en";
     const t = plansReviewTranslations[lang] || plansReviewTranslations.en;
-    const actorTitle = isActingDm ? t.actorTitleActingDm : (role === "admin" ? t.actorTitleAdmin : t.actorTitleDm);
 
     if (typeof window.addWorkflowNotification === "function") {
       Object.keys(repCounts).forEach((rId) => {
+        const repForTitle = allUsers.find((u) => u.id === rId);
+        const actorTitle = _resolvePlanActorTitle(role, t, repForTitle, allUsers);
         window.addWorkflowNotification({
           userId: rId,
           type: "plan_approval",
@@ -1333,18 +1373,20 @@ const plansReview = {
     const currentUser = getAuthenticatedPlanUser();
     if (!currentUser) return;
     const visits = getMasterVisits();
-    const targetRepId = this.activeRejectTarget.repId || (this.activeRejectTarget.visitId ? visits.find((v) => v.id === this.activeRejectTarget.visitId)?.repId : null);
+    const targetVisitObj = this.activeRejectTarget.visitId ? visits.find((v) => v.id === this.activeRejectTarget.visitId) : null;
+    const targetRepId = this.activeRejectTarget.repId || (targetVisitObj ? targetVisitObj.repId : null);
     if (!targetRepId) return;
-    if (!this._ensureCanApprove(currentUser, targetRepId)) return;
+    if (!this._ensureCanApprove(currentUser, targetRepId, targetVisitObj)) return;
     const reason =
       document.getElementById("rejectReasonText")?.value.trim() ||
       "Please review the schedule and adjust visit dates";
 
     const role = window.normalizeRole ? window.normalizeRole(currentUser.role) : (currentUser.role || "").toLowerCase();
-    const isActingDm = (role === "line_manager" || role === "lm" || role === "business_unit" || role === "bu");
+    const allUsersRej = getPlanStoreUsers();
+    const repObjRej = allUsersRej.find((u) => u.id === targetRepId);
     const lang = (window.getCurrentLang && window.getCurrentLang()) || "en";
     const t = plansReviewTranslations[lang] || plansReviewTranslations.en;
-    const actorTitle = isActingDm ? t.actorTitleActingDm : (role === "admin" ? t.actorTitleAdmin : t.actorTitleDm);
+    const actorTitle = _resolvePlanActorTitle(role, t, repObjRej, allUsersRej);
 
     const affectedDates = new Set();
     const modifiedVisits = [];
@@ -1386,14 +1428,12 @@ const plansReview = {
       }
     } else if (this.activeRejectTarget.repId) {
       const effLineId = (document.getElementById("plansLineFilter")?.value) || window.selectedPlansLineId || "all";
-      const allUsers = getPlanStoreUsers();
-      const repObj = allUsers.find((u) => u.id === this.activeRejectTarget.repId);
       visits.forEach((v) => {
         if (
           v.repId === this.activeRejectTarget.repId &&
           v.status === "pending_approval" &&
           (!effLineId || effLineId === "all" || !v.lineId || v.lineId === effLineId) &&
-          (!repObj || canUserApproveForRep(currentUser, repObj, allUsers, v))
+          (role === "admin" || (repObjRej && canUserApproveForRep(currentUser, repObjRej, allUsersRej, v)))
         ) {
           if (v.date) affectedDates.add(v.date);
           v.status = "rejected";
@@ -1403,7 +1443,7 @@ const plansReview = {
         }
       });
 
-      if (typeof window.addWorkflowNotification === "function") {
+      if (modifiedVisits.length > 0 && typeof window.addWorkflowNotification === "function") {
         window.addWorkflowNotification({
           userId: this.activeRejectTarget.repId,
           type: "plan_rejection",
@@ -1419,6 +1459,11 @@ const plansReview = {
       }
     }
 
+    if (modifiedVisits.length === 0) {
+      this.closeRejectModal();
+      return;
+    }
+
     // Release accompaniment schedule for dates where no active double visits remain
     try {
       const cached = readDmAccompanimentsMap();
@@ -1431,7 +1476,7 @@ const plansReview = {
                 v.date === dateStr &&
                 v.repId === bookedRepId &&
                 v.status !== "rejected" &&
-                (v.doubleWithUserId === currentUser.id || v.visitType === "double"),
+                (v.doubleWithUserId === currentUser.id || (Array.isArray(v.doubleWithUserIds) && v.doubleWithUserIds.includes(currentUser.id))),
             );
             if (!hasActiveDouble) {
               delete cached[currentUser.id][dateStr];
