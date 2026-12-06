@@ -83,18 +83,25 @@
       }
       if (s.isShared && Array.isArray(s.shares) && s.shares.length > 0) {
         return s.shares
-          .filter((sh) => sh.lineId === lineId)
+          .filter((sh) => {
+            const st = String(sh && sh.status || "").toLowerCase();
+            return sh && sh.lineId === lineId && st !== "rejected" && st !== "cancelled";
+          })
           .map((sh) => ({
-            cost: Number(sh.shareAmount || 0),
+            cost: Core.getShareCost ? Core.getShareCost(s, sh) : Number(sh.shareAmount || 0),
             status: sh.status || s.status,
-            repId: sh.repId || s.requesterId
+            repId: sh.repId || null,
+            dmId: sh.dmId || null,
+            lmId: sh.lmId || null
           }));
       }
       if (s.lineId === lineId) {
         return [{
           cost: Number(s.cost || 0),
           status: s.status,
-          repId: s.requesterId
+          repId: s.requesterId,
+          dmId: null,
+          lmId: null
         }];
       }
       return [];
@@ -144,12 +151,16 @@
       allServices.forEach((s) => {
         const items = getLineSharesList(s);
         items.forEach((item) => {
-          const isDirect = item.repId === user.id;
+          const isDirect = item.repId === user.id || (!item.repId && !item.dmId && item.lmId === user.id);
           if (isDirect) {
             if (item.status === Core.REQUEST_STATUS.APPROVED) directUtilized += item.cost;
             if (isPendingStatus(item.status)) directPending += item.cost;
           }
-          if (myTeamUserIds.has(item.repId) || (!s.isShared && myTeamUserIds.has(s.requesterId))) {
+          const isTeamItem =
+            (item.repId && myTeamUserIds.has(item.repId)) ||
+            (!item.repId && ((item.dmId && dmIds.has(item.dmId)) || item.lmId === user.id)) ||
+            (!s.isShared && myTeamUserIds.has(s.requesterId));
+          if (isTeamItem) {
             if (item.status === Core.REQUEST_STATUS.APPROVED) utilized += item.cost;
             if (isPendingStatus(item.status)) pending += item.cost;
           }
@@ -166,6 +177,10 @@
         const r = Core.getNormalizedRole ? Core.getNormalizedRole(u) : (u.role || "").toLowerCase();
         const isRep = r === Core.ROLES.REP || r === Core.ROLES.REP_ALT;
         const isSub = u.managerId === user.id || u.dmId === user.id;
+        if (typeof window.getUserLines === "function") {
+          const dynLines = window.getUserLines(u.id);
+          if (Array.isArray(dynLines) && dynLines.length > 0) return isRep && isSub && dynLines.some((l) => l && l.id === lineId);
+        }
         const uLines = u.lineIds || (u.lineId ? [u.lineId] : []);
         return isRep && isSub && uLines.includes(lineId);
       });
@@ -176,8 +191,8 @@
       allServices.forEach((s) => {
         const items = getLineSharesList(s);
         items.forEach((item) => {
-          const isDirect = item.repId === user.id;
-          const rep = Core.getUserById(item.repId);
+          const isDirect = item.repId === user.id || (!item.repId && item.dmId === user.id);
+          const rep = item.repId ? Core.getUserById(item.repId) : null;
           if (isDirect) {
             if (item.status === Core.REQUEST_STATUS.APPROVED) directUtilized += item.cost;
             if (isPendingStatus(item.status)) directPending += item.cost;
@@ -357,6 +372,7 @@
     const role = Core.getNormalizedRole ? Core.getNormalizedRole(user) : (user.role || "").toLowerCase();
     if (role === Core.ROLES.ADMIN || role === Core.ROLES.HR) return true;
     if (srv.requesterId === user.id) return true;
+    if (srv.nextApproverId === user.id) return true;
 
     if (role === Core.ROLES.GM || role === "general_manager" || role === "gm") {
       const subs = typeof window.getAllSubordinates === "function" ? window.getAllSubordinates(user.id) : [];
@@ -387,12 +403,13 @@
     if (role === Core.ROLES.LM) {
       const requester = Core.getUserById(srv.requesterId);
       if (!requester) return false;
-      if (requester.managerId === user.id) return true;
-      const directMgr = Core.getUserById(requester.managerId);
-      return directMgr && directMgr.managerId === user.id;
+      const directMgrId = requester.managerId || requester.dmId;
+      if (directMgrId === user.id) return true;
+      const directMgr = directMgrId ? Core.getUserById(directMgrId) : null;
+      return Boolean(directMgr && directMgr.managerId === user.id);
     }
     if (role === Core.ROLES.PM) {
-      const userLines = user.lineIds || (user.lineId ? [user.lineId] : []);
+      const userLines = Core.getUserAssignedLines ? Core.getUserAssignedLines(user).map((l) => l.id) : (user.lineIds || (user.lineId ? [user.lineId] : []));
       if (userLines.includes(srv.lineId)) return true;
       if (srv.isShared && Array.isArray(srv.shares) && srv.shares.some((sh) => userLines.includes(sh.lineId))) return true;
     }
@@ -655,6 +672,10 @@
           sTxt = "Pending PM";
           sClass = "pending";
           sIcon = "⏳";
+        } else if (sh.status === Core.REQUEST_STATUS.PENDING_ADMIN || sh.status === "pending_admin") {
+          sTxt = "Pending Admin";
+          sClass = "pending";
+          sIcon = "⏳";
         }
         return `
           <div class="svc-share-status-card ${sClass}">
@@ -693,6 +714,10 @@
       label = formatPendingLabel("waitingGmPrefix", "Pending GM", srv.nextApproverId);
       css = "pending pending-gm";
       icon = '<svg class="badge-svg-icon" viewBox="0 0 24 24"><circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/></svg>';
+    } else if (s === Core.REQUEST_STATUS.PENDING_ADMIN || s === "pending_admin") {
+      label = formatPendingLabel("waitingAdminPrefix", "Pending Admin", srv.nextApproverId);
+      css = "pending";
+      icon = clockSvg;
     } else if (s === Core.REQUEST_STATUS.APPROVED) {
       label = Core.t("approvedLabel");
       css = "approved";
@@ -887,9 +912,14 @@
     if (submitBtn) submitBtn.disabled = true;
 
     const useStorageApi = Boolean(window.USE_SUPABASE_BACKEND && window.PHARMA_API_BASE);
-    const MAX_FILE_SIZE = useStorageApi ? (5 * 1024 * 1024) : (800 * 1024);
+    const hasCloudJwt = Boolean(
+      (typeof sessionStorage !== "undefined" && sessionStorage.getItem("pharma_jwt")) ||
+      (typeof localStorage !== "undefined" && localStorage.getItem("pharma_jwt"))
+    );
+    const canUseCloudStorage = useStorageApi && navigator.onLine !== false && hasCloudJwt;
+    const MAX_FILE_SIZE = canUseCloudStorage ? (5 * 1024 * 1024) : (800 * 1024);
     if (file.size > MAX_FILE_SIZE) {
-      Core.safeShowToast(Core.t("fileTooLarge") || (useStorageApi ? "Receipt file is too large. Maximum size is 5MB." : "Receipt file is too large. Maximum size is 800KB."), "warning");
+      Core.safeShowToast(Core.t("fileTooLarge") || (canUseCloudStorage ? "Receipt file is too large. Maximum size is 5MB." : "Receipt file is too large. Maximum size is 800KB."), "warning");
       Core._state.currentServiceFileBase64 = null;
       if (input) input.value = "";
       if (submitBtn) submitBtn.disabled = false;
@@ -1486,9 +1516,20 @@
         primaryShareStatus = Core.REQUEST_STATUS.PENDING_LM;
       }
       let primaryNextApproverId = null;
+      const resolveLineBuId = (targetLineId) => {
+        const buUser = Core.getAllUsers().find((u) => {
+          const r = Core.getNormalizedRole ? Core.getNormalizedRole(u) : String(u.role || "").toLowerCase();
+          if (r !== Core.ROLES.BU) return false;
+          const uLines = Core.getUserAssignedLines ? Core.getUserAssignedLines(u).map((l) => l.id) : (u.lineIds || (u.lineId ? [u.lineId] : []));
+          return !targetLineId || uLines.includes(targetLineId);
+        });
+        return buUser ? buUser.id : null;
+      };
+      const resolveAdminId = () => {
+        const adm = Core.getAllUsers().find((u) => Core.isAdminRole ? Core.isAdminRole(u) : String(u.role || "").toLowerCase() === Core.ROLES.ADMIN);
+        return adm ? adm.id : null;
+      };
       if (userRole === Core.ROLES.ADMIN) {
-        primaryShareStatus = Core.REQUEST_STATUS.APPROVED;
-      } else if (userRole === Core.ROLES.BU && assignedLines.includes(lineId)) {
         primaryShareStatus = Core.REQUEST_STATUS.APPROVED;
       } else if (window.WorkflowEngine && typeof window.WorkflowEngine.resolveInitialServiceStatus === "function") {
         const initRes = window.WorkflowEngine.resolveInitialServiceStatus({
@@ -1504,6 +1545,10 @@
         primaryNextApproverId = primaryLmId;
       } else if (userRole === Core.ROLES.LM) {
         primaryShareStatus = Core.REQUEST_STATUS.PENDING_BU;
+        primaryNextApproverId = resolveLineBuId(lineId);
+      } else if (userRole === Core.ROLES.BU) {
+        primaryShareStatus = Core.REQUEST_STATUS.PENDING_ADMIN || "pending_admin";
+        primaryNextApproverId = resolveAdminId();
       }
 
       if (primaryShareStatus === Core.REQUEST_STATUS.PENDING_DM && !primaryNextApproverId) primaryNextApproverId = primaryDmId;
@@ -1556,12 +1601,11 @@
         let rowNextApproverId = null;
         if (userRole === Core.ROLES.ADMIN) {
           rowShareStatus = Core.REQUEST_STATUS.APPROVED;
-        } else if (userRole === Core.ROLES.BU && assignedLines.includes(row.lineId)) {
-          rowShareStatus = Core.REQUEST_STATUS.APPROVED;
         } else if (window.WorkflowEngine && typeof window.WorkflowEngine.resolveInitialServiceStatus === "function") {
+          const isLmDirectNoDm = userRole === Core.ROLES.LM && rowLmId === Core._state.currentUser.id && (!rowDmId || rowDmId === Core._state.currentUser.id);
+          const isOwnDmRow = userRole === Core.ROLES.DM && rowDmId === Core._state.currentUser.id;
           const shareActor =
-            (userRole === Core.ROLES.LM && rowLmId === Core._state.currentUser.id) ||
-            (userRole === Core.ROLES.DM && rowDmId === Core._state.currentUser.id)
+            (isLmDirectNoDm || isOwnDmRow)
               ? Core._state.currentUser
               : (rowRepId ? Core.getUserById(rowRepId) : null) ||
                 (rowDmId ? { id: null, role: Core.ROLES.REP, dmId: rowDmId, managerId: rowDmId, lineId: row.lineId, areaId: row.areaId } : null) ||
@@ -1577,8 +1621,12 @@
         } else if (userRole === Core.ROLES.DM && rowDmId === Core._state.currentUser.id) {
           rowShareStatus = Core.REQUEST_STATUS.PENDING_LM;
           rowNextApproverId = rowLmId;
-        } else if (userRole === Core.ROLES.LM && rowLmId === Core._state.currentUser.id) {
+        } else if (userRole === Core.ROLES.LM && rowLmId === Core._state.currentUser.id && (!rowDmId || rowDmId === Core._state.currentUser.id)) {
           rowShareStatus = Core.REQUEST_STATUS.PENDING_BU;
+          rowNextApproverId = resolveLineBuId(row.lineId);
+        } else if (userRole === Core.ROLES.BU && !rowDmId && !rowLmId) {
+          rowShareStatus = Core.REQUEST_STATUS.PENDING_ADMIN || "pending_admin";
+          rowNextApproverId = resolveAdminId();
         }
 
         if (rowShareStatus === Core.REQUEST_STATUS.PENDING_DM && !rowNextApproverId) rowNextApproverId = rowDmId;
@@ -1668,14 +1716,15 @@
         nextApprover = initRes.nextApproverId;
       } else {
         if (userRole === Core.ROLES.REP || userRole === Core.ROLES.REP_ALT) {
-          const directMgr = Core.getUserById(Core._state.currentUser.managerId);
+          const directMgrId = Core._state.currentUser.managerId || Core._state.currentUser.dmId || null;
+          const directMgr = directMgrId ? Core.getUserById(directMgrId) : null;
           const directMgrRole = directMgr ? (Core.getNormalizedRole ? Core.getNormalizedRole(directMgr) : (directMgr.role || "").toLowerCase()) : "";
           if (directMgrRole === Core.ROLES.LM || directMgrRole === "lm" || directMgrRole === "line_manager") {
             globalStatus = Core.REQUEST_STATUS.PENDING_LM;
           } else {
             globalStatus = Core.REQUEST_STATUS.PENDING_DM;
           }
-          nextApprover = Core._state.currentUser.managerId || null;
+          nextApprover = directMgrId;
         } else if (userRole === Core.ROLES.DM) {
           globalStatus = Core.REQUEST_STATUS.PENDING_LM;
           nextApprover = Core._state.currentUser.managerId || null;

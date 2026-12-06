@@ -28,6 +28,7 @@
     PENDING_BU: "pending_bu",
     PENDING_PM: "pending_pm",
     PENDING_GM: "pending_gm",
+    PENDING_ADMIN: "pending_admin",
     PENDING_SHARED: "pending_shared",
     APPROVED: "approved",
     REJECTED: "rejected",
@@ -664,6 +665,9 @@
             console.warn(`[ActivitiesCore] Denied saveService status transition (${action}) for user '${actor.id}'.`);
             return null;
           }
+        } else if (!isAdminRole(actor) && existing.requesterId !== actor.id) {
+          console.warn(`[ActivitiesCore] Denied saveService overwrite on another user's service by '${actor.id}'.`);
+          return null;
         }
       }
       if (window.store && window.store.services) {
@@ -897,11 +901,11 @@
       } else if (action === "disburse_expense") {
         if (status !== REQUEST_STATUS.APPROVED && status !== "approved") return false;
       } else if (action === "reject_expense") {
-        if (status === REQUEST_STATUS.REJECTED || status === "rejected" || status === REQUEST_STATUS.DISBURSED || status === "disbursed") return false;
+        if (status === REQUEST_STATUS.REJECTED || status === "rejected" || status === REQUEST_STATUS.DISBURSED || status === "disbursed" || status === REQUEST_STATUS.APPROVED || status === "approved") return false;
       } else if (action === "approve_service") {
         if (!status.startsWith("pending")) return false;
       } else if (action === "reject_service") {
-        if (status === REQUEST_STATUS.REJECTED || status === "rejected" || status === "cancelled") return false;
+        if (status === REQUEST_STATUS.REJECTED || status === "rejected" || status === "cancelled" || status === REQUEST_STATUS.APPROVED || status === "approved") return false;
       } else if (action === "approve_location" || action === "reject_location") {
         if (status !== "pending" && !status.startsWith("pending_")) return false;
       }
@@ -959,10 +963,10 @@
       }
       if (role === ROLES.PM) {
         if (isSelfRequester) return false;
-        const userLines = user.lineIds || (user.lineId ? [user.lineId] : []);
+        const userLines = getUserAssignedLines(user).map(l => l.id);
         if (resource.department === "marketing") {
           if (resource.isShared && Array.isArray(resource.shares)) {
-            return resource.shares.some(sh => userLines.includes(sh.lineId) && sh.status === REQUEST_STATUS.PENDING_PM);
+            return resource.shares.some(sh => userLines.includes(sh.lineId) && sh.status === REQUEST_STATUS.PENDING_PM && sh.repId !== user.id);
           }
           return userLines.includes(resource.lineId) && resource.status === REQUEST_STATUS.PENDING_PM;
         }
@@ -1136,7 +1140,8 @@
       if (rep) return rep;
     }
     const repByArea = allUsers.find(
-      (u) => (getNormalizedRole(u) === ROLES.REP || getNormalizedRole(u) === ROLES.REP_ALT) && u.areaId === areaId
+      (u) => (getNormalizedRole(u) === ROLES.REP || getNormalizedRole(u) === ROLES.REP_ALT) &&
+        (u.areaId === areaId || (Array.isArray(u.areaIds) && u.areaIds.includes(areaId)))
     );
     if (repByArea) return repByArea;
     return null;
@@ -1176,7 +1181,7 @@
         } else {
           dmId = mgr ? mgr.id : directMgrId;
           const dmMgr = mgr && mgr.managerId ? allUsers.find((u) => u.id === mgr.managerId) : null;
-          lmId = dmMgr && getNormalizedRole(dmMgr) === ROLES.LM ? dmMgr.id : (mgr ? mgr.managerId : null);
+          lmId = dmMgr && getNormalizedRole(dmMgr) === ROLES.LM ? dmMgr.id : null;
         }
       }
     }
@@ -1342,6 +1347,12 @@
     return allUsers.filter((u) => {
       if (getNormalizedRole(u) !== ROLES.DM) return false;
       if (u.managerId !== lmId) return false;
+      if (typeof window.getUserLines === "function") {
+        const dynLines = window.getUserLines(u.id);
+        if (Array.isArray(dynLines) && dynLines.length > 0) {
+          return dynLines.some((l) => l && l.id === lineId);
+        }
+      }
       const lines = u.lineIds || (u.lineId ? [u.lineId] : []);
       return lines.includes(lineId);
     });
@@ -1366,6 +1377,12 @@
 
     function matchLine(u) {
       if (!lineId || lineId === "all") return true;
+      if (typeof window.getUserLines === "function") {
+        const dynLines = window.getUserLines(u.id);
+        if (Array.isArray(dynLines) && dynLines.length > 0) {
+          return dynLines.some(l => l && l.id === lineId);
+        }
+      }
       const uLines = u.lineIds || (u.lineId ? [u.lineId] : []);
       return uLines.includes(lineId);
     }
@@ -1387,11 +1404,14 @@
       return allUsers.filter(u => isRepRole(u) && (u.managerId === user.id || u.dmId === user.id) && matchLine(u));
     }
     if (role === ROLES.PM) {
-      const pmLines = user.lineIds || (user.lineId ? [user.lineId] : []);
+      const pmLines = getUserAssignedLines(user).map(l => l.id);
       if (pmLines.length === 0) return [];
       return allUsers.filter(u => {
         if (u.id === user.id) return false;
-        const uLines = u.lineIds || (u.lineId ? [u.lineId] : []);
+        const dynLines = typeof window.getUserLines === "function" ? window.getUserLines(u.id) : null;
+        const uLines = (Array.isArray(dynLines) && dynLines.length > 0)
+          ? dynLines.map(l => l && l.id).filter(Boolean)
+          : (u.lineIds || (u.lineId ? [u.lineId] : []));
         return uLines.some(l => pmLines.includes(l)) && matchLine(u);
       });
     }

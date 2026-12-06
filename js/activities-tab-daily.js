@@ -45,8 +45,8 @@
     }
 
     const dayActivities = Core.StoreAdapter.getActivities(userId, curDateStr) || {};
-    renderPeriodCard(Core.PERIODS.AM, dayActivities[Core.PERIODS.AM]);
-    renderPeriodCard(Core.PERIODS.PM, dayActivities[Core.PERIODS.PM]);
+    renderPeriodCard(Core.PERIODS.AM, dayActivities[Core.PERIODS.AM] || dayActivities.am);
+    renderPeriodCard(Core.PERIODS.PM, dayActivities[Core.PERIODS.PM] || dayActivities.pm);
     renderWeeklyOverview();
   }
 
@@ -57,7 +57,15 @@
     if (!contentBox || !badge) return;
 
     if (!activity || !activity.type) {
-      const curD = Core._state.currentDate instanceof Date ? Core._state.currentDate : new Date(Core._state.currentDate || ((window.getSystemDate && window.getSystemDate()) || new Date()));
+      let curD;
+      if (Core._state.currentDate instanceof Date) {
+        curD = Core._state.currentDate;
+      } else if (typeof Core._state.currentDate === "string" && /^\d{4}-\d{2}-\d{2}/.test(Core._state.currentDate)) {
+        const [cy, cm, cd] = Core._state.currentDate.slice(0, 10).split("-").map(Number);
+        curD = new Date(cy, cm - 1, cd);
+      } else {
+        curD = new Date(Core._state.currentDate || ((window.getSystemDate && window.getSystemDate()) || new Date()));
+      }
       const dow = !isNaN(curD.getTime()) ? curD.getDay() : -1;
       const companySettings = (window.store && window.store.companySettings && typeof window.store.companySettings.get === "function")
         ? window.store.companySettings.get()
@@ -151,8 +159,10 @@
       const isHalfDayOff = isSecondary && secMode === "pm_only";
       const acts = Core.StoreAdapter.getActivities(userId, dayStr) || {};
 
-      const hasAm = !!(acts[Core.PERIODS.AM] && acts[Core.PERIODS.AM].type);
-      const hasPm = !!(acts[Core.PERIODS.PM] && acts[Core.PERIODS.PM].type);
+      const amAct = acts[Core.PERIODS.AM] || acts.am;
+      const pmAct = acts[Core.PERIODS.PM] || acts.pm;
+      const hasAm = !!(amAct && amAct.type);
+      const hasPm = !!(pmAct && pmAct.type);
 
       const card = document.createElement("div");
       let cardClass = "week-card";
@@ -215,7 +225,8 @@
     const d = date || Core.formatDate(Core._state.currentDate);
     Core._state.pendingActivityDate = d;
     const userId = Core._state.currentUser?.id;
-    const existing = (Core.StoreAdapter.getActivities(userId, d) || {})[p] || {};
+    const dayActs = Core.StoreAdapter.getActivities(userId, d) || {};
+    const existing = dayActs[p] || dayActs[String(p).toLowerCase()] || {};
 
     const periodSel = document.getElementById("activityPeriod");
     if (periodSel) {
@@ -226,7 +237,8 @@
           const curD = Core._state.pendingActivityDate || d;
           const newP = periodSel.value;
           const curUserId = Core._state.currentUser?.id;
-          const prevAct = (Core.StoreAdapter.getActivities(curUserId, curD) || {})[newP] || {};
+          const prevActs = Core.StoreAdapter.getActivities(curUserId, curD) || {};
+          const prevAct = prevActs[newP] || prevActs[String(newP).toLowerCase()] || {};
           const tSel = document.getElementById("activityType");
           const nInp = document.getElementById("activityNotes");
           const dBtn = document.getElementById("btnDeleteActivity");

@@ -305,10 +305,10 @@ function initAnnouncementsPage() {
   currentUserLineIds = getUserLineIds(authUser);
   announcements = loadAnnouncements();
   announcementsInitialized = true;
-  if (window.i18n) {
-    window.i18n.translations = {
-      ...window.i18n.translations,
-      ...announcementTranslations,
+  if (window.i18n && window.i18n.translations) {
+    window.i18n.translations.en = {
+      ...(window.i18n.translations.en || {}),
+      ...announcementTranslations.en,
     };
   }
   renderPage();
@@ -553,7 +553,7 @@ function renderAnnouncementsList() {
   const visible = getVisibleAnnouncements();
   let filtered = visible.filter((a) => {
     const readList = Array.isArray(a.readBy) ? a.readBy : [];
-    if (currentFilter === "unread") return !readList.includes(currentUserId);
+    if (currentFilter === "unread") return a.createdBy !== currentUserId && !readList.includes(currentUserId);
     if (
       currentFilter === "high" ||
       currentFilter === "normal" ||
@@ -867,6 +867,8 @@ function openAnnouncementModal(id = null) {
     }
   }
   editAnnouncementId = id;
+  const saveBtn = document.getElementById("btnSaveAnnouncement");
+  if (saveBtn) saveBtn.disabled = false;
   const modal = document.getElementById("announcementModal");
   const titleEl = document.getElementById("modalTitle");
   const lineSelect = document.getElementById("annTargetLine");
@@ -938,11 +940,19 @@ function openAnnouncementModal(id = null) {
     document.getElementById("annBody").value = existingAnn.body || existingAnn.bodyAr || "";
     document.getElementById("annPriority").value = ALLOWED_PRIORITIES.includes(existingAnn.priority) ? existingAnn.priority : "normal";
     if (targetSelect) {
-      const existingTarget = (isPM && !isHR && !PM_ALLOWED_TARGETS.includes(existingAnn.target)) ? "line_team" : (existingAnn.target || "all");
+      const normalizedLegacyTarget = existingAnn.target === "hr" ? "hr_admin" : (existingAnn.target === "sales" ? "rep" : (existingAnn.target || "all"));
+      const existingTarget = (isPM && !isHR && !PM_ALLOWED_TARGETS.includes(normalizedLegacyTarget)) ? "line_team" : normalizedLegacyTarget;
       targetSelect.value = existingTarget;
     }
     if (lineSelect && !isPM) {
-      lineSelect.value = existingAnn.targetLineId || "";
+      const targetLid = existingAnn.targetLineId || "";
+      if (targetLid && !Array.from(lineSelect.options || []).some((o) => o.value === targetLid)) {
+        const opt = document.createElement("option");
+        opt.value = targetLid;
+        opt.textContent = getProductLineName(targetLid) || targetLid;
+        lineSelect.appendChild(opt);
+      }
+      lineSelect.value = targetLid;
     }
     document.getElementById("annPublish").checked = existingAnn.published !== false;
     currentAnnouncementImage = existingAnn.image ? safeImageUrl(existingAnn.image) || null : null;
@@ -1285,7 +1295,7 @@ function saveAnnouncement() {
       createdByName: currentUserName || "HR Department",
       createdByRole: currentUserRole,
       createdAt: new Date().toISOString(),
-      readBy: [],
+      readBy: currentUserId ? [currentUserId] : [],
     };
     announcements.unshift(newAnn);
   }

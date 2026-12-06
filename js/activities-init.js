@@ -20,10 +20,13 @@
 
     const btnNewExp = document.getElementById("btnNewExpenseClaim");
     const btnNewSrv = document.getElementById("btnNewServiceRequest");
-    if (role === Core.ROLES.GM || role === "general_manager" || role === "gm") {
-      if (btnNewExp) btnNewExp.style.display = "none";
-      if (btnNewSrv) btnNewSrv.style.display = "none";
-    }
+    const tabBtnLocationRequests = document.getElementById("tabBtnLocationRequests");
+    const isGm = role === Core.ROLES.GM || role === "general_manager" || role === "gm";
+    const isHr = role === Core.ROLES.HR || role === "hr";
+    const isPm = role === Core.ROLES.PM || role === "pm" || role === "product_manager";
+    if (btnNewExp) btnNewExp.style.display = isGm ? "none" : "";
+    if (btnNewSrv) btnNewSrv.style.display = (isGm || isHr) ? "none" : "";
+    if (tabBtnLocationRequests) tabBtnLocationRequests.style.display = (isHr || isPm) ? "none" : "";
 
     if (role === Core.ROLES.BU || role === Core.ROLES.GM || role === Core.ROLES.ADMIN) {
       if (tabBtnBudget) tabBtnBudget.style.display = "inline-flex";
@@ -57,6 +60,12 @@
     if (tabId === Core.TABS.BUDGET && role !== Core.ROLES.BU && role !== Core.ROLES.GM && role !== Core.ROLES.ADMIN) {
       Core.safeShowToast(Core.t("unauthorizedBudgetAction") || "Unauthorized", "danger");
       if (!Core._state.activeTab || Core._state.activeTab === Core.TABS.BUDGET) {
+        switchTab(Core.TABS.ACTIVITIES);
+      }
+      return;
+    }
+    if (tabId === "tab-locations" && (role === Core.ROLES.HR || role === "hr" || role === Core.ROLES.PM || role === "pm" || role === "product_manager")) {
+      if (!Core._state.activeTab || Core._state.activeTab === "tab-locations") {
         switchTab(Core.TABS.ACTIVITIES);
       }
       return;

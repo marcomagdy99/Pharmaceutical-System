@@ -26,6 +26,17 @@
     window.escapeHtml = safeEscapeHTML;
   }
 
+  function readStoreList(storeTable, demoKey) {
+    const fromStore = window.store && window.store[storeTable] && typeof window.store[storeTable].getAll === "function"
+      ? window.store[storeTable].getAll()
+      : null;
+    if (Array.isArray(fromStore) && fromStore.length > 0) return fromStore;
+    if (window.IS_DEMO_MODE === true && window.DEMO_DATA && Array.isArray(window.DEMO_DATA[demoKey])) {
+      return window.DEMO_DATA[demoKey];
+    }
+    return Array.isArray(fromStore) ? fromStore : [];
+  }
+
   // State container
   const CostingState = {
     initialized: false,
@@ -130,14 +141,15 @@
       };
     }
     const role = getNormalizedRole(user);
-    const allUsers = (window.store && window.store.users && window.store.users.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.users) || [];
-    const allLines = (window.store && window.store.productLines && window.store.productLines.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.productLines) || [];
-    const allAreas = (window.store && window.store.areas && window.store.areas.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.areas) || [];
-    const allDoctors = (window.store && window.store.doctors && window.store.doctors.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.doctors) || [];
+    const allUsers = readStoreList("users", "users");
+    const allLines = readStoreList("productLines", "productLines");
+    const allAreas = readStoreList("areas", "areas");
+    const allDoctors = readStoreList("doctors", "doctors");
 
     const isAdmin = role === "admin" || role === "administrator";
     const isGM = role === "general_manager" || role === "gm";
-    const isLM = role === "line_manager" || role === "business_unit";
+    const isBU = role === "business_unit";
+    const isLM = role === "line_manager";
     const isDM = role === "district_manager";
     const isHR = role === "hr";
     const isPM = role === "product_manager";
@@ -204,11 +216,16 @@
         a.repId === user.id || repAreaIdSet.has(a.id)
       );
 
-      // Check territory history for active assignment
+      // Check territory history for active or date-range overlapping assignments
       if (window.store && window.store.territoryHistory && typeof window.store.territoryHistory.getByUser === "function") {
         const hist = window.store.territoryHistory.getByUser(user.id) || [];
+        const fromDateVal = document.getElementById("accountsCostingDateFrom")?.value || "";
+        const toDateVal = document.getElementById("accountsCostingDateTo")?.value || "";
         hist.forEach((h) => {
-          if (!h.endDate) {
+          const hStart = h.startDate ? String(h.startDate).slice(0, 10) : "2000-01-01";
+          const hEnd = h.endDate ? String(h.endDate).slice(0, 10) : "2099-12-31";
+          const overlapsRange = (!fromDateVal || hEnd >= fromDateVal) && (!toDateVal || hStart <= toDateVal);
+          if (!h.endDate || overlapsRange) {
             const matchA = allAreas.find((a) => a.id === h.areaId);
             if (matchA && !myAreas.some((a) => a.id === matchA.id)) {
               myAreas.push(matchA);
@@ -315,34 +332,46 @@
       };
     }
 
-    // 4. Line Manager Scope: strictly own lines, subordinate DMs and Reps
-    if (isLM) {
+    // 4. Line Manager & Business Unit Scope: strictly own lines, subordinate LMs/DMs/Reps
+    if (isLM || isBU) {
       const lmLines = typeof window.getUserLines === "function" ? window.getUserLines(user.id) : [];
       let myLines = lmLines.length > 0 ? lmLines : allLines.filter((l) =>
         l.lineManagerId === user.id || (user.lineIds && user.lineIds.includes(l.id)) || user.lineId === l.id
       );
-      // Fail-closed: if Line Manager has no assigned lines, do not open all lines
+      // Fail-closed: if Line Manager / BU has no assigned lines, do not open all lines
       if (myLines.length === 0) myLines = [];
       const myLineIds = new Set(myLines.map((l) => l.id));
 
-      const lmDirectDMs = allUsers.filter((u) => getNormalizedRole(u) === "district_manager" && u.managerId === user.id);
-      const lmDirectDmIds = new Set(lmDirectDMs.map((d) => d.id));
-      const subUsers = typeof window.getAllSubordinates === "function"
+      let subUsers = typeof window.getAllSubordinates === "function"
         ? window.getAllSubordinates(user.id)
-        : allUsers.filter((u) => u.managerId === user.id || lmDirectDmIds.has(u.managerId));
+        : null;
+      if (!Array.isArray(subUsers)) {
+        // Full multi-level BFS traversal (BU -> LM -> DM -> Rep)
+        const subSet = new Set();
+        const q = [user.id];
+        while (q.length > 0) {
+          const cur = q.shift();
+          allUsers.forEach((u) => {
+            if ((u.managerId === cur || u.dmId === cur) && !subSet.has(u.id)) {
+              subSet.add(u.id);
+              q.push(u.id);
+            }
+          });
+        }
+        subUsers = allUsers.filter((u) => subSet.has(u.id));
+      }
 
+      const lmSubLMs = subUsers.filter((u) => getNormalizedRole(u) === "line_manager");
       const lmDMs = subUsers.filter((u) => getNormalizedRole(u) === "district_manager");
       const lmDmIds = new Set(lmDMs.map((d) => d.id));
       const lmReps = subUsers.filter((u) => getNormalizedRole(u) === "medical_rep");
-      const lmRepIds = new Set([user.id, ...lmDmIds, ...lmReps.map((r) => r.id)]);
+      const lmRepIds = new Set([user.id, ...lmSubLMs.map((l) => l.id), ...lmDmIds, ...lmReps.map((r) => r.id)]);
 
-      // Flexible Single-LM vs Multi-LM dynamic detection:
-      // If a line has multiple Line Managers, scope strictly to this LM's team to prevent data leakage.
-      // If a line has a single Line Manager, allow line-wide fallback.
-      const multiLmLines = new Set(myLines.filter((l) => {
+      // Flexible Single-LM vs Multi-LM dynamic detection (only count actual line_manager roles, not business_unit):
+      const multiLmLines = isBU ? new Set() : new Set(myLines.filter((l) => {
         const lineLms = allUsers.filter((u) => {
           const ur = getNormalizedRole(u);
-          return (ur === "line_manager" || ur === "business_unit") && ((u.lineIds && u.lineIds.includes(l.id)) || u.lineId === l.id);
+          return ur === "line_manager" && ((u.lineIds && u.lineIds.includes(l.id)) || u.lineId === l.id);
         });
         return lineLms.length > 1;
       }).map((l) => l.id));
@@ -353,7 +382,7 @@
           const mgrId = typeof window.getAreaManagerId === "function" ? window.getAreaManagerId(a, allUsers) : (a.dmId || a.managerId);
           return lmRepIds.has(a.repId) || (mgrId && (lmDmIds.has(mgrId) || mgrId === user.id));
         }
-        return myLineIds.has(a.lineId) || lmRepIds.has(a.repId);
+        return myLineIds.has(a.lineId) || lmRepIds.has(a.repId) || (isBU && a.buId === user.id);
       });
       const lmAreaIds = new Set(lmAreas.map((a) => a.id));
 
@@ -369,6 +398,7 @@
       return {
         role,
         isAdmin: false,
+        isBU: isBU,
         isLM: true,
         isDM: false,
         isRep: false,
@@ -394,7 +424,7 @@
         while (q.length > 0) {
           const cur = q.shift();
           allUsers.forEach((u) => {
-            if (u.managerId === cur && !subSet.has(u.id)) {
+            if ((u.managerId === cur || u.dmId === cur) && !subSet.has(u.id)) {
               subSet.add(u.id);
               q.push(u.id);
             }
@@ -403,12 +433,14 @@
         subUsers = allUsers.filter((u) => subSet.has(u.id));
       }
       const subIds = new Set([user.id, ...subUsers.map((u) => u.id)]);
+      const gmBUs = subUsers.filter((u) => getNormalizedRole(u) === "business_unit");
+      const gmBuIds = new Set(gmBUs.map((b) => b.id));
       const gmLMs = subUsers.filter((u) => getNormalizedRole(u) === "line_manager");
       const gmLmIds = new Set(gmLMs.map((l) => l.id));
       const gmDMs = subUsers.filter((u) => getNormalizedRole(u) === "district_manager");
       const gmDmIds = new Set(gmDMs.map((d) => d.id));
       const gmReps = subUsers.filter((u) => getNormalizedRole(u) === "medical_rep");
-      const gmRepIds = new Set([user.id, ...gmLmIds, ...gmDmIds, ...gmReps.map((r) => r.id)]);
+      const gmRepIds = new Set([user.id, ...gmBuIds, ...gmLmIds, ...gmDmIds, ...gmReps.map((r) => r.id)]);
 
       const gmAreas = allAreas.filter((a) => {
         const mgrId = typeof window.getAreaManagerId === "function" ? window.getAreaManagerId(a, allUsers) : (a.dmId || a.managerId);
@@ -729,19 +761,19 @@
       areas = areas.filter((a) => a.lineId === lineVal);
     }
     if (repVal && repVal !== "all") {
-      const allUsers = (window.store && window.store.users && window.store.users.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.users) || [];
+      const allUsers = readStoreList("users", "users");
       const repUser = allUsers.find((u) => u.id === repVal);
       const repAreaIds = new Set(repUser ? (repUser.areaIds || (repUser.areaId ? [repUser.areaId] : [])) : []);
       areas = areas.filter((a) => a.repId === repVal || repAreaIds.has(a.id));
     } else if (dmVal && dmVal !== "all") {
-      const allUsers = (window.store && window.store.users && window.store.users.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.users) || [];
+      const allUsers = readStoreList("users", "users");
       const dmSubUsers = typeof window.getAllSubordinates === "function"
         ? window.getAllSubordinates(dmVal)
         : allUsers.filter((u) => u.dmId === dmVal || u.managerId === dmVal || u.id === dmVal);
       const dmRepIds = new Set(dmSubUsers.map((u) => u.id));
       areas = areas.filter((a) => a.dmId === dmVal || (a.repId && dmRepIds.has(a.repId)));
     } else if (lmVal && lmVal !== "all") {
-      const allUsers = (window.store && window.store.users && window.store.users.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.users) || [];
+      const allUsers = readStoreList("users", "users");
       const lmSubUsers = typeof window.getAllSubordinates === "function"
         ? window.getAllSubordinates(lmVal)
         : (() => {
@@ -774,8 +806,8 @@
     const specialtySelect = document.getElementById("accountsCostingSpecialtySelect");
     if (!specialtySelect) return;
 
-    const allSpecs = (window.store && window.store.specialties ? window.store.specialties.getAll() : (window.DEMO_DATA && window.DEMO_DATA.specialties)) || [];
-    const allDoctors = (window.store && window.store.doctors && window.store.doctors.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.doctors) || [];
+    const allSpecs = readStoreList("specialties", "specialties");
+    const allDoctors = readStoreList("doctors", "doctors");
 
     const specSet = new Set();
     allSpecs.forEach((s) => {
@@ -888,9 +920,9 @@
    * Collects all approved services and activities data strictly restricted to user's hierarchy scope
    */
   function fetchRawCostingTransactions(scope) {
-    const rawServices = (window.store && window.store.services && window.store.services.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.services) || [];
-    const allDoctors = (window.store && window.store.doctors && window.store.doctors.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.doctors) || [];
-    const allHospitals = (window.store && window.store.hospitals && window.store.hospitals.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.hospitals) || [];
+    const rawServices = readStoreList("services", "services");
+    const allDoctors = readStoreList("doctors", "doctors");
+    const allHospitals = readStoreList("hospitals", "hospitals");
     const doctorMap = new Map(allDoctors.map((d) => [String(d.id), d]));
     const hospitalMap = new Map(allHospitals.map((h) => [String(h.id), h]));
 
@@ -932,7 +964,7 @@
                 : (sh.sharePercent ? (Number(s.cost || s.amount || 0) * Number(sh.sharePercent)) / 100 : Number(sh.cost || 0))) * 100) / 100;
           if (shareCost <= 0) return;
 
-          const shareRepId = sh.repId || s.requesterId || null;
+          const shareRepId = sh.repId || null;
           const shareLineId = sh.lineId || s.lineId || (matchedDoc ? matchedDoc.lineId : null);
           const shareAreaId = sh.areaId || s.areaId || (matchedDoc ? matchedDoc.areaId : null);
 
@@ -1140,10 +1172,10 @@
     const onlyWithExpenses = document.getElementById("accountsCostingOnlyWithExpenses")?.checked;
 
     // Get all master doctors & hospitals
-    const allDoctors = (window.store && window.store.doctors && window.store.doctors.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.doctors) || [];
-    const allAreas = (window.store && window.store.areas && window.store.areas.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.areas) || [];
-    const allLines = (window.store && window.store.productLines && window.store.productLines.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.productLines) || [];
-    const allUsers = (window.store && window.store.users && window.store.users.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.users) || [];
+    const allDoctors = readStoreList("doctors", "doctors");
+    const allAreas = readStoreList("areas", "areas");
+    const allLines = readStoreList("productLines", "productLines");
+    const allUsers = readStoreList("users", "users");
 
     const areaMap = {};
     allAreas.forEach((a) => { areaMap[a.id] = a.name; });
@@ -1157,7 +1189,7 @@
     // Determine LM filtered subordinates and areas if LM filter is applied
     let allowedLmRepIds = null;
     let allowedLmAreaIds = null;
-    if (lmVal && lmVal !== "all" && !scope.isLM && !scope.isDM && !scope.isRep) {
+    if (lmVal && lmVal !== "all" && (!scope.isLM || scope.isBU) && !scope.isDM && !scope.isRep) {
       const lmSubUsers = typeof window.getAllSubordinates === "function"
         ? window.getAllSubordinates(lmVal)
         : (() => {
@@ -1218,7 +1250,7 @@
     }
 
     // Ensure any active transaction target not yet registered in master doctors is synthesized
-    const allHospitalsList = (window.store && window.store.hospitals && window.store.hospitals.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.hospitals) || [];
+    const allHospitalsList = readStoreList("hospitals", "hospitals");
     const hospitalLookup = new Map(allHospitalsList.map((h) => [String(h.id), h]));
     const knownDocIds = new Set(scopedDoctors.map((d) => String(d.id)));
     filteredTransactions.forEach((tx) => {
@@ -1411,7 +1443,7 @@
         (r.transactions && r.transactions.some((t) => dmRepIds.has(t.repId) || (t.areaId && dmAreaIds.has(t.areaId))))
       );
     }
-    if (lmVal && lmVal !== "all" && !scope.isLM && !scope.isDM && !scope.isRep) {
+    if (lmVal && lmVal !== "all" && (!scope.isLM || scope.isBU) && !scope.isDM && !scope.isRep) {
       const lmRepIds = allowedLmRepIds || new Set([lmVal]);
       const lmAreaIds = allowedLmAreaIds || new Set();
       accountRows = accountRows.filter((r) =>
@@ -1639,7 +1671,7 @@
           </tr>
         `;
       } else {
-        const users = (window.store && window.store.users && window.store.users.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.users) || [];
+        const users = readStoreList("users", "users");
         const uMap = {};
         users.forEach((u) => { uMap[u.id] = u.name || u.username; });
 
@@ -1689,6 +1721,9 @@
                     }
                     return;
                   }
+                  const resolvedUrl = /^data:/i.test(safeUrl)
+                    ? safeUrl
+                    : (() => { try { return new URL(safeUrl, window.location.href).href; } catch (e) { return safeUrl; } })();
                   const win = window.open("", "_blank");
                   if (win) {
                     win.opener = null;
@@ -1698,14 +1733,14 @@
                     const isPdfUrl = safeUrl.toLowerCase().startsWith("data:application/pdf") || /\.pdf(\?.*)?$/i.test(safeUrl);
                     if (isPdfUrl) {
                       const iframe = win.document.createElement("iframe");
-                      iframe.src = safeUrl;
+                      iframe.src = resolvedUrl;
                       iframe.style.width = "100%";
                       iframe.style.height = "100vh";
                       iframe.style.border = "0";
                       docBody.appendChild(iframe);
                     } else {
                       const img = win.document.createElement("img");
-                      img.src = safeUrl;
+                      img.src = resolvedUrl;
                       img.style.maxWidth = "100%";
                       img.style.height = "auto";
                       img.style.display = "block";

@@ -118,6 +118,7 @@
     if (role === Core.ROLES.ADMIN || role === Core.ROLES.HR || role === "admin" || role === "hr") return true;
     if (role === "finance" || role === "finance_manager") return true;
     if (exp.requesterId === user.id) return true;
+    if (exp.nextApproverId === user.id) return true;
     if (role === Core.ROLES.GM || role === "general_manager" || role === "gm") {
       const subordinates = typeof window.getAllSubordinates === "function" ? window.getAllSubordinates(user.id) : [];
       return subordinates.some((s) => s.id === exp.requesterId);
@@ -186,7 +187,7 @@
         if (btn) {
           let url = btn.dataset.receiptUrl;
           if (!url && btn.dataset.expenseId) {
-            const exp = Core.StoreAdapter.getExpenses().find((x) => x.id === btn.dataset.expenseId);
+            const exp = Core.StoreAdapter.getExpenses().find((x) => String(x.id) === String(btn.dataset.expenseId));
             url = exp ? exp.receiptUrl : null;
           }
           if (url) {
@@ -215,7 +216,7 @@
         const requesterName = Core.escapeHTML(Core.getUserDisplayName(exp.requesterId));
         const requesterRole = Core.escapeHTML(Core.getUserRoleLabel(exp.requesterRole));
         const actionsHtml = getExpenseActionButtons(exp, Core._state.currentUser);
-        const isPdfReceipt = typeof exp.receiptUrl === "string" && (exp.receiptUrl.startsWith("data:application/pdf") || exp.receiptUrl.toLowerCase().includes(".pdf"));
+        const isPdfReceipt = typeof exp.receiptUrl === "string" && (exp.receiptUrl.startsWith("data:application/pdf") || /\.pdf(\?.*)?$/i.test(exp.receiptUrl));
         const receiptThumb = exp.receiptUrl
           ? `<button type="button" class="receipt-preview-btn btn-receipt-zoom" data-expense-id="${Core.escapeHTML(exp.id)}" title="${Core.escapeHTML(Core.t("viewAttachment") || "View receipt attachment")}" aria-label="${Core.escapeHTML(Core.t("viewAttachment") || "View receipt attachment")}">
                ${isPdfReceipt
@@ -326,6 +327,8 @@
     Core._state.currentReceiptBase64 = null;
     const previewContainer = document.getElementById("receiptPreviewBox");
     if (previewContainer) previewContainer.style.display = "none";
+    const submitBtn = document.getElementById("btnSubmitExpense");
+    if (submitBtn) submitBtn.disabled = false;
 
     const dateInp = document.getElementById("expenseDateInput");
     if (dateInp) dateInp.value = Core.formatDate((window.getSystemDate && window.getSystemDate()) || new Date());
@@ -351,6 +354,8 @@
     document.getElementById("expenseForm")?.reset();
     const previewContainer = document.getElementById("receiptPreviewBox");
     if (previewContainer) previewContainer.style.display = "none";
+    const submitBtn = document.getElementById("btnSubmitExpense");
+    if (submitBtn) submitBtn.disabled = false;
   }
 
   function onReceiptFileSelected(eventOrInput) {
@@ -375,10 +380,15 @@
     };
 
     const useStorageApi = Boolean(window.USE_SUPABASE_BACKEND && window.PHARMA_API_BASE);
+    const hasCloudJwt = Boolean(
+      (typeof sessionStorage !== "undefined" && sessionStorage.getItem("pharma_jwt")) ||
+      (typeof localStorage !== "undefined" && localStorage.getItem("pharma_jwt"))
+    );
+    const canUseCloudStorage = useStorageApi && navigator.onLine !== false && hasCloudJwt;
     // File size guard (5MB on Supabase Storage, 800KB fallback for localStorage)
-    const MAX_FILE_SIZE = useStorageApi ? (5 * 1024 * 1024) : (800 * 1024);
+    const MAX_FILE_SIZE = canUseCloudStorage ? (5 * 1024 * 1024) : (800 * 1024);
     if (file.size > MAX_FILE_SIZE) {
-      Core.safeShowToast(Core.t("fileTooLarge") || (useStorageApi ? "Receipt file is too large. Maximum size is 5MB." : "Receipt file is too large. Maximum size is 800KB."), "warning");
+      Core.safeShowToast(Core.t("fileTooLarge") || (canUseCloudStorage ? "Receipt file is too large. Maximum size is 5MB." : "Receipt file is too large. Maximum size is 800KB."), "warning");
       Core._state.currentReceiptBase64 = null;
       hidePreviewBox();
       if (input) input.value = "";
@@ -518,7 +528,7 @@
     const img = document.getElementById("receiptModalLargeImg");
     if (!modal) return;
 
-    const isPdf = trimmedUrl.startsWith("data:application/pdf") || trimmedUrl.toLowerCase().includes(".pdf");
+    const isPdf = trimmedUrl.startsWith("data:application/pdf") || /\.pdf(\?.*)?$/i.test(trimmedUrl);
     let iframe = document.getElementById("receiptModalPdfFrame");
     let extLink = document.getElementById("receiptModalPdfExternalLink");
 
@@ -662,7 +672,7 @@
     } else if (role === Core.ROLES.BU) {
       initialStatus = Core.REQUEST_STATUS.PENDING_HR;
       const hr = Core.getHrUser();
-      nextApprover = hr ? hr.id : (Core._state.currentUser.managerId || null);
+      nextApprover = hr ? hr.id : null;
     } else if (role === Core.ROLES.HR) {
       initialStatus = "pending_admin";
       const adminUser = Core.getAllUsers().find((u) => (Core.getNormalizedRole ? Core.getNormalizedRole(u) : u.role) === Core.ROLES.ADMIN);
@@ -670,12 +680,12 @@
     } else if (role === Core.ROLES.ADMIN) {
       initialStatus = Core.REQUEST_STATUS.PENDING_HR;
       const hr = Core.getHrUser ? Core.getHrUser() : null;
-      nextApprover = hr ? hr.id : (Core._state.currentUser.managerId && Core._state.currentUser.managerId !== Core._state.currentUser.id ? Core._state.currentUser.managerId : null);
+      nextApprover = hr ? hr.id : null;
     } else {
       // PM, Finance Manager, Commercial Director, etc.
       initialStatus = Core.REQUEST_STATUS.PENDING_HR;
       const hr = Core.getHrUser();
-      nextApprover = hr ? hr.id : (Core._state.currentUser.managerId || null);
+      nextApprover = hr ? hr.id : null;
     }
 
     if (String(initialStatus || "").startsWith("pending_") && !nextApprover) {

@@ -181,7 +181,11 @@ function populateAchFilters() {
     if (el && !el.dataset.achAreaListenerBound) {
       el.dataset.achAreaListenerBound = 'true';
       el.addEventListener('change', () => {
-        populateAchAreas();
+        if (typeof queueMicrotask === 'function') {
+          queueMicrotask(() => populateAchAreas());
+        } else {
+          setTimeout(() => populateAchAreas(), 0);
+        }
       });
     }
   });
@@ -229,7 +233,7 @@ function populateAchAreas(filterUser) {
     const isDM = selUserRole === 'district_manager' || selUserRole === 'dm';
 
     if (isDM) {
-      const repsUnderDM = allUsers.filter((u) => u.managerId === selectedRepVal).map((u) => u.id);
+      const repsUnderDM = allUsers.filter((u) => u.managerId === selectedRepVal || u.dmId === selectedRepVal).map((u) => u.id);
       areasToDisplay = allAreas.filter((a) => {
         if (a.repId && repsUnderDM.includes(a.repId)) return true;
         const mgrId = typeof window.getAreaManagerId === 'function' ? window.getAreaManagerId(a, allUsers) : null;
@@ -237,7 +241,7 @@ function populateAchAreas(filterUser) {
       });
     } else if (isLM) {
       const dms = allUsers.filter((u) => u.managerId === selectedRepVal).map((d) => d.id);
-      const lmReps = allUsers.filter((u) => u.managerId === selectedRepVal || dms.includes(u.managerId)).map((u) => u.id);
+      const lmReps = allUsers.filter((u) => u.managerId === selectedRepVal || dms.includes(u.managerId) || dms.includes(u.dmId)).map((u) => u.id);
       const lineLmsCount = (lineId) => allUsers.filter((u) => {
         const r = window.normalizeRole ? window.normalizeRole(u.role) : (u.role || '').toLowerCase();
         return (r === 'line_manager' || r === 'lm') && ((u.lineIds && u.lineIds.includes(lineId)) || u.lineId === lineId);
@@ -253,14 +257,21 @@ function populateAchAreas(filterUser) {
         return false;
       });
     } else {
-      areasToDisplay = allAreas.filter((a) => a.repId === selectedRepVal);
+      const selAreaIds = selUser ? (selUser.areaIds || (selUser.areaId ? [selUser.areaId] : [])) : [];
+      const histAreaIds = new Set();
+      if (window.store && window.store.territoryHistory && typeof window.store.territoryHistory.getAll === 'function') {
+        (window.store.territoryHistory.getAll() || []).forEach((h) => {
+          if ((h.repId === selectedRepVal || h.userId === selectedRepVal) && h.areaId) histAreaIds.add(h.areaId);
+        });
+      }
+      areasToDisplay = allAreas.filter((a) => a.repId === selectedRepVal || selAreaIds.includes(a.id) || histAreaIds.has(a.id));
     }
   } else {
     const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
     const curRole = curUser ? (window.normalizeRole ? window.normalizeRole(curUser.role) : (curUser.role || '').toLowerCase()) : '';
     const isAdminViewer = curRole === 'admin' || curRole === 'administrator';
     if (curUser && (curRole === 'district_manager' || curRole === 'dm')) {
-      const repsUnderDM = allUsers.filter((u) => u.managerId === curUser.id).map((u) => u.id);
+      const repsUnderDM = allUsers.filter((u) => u.managerId === curUser.id || u.dmId === curUser.id).map((u) => u.id);
       areasToDisplay = allAreas.filter((a) => {
         if (a.repId && repsUnderDM.includes(a.repId)) return true;
         const mgrId = typeof window.getAreaManagerId === 'function' ? window.getAreaManagerId(a, allUsers) : null;
@@ -272,7 +283,7 @@ function populateAchAreas(filterUser) {
     } else if (curUser && (curRole === 'line_manager' || curRole === 'lm')) {
       const dms = allUsers.filter((u) => u.managerId === curUser.id && (window.normalizeRole ? window.normalizeRole(u.role) === 'district_manager' : (u.role === 'district_manager' || u.role === 'dm')));
       const dmIds = dms.map((d) => d.id);
-      const lmReps = allUsers.filter((u) => u.managerId === curUser.id || dmIds.includes(u.managerId)).map((u) => u.id);
+      const lmReps = allUsers.filter((u) => u.managerId === curUser.id || dmIds.includes(u.managerId) || dmIds.includes(u.dmId)).map((u) => u.id);
       const lineLmsCount = (lineId) => allUsers.filter((u) => {
         const r = window.normalizeRole ? window.normalizeRole(u.role) : (u.role || '').toLowerCase();
         return (r === 'line_manager' || r === 'lm') && ((u.lineIds && u.lineIds.includes(lineId)) || u.lineId === lineId);
@@ -362,11 +373,11 @@ function getAchievementsScopeRepIds(user) {
     const dmSubs = typeof window.getAllSubordinates === 'function' ? window.getAllSubordinates(user.id) : null;
     allowedRepIds = Array.isArray(dmSubs) && dmSubs.length > 0
       ? dmSubs.filter((u) => (window.isRepRole ? window.isRepRole(u) : (window.normalizeRole ? window.normalizeRole(u.role) === 'medical_rep' : (u.role === 'medical_rep' || u.role === 'rep')))).map((u) => u.id)
-      : allUsers.filter((u) => u.managerId === user.id).map((u) => u.id);
+      : allUsers.filter((u) => u.managerId === user.id || u.dmId === user.id).map((u) => u.id);
   } else if (role === 'line_manager') {
     const dms = allUsers.filter((u) => u.managerId === user.id && (window.normalizeRole ? window.normalizeRole(u.role) === 'district_manager' : (u.role === 'district_manager' || u.role === 'dm')));
     const dmIds = dms.map((d) => d.id);
-    allowedRepIds = allUsers.filter((u) => u.managerId === user.id || dmIds.includes(u.managerId)).map((u) => u.id);
+    allowedRepIds = allUsers.filter((u) => u.managerId === user.id || dmIds.includes(u.managerId) || dmIds.includes(u.dmId)).map((u) => u.id);
   } else if (role === 'business_unit' || role === 'general_manager' || role === 'gm') {
     const mySubordinates = typeof window.getAllSubordinates === 'function' ? window.getAllSubordinates(user.id) : [];
     allowedRepIds = mySubordinates
@@ -402,12 +413,12 @@ function getAchievementsScopeRepIds(user) {
     const isLM = allUsers.some((u) => u.id === selectedRep && normRoleFn(u) === 'line_manager');
     if (isLM) {
       const dmsUnderLM = allUsers.filter((u) => u.managerId === selectedRep).map((u) => u.id);
-      const repsUnderLM = allUsers.filter((u) => u.managerId === selectedRep || dmsUnderLM.includes(u.managerId)).map((u) => u.id);
+      const repsUnderLM = allUsers.filter((u) => u.managerId === selectedRep || dmsUnderLM.includes(u.managerId) || dmsUnderLM.includes(u.dmId)).map((u) => u.id);
       return allowedRepIds ? repsUnderLM.filter((id) => allowedRepIds.includes(id)) : repsUnderLM;
     }
     const isDM = allUsers.some((u) => u.id === selectedRep && normRoleFn(u) === 'district_manager');
     if (isDM) {
-      const repsUnderDM = allUsers.filter((u) => u.managerId === selectedRep).map((u) => u.id);
+      const repsUnderDM = allUsers.filter((u) => u.managerId === selectedRep || u.dmId === selectedRep).map((u) => u.id);
       return allowedRepIds ? repsUnderDM.filter((id) => allowedRepIds.includes(id)) : repsUnderDM;
     }
     if (allowedRepIds && !allowedRepIds.includes(selectedRep) && role !== 'admin') {
@@ -449,7 +460,7 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
   const selectedLineId = document.getElementById('reportLineFilter')?.value || window.selectedReportLineId || 'all';
 
   const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
-  const allUsers = (window.store && window.store.users ? window.store.users.getAll() : []);
+  const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
   const allProducts = typeof getAllProductsFlat === 'function' ? getAllProductsFlat() : [];
   const productsMap = new Map(allProducts.map((p) => [p.id, p]));
   const usersMap = new Map(allUsers.map((u) => [u.id, u]));
@@ -526,7 +537,7 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
       });
     }
   } else if (userRole === 'district_manager' || userRole === 'dm') {
-    const dmReps = allUsers.filter((u) => u.managerId === curUser.id).map((u) => u.id);
+    const dmReps = allUsers.filter((u) => u.managerId === curUser.id || u.dmId === curUser.id).map((u) => u.id);
     const dmAreas = allAreas.filter((a) => {
       if (a.repId && dmReps.includes(a.repId)) return true;
       const mgrId = typeof window.getAreaManagerId === 'function' ? window.getAreaManagerId(a, allUsers) : null;
@@ -601,6 +612,7 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
   const selRole = selUser ? (window.normalizeRole ? window.normalizeRole(selUser.role) : (selUser.role || '').toLowerCase()) : '';
 
   let filteredAreaIds = new Set(allowedAreaIds);
+  const histRepAreaIds = new Set();
 
   if (selectedRepVal && selectedRepVal !== 'all') {
     if (selectedRepVal.startsWith('vacant:')) {
@@ -615,7 +627,7 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
       // Keep all
     } else {
       if (selRole === 'district_manager' || selRole === 'dm') {
-        const dmReps = allUsers.filter((u) => u.managerId === selectedRepVal).map((u) => u.id);
+        const dmReps = allUsers.filter((u) => u.managerId === selectedRepVal || u.dmId === selectedRepVal).map((u) => u.id);
         const dmUserAreaIds = selUser ? (selUser.areaIds || (selUser.areaId ? [selUser.areaId] : [])) : [];
         filteredAreaIds = new Set(Array.from(filteredAreaIds).filter((id) => {
           const a = areasMap.get(id);
@@ -627,7 +639,7 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
         }));
       } else if (selRole === 'line_manager' || selRole === 'lm') {
         const dms = allUsers.filter((u) => u.managerId === selectedRepVal).map((d) => d.id);
-        const lmReps = allUsers.filter((u) => u.managerId === selectedRepVal || dms.includes(u.managerId)).map((u) => u.id);
+        const lmReps = allUsers.filter((u) => u.managerId === selectedRepVal || dms.includes(u.managerId) || dms.includes(u.dmId)).map((u) => u.id);
         const lmUserLineIds = selUser ? (selUser.lineIds || (selUser.lineId ? [selUser.lineId] : [])) : [];
         const lineLmsCount = (lineId) => allUsers.filter((u) => {
           const r = window.normalizeRole ? window.normalizeRole(u.role) : (u.role || '').toLowerCase();
@@ -644,7 +656,6 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
         }));
       } else {
         const repUserAreaIds = selUser ? (selUser.areaIds || (selUser.areaId ? [selUser.areaId] : [])) : [];
-        const histRepAreaIds = new Set();
         if (allHist.length > 0) {
           allHist.forEach((h) => {
             if (h.repId === selectedRepVal || h.userId === selectedRepVal) {
@@ -681,12 +692,12 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
     }));
   }
 
-  // Actively filter by scopeRepIds if provided (skip rep-owner strip for isRep so handover months stay visible as requested)
+  // Actively filter by scopeRepIds if provided (preserve histRepAreaIds so selected rep's handover months stay intact)
   if (!isRep && Array.isArray(scopeRepIds)) {
     const repSet = new Set(scopeRepIds);
     filteredAreaIds = new Set(Array.from(filteredAreaIds).filter((id) => {
       const a = areasMap.get(id);
-      return a && ((a.repId && repSet.has(a.repId)) || !a.repId);
+      return a && ((a.repId && repSet.has(a.repId)) || !a.repId || histRepAreaIds.has(a.id));
     }));
   }
 
@@ -756,7 +767,6 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
 
   let unassignedSalesCount = 0;
   let unassignedSalesValue = 0;
-  let unassignedTargetsCount = 0;
 
   const canSeeUnassigned = isAdminViewer && selectedArea === 'all' && (!selectedRepVal || selectedRepVal === 'all');
   const unassignedTerritoryText = getAchTranslation("unassignedTerritory", "Unassigned Territory");
@@ -786,7 +796,6 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
       tAreaId = resolveRepArea(t.repId, t.lineId, t.area);
     }
     if (!tAreaId) {
-      unassignedTargetsCount++;
       if (canSeeUnassigned) {
         tAreaId = "area_unassigned";
         filteredAreaIds.add("area_unassigned");
@@ -982,9 +991,10 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
     }
   });
 
-  // If a manager explicitly filtered a single rep, retain only their assigned groups;
-  // for a logged-in Rep viewing their own territory, preserve handover history months.
-  if (!isRep && selectedRepVal && selectedRepVal !== 'all' && selectedRepVal !== 'all_reps' && selectedRepVal !== 'all_dms' && !selectedRepVal.startsWith('vacant:') && (!selRole || (selRole !== 'district_manager' && selRole !== 'dm' && selRole !== 'line_manager' && selRole !== 'lm'))) {
+  // Isolate a logged-in Rep to their own months only (never expose another rep's post-handover sales/targets)
+  if (isRep && curUser && curUser.id) {
+    groups = groups.filter((g) => g.repId === curUser.id);
+  } else if (!isRep && selectedRepVal && selectedRepVal !== 'all' && selectedRepVal !== 'all_reps' && selectedRepVal !== 'all_dms' && !selectedRepVal.startsWith('vacant:') && (!selRole || (selRole !== 'district_manager' && selRole !== 'dm' && selRole !== 'line_manager' && selRole !== 'lm'))) {
     groups = groups.filter((g) => g.repId === selectedRepVal);
   }
 
