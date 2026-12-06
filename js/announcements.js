@@ -412,14 +412,15 @@ function renderPage() {
     });
   }
 
-  if (!existingAnnModal || (!anyModalOpen && modalContainer)) {
+  const hasAnnModal = Boolean(document.getElementById("announcementModal"));
+  if (!hasAnnModal || (!anyModalOpen && modalContainer)) {
     let modalsHtml = renderLightboxModal();
     if (canCreate) {
       modalsHtml += renderModals();
     }
     if (modalContainer) {
       modalContainer.innerHTML = modalsHtml;
-    } else if (!existingAnnModal) {
+    } else if (!hasAnnModal) {
       content.insertAdjacentHTML("beforeend", modalsHtml);
     }
   }

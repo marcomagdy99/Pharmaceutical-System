@@ -884,7 +884,7 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
     const groupKey = cell.areaId + '||' + (cell.repId || 'vacant');
     if (!areaGroups[groupKey]) {
       const area = areasMap.get(cell.areaId);
-      const repId = cell.repId || (area ? area.repId : null);
+      const repId = cell.repId || null;
       const rep = repId ? usersMap.get(repId) : null;
       const isUnassignedArea = cell.areaId === "area_unassigned";
       areaGroups[groupKey] = {
@@ -1276,7 +1276,7 @@ function renderAchievementsReport() {
 
 function exportAchievementsReport() {
   const yearSelect = document.getElementById('achYearSelect');
-  const now = new Date();
+  const now = (window.getSystemDate && window.getSystemDate()) || new Date();
   const year = yearSelect ? yearSelect.value : String(now.getFullYear());
   const selectedMonths = getSelectedAchMonths();
   const monthKeys = selectedMonths.map((m) => `${year}-${m}`);

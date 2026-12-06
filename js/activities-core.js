@@ -882,8 +882,10 @@
     const isAdmin = role === ROLES.ADMIN || role === "admin" || role === "administrator";
 
     // Prevent self-approval strictly for all users, including Admin
+    // Exception: LM who initiated an intra-line shared service may act on subordinate DM shares (enforced below / in WorkflowEngine)
     const resourceOwnerId = resource && (resource.requesterId || resource.repId || resource.userId);
-    if (resourceOwnerId && resourceOwnerId === user.id) {
+    const isLmSharedBypass = role === ROLES.LM && (action === "approve_service" || action === "reject_service") && resource && resource.isShared && Array.isArray(resource.shares);
+    if (resourceOwnerId && resourceOwnerId === user.id && !isLmSharedBypass) {
       return false;
     }
 

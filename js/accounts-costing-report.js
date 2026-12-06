@@ -1324,7 +1324,7 @@
 
       return {
         id: doc.id,
-        targetType: "doctor",
+        targetType: doc.targetType || (doc.class === "Hospital" ? "hospital" : "doctor"),
         doctorName: doc.name || "Doctor",
         clinicName: doc.clinicName || doc.workplace || `Clinic - ${doc.name}`,
         classification: doc.class || doc.classification || "A",

@@ -109,9 +109,17 @@
       distributed = dms.reduce((sum, dm) => sum + ((lineBudget.dmAllocations && Number(lineBudget.dmAllocations[dm.id])) || 0), 0);
 
       const allUsers = Core.getAllUsers();
+      const inLine = (u) => {
+        if (!u) return false;
+        if (typeof window.getUserLines === "function") {
+          const uLines = window.getUserLines(u.id);
+          if (Array.isArray(uLines) && uLines.length > 0) return uLines.some((l) => l && l.id === lineId);
+        }
+        return u.lineId === lineId || (Array.isArray(u.lineIds) && u.lineIds.includes(lineId));
+      };
       const directRepsUnderLm = allUsers.filter(u => {
         const r = Core.getNormalizedRole ? Core.getNormalizedRole(u) : (u.role || "").toLowerCase();
-        return (r === Core.ROLES.REP || r === Core.ROLES.REP_ALT) && u.managerId === user.id;
+        return (r === Core.ROLES.REP || r === Core.ROLES.REP_ALT) && u.managerId === user.id && inLine(u);
       });
       const directRepsAlloc = directRepsUnderLm.reduce((sum, rep) => sum + ((lineBudget.repAllocations && Number(lineBudget.repAllocations[rep.id])) || 0), 0);
       distributed += directRepsAlloc;
@@ -121,7 +129,11 @@
       // In multi LM lines, myTeamUserIds isolates this LM's team from other LMs on the same line.
       const myReps = allUsers.filter((u) => {
         const r = Core.getNormalizedRole ? Core.getNormalizedRole(u) : (u.role || "").toLowerCase();
-        return (r === Core.ROLES.REP || r === Core.ROLES.REP_ALT) && (u.managerId === user.id || dmIds.has(u.managerId));
+        return (r === Core.ROLES.REP || r === Core.ROLES.REP_ALT) && (
+          (u.managerId === user.id && inLine(u)) ||
+          dmIds.has(u.managerId) ||
+          dmIds.has(u.dmId)
+        );
       });
       const myTeamUserIds = new Set([user.id, ...dmIds, ...myReps.map(r => r.id)]);
 
@@ -393,9 +405,10 @@
     const statusFilter = document.getElementById("serviceFilterStatus")?.value || "all";
     const deptFilter = document.getElementById("serviceFilterDept")?.value || "all";
     const empFilter = document.getElementById("serviceFilterEmployee")?.value || "all";
+    const stateLine = Core._state.serviceFilter && Core._state.serviceFilter.lineId;
     const lineFilter =
       document.getElementById("serviceFilterLine")?.value ||
-      (Core._state.serviceFilter && Core._state.serviceFilter.lineId) ||
+      (stateLine && stateLine !== "all" ? stateLine : null) ||
       document.getElementById("serviceBudgetLineSelect")?.value ||
       "all";
 
@@ -1551,7 +1564,7 @@
             (userRole === Core.ROLES.DM && rowDmId === Core._state.currentUser.id)
               ? Core._state.currentUser
               : (rowRepId ? Core.getUserById(rowRepId) : null) ||
-                (rowDmId ? Core.getUserById(rowDmId) : null) ||
+                (rowDmId ? { id: null, role: Core.ROLES.REP, dmId: rowDmId, managerId: rowDmId, lineId: row.lineId, areaId: row.areaId } : null) ||
                 Core._state.currentUser;
           const initRow = window.WorkflowEngine.resolveInitialServiceStatus({
             department: department,
