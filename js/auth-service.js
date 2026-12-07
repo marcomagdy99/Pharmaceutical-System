@@ -136,6 +136,9 @@
         localStorage.removeItem("pharma_distributor_sales");
         localStorage.removeItem("pharma_chat_messages_v1");
       }
+      if (typeof window !== "undefined" && window.PharmaIDB && typeof window.PharmaIDB.set === "function") {
+        window.PharmaIDB.set("distributor_sales_v1", null);
+      }
     } catch (e) {}
     if (typeof window !== "undefined") {
       window.currentUser = null;
@@ -321,6 +324,7 @@
       "areas.html": ["admin", "hr", "business_unit"],
       "products.html": ["admin", "product_manager"],
       "plans-review.html": ["admin", "general_manager", "district_manager", "line_manager", "business_unit"],
+      "quizzes.html": ["admin", "general_manager", "business_unit", "line_manager", "district_manager", "medical_rep", "rep", "product_manager"],
       "reports.html": ["admin", "hr", "general_manager", "business_unit", "line_manager", "district_manager", "medical_rep", "rep", "product_manager"],
     };
 
@@ -378,6 +382,9 @@
         localStorage.removeItem("pharma_sales_data");
         localStorage.removeItem("pharma_distributor_sales");
         localStorage.removeItem("pharma_chat_messages_v1");
+      }
+      if (typeof window !== "undefined" && window.PharmaIDB && typeof window.PharmaIDB.set === "function") {
+        window.PharmaIDB.set("distributor_sales_v1", null);
       }
     } catch (e) {}
     if (typeof window !== "undefined") {
@@ -529,6 +536,7 @@
       employeeCode: admin.employeeCode || admin.code || "",
       code: admin.code || admin.employeeCode || "",
       managerId: admin.managerId !== undefined ? admin.managerId : null,
+      dmId: admin.dmId !== undefined ? admin.dmId : null,
       lineId: admin.lineId !== undefined ? admin.lineId : "",
       lineIds: Array.isArray(admin.lineIds) ? admin.lineIds : [],
       areaId: admin.areaId !== undefined ? admin.areaId : "",

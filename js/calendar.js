@@ -159,6 +159,8 @@ function getDynamicCalendarEvents() {
 
   visits.forEach((v) => {
     if (!v) return;
+    const vStatus = String(v.status || "planned").trim().toLowerCase();
+    if (vStatus === "cancelled" || vStatus === "canceled") return;
     const isPharm =
       v.targetType === "pharmacy" ||
       String(v.period || "").toLowerCase() === "pharmacy" ||

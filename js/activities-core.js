@@ -515,7 +515,7 @@
       all[dateStr][period] = activityData;
       try {
         localStorage.setItem(`pharma_activities_data_${userId}`, JSON.stringify(all));
-      } catch (e) { console.warn("[ActivitiesCore] Storage save warning:", e); }
+      } catch (e) { console.warn("[ActivitiesCore] Storage save warning:", e); return null; }
       return activityData;
     },
 
@@ -582,7 +582,7 @@
       }
       try {
         localStorage.setItem("pharma_expenses_data", JSON.stringify(list));
-      } catch (e) { console.warn("[ActivitiesCore] Storage quota exceeded while saving expenses:", e); }
+      } catch (e) { console.warn("[ActivitiesCore] Storage quota exceeded while saving expenses:", e); return null; }
       return expObj;
     },
 
@@ -608,16 +608,20 @@
         console.warn(`[ActivitiesCore] Denied updateExpenseStatus(${action}) for user '${actor.id}'.`);
         return null;
       }
-      if (window.store && window.store.expenses) {
-        return window.store.expenses.updateStatus(existing.id, newStatus, actor, comment, nextApproverId);
+      if (!isAdminRole(actor) && getNormalizedRole(actor) === ROLES.DM && stLower === REQUEST_STATUS.APPROVED) {
+        console.warn(`[ActivitiesCore] Denied updateExpenseStatus: DM '${actor.id}' cannot directly approve expense.`);
+        return null;
       }
-      existing.status = newStatus;
+      if (window.store && window.store.expenses) {
+        return window.store.expenses.updateStatus(existing.id, stLower, actor, comment, nextApproverId);
+      }
+      existing.status = stLower;
       if (nextApproverId !== undefined) {
         existing.nextApproverId = nextApproverId;
       }
       if (!existing.history) existing.history = [];
       existing.history.push({
-        action: newStatus,
+        action: stLower,
         at: new Date().toISOString(),
         by: actor.id,
         role: actor.role,
@@ -626,7 +630,7 @@
       });
       try {
         localStorage.setItem("pharma_expenses_data", JSON.stringify(list));
-      } catch (e) { console.warn("[ActivitiesCore] Storage quota exceeded while saving expenses:", e); }
+      } catch (e) { console.warn("[ActivitiesCore] Storage quota exceeded while saving expenses:", e); return null; }
       return existing;
     },
 
@@ -660,7 +664,9 @@
         const statusChanged = srvObj.status && srvObj.status !== existing.status;
         if (statusChanged || sharesChanged) {
           const stLower = String(srvObj.status || "").toLowerCase();
-          const action = stLower === "rejected" ? "reject_service" : "approve_service";
+          const anyShareRejected = Array.isArray(srvObj.shares) && Array.isArray(existing.shares) &&
+            srvObj.shares.some((sh, i) => existing.shares[i] && sh.status === REQUEST_STATUS.REJECTED && existing.shares[i].status !== REQUEST_STATUS.REJECTED);
+          const action = (stLower === "rejected" || anyShareRejected) ? "reject_service" : "approve_service";
           if (!isActionAuthorized(action, existing, actor)) {
             console.warn(`[ActivitiesCore] Denied saveService status transition (${action}) for user '${actor.id}'.`);
             return null;
@@ -685,7 +691,7 @@
       }
       try {
         localStorage.setItem("pharma_services_data", JSON.stringify(list));
-      } catch (e) { console.warn("[ActivitiesCore] Storage quota exceeded while saving services:", e); }
+      } catch (e) { console.warn("[ActivitiesCore] Storage quota exceeded while saving services:", e); return null; }
       return srvObj;
     },
 
@@ -714,13 +720,13 @@
         return null;
       }
       if (window.store && window.store.services) {
-        return window.store.services.updateStatus(existing.id, newStatus, actor, comment, nextApproverId);
+        return window.store.services.updateStatus(existing.id, stLower, actor, comment, nextApproverId);
       }
-      existing.status = newStatus;
+      existing.status = stLower;
       if (nextApproverId !== undefined) existing.nextApproverId = nextApproverId;
       if (!existing.history) existing.history = [];
       existing.history.push({
-        action: newStatus,
+        action: stLower,
         at: new Date().toISOString(),
         by: actor.id,
         role: actor.role,
@@ -729,7 +735,7 @@
       });
       try {
         localStorage.setItem("pharma_services_data", JSON.stringify(list));
-      } catch (e) { console.warn("[ActivitiesCore] Storage quota exceeded while saving services:", e); }
+      } catch (e) { console.warn("[ActivitiesCore] Storage quota exceeded while saving services:", e); return null; }
       return existing;
     },
 
@@ -770,6 +776,7 @@
         localStorage.setItem("pharma_sales_budgets", JSON.stringify(budgetsObj));
       } catch (e) {
         console.error("[ActivitiesCore] Failed to save pharma_sales_budgets to localStorage:", e);
+        return null;
       }
       return budgetsObj;
     }
@@ -886,10 +893,11 @@
     const isAdmin = role === ROLES.ADMIN || role === "admin" || role === "administrator";
 
     // Prevent self-approval strictly for all users, including Admin
-    // Exception: LM who initiated an intra-line shared service may act on subordinate DM shares (enforced below / in WorkflowEngine)
+    // Exception: LM or BU who initiated a shared service may act on subordinate shares (enforced below / in WorkflowEngine)
     const resourceOwnerId = resource && (resource.requesterId || resource.repId || resource.userId);
     const isLmSharedBypass = role === ROLES.LM && (action === "approve_service" || action === "reject_service") && resource && resource.isShared && Array.isArray(resource.shares);
-    if (resourceOwnerId && resourceOwnerId === user.id && !isLmSharedBypass) {
+    const isBuSharedBypass = role === ROLES.BU && (action === "approve_service" || action === "reject_service") && resource && resource.isShared && Array.isArray(resource.shares);
+    if (resourceOwnerId && resourceOwnerId === user.id && !isLmSharedBypass && !isBuSharedBypass) {
       return false;
     }
 
@@ -952,12 +960,12 @@
         return false;
       }
       if (role === ROLES.BU) {
-        if (isSelfRequester) return false;
         const uLines = typeof window.getUserLines === "function" ? window.getUserLines(user.id).map(l => l.id) : (user.lineIds || (user.lineId ? [user.lineId] : []));
         if (uLines.length === 0) return false;
         if (resource.isShared && Array.isArray(resource.shares)) {
-          return resource.shares.some(sh => uLines.includes(sh.lineId) && sh.status === REQUEST_STATUS.PENDING_BU && sh.repId !== user.id);
+          return resource.shares.some(sh => uLines.includes(sh.lineId) && sh.status === REQUEST_STATUS.PENDING_BU && sh.repId !== user.id && (!isSelfRequester || Boolean(sh.lmId || sh.dmId)));
         }
+        if (isSelfRequester) return false;
         if (typeof window.canApproveFor !== "function" || !window.canApproveFor(resource.requesterId)) return false;
         return uLines.includes(resource.lineId) && resource.status === REQUEST_STATUS.PENDING_BU;
       }

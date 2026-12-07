@@ -319,10 +319,13 @@
     return buttons || "&mdash;";
   }
 
+  let receiptUploadSeq = 0;
+
   function openExpenseModal() {
     Core._state.currentUser = Core.getAuthUser();
     const modal = document.getElementById("expenseModal");
     if (!modal) return;
+    receiptUploadSeq++;
     document.getElementById("expenseForm")?.reset();
     Core._state.currentReceiptBase64 = null;
     const previewContainer = document.getElementById("receiptPreviewBox");
@@ -345,6 +348,7 @@
   }
 
   function closeExpenseModal() {
+    receiptUploadSeq++;
     const modal = document.getElementById("expenseModal");
     if (modal) {
       modal.style.display = "none";
@@ -364,6 +368,7 @@
     const submitBtn = document.getElementById("btnSubmitExpense");
 
     if (!file) {
+      receiptUploadSeq++;
       Core._state.currentReceiptBase64 = null;
       const previewBox = document.getElementById("receiptPreviewBox");
       if (previewBox) previewBox.style.display = "none";
@@ -371,6 +376,7 @@
       return;
     }
 
+    const seq = ++receiptUploadSeq;
     // Disable submit button while converting/compressing to prevent async race condition
     if (submitBtn) submitBtn.disabled = true;
 
@@ -426,6 +432,7 @@
         })
           .then((r) => r.json().then((d) => ({ ok: r.ok, data: d })))
           .then(({ ok, data }) => {
+            if (seq !== receiptUploadSeq) return;
             if (!ok || !data.url) {
               Core._state.currentReceiptBase64 = null;
               hidePreviewBox();
@@ -447,11 +454,13 @@
             Core.safeShowToast("Receipt uploaded securely to Supabase Storage.", "success");
           })
           .catch(() => {
+            if (seq !== receiptUploadSeq) return;
             Core._state.currentReceiptBase64 = null;
             hidePreviewBox();
             Core.safeShowToast("Network error while uploading receipt.", "error");
           })
           .finally(() => {
+            if (seq !== receiptUploadSeq) return;
             if (submitBtn) submitBtn.disabled = false;
           });
         return;
@@ -459,6 +468,7 @@
     }
     const reader = new FileReader();
     reader.onerror = function () {
+      if (seq !== receiptUploadSeq) return;
       Core._state.currentReceiptBase64 = null;
       hidePreviewBox();
       Core.safeShowToast("Failed to read file.", "warning");
@@ -466,6 +476,7 @@
     };
 
     reader.onload = function (evt) {
+      if (seq !== receiptUploadSeq) return;
       if (isPdf) {
         Core._state.currentReceiptBase64 = evt.target.result;
         const previewContainer = document.getElementById("receiptPreviewBox");
@@ -482,6 +493,7 @@
 
       const img = new Image();
       img.onerror = function () {
+        if (seq !== receiptUploadSeq) return;
         Core._state.currentReceiptBase64 = null;
         hidePreviewBox();
         Core.safeShowToast("Failed to load image file.", "warning");
@@ -489,6 +501,7 @@
       };
 
       img.onload = function () {
+        if (seq !== receiptUploadSeq) return;
         const canvas = document.createElement("canvas");
         const MAX_WIDTH = 800;
         let width = img.width;
@@ -534,19 +547,39 @@
 
     if (isPdf) {
       if (img) img.style.display = "none";
-      if (!iframe) {
-        iframe = document.createElement("iframe");
-        iframe.id = "receiptModalPdfFrame";
-        iframe.style.width = "100%";
-        iframe.style.height = "75vh";
-        iframe.style.border = "none";
-        iframe.style.borderRadius = "8px";
-        if (img && img.parentNode) img.parentNode.appendChild(iframe);
+      const isTrustedPdfIframeSrc = (() => {
+        if (trimmedUrl.startsWith("data:application/pdf")) return true;
+        try {
+          const parsed = new URL(trimmedUrl, window.location.href);
+          if (parsed.origin === window.location.origin) return true;
+          if (window.PHARMA_API_BASE) {
+            try {
+              if (parsed.origin === new URL(window.PHARMA_API_BASE).origin) return true;
+            } catch (e) {}
+          }
+          if (parsed.protocol === "https:" && /\.supabase\.co$/i.test(parsed.hostname)) return true;
+        } catch (e) {}
+        return false;
+      })();
+
+      if (isTrustedPdfIframeSrc) {
+        if (!iframe) {
+          iframe = document.createElement("iframe");
+          iframe.id = "receiptModalPdfFrame";
+          iframe.style.width = "100%";
+          iframe.style.height = "75vh";
+          iframe.style.border = "none";
+          iframe.style.borderRadius = "8px";
+          if (img && img.parentNode) img.parentNode.appendChild(iframe);
+        }
+        // Only load trusted origins in unsandboxed PDF iframe (built-in PDF viewer requires it)
+        iframe.removeAttribute("sandbox");
+        iframe.src = trimmedUrl;
+        iframe.style.display = "block";
+      } else if (iframe) {
+        iframe.src = "about:blank";
+        iframe.style.display = "none";
       }
-      // Do not apply restrictive sandbox="" which breaks built-in PDF viewers on HTTPS URLs
-      iframe.removeAttribute("sandbox");
-      iframe.src = trimmedUrl;
-      iframe.style.display = "block";
       if (/^https?:\/\//i.test(trimmedUrl) && img && img.parentNode) {
         if (!extLink) {
           extLink = document.createElement("a");
@@ -638,11 +671,12 @@
 
     const [ey, em, ed] = (date || "").split("-").map(Number);
     const expDate = new Date(ey, em - 1, ed);
+    const isExactCalendarDate = Boolean(ey && em && ed && expDate.getFullYear() === ey && expDate.getMonth() === em - 1 && expDate.getDate() === ed);
     const now = (window.getSystemDate && window.getSystemDate()) || new Date();
     const ninetyDaysAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 90, 0, 0, 0, 0);
     const maxFutureDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 23, 59, 59, 999);
 
-    if (!date || isNaN(expDate.getTime()) || expDate < ninetyDaysAgo || expDate > maxFutureDate) {
+    if (!date || !isExactCalendarDate || isNaN(expDate.getTime()) || expDate < ninetyDaysAgo || expDate > maxFutureDate) {
       Core.safeShowToast(Core.t("invalidDateRange") || "Expense date must be within the last 90 days and not in the future.", "warning");
       if (submitBtn) submitBtn.disabled = false;
       return;
@@ -658,13 +692,20 @@
       const directMgrRole = directMgr ? (Core.getNormalizedRole ? Core.getNormalizedRole(directMgr) : (directMgr.role || "").toLowerCase()) : "";
       if (directMgrRole === Core.ROLES.LM || directMgrRole === "lm" || directMgrRole === "line_manager") {
         initialStatus = Core.REQUEST_STATUS.PENDING_LM;
+      } else if (directMgrRole === Core.ROLES.BU || directMgrRole === "bu" || directMgrRole === "business_unit") {
+        initialStatus = Core.REQUEST_STATUS.PENDING_BU;
       } else {
         initialStatus = Core.REQUEST_STATUS.PENDING_DM;
       }
       nextApprover = directMgrId;
     } else if (role === Core.ROLES.DM) {
-      initialStatus = Core.REQUEST_STATUS.PENDING_LM;
-      nextApprover = Core._state.currentUser.managerId || null;
+      const dmMgrId = Core._state.currentUser.managerId || null;
+      const dmMgr = dmMgrId ? Core.getUserById(dmMgrId) : null;
+      const dmMgrRole = dmMgr ? (Core.getNormalizedRole ? Core.getNormalizedRole(dmMgr) : (dmMgr.role || "").toLowerCase()) : "";
+      initialStatus = (dmMgrRole === Core.ROLES.BU || dmMgrRole === "bu" || dmMgrRole === "business_unit")
+        ? Core.REQUEST_STATUS.PENDING_BU
+        : Core.REQUEST_STATUS.PENDING_LM;
+      nextApprover = dmMgrId;
     } else if (role === Core.ROLES.LM) {
       initialStatus = Core.REQUEST_STATUS.PENDING_HR;
       const hr = Core.getHrUser();

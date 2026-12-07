@@ -235,7 +235,7 @@
         items.forEach((item) => {
           const itemActor = item.repId ? Core.getUserById(item.repId) : null;
           const itemActorRole = itemActor ? (Core.getNormalizedRole ? Core.getNormalizedRole(itemActor) : String(itemActor.role || "").toLowerCase()) : "";
-          const isDirectBuOrAdmin = item.repId === user.id || itemActorRole === Core.ROLES.BU || (Core.isAdminRole && Core.isAdminRole(itemActorRole));
+          const isDirectBuOrAdmin = item.repId === user.id || itemActorRole === Core.ROLES.BU || itemActorRole === Core.ROLES.PM || (Core.isAdminRole && Core.isAdminRole(itemActorRole));
           if (isDirectBuOrAdmin) {
             if (item.status === Core.REQUEST_STATUS.APPROVED) directUtilized += item.cost;
             if (isPendingStatus(item.status)) directPending += item.cost;
@@ -863,24 +863,32 @@
     const doctors = (window.store && window.store.doctors && window.store.doctors.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.doctors) || [];
 
     if (hospSelect) {
-      const filteredHosp = hospitals.filter((h) => (!lineId || !h.lineId || h.lineId === lineId) && (!areaId || !h.areaId || h.areaId === areaId));
-      if (filteredHosp.length === 0) {
+      if (!areaId) {
         hospSelect.innerHTML = `<option value="" disabled selected>No hospitals available</option>`;
       } else {
-        hospSelect.innerHTML = filteredHosp.map((h) => `<option value="${h.id}">${Core.escapeHTML(h.name)}</option>`).join("");
+        const filteredHosp = hospitals.filter((h) => (!lineId || !h.lineId || h.lineId === lineId) && (!h.areaId || h.areaId === areaId));
+        if (filteredHosp.length === 0) {
+          hospSelect.innerHTML = `<option value="" disabled selected>No hospitals available</option>`;
+        } else {
+          hospSelect.innerHTML = filteredHosp.map((h) => `<option value="${h.id}">${Core.escapeHTML(h.name)}</option>`).join("");
+        }
       }
     }
 
     if (docSelect) {
-      const filteredDoc = doctors.filter((d) => (!lineId || !d.lineId || d.lineId === lineId) && (!areaId || !d.areaId || d.areaId === areaId));
-      filteredDoc.sort(window.sortBilingualByName || ((a, b) => (a.name || "").localeCompare(b.name || "")));
-      if (filteredDoc.length === 0) {
+      if (!areaId) {
         docSelect.innerHTML = `<option value="" disabled selected>No doctors available</option>`;
       } else {
-        docSelect.innerHTML = filteredDoc.map((d) => {
-          const docName = d.name || d.nameAr || "";
-          return `<option value="${d.id}">${Core.escapeHTML(docName)} (${Core.escapeHTML(d.specialty || "-")})</option>`;
-        }).join("");
+        const filteredDoc = doctors.filter((d) => (!lineId || !d.lineId || d.lineId === lineId) && (!d.areaId || d.areaId === areaId));
+        filteredDoc.sort(window.sortBilingualByName || ((a, b) => (a.name || "").localeCompare(b.name || "")));
+        if (filteredDoc.length === 0) {
+          docSelect.innerHTML = `<option value="" disabled selected>No doctors available</option>`;
+        } else {
+          docSelect.innerHTML = filteredDoc.map((d) => {
+            const docName = d.name || d.nameAr || "";
+            return `<option value="${d.id}">${Core.escapeHTML(docName)} (${Core.escapeHTML(d.specialty || "-")})</option>`;
+          }).join("");
+        }
       }
     }
 
@@ -1328,6 +1336,7 @@
       submitBtn.disabled = true;
     }
 
+    try {
     const lineSelect = document.getElementById("serviceFormLineSelect");
     const deptSelect = document.getElementById("serviceFormDeptSelect");
     const areaSelect = document.getElementById("serviceFormAreaSelect");
@@ -1343,6 +1352,11 @@
     const lineId = lineSelect.value;
     const department = deptSelect.value;
     const areaId = areaSelect.value;
+    if (!areaId) {
+      Core.safeShowToast("Please select a valid territory / area.", "warning");
+      if (submitBtn) submitBtn.disabled = false;
+      return;
+    }
     const shift = shiftSelect.value;
     const category = categorySelect ? categorySelect.value : "";
     const title = titleInput.value.trim();
@@ -1478,24 +1492,39 @@
       }
     }
 
-    // Budget validation for requesting user (enforce across Rep, DM, LM unless Admin or GM)
+    // Budget validation for primary budget owner (matches shares[0].repId on shared services)
     const round2 = (v) => (Core.roundCurrency ? Core.roundCurrency(v) : Math.round((Number(v) || 0) * 100) / 100);
     const roundedCost = round2(cost);
     const userRole = Core.getNormalizedRole ? Core.getNormalizedRole(Core._state.currentUser) : (Core._state.currentUser?.role || "").toLowerCase();
     const myShareCost = isShared ? round2((roundedCost * primaryPercent) / 100) : roundedCost;
 
-    if (userRole !== Core.ROLES.ADMIN) {
-      const budgetMetrics = getBudgetMetricsForUser(lineId, Core._state.currentUser);
+    const primaryHierarchy = isShared ? Core.getLiveHierarchyForArea(areaId, Core._state.currentUser.id) : null;
+    const resolvedPrimaryUser = (isShared && primaryHierarchy && primaryHierarchy.repId && primaryHierarchy.repId !== Core._state.currentUser.id)
+      ? Core.getUserById(primaryHierarchy.repId)
+      : null;
+    const primaryOwnerUser = resolvedPrimaryUser || Core._state.currentUser;
+    const primaryOwnerRole = Core.getNormalizedRole ? Core.getNormalizedRole(primaryOwnerUser) : (primaryOwnerUser?.role || "").toLowerCase();
+
+    if (primaryOwnerRole !== Core.ROLES.ADMIN) {
+      const budgetMetrics = getBudgetMetricsForUser(lineId, primaryOwnerUser);
+      const isDifferentOwner = primaryOwnerUser.id !== Core._state.currentUser.id;
+      const ownerLabel = isDifferentOwner
+        ? `${Core.getUserRoleLabel ? Core.getUserRoleLabel(primaryOwnerUser.role) : "User"} ${Core.getUserDisplayName(primaryOwnerUser.id)}`
+        : null;
       if (budgetMetrics.allocated <= 0) {
         Core.safeShowToast(
-          Core.t("noBudgetAllocated") || "Doctor services budget has not been allocated for this product line yet. Please consult your manager.",
+          isDifferentOwner
+            ? `Doctor services budget has not been allocated for line "${Core.getLineName(lineId)}" for ${ownerLabel}.`
+            : (Core.t("noBudgetAllocated") || "Doctor services budget has not been allocated for this product line yet. Please consult your manager."),
           "warning"
         );
         if (submitBtn) submitBtn.disabled = false;
         return;
       }
       if (myShareCost > budgetMetrics.remaining) {
-        const errMsg = `Requested cost (${myShareCost.toLocaleString("en-US", { maximumFractionDigits: 2 })} EGP) exceeds your available promotional budget (${budgetMetrics.remaining.toLocaleString("en-US", { maximumFractionDigits: 2 })} EGP).`;
+        const errMsg = isDifferentOwner
+          ? `Requested cost (${myShareCost.toLocaleString("en-US", { maximumFractionDigits: 2 })} EGP) exceeds available promotional budget for ${ownerLabel} (${Math.max(0, budgetMetrics.remaining).toLocaleString("en-US", { maximumFractionDigits: 2 })} EGP).`
+          : `Requested cost (${myShareCost.toLocaleString("en-US", { maximumFractionDigits: 2 })} EGP) exceeds your available promotional budget (${budgetMetrics.remaining.toLocaleString("en-US", { maximumFractionDigits: 2 })} EGP).`;
         Core.safeShowToast(errMsg, "danger");
         if (submitBtn) submitBtn.disabled = false;
         return;
@@ -1503,8 +1532,7 @@
     }
 
     if (isShared) {
-      const primaryHierarchy = Core.getLiveHierarchyForArea(areaId, Core._state.currentUser.id);
-      const primaryRepId = primaryHierarchy.repId || Core._state.currentUser.id;
+      const primaryRepId = primaryOwnerUser.id;
       const primaryDmId = primaryHierarchy.dmId || null;
       const primaryLmId = primaryHierarchy.lmId || null;
 
@@ -1541,8 +1569,13 @@
         primaryShareStatus = initRes.status;
         primaryNextApproverId = initRes.nextApproverId || null;
       } else if (userRole === Core.ROLES.DM) {
-        primaryShareStatus = Core.REQUEST_STATUS.PENDING_LM;
-        primaryNextApproverId = primaryLmId;
+        if (primaryLmId) {
+          primaryShareStatus = Core.REQUEST_STATUS.PENDING_LM;
+          primaryNextApproverId = primaryLmId;
+        } else {
+          primaryShareStatus = Core.REQUEST_STATUS.PENDING_BU;
+          primaryNextApproverId = resolveLineBuId(lineId);
+        }
       } else if (userRole === Core.ROLES.LM) {
         primaryShareStatus = Core.REQUEST_STATUS.PENDING_BU;
         primaryNextApproverId = resolveLineBuId(lineId);
@@ -1619,8 +1652,13 @@
           rowShareStatus = initRow.status;
           rowNextApproverId = initRow.nextApproverId || null;
         } else if (userRole === Core.ROLES.DM && rowDmId === Core._state.currentUser.id) {
-          rowShareStatus = Core.REQUEST_STATUS.PENDING_LM;
-          rowNextApproverId = rowLmId;
+          if (rowLmId) {
+            rowShareStatus = Core.REQUEST_STATUS.PENDING_LM;
+            rowNextApproverId = rowLmId;
+          } else {
+            rowShareStatus = Core.REQUEST_STATUS.PENDING_BU;
+            rowNextApproverId = resolveLineBuId(row.lineId);
+          }
         } else if (userRole === Core.ROLES.LM && rowLmId === Core._state.currentUser.id && (!rowDmId || rowDmId === Core._state.currentUser.id)) {
           rowShareStatus = Core.REQUEST_STATUS.PENDING_BU;
           rowNextApproverId = resolveLineBuId(row.lineId);
@@ -1726,8 +1764,11 @@
           }
           nextApprover = directMgrId;
         } else if (userRole === Core.ROLES.DM) {
-          globalStatus = Core.REQUEST_STATUS.PENDING_LM;
-          nextApprover = Core._state.currentUser.managerId || null;
+          const dmMgrId = Core._state.currentUser.managerId || null;
+          const dmMgr = dmMgrId ? Core.getUserById(dmMgrId) : null;
+          const dmMgrRole = dmMgr ? (Core.getNormalizedRole ? Core.getNormalizedRole(dmMgr) : (dmMgr.role || "").toLowerCase()) : "";
+          globalStatus = (dmMgrRole === Core.ROLES.BU) ? Core.REQUEST_STATUS.PENDING_BU : Core.REQUEST_STATUS.PENDING_LM;
+          nextApprover = dmMgrId;
         } else if (userRole === Core.ROLES.LM) {
           globalStatus = Core.REQUEST_STATUS.PENDING_BU;
           const buUser = Core.getAllUsers().find((u) => (Core.getNormalizedRole ? Core.getNormalizedRole(u) : (u.role || "").toLowerCase()) === Core.ROLES.BU && (u.lineIds && u.lineIds.includes(lineId) || u.lineId === lineId));
@@ -1856,7 +1897,9 @@
     closeServiceModal();
     renderServicesTab();
     Core.safeShowToast(Core.t("successAction"), "success");
-    if (submitBtn) submitBtn.disabled = false;
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
   }
 
   window.ActivitiesServices = {

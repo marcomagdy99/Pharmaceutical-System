@@ -77,9 +77,7 @@
 
     // Always merge with full database user record to guarantee managerId, areaId, lineId exist
     // Database record (fullUser) takes precedence over client-side authUser (fail-closed authorization)
-    const allUsers = (window.store && window.store.users && window.store.users.getAll())
-      || (window.IS_DEMO_MODE === true && window.DEMO_DATA && window.DEMO_DATA.users)
-      || [];
+    const allUsers = readStoreList("users", "users");
     const fullUser = allUsers.find((u) => u.id === authUser.id || (authUser.email && u.email === authUser.email));
     if (fullUser) {
       return { ...authUser, ...fullUser };
@@ -824,7 +822,7 @@
 
     const sorted = Array.from(specSet).sort();
     specialtySelect.innerHTML = `<option value="all">All Specialties</option>` +
-      sorted.map((sp) => `<option value="${window.escapeHtml(sp)}">${window.escapeHtml(sp)}</option>`).join("");
+      sorted.map((sp) => `<option value="${safeEscapeHTML(sp)}">${safeEscapeHTML(sp)}</option>`).join("");
     specialtySelect.value = "all";
   }
 
@@ -897,7 +895,7 @@
     renderAccountsCostingReport();
   }
 
-  function isTxInScope(scope, { doctorId, repId, areaId, lineId, department }) {
+  function isTxInScope(scope, { doctorId, repId, areaId, lineId, department, isShared }) {
     if (!scope) return false;
     const dept = String(department || "").toLowerCase();
     if (scope.isSalesOnly && dept === "marketing") return false;
@@ -907,12 +905,15 @@
       return true;
     }
     if (scope.isAdmin || scope.isHR) return true;
-    if (lineId && scope.allowedLineIds && scope.allowedLineIds.size > 0 && !scope.allowedLineIds.has(lineId)) {
+    if (lineId && (!scope.allowedLineIds || !scope.allowedLineIds.has(lineId))) {
       return false;
     }
     const matchesDoc = doctorId && scope.allowedDoctorIds.has(String(doctorId));
     const matchesRep = repId && scope.allowedRepIds.has(repId);
     const matchesArea = areaId && scope.allowedAreaIds.has(areaId);
+    if (isShared) {
+      return Boolean(matchesRep || matchesArea);
+    }
     return Boolean(matchesDoc || matchesRep || matchesArea);
   }
 
@@ -968,7 +969,7 @@
           const shareLineId = sh.lineId || s.lineId || (matchedDoc ? matchedDoc.lineId : null);
           const shareAreaId = sh.areaId || s.areaId || (matchedDoc ? matchedDoc.areaId : null);
 
-          if (!isTxInScope(scope, { doctorId: s.targetId, repId: shareRepId, areaId: shareAreaId, lineId: shareLineId, department: s.department })) {
+          if (!isTxInScope(scope, { doctorId: s.targetId, repId: shareRepId, areaId: shareAreaId, lineId: shareLineId, department: s.department, isShared: true })) {
             return;
           }
 
@@ -1039,7 +1040,7 @@
 
     // Also scan activities for approved event activities with cost and attended doctors
     if (window.store && window.store.activities && typeof window.store.activities.getAllForUser === "function") {
-      const allUsers = (window.store.users && window.store.users.getAll()) || (window.IS_DEMO_MODE === true && window.DEMO_DATA && window.DEMO_DATA.users) || [];
+      const allUsers = readStoreList("users", "users");
       const relevantUsers = (scope.isAdmin || scope.isHR || scope.isMarketingOnly) ? allUsers : allUsers.filter((u) => scope.allowedRepIds.has(u.id));
 
       relevantUsers.forEach((u) => {
@@ -1053,15 +1054,23 @@
             const actStatus = String(act.status || "").toLowerCase();
             if (actStatus !== "approved" && actStatus !== "accepted") return;
             if (Number(act.cost) > 0 && Array.isArray(act.doctors) && act.doctors.length > 0) {
+              const seenActDocIds = new Set();
+              const uniqueDoctors = act.doctors.filter((docRef) => {
+                const dId = String(typeof docRef === "object" && docRef !== null ? (docRef.id || "") : (docRef || ""));
+                if (!dId || seenActDocIds.has(dId)) return false;
+                seenActDocIds.add(dId);
+                return true;
+              });
+              if (uniqueDoctors.length === 0) return;
               const totalActCost = Math.round(Number(act.cost) * 100) / 100;
-              const perDoctorCost = Math.round((totalActCost / act.doctors.length) * 100) / 100;
+              const perDoctorCost = Math.round((totalActCost / uniqueDoctors.length) * 100) / 100;
               const catName = determineCategoryName(act.activityType || act.type || "Event");
               const actLineId = act.lineId || u.lineId || null;
               const actAreaId = act.areaId || u.areaId || null;
               const normDate = safeDateSub(dateStr);
               let sumBeforeLast = 0;
-              act.doctors.forEach((docRef, docIdx) => {
-                const docCost = docIdx === act.doctors.length - 1
+              uniqueDoctors.forEach((docRef, docIdx) => {
+                const docCost = docIdx === uniqueDoctors.length - 1
                   ? Math.round((totalActCost - sumBeforeLast) * 100) / 100
                   : perDoctorCost;
                 sumBeforeLast = Math.round((sumBeforeLast + docCost) * 100) / 100;
@@ -1326,7 +1335,9 @@
           txByTargetName[docNameKey].forEach((tx) => {
             const matchArea = doc.areaId && tx.areaId && String(tx.areaId) === String(doc.areaId);
             const matchRep = doc.repId && tx.repId && String(tx.repId) === String(doc.repId);
-            if (matchArea || matchRep) {
+            const areaCompatible = !doc.areaId || !tx.areaId || matchArea;
+            const repCompatible = !doc.repId || !tx.repId || matchRep;
+            if (areaCompatible && repCompatible && (matchArea || matchRep)) {
               matched.push(tx);
             } else {
               remaining.push(tx);

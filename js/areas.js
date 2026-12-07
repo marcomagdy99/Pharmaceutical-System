@@ -317,8 +317,12 @@ window.toggleAreaStreetsDrawer = toggleAreaStreetsDrawer;
  * Gracefully migrates any legacy area names in localStorage/DEMO_DATA to official CRM Brick names.
  */
 function migrateLegacyAreaNames() {
+  try {
+    if (localStorage.getItem("pharma_areas_legacy_migrated_v1") === "1") return;
+  } catch (e) {}
   const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : null)
     || (window.DEMO_DATA && window.DEMO_DATA.areas) || [];
+  if (allAreas.length === 0) return;
   let updated = false;
 
   const legacyToCrmMap = {
@@ -407,6 +411,9 @@ function migrateLegacyAreaNames() {
   if (updated && typeof window.saveDataToStorage === "function") {
     window.saveDataToStorage();
   }
+  try {
+    localStorage.setItem("pharma_areas_legacy_migrated_v1", "1");
+  } catch (e) {}
 }
 window.migrateLegacyAreaNames = migrateLegacyAreaNames;
 
@@ -1818,6 +1825,15 @@ function confirmDelete() {
 
     reassignAreaSecondaryRecords(id, destinationArea.id, destinationArea.name, destLineId);
 
+    if (window.store.distributorSales) {
+      if (typeof window.store.distributorSales.rematchAreaSales === "function") {
+        window.store.distributorSales.rematchAreaSales(destinationArea.id, targetRepId);
+      }
+      if (typeof window.store.distributorSales.applyAreaMatching === "function") {
+        window.store.distributorSales.applyAreaMatching(false, false);
+      }
+    }
+
     if (typeof window.saveDataToStorage === "function") {
       window.saveDataToStorage();
     }
@@ -2128,6 +2144,12 @@ function confirmMergeAreas() {
   if (typeof window.store.areas.reassignAreaCustomers === "function") {
     window.store.areas.reassignAreaCustomers(targetArea.id, repId, newName);
   }
+  // Keep targetArea's own visits in sync with renamed merged area
+  const targetVisits = getLinkedAreaRecords(targetArea, defaultLineId).visits || [];
+  targetVisits.forEach((v) => {
+    v.areaId = targetArea.id;
+    v.area = newName;
+  });
 
   // 3. Remove the merged-away areas without clearing the transferred records
   const removeIds = new Set(mergedAwayAreas.map((a) => a.id));
@@ -2346,7 +2368,8 @@ function confirmSplitArea() {
     linked.hospitals.forEach(moveCustomer);
     if (movedTargetIds.size > 0) {
       linked.visits.forEach((v) => {
-        if (v.doctorId && movedTargetIds.has(String(v.doctorId))) {
+        const vTargetId = v.doctorId || v.targetId || v.pharmacyId || v.hospitalId;
+        if (vTargetId && movedTargetIds.has(String(vTargetId))) {
           v.areaId = newAreaId;
           v.area = newName;
         }

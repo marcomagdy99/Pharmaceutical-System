@@ -9,6 +9,8 @@
   const Core = window.ActivitiesCore;
   if (!Core) return;
 
+  const getRole = (u) => (Core.getNormalizedRole ? Core.getNormalizedRole(u) : String((u && u.role) || "").toLowerCase().trim());
+
   function openDecisionModal(type, requestId, decision) {
     Core._state.pendingDecision = { type, requestId, decision };
     const modal = document.getElementById("decisionModal");
@@ -74,7 +76,7 @@
           (sh) =>
             (isUserDM && !isSelfRequester && sh.dmId === user.id && sh.status === Core.REQUEST_STATUS.PENDING_DM) ||
             (isUserLM && sh.lmId === user.id && sh.status === Core.REQUEST_STATUS.PENDING_LM && sh.repId !== user.id && (!isSelfRequester || Boolean(sh.dmId && sh.dmId !== user.id))) ||
-            (isUserBU && !isSelfRequester && userLines.includes(sh.lineId) && sh.status === Core.REQUEST_STATUS.PENDING_BU && sh.repId !== user.id) ||
+            (isUserBU && userLines.includes(sh.lineId) && sh.status === Core.REQUEST_STATUS.PENDING_BU && sh.repId !== user.id && (!isSelfRequester || Boolean(sh.lmId || sh.dmId))) ||
             (isUserPM && !isSelfRequester && userLines.includes(sh.lineId) && sh.status === Core.REQUEST_STATUS.PENDING_PM && sh.repId !== user.id)
         );
         if (myShares.length > 0) {
@@ -291,19 +293,34 @@
           nextStatus = adv.nextStatus;
           nextApproverId = adv.nextApproverId;
         } else {
-          const expActorRole = Core.getNormalizedRole ? Core.getNormalizedRole(Core._state.currentUser) : String(Core._state.currentUser.role || "").toLowerCase();
-          if (expActorRole === Core.ROLES.BU && (exp.status === Core.REQUEST_STATUS.PENDING_DM || exp.status === Core.REQUEST_STATUS.PENDING_LM)) {
+          const expActorRole = getRole(Core._state.currentUser);
+          if ((Core.isAdminRole && Core.isAdminRole(expActorRole)) || expActorRole === Core.ROLES.ADMIN) {
+            nextStatus = Core.REQUEST_STATUS.APPROVED;
+            nextApproverId = null;
+          } else if (expActorRole === Core.ROLES.BU && (exp.status === Core.REQUEST_STATUS.PENDING_DM || exp.status === Core.REQUEST_STATUS.PENDING_LM || exp.status === Core.REQUEST_STATUS.PENDING_BU)) {
             nextStatus = Core.REQUEST_STATUS.PENDING_HR;
             const hr = Core.getHrUser();
             nextApproverId = hr ? hr.id : null;
           } else if (exp.status === Core.REQUEST_STATUS.PENDING_DM) {
-            nextStatus = Core.REQUEST_STATUS.PENDING_LM;
             const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users)) || [];
             const requester = allUsers.find((u) => u.id === exp.requesterId);
             const reqMgrId = requester && (requester.managerId || requester.dmId);
             const dm = reqMgrId ? allUsers.find((u) => u.id === reqMgrId) : Core._state.currentUser;
-            nextApproverId = (dm && dm.managerId) || null;
-          } else if (exp.status === Core.REQUEST_STATUS.PENDING_LM) {
+            const upId = (dm && dm.managerId) || null;
+            const upUser = upId ? allUsers.find((u) => u.id === upId) : null;
+            const upRole = upUser ? getRole(upUser) : "";
+            if (upRole === Core.ROLES.BU) {
+              nextStatus = Core.REQUEST_STATUS.PENDING_BU;
+              nextApproverId = upId;
+            } else if (upId) {
+              nextStatus = Core.REQUEST_STATUS.PENDING_LM;
+              nextApproverId = upId;
+            } else {
+              nextStatus = Core.REQUEST_STATUS.PENDING_HR;
+              const hr = Core.getHrUser();
+              nextApproverId = hr ? hr.id : null;
+            }
+          } else if (exp.status === Core.REQUEST_STATUS.PENDING_LM || exp.status === Core.REQUEST_STATUS.PENDING_BU) {
             nextStatus = Core.REQUEST_STATUS.PENDING_HR;
             const hr = Core.getHrUser();
             nextApproverId = hr ? hr.id : null;
@@ -397,7 +414,7 @@
       const actorName = Core.getUserDisplayName(Core._state.currentUser.id);
 
       if (srv.isShared && Array.isArray(srv.shares) && srv.shares.length > 0) {
-        const userRole = Core.getNormalizedRole ? Core.getNormalizedRole(Core._state.currentUser) : String(Core._state.currentUser.role || "").toLowerCase().trim();
+        const userRole = getRole(Core._state.currentUser);
         const userId = Core._state.currentUser.id;
         const userLines = Core.getUserAssignedLines
           ? Core.getUserAssignedLines(Core._state.currentUser).map((l) => l.id)
@@ -413,7 +430,7 @@
               : st.startsWith("pending");
           }
           if (!st.startsWith("pending")) return false;
-          if (userRole === Core.ROLES.BU) return !isSelfRequester && userLines.includes(sh.lineId) && sh.status === Core.REQUEST_STATUS.PENDING_BU && sh.repId !== userId;
+          if (userRole === Core.ROLES.BU) return userLines.includes(sh.lineId) && sh.status === Core.REQUEST_STATUS.PENDING_BU && sh.repId !== userId && (!isSelfRequester || Boolean(sh.lmId || sh.dmId));
           if (userRole === Core.ROLES.DM) return !isSelfRequester && sh.dmId === userId && sh.status === Core.REQUEST_STATUS.PENDING_DM;
           if (userRole === Core.ROLES.LM) return sh.lmId === userId && sh.status === Core.REQUEST_STATUS.PENDING_LM && sh.repId !== userId && (!isSelfRequester || Boolean(sh.dmId && sh.dmId !== userId));
           if (userRole === Core.ROLES.PM) return !isSelfRequester && userLines.includes(sh.lineId) && sh.status === Core.REQUEST_STATUS.PENDING_PM && sh.repId !== userId;
@@ -499,7 +516,7 @@
             const mgr = fallbackMgrId ? Core.getUserById(fallbackMgrId) : null;
             if (mgr && Core.getNormalizedRole(mgr) === Core.ROLES.BU) return mgr.id;
             const buByLine = Core.getAllUsers().find((u) => {
-              const r = Core.getNormalizedRole ? Core.getNormalizedRole(u) : String(u.role || "").toLowerCase();
+              const r = getRole(u);
               const uLines = Core.getUserAssignedLines ? Core.getUserAssignedLines(u).map((l) => l.id) : (u.lineIds || (u.lineId ? [u.lineId] : []));
               return r === Core.ROLES.BU && (!lineIdForBu || uLines.includes(lineIdForBu));
             });
@@ -520,6 +537,8 @@
             return { nextStatus: Core.REQUEST_STATUS.APPROVED, nextApproverId: null };
           };
 
+          const plannedUpdates = [];
+          let hasMissingApprover = false;
           (srv.shares || []).forEach((sh) => {
             if (!shareMatcherForRole(sh)) return;
             let nextStatus = Core.REQUEST_STATUS.APPROVED;
@@ -544,24 +563,27 @@
                 nextApproverId = adv.nextApproverId;
               }
               if (String(nextStatus || "").startsWith("pending_") && !nextApproverId) {
-                sh._missingApprover = true;
+                hasMissingApprover = true;
                 return;
               }
             }
 
+            plannedUpdates.push({ sh, nextStatus, nextApproverId });
+          });
+
+          if (hasMissingApprover) {
+            Core.safeShowToast(Core.t("noNextApproverFound") || "Cannot advance request: No manager found for next approval stage. Please contact admin.", "warning");
+            closeDecisionModal();
+            return;
+          }
+
+          plannedUpdates.forEach(({ sh, nextStatus, nextApproverId }) => {
             sh.status = nextStatus;
             sh.nextApproverId = nextApproverId;
             if (!Array.isArray(sh.approvedBy)) sh.approvedBy = [];
             if (!sh.approvedBy.includes(userId)) sh.approvedBy.push(userId);
             modifiedShares.push(sh);
           });
-
-          if ((srv.shares || []).some((sh) => sh._missingApprover)) {
-            srv.shares.forEach((sh) => { delete sh._missingApprover; });
-            Core.safeShowToast(Core.t("noNextApproverFound") || "Cannot advance request: No manager found for next approval stage. Please contact admin.", "warning");
-            closeDecisionModal();
-            return;
-          }
 
           if (modifiedShares.length === 0) {
             Core.safeShowToast(Core.t("noPendingSharesForYou") || "No pending shares matched your authorization scope.", "warning");
@@ -697,13 +719,13 @@
             nextStatus = adv.nextStatus;
             nextApproverId = adv.nextApproverId;
           } else {
-            const actorRole = Core.getNormalizedRole ? Core.getNormalizedRole(Core._state.currentUser) : String(Core._state.currentUser.role || "").toLowerCase();
+            const actorRole = getRole(Core._state.currentUser);
             if ((Core.isAdminRole && Core.isAdminRole(actorRole)) || (actorRole === Core.ROLES.BU && (srv.status === Core.REQUEST_STATUS.PENDING_DM || srv.status === Core.REQUEST_STATUS.PENDING_LM || srv.status === Core.REQUEST_STATUS.PENDING_BU))) {
               nextStatus = Core.REQUEST_STATUS.APPROVED;
               nextApproverId = null;
             } else if (srv.status === Core.REQUEST_STATUS.PENDING_PM) {
               const buUser = Core.getAllUsers().find((u) => {
-                const r = Core.getNormalizedRole ? Core.getNormalizedRole(u) : String(u.role || "").toLowerCase();
+                const r = getRole(u);
                 const uLines = Core.getUserAssignedLines ? Core.getUserAssignedLines(u).map((l) => l.id) : (u.lineIds || (u.lineId ? [u.lineId] : []));
                 return r === Core.ROLES.BU && (!srv.lineId || uLines.includes(srv.lineId));
               }) || null;
@@ -728,8 +750,18 @@
                 nextStatus = Core.REQUEST_STATUS.PENDING_BU;
                 nextApproverId = upId;
               } else {
-                nextStatus = Core.REQUEST_STATUS.APPROVED;
-                nextApproverId = null;
+                const buUser = Core.getAllUsers().find((u) => {
+                  const r = getRole(u);
+                  const uLines = Core.getUserAssignedLines ? Core.getUserAssignedLines(u).map((l) => l.id) : (u.lineIds || (u.lineId ? [u.lineId] : []));
+                  return r === Core.ROLES.BU && (!srv.lineId || uLines.includes(srv.lineId));
+                }) || null;
+                if (buUser) {
+                  nextStatus = Core.REQUEST_STATUS.PENDING_BU;
+                  nextApproverId = buUser.id;
+                } else {
+                  nextStatus = Core.REQUEST_STATUS.APPROVED;
+                  nextApproverId = null;
+                }
               }
             } else if (srv.status === Core.REQUEST_STATUS.PENDING_LM) {
               const lmUser = Core._state.currentUser;
@@ -737,7 +769,7 @@
               let buUser = buId ? Core.getUserById(buId) : null;
               if (!buUser || Core.getNormalizedRole(buUser) !== Core.ROLES.BU) {
                 buUser = Core.getAllUsers().find((u) => {
-                  const r = Core.getNormalizedRole ? Core.getNormalizedRole(u) : String(u.role || "").toLowerCase();
+                  const r = getRole(u);
                   const uLines = Core.getUserAssignedLines ? Core.getUserAssignedLines(u).map((l) => l.id) : (u.lineIds || (u.lineId ? [u.lineId] : []));
                   return r === Core.ROLES.BU && (!srv.lineId || uLines.includes(srv.lineId));
                 }) || null;

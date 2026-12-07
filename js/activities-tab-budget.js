@@ -68,9 +68,14 @@
       ? (typeof window.getAllSubordinates === "function" ? window.getAllSubordinates(Core._state.currentUser.id) : [])
       : Core.getAllUsers();
     const normRole = (u) => (Core.getNormalizedRole ? Core.getNormalizedRole(u) : ((u && u.role) ? String(u.role).toLowerCase() : ""));
-    const lmsForLine = subs.filter(
-      (u) => normRole(u) === Core.ROLES.LM && (u.lineIds && Array.isArray(u.lineIds) ? u.lineIds.includes(lineId) : u.lineId === lineId)
-    );
+    const lmsForLine = subs.filter((u) => {
+      if (normRole(u) !== Core.ROLES.LM) return false;
+      if (typeof window.getUserLines === "function") {
+        const dynLines = window.getUserLines(u.id);
+        if (Array.isArray(dynLines) && dynLines.length > 0) return dynLines.some((l) => l && l.id === lineId);
+      }
+      return u.lineId === lineId || (Array.isArray(u.lineIds) && u.lineIds.includes(lineId));
+    });
 
     const tbody = document.getElementById("buLmAllocationTableBody") || document.getElementById("buLmAllocTableBody");
     if (tbody) {
@@ -186,16 +191,30 @@
     const isPendingSt = (st) => String(st || "").toLowerCase().startsWith("pending");
     const total = round2(rawTotal);
 
-    const budgets = Core.StoreAdapter.getBudgets();
+    const budgets = JSON.parse(JSON.stringify(Core.StoreAdapter.getBudgets() || {}));
     if (!budgets[lineId]) budgets[lineId] = { totalBudget: 0, lmAllocations: {}, dmAllocations: {}, repAllocations: {}, auditLog: [] };
     if (!Array.isArray(budgets[lineId].auditLog)) budgets[lineId].auditLog = [];
+
+    const allServices = Core.StoreAdapter.getServices();
+    const allUsers = Core.getAllUsers();
+    const isUserOnLine = (u) => {
+      if (typeof window.getUserLines === "function") {
+        const dynLines = window.getUserLines(u.id);
+        if (Array.isArray(dynLines) && dynLines.length > 0) return dynLines.some((l) => l && l.id === lineId);
+      }
+      return u.lineId === lineId || (Array.isArray(u.lineIds) && u.lineIds.includes(lineId));
+    };
+    const validLmIds = new Set(allUsers.filter((u) => {
+      const r = Core.getNormalizedRole ? Core.getNormalizedRole(u) : String(u.role || "").toLowerCase();
+      return r === Core.ROLES.LM && isUserOnLine(u);
+    }).map((u) => u.id));
 
     let totalLmAlloc = 0;
     const tempAllocations = {};
     let hasInvalidNumber = false;
     document.querySelectorAll(".bu-lm-input").forEach((inp) => {
       const lmId = inp.dataset.lmid;
-      if (lmId) {
+      if (lmId && validLmIds.has(lmId)) {
         const val = parseFloat(inp.value);
         if (!Number.isFinite(val) || val < 0) {
           hasInvalidNumber = true;
@@ -213,8 +232,6 @@
     }
 
     // Hard constraint 1: Cannot allocate more than total line budget (including retained orphaned LM allocations)
-    const allServices = Core.StoreAdapter.getServices();
-    const allUsers = Core.getAllUsers();
     let retainedOrphanLmAlloc = 0;
     const orphanLmKeysToDelete = [];
     if (budgets[lineId].lmAllocations) {
@@ -324,6 +341,7 @@
     }
 
     if (!budgets[lineId].lmAllocations) budgets[lineId].lmAllocations = {};
+    const pendingNotifs = [];
     for (const [lmId, val] of Object.entries(tempAllocations)) {
       const oldVal = Number(budgets[lineId].lmAllocations[lmId] || 0);
       if (oldVal !== val) {
@@ -336,7 +354,7 @@
           newValue: val,
           lineId: lineId
         });
-        Core.dispatchWorkflowNotification({
+        pendingNotifs.push({
           userId: lmId,
           type: "budget_update",
           title: "Line Manager Budget Updated",
@@ -358,7 +376,12 @@
     });
     Object.assign(budgets[lineId].lmAllocations, tempAllocations);
 
-    Core.StoreAdapter.saveBudgets(budgets);
+    const savedBu = Core.StoreAdapter.saveBudgets(budgets);
+    if (!savedBu) {
+      Core.safeShowToast(Core.t("saveFailed") || "Failed to save budget allocations.", "danger");
+      return;
+    }
+    pendingNotifs.forEach((n) => Core.dispatchWorkflowNotification(n));
     Core.safeShowToast(Core.t("savedBudgetMessage") || "Budget allocations saved successfully.", "success");
     renderBudgetTab();
   }
@@ -735,7 +758,7 @@
     }
     const lineId = rawLineId;
 
-    const budgets = Core.StoreAdapter.getBudgets();
+    const budgets = JSON.parse(JSON.stringify(Core.StoreAdapter.getBudgets() || {}));
     if (!budgets[lineId]) budgets[lineId] = { totalBudget: 0, lmAllocations: {}, dmAllocations: {}, repAllocations: {}, auditLog: [] };
     if (!budgets[lineId].repAllocations) budgets[lineId].repAllocations = {};
     if (!Array.isArray(budgets[lineId].auditLog)) budgets[lineId].auditLog = [];
@@ -766,12 +789,23 @@
     };
     const isPendingSt = (st) => String(st || "").toLowerCase().startsWith("pending");
 
+    const isRepOnLine = (u) => {
+      if (typeof window.getUserLines === "function") {
+        const dynLines = window.getUserLines(u.id);
+        if (Array.isArray(dynLines) && dynLines.length > 0) return dynLines.some((l) => l && l.id === lineId);
+      }
+      return u.lineId === lineId || (Array.isArray(u.lineIds) && u.lineIds.includes(lineId));
+    };
+    const validRepIds = new Set(allUsers.filter((u) => {
+      const r = Core.getNormalizedRole ? Core.getNormalizedRole(u) : String(u.role || "").toLowerCase();
+      return (r === Core.ROLES.REP || r === Core.ROLES.REP_ALT) && isRepOnLine(u);
+    }).map((u) => u.id));
     let totalAlloc = 0;
     const tempAlloc = {};
     let hasInvalidRepNumber = false;
     document.querySelectorAll(".dm-rep-alloc-input").forEach((inp) => {
       const repId = inp.dataset.repid;
-      if (repId && (myRepIds.includes(repId) || _isGlobalBudgetRole(curRole))) {
+      if (repId && validRepIds.has(repId) && (myRepIds.includes(repId) || _isGlobalBudgetRole(curRole))) {
         const val = parseFloat(inp.value);
         if (!Number.isFinite(val) || val < 0) {
           hasInvalidRepNumber = true;
@@ -897,6 +931,7 @@
       }
     }
 
+    const pendingRepNotifs = [];
     for (const [repId, val] of Object.entries(tempAlloc)) {
       const oldVal = Number(budgets[lineId].repAllocations[repId] || 0);
       if (oldVal !== val) {
@@ -909,7 +944,7 @@
           newValue: val,
           lineId: lineId
         });
-        Core.dispatchWorkflowNotification({
+        pendingRepNotifs.push({
           userId: repId,
           type: "budget_update",
           title: "Medical Representative Budget Updated",
@@ -942,7 +977,12 @@
     });
 
     Object.assign(budgets[lineId].repAllocations, tempAlloc);
-    Core.StoreAdapter.saveBudgets(budgets);
+    const savedRep = Core.StoreAdapter.saveBudgets(budgets);
+    if (!savedRep) {
+      Core.safeShowToast(Core.t("saveFailed") || "Failed to save rep allocations.", "danger");
+      return;
+    }
+    pendingRepNotifs.forEach((n) => Core.dispatchWorkflowNotification(n));
     Core.safeShowToast(Core.t("savedRepBudgetMessage") || "Rep allocations saved successfully.", "success");
     if (window.ActivitiesServices && window.ActivitiesServices.renderServicesTab) {
       window.ActivitiesServices.renderServicesTab();
@@ -951,7 +991,7 @@
 
   function saveDmAllocations() {
     Core._state.currentUser = Core.getAuthUser();
-    if ((Core.getNormalizedRole ? Core.getNormalizedRole(Core._state.currentUser) : Core._state.currentUser.role) === Core.ROLES.DM) {
+    if ((Core.getNormalizedRole ? Core.getNormalizedRole(Core._state.currentUser) : Core._state.currentUser?.role) === Core.ROLES.DM) {
       Core.safeShowToast(Core.t("unauthorizedDmBudgetAction") || "You are not authorized to edit district manager allocations.", "danger");
       return;
     }
@@ -973,7 +1013,7 @@
     }
     const lineId = rawLineId;
 
-    const budgets = Core.StoreAdapter.getBudgets();
+    const budgets = JSON.parse(JSON.stringify(Core.StoreAdapter.getBudgets() || {}));
     if (!budgets[lineId]) budgets[lineId] = { totalBudget: 0, lmAllocations: {}, dmAllocations: {}, repAllocations: {}, auditLog: [] };
     if (!budgets[lineId].dmAllocations) budgets[lineId].dmAllocations = {};
     if (!Array.isArray(budgets[lineId].auditLog)) budgets[lineId].auditLog = [];
@@ -990,13 +1030,24 @@
     };
     const isPendingSt = (st) => String(st || "").toLowerCase().startsWith("pending");
 
+    const isDmOnLine = (u) => {
+      if (typeof window.getUserLines === "function") {
+        const dynLines = window.getUserLines(u.id);
+        if (Array.isArray(dynLines) && dynLines.length > 0) return dynLines.some((l) => l && l.id === lineId);
+      }
+      return u.lineId === lineId || (Array.isArray(u.lineIds) && u.lineIds.includes(lineId));
+    };
+    const validDmIds = new Set(allUsers.filter((u) => {
+      const r = Core.getNormalizedRole ? Core.getNormalizedRole(u) : String(u.role || "").toLowerCase();
+      return r === Core.ROLES.DM && isDmOnLine(u);
+    }).map((u) => u.id));
     const curUserRole = _getCurRole();
     let totalAlloc = 0;
     const tempAlloc = {};
     let hasInvalidDmNumber = false;
     document.querySelectorAll(".lm-dm-alloc-input").forEach((inp) => {
       const dmId = inp.dataset.dmid;
-      if (dmId && (allowedDms.includes(dmId) || _isGlobalBudgetRole(curUserRole) || curUserRole === Core.ROLES.BU)) {
+      if (dmId && validDmIds.has(dmId) && (allowedDms.includes(dmId) || _isGlobalBudgetRole(curUserRole) || curUserRole === Core.ROLES.BU)) {
         const val = parseFloat(inp.value);
         if (!Number.isFinite(val) || val < 0) {
           hasInvalidDmNumber = true;
@@ -1129,6 +1180,7 @@
       }
     }
 
+    const pendingDmNotifs = [];
     for (const [dmId, val] of Object.entries(tempAlloc)) {
       const oldVal = Number(budgets[lineId].dmAllocations[dmId] || 0);
       if (oldVal !== val) {
@@ -1141,7 +1193,7 @@
           newValue: val,
           lineId: lineId
         });
-        Core.dispatchWorkflowNotification({
+        pendingDmNotifs.push({
           userId: dmId,
           type: "budget_update",
           title: "District Manager Budget Updated",
@@ -1174,7 +1226,12 @@
     });
 
     Object.assign(budgets[lineId].dmAllocations, tempAlloc);
-    Core.StoreAdapter.saveBudgets(budgets);
+    const savedDm = Core.StoreAdapter.saveBudgets(budgets);
+    if (!savedDm) {
+      Core.safeShowToast(Core.t("saveFailed") || "Failed to save district manager allocations.", "danger");
+      return;
+    }
+    pendingDmNotifs.forEach((n) => Core.dispatchWorkflowNotification(n));
     Core.safeShowToast(Core.t("savedDmBudgetMessage") || "District manager allocations saved successfully.", "success");
     if (window.ActivitiesServices && window.ActivitiesServices.renderServicesTab) {
       window.ActivitiesServices.renderServicesTab();

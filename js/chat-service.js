@@ -160,9 +160,10 @@
         });
         let toSave = [];
         byConv.forEach((arr) => {
+          arr.sort((a, b) => (Date.parse(a.timestamp) || 0) - (Date.parse(b.timestamp) || 0));
           toSave.push(...(arr.length > MAX_PER_CONV ? arr.slice(arr.length - MAX_PER_CONV) : arr));
         });
-        toSave.sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+        toSave.sort((a, b) => (Date.parse(a.timestamp) || 0) - (Date.parse(b.timestamp) || 0));
         localStorage.setItem(STORAGE_KEYS.MESSAGES, JSON.stringify(toSave));
         this._convCache = null;
       } catch (err) {
@@ -246,6 +247,11 @@
           return u.managerId === currentUser.id && (ur === "district_manager" || ur === "dm");
         });
         dmUsersForGroups.push(...myDMs);
+        const hasDirectReps = allUsers.some((u) => {
+          const ur = window.normalizeRole ? window.normalizeRole(u.role) : String(u.role || "").toLowerCase();
+          return (u.managerId === currentUser.id || u.dmId === currentUser.id) && (ur === "medical_rep" || ur === "rep");
+        });
+        if (hasDirectReps) dmUsersForGroups.push(currentUser);
       } else if (userRole === "general_manager" || userRole === "gm" || userRole === "business_unit" || userRole === "bu") {
         const mySubs = typeof window.getAllSubordinates === "function" ? window.getAllSubordinates(currentUser.id) : [];
         const mySubDMs = mySubs.filter((u) => {
@@ -334,6 +340,12 @@
         const lineName = lineObj.name || lineObj.nameAr || `Line ${lid}`;
         const lineNameAr = lineObj.nameAr || lineObj.name || `مجموعة خط ${lineName}`;
         const lineUsers = allUsers.filter((u) => {
+          if (typeof window.getUserLines === "function" && u.id) {
+            try {
+              const resolved = window.getUserLines(u.id);
+              if (Array.isArray(resolved) && resolved.some((l) => l && l.id === lid)) return true;
+            } catch (e) {}
+          }
           const uLids = u.lineIds || (u.lineId ? [u.lineId] : []);
           return uLids.includes(lid);
         });

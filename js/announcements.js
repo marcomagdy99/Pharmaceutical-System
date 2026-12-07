@@ -193,6 +193,7 @@ let currentUserLineIds = [];
 let expandedCards = new Set();
 let editAnnouncementId = null;
 let currentAnnouncementImage = null;
+let imageLoadSeq = 0;
 let announcementsInitialized = false;
 /* --- END STATE --- */
 /* --- START LINE & ROLE HELPERS --- */
@@ -867,6 +868,7 @@ function openAnnouncementModal(id = null) {
     }
   }
   editAnnouncementId = id;
+  imageLoadSeq++;
   const saveBtn = document.getElementById("btnSaveAnnouncement");
   if (saveBtn) saveBtn.disabled = false;
   const modal = document.getElementById("announcementModal");
@@ -1016,14 +1018,18 @@ function handleImageSelect(event) {
   const saveBtn = document.getElementById("btnSaveAnnouncement");
   if (saveBtn) saveBtn.disabled = true;
 
+  const seq = ++imageLoadSeq;
   const reader = new FileReader();
   reader.onerror = function () {
+    if (seq !== imageLoadSeq) return;
     if (saveBtn) saveBtn.disabled = false;
   };
   reader.onload = function (e) {
+    if (seq !== imageLoadSeq) return;
     const rawDataUrl = e.target.result;
     const img = new Image();
     img.onload = function () {
+      if (seq !== imageLoadSeq) return;
       const maxDim = 700;
       let width = img.width;
       let height = img.height;
@@ -1048,6 +1054,7 @@ function handleImageSelect(event) {
       if (saveBtn) saveBtn.disabled = false;
     };
     img.onerror = function () {
+      if (seq !== imageLoadSeq) return;
       const errMsg = "Could not load selected image. Please choose a valid image file.";
       if (typeof showToast === "function") showToast(errMsg, "warning");
       else if (typeof window.showToast === "function") window.showToast(errMsg, "warning");
@@ -1062,6 +1069,7 @@ function handleImageSelect(event) {
  * Removes the selected image from the announcement form.
  */
 function removeAnnouncementImage() {
+  imageLoadSeq++;
   currentAnnouncementImage = null;
   const input = document.getElementById("annImageInput");
   if (input) input.value = "";
@@ -1174,6 +1182,9 @@ function closeModal(modalId) {
   }
   if (modalId === "announcementModal" || modalId === "deleteModal") {
     editAnnouncementId = null;
+  }
+  if (modalId === "announcementModal") {
+    imageLoadSeq++;
   }
   document.body.style.overflow = "";
 }
@@ -1297,11 +1308,13 @@ function saveAnnouncement() {
       createdAt: new Date().toISOString(),
       readBy: currentUserId ? [currentUserId] : [],
     };
-    announcements.unshift(newAnn);
+    announcements = [newAnn, ...announcements];
   }
 
   if (!saveAnnouncementsToStorage()) {
     announcements = prevAnnouncements;
+    if (window.DEMO_DATA) window.DEMO_DATA.announcements = prevAnnouncements;
+    try { localStorage.setItem("pharmaAnnouncements", JSON.stringify(prevAnnouncements)); } catch (e) {}
     return;
   }
   editAnnouncementId = null;
@@ -1356,6 +1369,8 @@ function confirmDelete() {
     announcements = announcements.filter((a) => a.id !== editAnnouncementId);
     if (!saveAnnouncementsToStorage()) {
       announcements = prevAnnouncements;
+      if (window.DEMO_DATA) window.DEMO_DATA.announcements = prevAnnouncements;
+      try { localStorage.setItem("pharmaAnnouncements", JSON.stringify(prevAnnouncements)); } catch (e) {}
       return;
     }
     editAnnouncementId = null;

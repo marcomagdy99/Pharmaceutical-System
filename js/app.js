@@ -1647,7 +1647,9 @@ function getScopedTeamForLine(lineIdOrUser, maybeUser) {
 window.getScopedTeamForLine = getScopedTeamForLine;
 
 function getManagerChain(userId) {
-  const users = (window.DEMO_DATA && window.DEMO_DATA.users) || [];
+  const users = (window.store && window.store.users && typeof window.store.users.getAll === "function"
+    ? window.store.users.getAll()
+    : (window.DEMO_DATA && window.DEMO_DATA.users)) || [];
   const chain = [];
   const visited = new Set();
   if (userId) visited.add(userId);
@@ -1732,10 +1734,13 @@ function getDoctorCallTarget(doc) {
   // 1. Direct lineId on doctor
   let lineId = doc.lineId || (doc.lineIds && doc.lineIds[0]);
 
+  const allUsersForTarget = (window.store && window.store.users && typeof window.store.users.getAll === "function"
+    ? window.store.users.getAll()
+    : (window.DEMO_DATA && window.DEMO_DATA.users)) || [];
+
   // 2. Line via assigned rep
   if (!lineId && doc.repId) {
-    const allUsers = (window.DEMO_DATA && window.DEMO_DATA.users) || [];
-    const rep = allUsers.find((u) => u.id === doc.repId);
+    const rep = allUsersForTarget.find((u) => u.id === doc.repId);
     if (rep) {
       lineId = (rep.lineIds && rep.lineIds[0]) || rep.lineId;
     }
@@ -1749,8 +1754,7 @@ function getDoctorCallTarget(doc) {
       if (area.lineId) {
         lineId = area.lineId;
       } else if (area.repId) {
-        const allUsers = (window.DEMO_DATA && window.DEMO_DATA.users) || [];
-        const rep = allUsers.find((u) => u.id === area.repId);
+        const rep = allUsersForTarget.find((u) => u.id === area.repId);
         if (rep) {
           lineId = (rep.lineIds && rep.lineIds[0]) || rep.lineId;
         }
@@ -1911,9 +1915,9 @@ function getEmployeeLeaveRollover(userId, targetYear) {
     };
   }
 
-  const allUsers = (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.users))
-    ? window.DEMO_DATA.users
-    : [];
+  const allUsers = (window.store && window.store.users && typeof window.store.users.getAll === "function"
+    ? window.store.users.getAll()
+    : (window.DEMO_DATA && window.DEMO_DATA.users)) || [];
   const userObj = allUsers.find((u) => u.id === userId) || {};
   const userBalance = userObj.leaveBalance || {};
   const annualTotal = userBalance.annual !== undefined ? Number(userBalance.annual) : 21;
@@ -2967,7 +2971,10 @@ function getNavPendingCount(itemId, user) {
     if (role === "line_manager" || role === "business_unit") {
       const subs = typeof window.getAllSubordinates === "function" ? window.getAllSubordinates(user.id) : [];
       const subReps = subs.filter((s) => normalizeRole(s.role) === "medical_rep");
-      const plansWf = (window.WorkflowEngine && typeof window.WorkflowEngine.getWorkflows === "function" && window.WorkflowEngine.getWorkflows().plans) || {};
+      const plansWf = (window.WorkflowEngine && typeof window.WorkflowEngine.getWorkflows === "function" && window.WorkflowEngine.getWorkflows().plans)
+        || (window.store && window.store.companySettings && typeof window.store.companySettings.get === "function" && window.store.companySettings.get()?.approvalWorkflows?.plans)
+        || (window.DEMO_DATA && window.DEMO_DATA.companySettings && window.DEMO_DATA.companySettings.approvalWorkflows?.plans)
+        || {};
       const stageActive = role === "line_manager" ? Boolean(plansWf.requireLm) : Boolean(plansWf.requireBu);
 
       const repsWithVacantDm = new Set(
@@ -3018,7 +3025,9 @@ function getNavPendingCount(itemId, user) {
       return allLeaves.filter(
         (l) =>
           l.status === "pending" &&
+          (!l.approvals || !l.approvals.dm || l.approvals.dm.status === "approved") &&
           (!l.approvals || !l.approvals.lm || l.approvals.lm.status === "approved") &&
+          (!l.approvals || !l.approvals.bu || l.approvals.bu.status === "approved") &&
           (!l.approvals || !l.approvals.hr || l.approvals.hr.status === "pending"),
       ).length;
     }
@@ -3204,7 +3213,8 @@ function renderTopbar(force = false) {
   const { isImpersonating, originalAdmin } = getImpersonationInfo();
   const originalAdminName = originalAdmin ? (originalAdmin.name || "Admin") : "";
 
-  const renderStateKey = `${user.id}_${user.role}_${lang}_${activePage}_${theme}_${isImpersonating ? "imp" : "norm"}`;
+  const pendingBadgeSig = `${getNavPendingCount("plans-review", user)}_${getNavPendingCount("leaves", user)}`;
+  const renderStateKey = `${user.id}_${user.name || ""}_${user.role}_${lang}_${activePage}_${theme}_${isImpersonating ? "imp" : "norm"}_${pendingBadgeSig}`;
   if (!force && topbarEl.dataset.renderedState === renderStateKey && topbarEl.querySelector(".pharma-topbar-top-row")) {
     if (typeof window.updateWorkflowNotifUI === "function") {
       window.updateWorkflowNotifUI();
@@ -4020,9 +4030,16 @@ function computeSessionSignature(user) {
     return window.AuthService.computeSessionSignature(user);
   }
   if (!user || !user.id) return "";
+  let codeStr = String(user.employeeCode || user.employee_code || user.code || "").trim();
+  const userNormRole = typeof window !== "undefined" && typeof window.normalizeRole === "function"
+    ? window.normalizeRole(user.role)
+    : String(user.role || "").toLowerCase().trim();
+  if (userNormRole === "medical_rep" && /^EMP-/i.test(codeStr)) {
+    codeStr = codeStr.replace(/^EMP-/i, "REP-");
+  }
   const canonical = [
     String(user.id).trim(),
-    String(user.employeeCode || user.code || "").trim(),
+    codeStr,
     String(user.role || "").trim(),
     SESSION_SIGNATURE_SALT
   ].join("::");
@@ -4055,6 +4072,11 @@ function purgeTamperedSession(reason) {
     localStorage.removeItem("impersonating_admin");
     localStorage.removeItem("impersonating_admin_jwt");
     try { sessionStorage.removeItem("impersonating_admin_jwt"); } catch (e) {}
+    localStorage.removeItem("pharma_master_updated_at");
+    localStorage.removeItem("pharma_master_data");
+    localStorage.removeItem("pharma_sales_data");
+    localStorage.removeItem("pharma_distributor_sales");
+    localStorage.removeItem("pharma_chat_messages_v1");
   } catch (e) {}
   if (typeof window !== "undefined") {
     window.currentUser = null;
@@ -4228,6 +4250,7 @@ function enforcePageRoleSecurity(precheckedUser) {
     "areas.html": ["admin", "hr", "business_unit"],
     "products.html": ["admin", "product_manager"],
     "plans-review.html": ["admin", "general_manager", "district_manager", "line_manager", "business_unit"],
+    "quizzes.html": ["admin", "general_manager", "business_unit", "line_manager", "district_manager", "medical_rep", "rep", "product_manager"],
     "reports.html": ["admin", "hr", "general_manager", "business_unit", "line_manager", "district_manager", "medical_rep", "rep", "product_manager"],
   };
 

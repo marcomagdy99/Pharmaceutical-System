@@ -373,7 +373,7 @@ function getAchievementsScopeRepIds(user) {
     const dmSubs = typeof window.getAllSubordinates === 'function' ? window.getAllSubordinates(user.id) : null;
     allowedRepIds = Array.isArray(dmSubs) && dmSubs.length > 0
       ? dmSubs.filter((u) => (window.isRepRole ? window.isRepRole(u) : (window.normalizeRole ? window.normalizeRole(u.role) === 'medical_rep' : (u.role === 'medical_rep' || u.role === 'rep')))).map((u) => u.id)
-      : allUsers.filter((u) => u.managerId === user.id || u.dmId === user.id).map((u) => u.id);
+      : allUsers.filter((u) => (u.managerId === user.id || u.dmId === user.id) && (window.isRepRole ? window.isRepRole(u) : (window.normalizeRole ? window.normalizeRole(u.role) === 'medical_rep' : (u.role === 'medical_rep' || u.role === 'rep')))).map((u) => u.id);
   } else if (role === 'line_manager') {
     const dms = allUsers.filter((u) => u.managerId === user.id && (window.normalizeRole ? window.normalizeRole(u.role) === 'district_manager' : (u.role === 'district_manager' || u.role === 'dm')));
     const dmIds = dms.map((d) => d.id);
@@ -549,7 +549,7 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
   } else if (userRole === 'line_manager' || userRole === 'lm') {
     const dms = allUsers.filter((u) => u.managerId === curUser.id && (window.normalizeRole ? window.normalizeRole(u.role) === 'district_manager' : (u.role === 'district_manager' || u.role === 'dm')));
     const dmIds = dms.map((d) => d.id);
-    const lmReps = allUsers.filter((u) => u.managerId === curUser.id || dmIds.includes(u.managerId)).map((u) => u.id);
+    const lmReps = allUsers.filter((u) => u.managerId === curUser.id || dmIds.includes(u.managerId) || dmIds.includes(u.dmId)).map((u) => u.id);
     const lineLmsCount = (lineId) => allUsers.filter((u) => {
       const r = window.normalizeRole ? window.normalizeRole(u.role) : (u.role || '').toLowerCase();
       return (r === 'line_manager' || r === 'lm') && ((u.lineIds && u.lineIds.includes(lineId)) || u.lineId === lineId);
@@ -593,13 +593,26 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
       const areaHist = allHist.filter((h) => h.areaId === areaId);
       if (areaHist.length > 0) {
         const m = (monthKey || "").substring(0, 7);
-        const matched = areaHist.find((h) => {
+        const matches = areaHist.filter((h) => {
           const s = (h.startDate || "2000-01").substring(0, 7);
           const e = (h.endDate || "2099-12").substring(0, 7);
           return m >= s && m <= e;
         });
-        if (matched && (matched.repId || matched.userId)) {
-          return matched.repId || matched.userId;
+        if (matches.length > 0) {
+          // Deterministically pick the most recent assignment active in monthKey (active/no endDate first, then latest startDate)
+          matches.sort((a, b) => {
+            const aActive = !a.endDate ? 1 : 0;
+            const bActive = !b.endDate ? 1 : 0;
+            if (aActive !== bActive) return bActive - aActive;
+            const aEnd = String(a.endDate || "2099-12-31");
+            const bEnd = String(b.endDate || "2099-12-31");
+            if (aEnd !== bEnd) return bEnd.localeCompare(aEnd);
+            return String(b.startDate || "").localeCompare(String(a.startDate || ""));
+          });
+          const matched = matches[0];
+          if (matched && (matched.repId || matched.userId)) {
+            return matched.repId || matched.userId;
+          }
         }
         // Area has recorded handover history, and monthKey falls outside all intervals (vacant period)
         return null;
@@ -1007,12 +1020,13 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
   keys.forEach((k) => {
     monthlyTotals[k] = { target: 0, actual: 0 };
   });
+  const roundMonthly2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
   groups.forEach((g) => {
     if (!g.byMonth) return;
     Object.keys(g.byMonth).forEach((mKey) => {
       if (monthlyTotals[mKey]) {
-        monthlyTotals[mKey].target += g.byMonth[mKey].target || 0;
-        monthlyTotals[mKey].actual += g.byMonth[mKey].actual || 0;
+        monthlyTotals[mKey].target = roundMonthly2(monthlyTotals[mKey].target + (g.byMonth[mKey].target || 0));
+        monthlyTotals[mKey].actual = roundMonthly2(monthlyTotals[mKey].actual + (g.byMonth[mKey].actual || 0));
       }
     });
   });
@@ -1042,11 +1056,12 @@ function computeGrandProductTotals(groups) {
           pct: null,
         });
       }
+      const round2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
       const entry = byProd.get(key);
-      entry.tUnit += p.tUnit || 0;
-      entry.sUnit += p.sUnit || 0;
-      entry.tValue += p.tValue || 0;
-      entry.sValue += p.sValue || 0;
+      entry.tUnit = round2(entry.tUnit + (p.tUnit || 0));
+      entry.sUnit = round2(entry.sUnit + (p.sUnit || 0));
+      entry.tValue = round2(entry.tValue + (p.tValue || 0));
+      entry.sValue = round2(entry.sValue + (p.sValue || 0));
     });
   });
   const list = Array.from(byProd.values()).map((entry) => ({
@@ -1345,10 +1360,11 @@ function exportAchievementsReport() {
       });
     });
     if (groups.length > 1) {
-      const gTUnit = groups.reduce((s, g) => s + g.totalTUnit, 0);
-      const gSUnit = groups.reduce((s, g) => s + g.totalSUnit, 0);
-      const gTVal = groups.reduce((s, g) => s + g.totalTValue, 0);
-      const gSVal = groups.reduce((s, g) => s + g.totalSValue, 0);
+      const round2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+      const gTUnit = round2(groups.reduce((s, g) => s + g.totalTUnit, 0));
+      const gSUnit = round2(groups.reduce((s, g) => s + g.totalSUnit, 0));
+      const gTVal = round2(groups.reduce((s, g) => s + g.totalTValue, 0));
+      const gSVal = round2(groups.reduce((s, g) => s + g.totalSValue, 0));
       const gPct = gTVal > 0 ? (gSVal / gTVal) : '—';
       data.push(['OVERALL GRAND TOTAL', 'ALL TERRITORIES', 'ALL PRODUCTS', gTUnit, gSUnit, gTVal, gSVal, gPct]);
       computeGrandProductTotals(groups).forEach((p) => {
@@ -1406,10 +1422,11 @@ function exportAchievementsReport() {
   });
 
   if (groups.length > 1) {
-    const gTUnit = groups.reduce((s, g) => s + g.totalTUnit, 0);
-    const gSUnit = groups.reduce((s, g) => s + g.totalSUnit, 0);
-    const gTVal = groups.reduce((s, g) => s + g.totalTValue, 0);
-    const gSVal = groups.reduce((s, g) => s + g.totalSValue, 0);
+    const round2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+    const gTUnit = round2(groups.reduce((s, g) => s + g.totalTUnit, 0));
+    const gSUnit = round2(groups.reduce((s, g) => s + g.totalSUnit, 0));
+    const gTVal = round2(groups.reduce((s, g) => s + g.totalTValue, 0));
+    const gSVal = round2(groups.reduce((s, g) => s + g.totalSValue, 0));
     const gPct = gTVal > 0 ? ((gSVal / gTVal) * 100).toFixed(1) + '%' : '—';
     rows.push([
       escapeCsv('OVERALL GRAND TOTAL'),

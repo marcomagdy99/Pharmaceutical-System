@@ -146,25 +146,17 @@
         ? `<span class="badge bg-warning text-dark">Relocation</span>`
         : `<span class="badge bg-info text-dark">Initial Pin</span>`;
 
-      const st = req.status || "pending";
-      const isPending = st !== "approved" && st !== "rejected";
+      const st = String(req.status || "pending").toLowerCase();
+      const isPending = st === "pending" || st.startsWith("pending_");
 
       const statusBadge = window.renderStatusBadge ? window.renderStatusBadge(st) : `<span class="badge bg-warning text-dark">Pending</span>`;
 
-      let canApproveStage = false;
       const targetRepId = req.repId || req.userId || req.requesterId;
-      const belongsToMyHierarchy = Boolean(targetRepId && typeof window.canApproveFor === "function" && window.canApproveFor(targetRepId));
-      if (isPending && targetRepId !== currentUser.id && role !== "general_manager" && role !== Core.ROLES.GM && (role === "admin" || belongsToMyHierarchy)) {
-        if (role === "admin") {
-          canApproveStage = true;
-        } else if (st === "pending" || st === "pending_dm") {
-          canApproveStage = (role === "district_manager" || role === "line_manager" || role === "business_unit");
-        } else if (st === "pending_lm") {
-          canApproveStage = (role === "line_manager" || role === "business_unit");
-        } else if (st === "pending_bu") {
-          canApproveStage = (role === "business_unit");
-        }
-      }
+      const canApproveStage = Boolean(
+        isPending &&
+        typeof Core.isActionAuthorized === "function" &&
+        Core.isActionAuthorized("approve_location", req, currentUser)
+      );
 
       const latNum = Number(req.newLat);
       const lngNum = Number(req.newLng);
@@ -198,7 +190,8 @@
       } else {
         const decByUser = req.decisionBy && typeof Core.getUserById === "function" ? Core.getUserById(req.decisionBy) : null;
         const decisionByDisplay = decByUser ? Core.getUserDisplayName(decByUser.id) : (req.decisionBy || "Manager");
-        actionsHtml = `<small class="text-muted">${Core.escapeHTML(decisionByDisplay)} - ${req.decisionAt ? Core.escapeHTML(req.decisionAt.slice(0, 10)) : ""}</small>`;
+        const decAtStr = req.decisionAt instanceof Date ? req.decisionAt.toISOString() : String(req.decisionAt || "");
+        actionsHtml = `<small class="text-muted">${Core.escapeHTML(decisionByDisplay)} - ${decAtStr ? Core.escapeHTML(decAtStr.slice(0, 10)) : ""}</small>`;
       }
 
       let resolvedTargetName = req.targetName || req.accountName || "";
@@ -211,6 +204,7 @@
       }
       const resolvedRepName = req.repName || req.requesterName || (targetRepId ? Core.getUserDisplayName(targetRepId) : "") || "-";
       const submittedRaw = req.submittedAt || req.createdAt || "";
+      const submittedStr = submittedRaw instanceof Date ? submittedRaw.toISOString() : String(submittedRaw || "");
 
       return `
         <tr>
@@ -220,7 +214,7 @@
           <td>${locInfo}</td>
           <td>${Core.escapeHTML(req.newAddress || req.reason || "-")}</td>
           <td>${statusBadge}</td>
-          <td><small>${submittedRaw ? Core.escapeHTML(submittedRaw.slice(0, 16).replace("T", " ")) : "-"}</small></td>
+          <td><small>${submittedStr ? Core.escapeHTML(submittedStr.slice(0, 16).replace("T", " ")) : "-"}</small></td>
           <td>${actionsHtml}</td>
         </tr>
       `;

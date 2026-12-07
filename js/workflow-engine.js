@@ -460,11 +460,10 @@
           );
         }
         if (this.userMatchesTier(user, "bu")) {
-          if (isSelfRequester) return false;
           const uLines = _getUserLineIds(user);
           return service.shares.some((sh) => {
             const matchesLine = uLines.length > 0 && uLines.includes(sh.lineId);
-            return matchesLine && sh.status === "pending_bu" && sh.repId !== user.id;
+            return matchesLine && sh.status === "pending_bu" && sh.repId !== user.id && (!isSelfRequester || Boolean(sh.lmId || sh.dmId));
           });
         }
         if (this.userMatchesTier(user, "pm")) {
