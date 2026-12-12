@@ -81,10 +81,10 @@
     const curRole = curUser ? (window.normalizeRole ? window.normalizeRole(curUser.role) : String(curUser.role || "").toLowerCase()) : "";
     const isHrRole = curRole === "hr";
 
-    const isGpsEnforced = !isHrRole && Boolean(
-      companySettings.enforceGpsVerification ||
-      companySettings.requireGpsValidation
-    );
+    const gpsFlag = companySettings.requireGpsValidation !== undefined
+      ? Boolean(companySettings.requireGpsValidation)
+      : Boolean(companySettings.enforceGpsVerification);
+    const isGpsEnforced = !isHrRole && gpsFlag;
 
     const tabBtn = document.getElementById("tabBtn-gps-tracing");
     const tabPanel = document.getElementById("tabPanel-gps-tracing");
@@ -134,6 +134,19 @@
     const month = String(d.getMonth() + 1).padStart(2, "0");
     const day = String(d.getDate()).padStart(2, "0");
     return `${year}-${month}-${day}`;
+  }
+
+  function resolveGpsSelectedLine(lineSelect) {
+    if (typeof window.selectedReportLineId === "string") return window.selectedReportLineId;
+    if (lineSelect) return lineSelect.value;
+    return "all";
+  }
+
+  function normalizeTimeSortKey(raw) {
+    const s = String(raw || "00:00").trim();
+    const m = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+    if (m) return `${m[1].padStart(2, "0")}:${m[2]}:${m[3] || "00"}`;
+    return s;
   }
 
   // ============================================================================
@@ -212,7 +225,11 @@
             lineSelect.appendChild(opt);
           });
           lineSelect.disabled = userLines.length <= 1;
-          lineSelect.value = userLines[0]?.id || "all";
+          if (typeof window.selectedReportLineId === "string" && Array.from(lineSelect.options).some((o) => o.value === window.selectedReportLineId)) {
+            lineSelect.value = window.selectedReportLineId;
+          } else {
+            lineSelect.value = userLines[0]?.id || "all";
+          }
         }
       } else if (isAdminOrHR) {
         // Admin / HR
@@ -253,7 +270,7 @@
 
     const lineSelect = document.getElementById("gpsLineSelect");
     const dmSelect = document.getElementById("gpsDmSelect");
-    const selectedLineId = lineSelect ? lineSelect.value : "all";
+    const selectedLineId = resolveGpsSelectedLine(lineSelect);
 
     const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
 
@@ -334,7 +351,7 @@
     const dmSelect = document.getElementById("gpsDmSelect");
     const repSelect = document.getElementById("gpsRepSelect");
 
-    const selectedLineId = lineSelect ? lineSelect.value : "all";
+    const selectedLineId = resolveGpsSelectedLine(lineSelect);
     const selectedDmId = dmSelect ? dmSelect.value : "all";
 
     const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
@@ -354,7 +371,7 @@
           return r === "medical_rep" || r === "rep";
         });
 
-        if (role === "admin" || role === "hr") {
+        if (role === "admin" || role === "administrator" || role === "hr") {
           // Organization-wide access: keep all reps in scope
         } else if (role === "district_manager" || role === "dm") {
           eligibleReps = eligibleReps.filter((r) => r.managerId === user.id || r.dmId === user.id);
@@ -418,6 +435,12 @@
   // Core Calculation & Render Engine
   // ============================================================================
   window.renderGpsTracingReport = function () {
+    const user = (typeof checkAuth === "function" ? checkAuth() : null);
+    if (!user || !user.id) return;
+    const role = window.normalizeRole ? window.normalizeRole(user.role) : (user.role || "").toLowerCase();
+    if (role === "hr") return;
+    if (typeof window.checkGpsTracingVisibility === "function" && !window.checkGpsTracingVisibility()) return;
+
     const promptContainer = document.getElementById("gpsTracingPromptContainer");
     const resultsContainer = document.getElementById("gpsTracingResultsContainer");
     const tbody = document.getElementById("gpsTracingReportTbody");
@@ -431,10 +454,6 @@
     }
 
     const lang = "en";
-    const user = (typeof checkAuth === "function" ? checkAuth() : null);
-    if (!user || !user.id) return;
-    const role = window.normalizeRole ? window.normalizeRole(user.role) : (user.role || "").toLowerCase();
-    if (role === "hr") return;
     const isRep = role === "medical_rep" || role === "rep";
 
     const dateInput = document.getElementById("gpsTracingDate");
@@ -449,7 +468,7 @@
     const selectedGpsFilter = gpsStatusSelect ? gpsStatusSelect.value : "all";
     const lmSelect = document.getElementById("gpsLmSelect");
     const selectedLm = lmSelect ? lmSelect.value : "all";
-    const selectedLine = window.selectedReportLineId || (lineSelect ? lineSelect.value : "all");
+    const selectedLine = resolveGpsSelectedLine(lineSelect);
     const selectedDm = dmSelect ? dmSelect.value : "all";
     const selectedRep = repSelect ? repSelect.value : (isRep ? user.id : "all");
 
@@ -461,16 +480,20 @@
     const companySettings = (window.store && window.store.companySettings)
       ? window.store.companySettings.get()
       : { requireGpsValidation: true, gpsMaxDistanceMeters: 200 };
-    const maxRadius = companySettings.gpsMaxDistanceMeters || 200;
+    const rawMaxRadius = Number(companySettings.gpsMaxDistanceMeters);
+    const maxRadius = (Number.isFinite(rawMaxRadius) && rawMaxRadius > 0) ? rawMaxRadius : 200;
 
     // Retrieve all completed or actual visits for target date (excluding pharmacies: pharmacies have NO GPS requirement)
     const allVisits = (window.store && window.store.visits ? window.store.visits.getAll() : (window.DEMO_DATA && window.DEMO_DATA.visits) || []);
     
     let visits = allVisits.filter((v) => {
-      const isCompleted = v.status === "completed" || Boolean(v.isActual) || v.source === "actual";
+      const vStat = String(v.status || "").toLowerCase();
+      if (vStat === "cancelled" || vStat === "canceled") return false;
+      const isCompleted = vStat === "completed" || vStat === "executed" || Boolean(v.isActual) || v.source === "actual";
       if (!isCompleted) return false;
       // Pharmacies are strictly excluded from GPS tracing & audits
-      if (v.targetType === "pharmacy" || v.period === "pharmacy" || (v.doctorId && String(v.doctorId).startsWith("pharm"))) {
+      const targetRef = String(v.doctorId || v.targetId || v.pharmacyId || "");
+      if (v.targetType === "pharmacy" || v.period === "pharmacy" || targetRef.startsWith("pharm")) {
         return false;
       }
       return String(v.date || "").slice(0, 10) === targetDate;
@@ -507,9 +530,10 @@
     }
 
     if (selectedLm !== "all" && selectedDm === "all" && selectedRep === "all") {
+      const lmSubs = typeof window.getAllSubordinates === "function" ? window.getAllSubordinates(selectedLm) : [];
       const lmDms = allUsers.filter((u) => u.managerId === selectedLm).map((u) => u.id);
       const lmReps = allUsers.filter((u) => lmDms.includes(u.managerId) || lmDms.includes(u.dmId) || u.managerId === selectedLm || u.dmId === selectedLm).map((u) => u.id);
-      const lmTeamIds = new Set([selectedLm, ...lmDms, ...lmReps]);
+      const lmTeamIds = new Set([selectedLm, ...lmSubs.map((s) => s.id), ...lmDms, ...lmReps]);
       visits = visits.filter((v) => lmTeamIds.has(v.repId));
     }
 
@@ -552,10 +576,12 @@
         const matches = list.filter((item) => String(item.name || "").trim().toLowerCase() === n);
         return matches.length === 1 ? matches[0] : null;
       };
-      const doc = (v.doctorId ? allDoctors.find((d) => d.id === v.doctorId) : null) || (!v.doctorId ? findUniqueByName(allDoctors, v.doctorName) : null);
-      const hosp = (v.doctorId ? allHospitals.find((h) => h.id === v.doctorId) : null) || (!v.doctorId ? findUniqueByName(allHospitals, v.doctorName) : null);
-      const pharm = (v.doctorId ? allPharmacies.find((p) => p.id === v.doctorId) : null) || (!v.doctorId ? findUniqueByName(allPharmacies, v.doctorName) : null);
-      const targetObj = doc || hosp || pharm;
+      const refId = v.doctorId || v.targetId || v.hospitalId || "";
+      const refName = v.doctorName || v.targetName || "";
+      const doc = (refId ? allDoctors.find((d) => d.id === refId) : null) || (!refId ? findUniqueByName(allDoctors, refName) : null);
+      const hosp = (refId ? allHospitals.find((h) => h.id === refId) : null) || (!refId ? findUniqueByName(allHospitals, refName) : null);
+      const pharm = (refId ? allPharmacies.find((p) => p.id === refId) : null) || (!refId ? findUniqueByName(allPharmacies, refName) : null);
+      const targetObj = v.targetType === "hospital" ? (hosp || doc || pharm) : (doc || hosp || pharm);
 
       if (!hasValidCoordPair(v.targetLat, v.targetLng) && targetObj && hasValidCoordPair(targetObj.lat, targetObj.lng)) {
         v.targetLat = targetObj.lat;
@@ -610,8 +636,8 @@
 
     // Sort Chronologically by Visit Time (Ascending) to build daily route
     visits.sort((a, b) => {
-      const timeA = a.time || a.insertionTime || "00:00";
-      const timeB = b.time || b.insertionTime || "00:00";
+      const timeA = normalizeTimeSortKey(a.time || a.insertionTime);
+      const timeB = normalizeTimeSortKey(b.time || b.insertionTime);
       return timeA.localeCompare(timeB);
     });
 
@@ -770,12 +796,10 @@
     // Extract valid coordinate waypoints in chronological order
     const validWaypoints = [];
     currentFilteredGpsVisits.forEach((v) => {
-      const rawLat = v.deviceLat != null && v.deviceLat !== "" ? v.deviceLat : v.targetLat;
-      const rawLng = v.deviceLng != null && v.deviceLng !== "" ? v.deviceLng : v.targetLng;
-      const numLat = Number(rawLat);
-      const numLng = Number(rawLng);
-      if (Number.isFinite(numLat) && Number.isFinite(numLng) && numLat !== 0 && numLng !== 0) {
-        validWaypoints.push(`${numLat},${numLng}`);
+      if (hasValidCoordPair(v.deviceLat, v.deviceLng)) {
+        validWaypoints.push(`${Number(v.deviceLat)},${Number(v.deviceLng)}`);
+      } else if (hasValidCoordPair(v.targetLat, v.targetLng)) {
+        validWaypoints.push(`${Number(v.targetLat)},${Number(v.targetLng)}`);
       }
     });
 

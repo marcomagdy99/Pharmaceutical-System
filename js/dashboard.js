@@ -698,7 +698,7 @@ function initDashboardCharts(user) {
     const allAreas = (window.store && window.store.areas && window.store.areas.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.areas) || [];
     const scopedAreaIds = new Set(allAreas.filter((a) => a.repId && scopedRepIds.includes(a.repId)).map((a) => a.id));
     scopedDoctors = allDoctors.filter((d) => scopedRepIds.includes(d.repId) || (d.areaId && scopedAreaIds.has(d.areaId)));
-    scopedHospitals = allHospitals.filter((h) => !h.repId || scopedRepIds.includes(h.repId) || (h.areaId && scopedAreaIds.has(h.areaId)));
+    scopedHospitals = allHospitals.filter((h) => scopedRepIds.includes(h.repId) || (h.areaId && scopedAreaIds.has(h.areaId)));
   }
   const classACount = scopedDoctors.filter((d) => d.class === "A").length;
   const classBCount = scopedDoctors.filter((d) => d.class === "B").length;
@@ -920,8 +920,7 @@ function renderRepDashboard(userName, user) {
   const repHospitals = allHospitals.filter(
     (h) =>
       h.repId === currentUserId ||
-      (h.areaId && repAreaIds.includes(h.areaId)) ||
-      (!h.repId && repAreaIds.length === 0),
+      (h.areaId && repAreaIds.includes(h.areaId)),
   );
   const totalHospitalsCount = repHospitals.length;
 
@@ -1031,12 +1030,12 @@ function renderRepDashboard(userName, user) {
   const quarterCompletedVisitsAM = currentQuarterCompletedVisits.filter(
     (v) =>
       !isPharmVisit(v) &&
-      (v.period === "am" || v.period === "AM" || v.type === "hospital"),
+      (v.period === "am" || v.period === "AM" || v.type === "hospital" || v.targetType === "hospital"),
   );
   const quarterCompletedVisitsPM = currentQuarterCompletedVisits.filter(
     (v) =>
       !isPharmVisit(v) &&
-      (v.period === "pm" || v.period === "PM" || v.type === "doctor" || !v.type),
+      (v.period === "pm" || v.period === "PM" || v.type === "doctor" || v.targetType === "doctor" || (!v.type && !v.period && v.targetType !== "hospital")),
   );
 
   // PM Clinics Quarterly Target: Dynamically calculated per doctor via getDoctorCallTarget based on assigned product line & class
@@ -1621,12 +1620,12 @@ function renderDMDashboard(userName, user) {
     return (
       (st === "pending" || st === "pending_approval") &&
       myRepIds.includes(l.userId) &&
-      (!l.approvals || !l.approvals.dm || l.approvals.dm.status === "pending")
+      Boolean(l.approvals && l.approvals.dm && l.approvals.dm.status === "pending")
     );
   }).length;
 
   const pendingPlansCount = allVisits.filter(
-    (v) => myRepIds.includes(v.repId) && v.status === "pending_approval",
+    (v) => myRepIds.includes(v.repId) && (v.status === "pending_approval" || v.status === "pending") && (!v.planStage || v.planStage === "dm"),
   ).length;
 
   const now = (window.getSystemDate && window.getSystemDate()) || new Date();
@@ -2318,7 +2317,7 @@ function renderLMDashboard(userName, user) {
       isSubordinate &&
       app.lm &&
       app.lm.status === "pending" &&
-      (app.dm ? app.dm.status === "approved" : true)
+      (!app.dm || app.dm.status === "approved" || app.dm.status === "skipped")
     );
   }).length;
 
@@ -2427,7 +2426,9 @@ function renderLMDashboard(userName, user) {
                               </div>
                             </td>
                             <td>
-                              <span class="badge bg-success-subtle text-success">Active</span>
+                              ${(dm.status || "Active").toLowerCase() === "inactive"
+                                ? `<span class="badge bg-secondary-subtle text-secondary">Inactive</span>`
+                                : `<span class="badge bg-success-subtle text-success">Active</span>`}
                             </td>
                           </tr>
                         `;
@@ -2890,7 +2891,7 @@ function renderBUDashboard(userName, user) {
                                 if (u.role !== "medical_rep" && u.role !== "rep") return false;
                                 const userLineIds = u.lineIds || (u.lineId ? [u.lineId] : []);
                                 const inLine = userLineIds.length > 0 ? userLineIds.includes(line.id) : true;
-                                return (lineDmIds.includes(u.managerId) || lineDmIds.includes(u.dmId)) && inLine;
+                                return (u.managerId === lm.id || lineDmIds.includes(u.managerId) || lineDmIds.includes(u.dmId)) && inLine;
                               });
                               dmsCount = lineDMs.length;
                               repsCount = lineReps.length;
@@ -3224,9 +3225,18 @@ function renderHRDashboard(userName) {
   const allAnnouncements = getDashboardAnnouncements();
 
   const totalEmployees = allUsers.length;
-  const pendingLeavesCount = allLeaves.filter(
-    (l) => l.status === "pending" || l.status === "pending_approval",
-  ).length;
+  const pendingLeavesCount = allLeaves.filter((l) => {
+    const st = String((l && l.status) || "").toLowerCase().trim();
+    if (st !== "pending" && st !== "pending_approval") return false;
+    const app = (l && l.approvals) || {};
+    if (!app.hr || app.hr.status !== "pending") return false;
+    const dmDone = !app.dm || app.dm.status === "approved" || app.dm.status === "skipped";
+    const lmDone = !app.lm || app.lm.status === "approved" || app.lm.status === "skipped";
+    const buDone = !app.bu || app.bu.status === "approved" || app.bu.status === "skipped";
+    const gmDone = !app.gm || app.gm.status === "approved" || app.gm.status === "skipped";
+    const adminDone = !app.admin || app.admin.status === "approved" || app.admin.status === "skipped";
+    return dmDone && lmDone && buDone && gmDone && adminDone;
+  }).length;
   const announcementsCount = allAnnouncements.length;
   const departments = new Set(
     allUsers.map((u) => u.department || u.role).filter(Boolean),
@@ -3350,7 +3360,8 @@ function populateDashCompanions(repId) {
   container.replaceChildren();
 
   const users = getDashboardUsers();
-  const managerRoles = ["district_manager", "line_manager", "business_unit"];
+  const normRole = (u) => (window.normalizeRole ? window.normalizeRole(u && u.role) : String((u && u.role) || "").toLowerCase());
+  const managerRoles = ["district_manager", "line_manager", "business_unit", "product_manager"];
   let managers = [];
 
   if (repId) {
@@ -3364,25 +3375,32 @@ function populateDashCompanions(repId) {
         if (curr) chain.push(curr);
       }
     }
-    managers = chain.filter(
-      (u) => managerRoles.includes(u.role) && u.status !== "Inactive",
-    );
-  }
-
-  if (managers.length === 0) {
-    managers = users.filter(
-      (u) => managerRoles.includes(u.role) && u.status !== "Inactive",
-    );
+    const repLines = typeof window.getUserLines === "function" ? window.getUserLines(repId).map((l) => l.id) : [];
+    const linePMs = repLines.length > 0
+      ? users.filter((u) => {
+          if (u.id === repId || u.status === "Inactive" || normRole(u) !== "product_manager") return false;
+          const uLines = typeof window.getUserLines === "function" ? window.getUserLines(u.id).map((l) => l.id) : (u.lineIds || (u.lineId ? [u.lineId] : []));
+          return uLines.some((lid) => repLines.includes(lid));
+        })
+      : [];
+    const seenIds = new Set();
+    managers = [...chain, ...linePMs].filter((u) => {
+      if (!u || !u.id || u.id === repId || seenIds.has(u.id)) return false;
+      if (!managerRoles.includes(normRole(u)) || u.status === "Inactive") return false;
+      seenIds.add(u.id);
+      return true;
+    });
   }
 
   const roleTags = {
     district_manager: "DM",
     line_manager: "LM",
     business_unit: "BU",
+    product_manager: "PM",
   };
 
   managers.forEach((m) => {
-    const tag = roleTags[m.role] || "Mgr";
+    const tag = roleTags[normRole(m)] || "Mgr";
     const val = `${m.name} (${tag})`;
     const lbl = document.createElement("label");
     lbl.className = "pill-item";
@@ -3629,6 +3647,17 @@ window.handleDashCompleteSubmit = function (e) {
     }
   };
 
+  try {
+    _handleDashCompleteSubmitInner(lang, resetSubmitBtn);
+  } catch (err) {
+    console.error("Error completing dashboard visit:", err);
+    resetSubmitBtn();
+    if (typeof showToast === "function") showToast("Failed to save visit. Please try again.", "error");
+  }
+};
+
+function _handleDashCompleteSubmitInner(lang, resetSubmitBtn) {
+
   const dateInput = document.getElementById("dashVisitDate");
   const now = (window.getSystemDate && window.getSystemDate()) || new Date();
   const todayISO = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
@@ -3804,6 +3833,15 @@ window.handleDashCompleteSubmit = function (e) {
     if (!dateCheck.allowed) {
       resetSubmitBtn();
       showToast(dateCheck.message, "warning");
+      return;
+    }
+  }
+
+  // SFE Audit Check: Prevent duplicate visit for the same doctor on the new date
+  if (dateVal !== target.date && target.doctorId && typeof window.isDoctorAlreadyVisitedToday === "function") {
+    if (window.isDoctorAlreadyVisitedToday(target.doctorId, dateVal, targetRepId, target.id)) {
+      resetSubmitBtn();
+      showToast("A visit for this account already exists on the selected date.", "warning");
       return;
     }
   }

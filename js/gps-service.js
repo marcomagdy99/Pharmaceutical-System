@@ -66,7 +66,9 @@
     captureVisitLocation(callback) {
       const companySettings = ((window.store && window.store.companySettings && window.store.companySettings.get()) || (window.DEMO_DATA && window.DEMO_DATA.companySettings) || { requireGpsValidation: true, gpsMaxDistanceMeters: 200 });
 
-      const isGpsRequired = Boolean(companySettings.requireGpsValidation || companySettings.enforceGpsVerification);
+      const isGpsRequired = companySettings.requireGpsValidation !== undefined
+        ? Boolean(companySettings.requireGpsValidation)
+        : Boolean(companySettings.enforceGpsVerification);
       if (!isGpsRequired) {
         return callback({ required: false });
       }
@@ -150,7 +152,9 @@
       }
       const companySettings = ((window.store && window.store.companySettings && window.store.companySettings.get()) || (window.DEMO_DATA && window.DEMO_DATA.companySettings) || { requireGpsValidation: true, gpsMaxDistanceMeters: 200 });
 
-      const isGpsRequired = Boolean(companySettings.requireGpsValidation || companySettings.enforceGpsVerification);
+      const isGpsRequired = companySettings.requireGpsValidation !== undefined
+        ? Boolean(companySettings.requireGpsValidation)
+        : Boolean(companySettings.enforceGpsVerification);
       if (!isGpsRequired) return "";
 
       if (v.gpsStatus === "permission_denied") {
@@ -185,7 +189,7 @@
           allDocs = (window.store.doctors && window.store.doctors.getAll) ? window.store.doctors.getAll() : (window.DEMO_DATA?.doctors || []);
           allHosps = (window.store.hospitals && window.store.hospitals.getAll) ? window.store.hospitals.getAll() : (window.DEMO_DATA?.hospitals || []);
           allPharms = (window.store.pharmacies && window.store.pharmacies.getAll) ? window.store.pharmacies.getAll() : (window.DEMO_DATA?.pharmacies || []);
-        } else if (window.DEMO_MODE && typeof window.getMockDoctors === "function") {
+        } else if (window.IS_DEMO_MODE === true && typeof window.getMockDoctors === "function") {
           allDocs = window.getMockDoctors() || [];
           allHosps = typeof window.getMockHospitals === "function" ? window.getMockHospitals() || [] : [];
           allPharms = typeof window.getMockPharmacies === "function" ? window.getMockPharmacies() || [] : [];
@@ -197,10 +201,11 @@
 
         const vDocName = (v.doctorName || "").trim().toLowerCase();
         let found = null;
-        if (v.doctorId) {
-          found = allDocs.find((d) => d.id === v.doctorId) ||
-                  allHosps.find((h) => h.id === v.doctorId) ||
-                  allPharms.find((p) => p.id === v.doctorId);
+        const targetKey = v.doctorId || v.targetId || v.hospitalId || "";
+        if (targetKey) {
+          found = allDocs.find((d) => d.id === targetKey) ||
+                  allHosps.find((h) => h.id === targetKey) ||
+                  allPharms.find((p) => p.id === targetKey);
         } else if (vDocName) {
           // Only fallback to name match if doctorId is missing AND exactly 1 unique match exists
           const allAccounts = [...allDocs, ...allHosps, ...allPharms];
@@ -220,7 +225,8 @@
         }
       }
 
-      const maxDist = companySettings.gpsMaxDistanceMeters ?? 200;
+      const rawMaxDist = Number(companySettings.gpsMaxDistanceMeters);
+      const maxDist = Number.isFinite(rawMaxDist) && rawMaxDist > 0 ? rawMaxDist : 200;
       let effectiveDist = parseCoord(v.distanceMeters);
       let effectiveStatus = v.gpsStatus;
 

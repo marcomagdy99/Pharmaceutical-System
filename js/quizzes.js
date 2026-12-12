@@ -146,8 +146,10 @@ function saveStoredQuizzes(quizzes) {
     if (typeof document !== 'undefined' && typeof CustomEvent === 'function') {
       document.dispatchEvent(new CustomEvent('pharma:store:changed', { detail: { entity: 'quizzes', action: 'save', payload: quizzes } }));
     }
+    return true;
   } catch (err) {
     console.error('Error saving pharma_quizzes to localStorage:', err);
+    return false;
   }
 }
 
@@ -189,8 +191,10 @@ function saveStoredScores(scores) {
     if (typeof document !== 'undefined' && typeof CustomEvent === 'function') {
       document.dispatchEvent(new CustomEvent('pharma:store:changed', { detail: { entity: 'quizScores', action: 'save', payload: normalized } }));
     }
+    return true;
   } catch (err) {
     console.error('Error saving pharma_quiz_scores to localStorage:', err);
+    return false;
   }
 }
 
@@ -268,7 +272,7 @@ function initRepView(userId) {
   const userScores = allScores.filter((s) => {
     if (s.userId !== userId) return false;
     const quiz = allQuizzes.find((q) => q.id === s.quizId);
-    if (!quiz) return true;
+    if (!quiz) return false;
     return isQuizVisibleForLineIds(quiz, repLineIds);
   });
 
@@ -290,6 +294,12 @@ function initRepView(userId) {
       totalMarks: rawTotal > 0 ? rawTotal : 50
     };
   }).sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+
+  if (sortedScores.length === 0) {
+    const emptyTr = document.createElement('tr');
+    emptyTr.innerHTML = `<td colspan="6" class="text-center text-muted py-4 fst-italic">No quizzes taken yet.</td>`;
+    tbody.appendChild(emptyTr);
+  }
 
   sortedScores.forEach((score) => {
     const perc = score.totalMarks > 0 ? ((Number(score.score) || 0) / score.totalMarks) * 100 : 0;
@@ -829,7 +839,7 @@ function setupAdminQuizTools(allReps) {
     if (role === 'product_manager' || role === 'pm') {
       const pmLines = getPmScopedLineIds(currentUser);
       const qLines = getQuizLineIds(quiz);
-      return (qLines.length > 0 && qLines.some((id) => pmLines.includes(id))) || quiz.createdBy === currentUser.id;
+      return (qLines.length > 0 && qLines.every((id) => pmLines.includes(id))) || (qLines.length === 0 && quiz.createdBy === currentUser.id);
     }
     return false;
   }
@@ -918,6 +928,15 @@ function setupAdminQuizTools(allReps) {
           ? _currentQuizToolsReps.filter((rep) => getUserLineIdsAny(rep.id).some((lid) => quizLines.includes(lid)))
           : _currentQuizToolsReps;
 
+        if (eligibleReps.length === 0) {
+          const emptyTr = document.createElement('tr');
+          emptyTr.innerHTML = `<td colspan="2" class="text-center text-muted py-3 fst-italic">${quizTranslations[activeLang]?.no_reps_found || 'No medical representatives found for the selected team.'}</td>`;
+          tbody.appendChild(emptyTr);
+          if (saveBtn) saveBtn.disabled = true;
+          return;
+        }
+        if (saveBtn) saveBtn.disabled = false;
+
         eligibleReps.forEach((rep) => {
           const repName = rep.name || rep.nameAr || '';
           const existingScore = scoreByUser.get(rep.id);
@@ -932,7 +951,7 @@ function setupAdminQuizTools(allReps) {
             <td class="fw-medium ps-3">${safeRepName}</td>
             <td class="pe-3">
               <div class="input-group" style="max-width: 170px;">
-                <input type="number" class="form-control score-input" data-rep-id="${safeRepId}" data-rep-name="${safeRawName}" min="0" max="${totalMarks}" value="${window.escapeHtml(val === '' || val === null || val === undefined ? '' : String(val))}" style="border-radius: 10px 0 0 10px;">
+                <input type="number" class="form-control score-input" data-rep-id="${safeRepId}" data-rep-name="${safeRawName}" min="0" max="${totalMarks}" step="any" value="${window.escapeHtml(val === '' || val === null || val === undefined ? '' : String(val))}" style="border-radius: 10px 0 0 10px;">
                 <span class="input-group-text quiz-input-addon" style="border-radius: 0 10px 10px 0;">/ ${totalMarks}</span>
               </div>
             </td>
@@ -960,8 +979,10 @@ function setupAdminQuizTools(allReps) {
       }
       const remainingQuizzes = quizzes.filter((q) => q.id !== selectedQuizId);
       const remainingScores = getStoredScores().filter((s) => s.quizId !== selectedQuizId);
-      saveStoredQuizzes(remainingQuizzes);
-      saveStoredScores(remainingScores);
+      if (!saveStoredQuizzes(remainingQuizzes) || !saveStoredScores(remainingScores)) {
+        if (typeof showToast === 'function') showToast('Failed to delete quiz (storage error).', 'error');
+        return;
+      }
 
       if (quizSelect) quizSelect.value = '';
       if (container) container.classList.add('d-none');
@@ -1073,7 +1094,12 @@ function setupAdminQuizTools(allReps) {
           }
         });
 
-        saveStoredScores(storedScores);
+        if (!saveStoredScores(storedScores)) {
+          if (typeof showToast === 'function') {
+            showToast('Failed to save scores (storage error).', 'error');
+          }
+          return;
+        }
 
         const langNow = (typeof getCurrentLang === 'function') ? getCurrentLang() : currentLang;
         if (typeof showToast === 'function') {
@@ -1168,9 +1194,11 @@ function setupAdminQuizTools(allReps) {
           createdBy: currentUser.id
         };
 
-        const quizzes = getStoredQuizzes();
-        quizzes.unshift(newQuiz);
-        saveStoredQuizzes(quizzes);
+        const quizzes = [newQuiz, ...getStoredQuizzes()];
+        if (!saveStoredQuizzes(quizzes)) {
+          if (typeof showToast === 'function') showToast('Failed to save quiz (storage error).', 'error');
+          return;
+        }
 
         refreshQuizSelect();
 
@@ -1216,45 +1244,56 @@ document.addEventListener("languageChanged", (e) => {
 });
 
 // Sync handler: re-render automatically when Firestore finishes syncing data
-document.addEventListener("pharma:storage:synced", () => {
-  const authUser = getAuthenticatedQuizUser();
-  if (!authUser) return;
-  const userRole = (typeof normalizeRole === 'function') ? normalizeRole(authUser.role) : String(authUser.role || '').toLowerCase();
-  const isRep = (typeof window.isRepRole === 'function') ? window.isRepRole(authUser) : (userRole === 'medical_rep' || userRole === 'rep');
-  if (isRep) {
-    initRepView(authUser.id);
-    return;
-  }
-  const buSel = document.getElementById('quiz-filter-bu');
-  const lmSel = document.getElementById('quiz-filter-lm');
-  const dmSel = document.getElementById('quiz-filter-dm');
-  const prevBu = buSel ? buSel.value : 'all';
-  const prevLm = lmSel ? lmSel.value : 'all';
-  const prevDm = dmSel ? dmSel.value : 'all';
-
-  initManagerView(authUser, userRole);
-
-  // Restore user filter selections if still present in synced options
-  const restoreIfExists = (sel, val) => {
-    if (sel && val && val !== 'all' && Array.from(sel.options || []).some((o) => o.value === val)) {
-      sel.value = val;
-      return true;
+let _quizSyncTimer = null;
+document.addEventListener("pharma:storage:synced", (e) => {
+  if (e && e.detail && e.detail.key && e.detail.key !== "pharma_master_data") return;
+  clearTimeout(_quizSyncTimer);
+  _quizSyncTimer = setTimeout(() => {
+    const authUser = getAuthenticatedQuizUser();
+    if (!authUser) return;
+    const userRole = (typeof normalizeRole === 'function') ? normalizeRole(authUser.role) : String(authUser.role || '').toLowerCase();
+    const isRep = (typeof window.isRepRole === 'function') ? window.isRepRole(authUser) : (userRole === 'medical_rep' || userRole === 'rep');
+    if (isRep) {
+      initRepView(authUser.id);
+      return;
     }
-    return false;
-  };
-  let restored = false;
-  if (restoreIfExists(buSel, prevBu)) {
-    restored = true;
-    if (typeof window._syncQuizAdminDropdowns === 'function') window._syncQuizAdminDropdowns();
-  }
-  if (restoreIfExists(lmSel, prevLm)) {
-    restored = true;
-    if (typeof window._syncQuizDmDropdown === 'function') window._syncQuizDmDropdown();
-  }
-  if (restoreIfExists(dmSel, prevDm)) restored = true;
-  if (restored && typeof _refreshQuizComparisonView === 'function') {
-    _refreshQuizComparisonView();
-  }
+    // Avoid disrupting active score entry if the user is typing in a score input
+    const activeEl = document.activeElement;
+    if (activeEl && activeEl.classList && activeEl.classList.contains('score-input')) {
+      if (typeof _refreshQuizComparisonView === 'function') _refreshQuizComparisonView();
+      return;
+    }
+    const buSel = document.getElementById('quiz-filter-bu');
+    const lmSel = document.getElementById('quiz-filter-lm');
+    const dmSel = document.getElementById('quiz-filter-dm');
+    const prevBu = buSel ? buSel.value : 'all';
+    const prevLm = lmSel ? lmSel.value : 'all';
+    const prevDm = dmSel ? dmSel.value : 'all';
+
+    initManagerView(authUser, userRole);
+
+    // Restore user filter selections if still present in synced options
+    const restoreIfExists = (sel, val) => {
+      if (sel && val && val !== 'all' && Array.from(sel.options || []).some((o) => o.value === val)) {
+        sel.value = val;
+        return true;
+      }
+      return false;
+    };
+    let restored = false;
+    if (restoreIfExists(buSel, prevBu)) {
+      restored = true;
+      if (typeof window._syncQuizAdminDropdowns === 'function') window._syncQuizAdminDropdowns();
+    }
+    if (restoreIfExists(lmSel, prevLm)) {
+      restored = true;
+      if (typeof window._syncQuizDmDropdown === 'function') window._syncQuizDmDropdown();
+    }
+    if (restoreIfExists(dmSel, prevDm)) restored = true;
+    if (restored && typeof _refreshQuizComparisonView === 'function') {
+      _refreshQuizComparisonView();
+    }
+  }, 120);
 });
 
 if (typeof window !== "undefined") {

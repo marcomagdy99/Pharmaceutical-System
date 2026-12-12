@@ -1536,10 +1536,12 @@ function getScopedVisits() {
   const allUsers = (window.store && window.store.users ? window.store.users.getAll() : null) || (window.DEMO_DATA && window.DEMO_DATA.users) || [];
   const normRoleFn = (u) => (window.normalizeRole ? window.normalizeRole(u && u.role) : String((u && u.role) || "").toLowerCase());
   const isRepUser = window.isRepRole ? window.isRepRole(currentUser) : currentUserRole === "medical_rep";
+  const hasComp = (v, uid) => v.doubleWithUserId === uid || (Array.isArray(v.doubleWithUserIds) && v.doubleWithUserIds.includes(uid));
+  const hasAnyComp = (v, idArr) => idArr.includes(v.doubleWithUserId) || (Array.isArray(v.doubleWithUserIds) && v.doubleWithUserIds.some((cid) => idArr.includes(cid)));
 
   if (!isManager || isRepUser) {
     list = list.filter(
-      (v) => v.repId === currentUser.id || v.doubleWithUserId === currentUser.id,
+      (v) => v.repId === currentUser.id || hasComp(v, currentUser.id),
     );
   } else if (document.getElementById("filterRep")?.value?.startsWith("vacant:")) {
     const vAreaId = document.getElementById("filterRep").value.split(":")[1];
@@ -1568,14 +1570,14 @@ function getScopedVisits() {
         .filter((u) => normRoleFn(u) === "line_manager")
         .map((u) => u.id);
       list = list.filter(
-        (v) => lmIds.includes(v.repId) || lmIds.includes(v.doubleWithUserId),
+        (v) => lmIds.includes(v.repId) || hasAnyComp(v, lmIds),
       );
     } else if (selectedRepFilter === "all_dms") {
       const dmIds = allUsers
         .filter((u) => normRoleFn(u) === "district_manager")
         .map((u) => u.id);
       list = list.filter(
-        (v) => dmIds.includes(v.repId) || dmIds.includes(v.doubleWithUserId),
+        (v) => dmIds.includes(v.repId) || hasAnyComp(v, dmIds),
       );
     } else if (selectedRepFilter === "all_reps") {
       const repIds = allUsers
@@ -1586,7 +1588,7 @@ function getScopedVisits() {
       list = list.filter(
         (v) =>
           v.repId === selectedRepFilter ||
-          v.doubleWithUserId === selectedRepFilter,
+          hasComp(v, selectedRepFilter),
       );
     }
   } else if (currentUserRole === "business_unit" || currentUserRole === "general_manager") {
@@ -1611,23 +1613,23 @@ function getScopedVisits() {
       list = list.filter(
         (v) =>
           allAllowedSubordinateIds.includes(v.repId) ||
-          allAllowedSubordinateIds.includes(v.doubleWithUserId),
+          hasAnyComp(v, allAllowedSubordinateIds),
       );
     } else if (selectedRepFilter === "all_lms") {
       list = list.filter(
-        (v) => lmIds.includes(v.repId) || lmIds.includes(v.doubleWithUserId),
+        (v) => lmIds.includes(v.repId) || hasAnyComp(v, lmIds),
       );
     } else if (selectedRepFilter === "all_dms") {
       list = list.filter(
-        (v) => dmIds.includes(v.repId) || dmIds.includes(v.doubleWithUserId),
+        (v) => dmIds.includes(v.repId) || hasAnyComp(v, dmIds),
       );
     } else if (selectedRepFilter === "all_reps") {
       list = list.filter((v) => repIds.includes(v.repId));
     } else if (allAllowedSubordinateIds.includes(selectedRepFilter)) {
       list = list.filter(
         (v) =>
-          (v.repId === selectedRepFilter || v.doubleWithUserId === selectedRepFilter) &&
-          (allAllowedSubordinateIds.includes(v.repId) || allAllowedSubordinateIds.includes(v.doubleWithUserId)),
+          (v.repId === selectedRepFilter || hasComp(v, selectedRepFilter)) &&
+          (allAllowedSubordinateIds.includes(v.repId) || hasAnyComp(v, allAllowedSubordinateIds)),
       );
     } else {
       list = [];
@@ -1641,17 +1643,17 @@ function getScopedVisits() {
       list = list.filter(
         (v) =>
           allowedLmFilter.includes(v.repId) ||
-          allowedLmFilter.includes(v.doubleWithUserId),
+          hasAnyComp(v, allowedLmFilter),
       );
     } else if (selectedFilter === "all_dms") {
       list = list.filter(
-        (v) => dmIds.includes(v.repId) || dmIds.includes(v.doubleWithUserId),
+        (v) => dmIds.includes(v.repId) || hasAnyComp(v, dmIds),
       );
     } else if (selectedFilter === "all_reps") {
       list = list.filter((v) => repIds.includes(v.repId));
     } else if (allowedLmFilter.includes(selectedFilter)) {
       list = list.filter(
-        (v) => v.repId === selectedFilter || v.doubleWithUserId === selectedFilter,
+        (v) => v.repId === selectedFilter || hasComp(v, selectedFilter),
       );
     } else {
       list = [];
@@ -1670,12 +1672,12 @@ function getScopedVisits() {
       const selectedRepFilter = document.getElementById("filterRep")?.value || "all";
       if (selectedRepFilter === "all") {
         list = list.filter(
-          (v) => (lineUserIds.includes(v.repId) || lineUserIds.includes(v.doubleWithUserId)) &&
+          (v) => (lineUserIds.includes(v.repId) || hasAnyComp(v, lineUserIds)) &&
                  (!v.lineId || pmLineIds.includes(v.lineId)),
         );
       } else if (lineUserIds.includes(selectedRepFilter)) {
         list = list.filter(
-          (v) => (v.repId === selectedRepFilter || v.doubleWithUserId === selectedRepFilter) &&
+          (v) => (v.repId === selectedRepFilter || hasComp(v, selectedRepFilter)) &&
                  (!v.lineId || pmLineIds.includes(v.lineId)),
         );
       } else {
@@ -1693,18 +1695,18 @@ function getScopedVisits() {
         (v) =>
           myRepsIds.includes(v.repId) ||
           v.repId === currentUser.id ||
-          v.doubleWithUserId === currentUser.id,
+          hasComp(v, currentUser.id),
       );
     } else if (selectedRepFilter === currentUser.id) {
       list = list.filter(
         (v) =>
-          v.repId === currentUser.id || v.doubleWithUserId === currentUser.id,
+          v.repId === currentUser.id || hasComp(v, currentUser.id),
       );
     } else if (allowedDmFilter.includes(selectedRepFilter)) {
       list = list.filter(
         (v) =>
           v.repId === selectedRepFilter ||
-          v.doubleWithUserId === selectedRepFilter,
+          hasComp(v, selectedRepFilter),
       );
     } else {
       list = [];
@@ -1741,9 +1743,11 @@ function getScopedVisits() {
     });
   }
 
-  return list.filter(
-    (v) => v.status === "completed" || !isPlannedVisitExpired(v.date),
-  );
+  return list.filter((v) => {
+    const st = String(v.status || "").toLowerCase();
+    if (st === "cancelled" || st === "canceled") return false;
+    return st === "completed" || !isPlannedVisitExpired(v.date);
+  });
 }
 
 // ============================================================================
@@ -2087,14 +2091,15 @@ function renderVisitsTimeline(triggeredByShow = false) {
       const dayActs = userActs[selectedDate] || {};
       const uObj = allUsers.find((u) => u.id === uId) || { id: uId, name: uId };
 
-      const amActStatus = dayActs.AM && dayActs.AM.status ? String(dayActs.AM.status).toLowerCase() : "";
-      if ((selectedPeriodFilter === "all" || selectedPeriodFilter === "am") && dayActs.AM && dayActs.AM.type && amActStatus !== "rejected" && amActStatus !== "cancelled") {
+      const amAct = dayActs.AM || dayActs.am;
+      const amActStatus = amAct && amAct.status ? String(amAct.status).toLowerCase() : "";
+      if ((selectedPeriodFilter === "all" || selectedPeriodFilter === "am") && amAct && amAct.type && amActStatus !== "rejected" && amActStatus !== "cancelled") {
         activityEvents.push({
           id: `act_${uId}_${selectedDate}_am`,
-          doctorName: `${dayActs.AM.type} (AM Activity)`,
-          activityType: dayActs.AM.type,
+          doctorName: `${amAct.type} (AM Activity)`,
+          activityType: amAct.type,
           class: "Activity",
-          specialty: dayActs.AM.notes || "Routine Activity",
+          specialty: amAct.notes || "Routine Activity",
           type: "activity",
           date: selectedDate,
           time: "09:00",
@@ -2107,14 +2112,15 @@ function renderVisitsTimeline(triggeredByShow = false) {
         });
       }
 
-      const pmActStatus = dayActs.PM && dayActs.PM.status ? String(dayActs.PM.status).toLowerCase() : "";
-      if ((selectedPeriodFilter === "all" || selectedPeriodFilter === "pm") && dayActs.PM && dayActs.PM.type && pmActStatus !== "rejected" && pmActStatus !== "cancelled") {
+      const pmAct = dayActs.PM || dayActs.pm;
+      const pmActStatus = pmAct && pmAct.status ? String(pmAct.status).toLowerCase() : "";
+      if ((selectedPeriodFilter === "all" || selectedPeriodFilter === "pm") && pmAct && pmAct.type && pmActStatus !== "rejected" && pmActStatus !== "cancelled") {
         activityEvents.push({
           id: `act_${uId}_${selectedDate}_pm`,
-          doctorName: `${dayActs.PM.type} (PM Activity)`,
-          activityType: dayActs.PM.type,
+          doctorName: `${pmAct.type} (PM Activity)`,
+          activityType: pmAct.type,
           class: "Activity",
-          specialty: dayActs.PM.notes || "Routine Activity",
+          specialty: pmAct.notes || "Routine Activity",
           type: "activity",
           date: selectedDate,
           time: "14:00",
@@ -2180,12 +2186,15 @@ function renderVisitsTimeline(triggeredByShow = false) {
   }
 
   if (combined.length === 0) {
-    container.innerHTML = `
+    const emptyDayHtml = `
       <div class="timeline-empty-card timeline-empty-card-wrapper">
         <span class="timeline-empty-icon"><svg class="header-svg-icon" viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></span>
         <h4 class="timeline-target-title timeline-empty-title">${trans.noTimelineEvents}</h4>
       </div>
     `;
+    container.innerHTML = emptyDayHtml;
+    const pContEmpty = document.getElementById("timelinePharmacyEventsContainer");
+    if (pContEmpty) pContEmpty.innerHTML = emptyDayHtml;
     return;
   }
 
@@ -2660,6 +2669,7 @@ function populateVisitCompanions(targetId, selectedCompanions = []) {
     district_manager: "DM",
     line_manager: "LM",
     business_unit: "BU",
+    general_manager: "GM",
     medical_rep: "Rep",
     rep: "Rep",
     product_manager: "PM",
@@ -2667,7 +2677,7 @@ function populateVisitCompanions(targetId, selectedCompanions = []) {
   };
 
   candidates.forEach((m) => {
-    const tag = roleTags[m.role] || "User";
+    const tag = roleTags[normRoleFn(m)] || roleTags[m.role] || "User";
     const val = `${m.name} (${tag})`;
     const isChecked =
       Array.isArray(selectedCompanions) &&
@@ -2690,6 +2700,7 @@ function openVisitModal(isActual = false) {
     return;
   }
   currentEditVisitId = null;
+  lastCapturedGpsResult = null;
 
   // 1. Immediately open modal so user gets instant visual response
   const modal = document.getElementById("visitModal");
@@ -2830,6 +2841,7 @@ function setupModalTargetFilter() {
     "district_manager",
     "line_manager",
     "business_unit",
+    "general_manager",
     "product_manager",
     "admin",
   ].includes(role);
@@ -2913,7 +2925,7 @@ function setupModalTargetFilter() {
     const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
     const mgrLines = window.getUserLines ? window.getUserLines(currentUser.id) : [];
     const mgrLineIds = mgrLines.map((l) => l.id);
-    let lmVacant = allAreas.filter((a) => !a.repId);
+    let lmVacant = allAreas.filter((a) => !a.repId && _isVacantAreaAuthorized(a, currentUser, role, allUsers));
     if (activeLineId !== "all") {
       lmVacant = lmVacant.filter((a) => a.lineId === activeLineId);
     } else if (mgrLineIds.length > 0) {
@@ -3673,7 +3685,16 @@ function openCompleteModal(visitId) {
   setupModalTargetFilter();
   updateTargetOptions();
 
-  document.getElementById("visitTarget").value = visit.doctorId;
+  const visitTargetEl = document.getElementById("visitTarget");
+  if (visitTargetEl) {
+    if (visit.doctorId && !Array.from(visitTargetEl.options).some((o) => o.value === visit.doctorId)) {
+      const preservedOpt = document.createElement("option");
+      preservedOpt.value = visit.doctorId;
+      preservedOpt.textContent = visit.doctorName || visit.doctorId;
+      visitTargetEl.appendChild(preservedOpt);
+    }
+    visitTargetEl.value = visit.doctorId || "";
+  }
 
   if (visit.visitType) {
     const typeEl = document.querySelector(
@@ -3754,6 +3775,17 @@ function saveVisit() {
       saveBtn.innerText = "Save Visit";
     }
   };
+
+  try {
+    _saveVisitInner(lang, resetSaveBtn);
+  } catch (err) {
+    console.error("Error saving visit:", err);
+    resetSaveBtn();
+    if (typeof showToast === "function") showToast("Failed to save visit. Please try again.", "error");
+  }
+}
+
+function _saveVisitInner(lang, resetSaveBtn) {
 
   const todayStrNow = (window.getSystemTodayStr && window.getSystemTodayStr()) || todayStr;
   const timeInput = document.getElementById("visitTime");
@@ -4460,8 +4492,8 @@ function exportVisitsToCSV() {
     ];
   });
 
-  // Include logged daily activities when exporting (skip if filtered strictly to pharmacy or specific area)
-  if ((!activePeriod || activePeriod.toLowerCase() !== "pharmacy") && (!fArea || fArea === "all")) {
+  // Include logged daily activities when exporting (skip if filtered strictly to pharmacy, planned-only, or specific area)
+  if ((!activePeriod || activePeriod.toLowerCase() !== "pharmacy") && activeStatus !== "planned" && activeStatus !== "plan" && (!fArea || fArea === "all")) {
     const allowedExportUsers = new Set();
     const isRepCsv = currentUser && currentUser.id && (window.isRepRole ? window.isRepRole(currentUser) : currentUserRole === "medical_rep");
     if (!currentUser || !currentUser.id) {
@@ -4512,6 +4544,12 @@ function exportVisitsToCSV() {
     } else {
       allowedExportUsers.forEach((id) => actUserSet.add(id));
     }
+    const filterLineCsv = document.getElementById("filterLine")?.value || "all";
+    if (filterLineCsv && filterLineCsv !== "all") {
+      Array.from(actUserSet).forEach((uid) => {
+        if (!_getUserEffectiveLineIds(uid).includes(filterLineCsv)) actUserSet.delete(uid);
+      });
+    }
     actUserSet.forEach((uid) => {
       const actsObj = (window.store && window.store.activities && typeof window.store.activities.getAllForUser === "function")
         ? (window.store.activities.getAllForUser(uid) || {})
@@ -4522,7 +4560,7 @@ function exportVisitsToCSV() {
         const dayActs = actsObj[dKey] || {};
         ["AM", "PM"].forEach((per) => {
           if (activePeriod && activePeriod.toLowerCase() !== per.toLowerCase()) return;
-          const act = dayActs[per];
+          const act = dayActs[per] || dayActs[per.toLowerCase()];
           if (!act || !act.type) return;
           const st = String(act.status || "logged").toLowerCase();
           if (st === "rejected" || st === "cancelled") return;

@@ -298,7 +298,7 @@ test("Hierarchy Fail-Closed & LM Marketing Preservation", () => {
   const admin = mockUsers.find(u => u.id === "admin1");
   assert.strictEqual(WE.isServiceAuthorized({ id: "s_app", status: "approved", requesterId: "rep1" }, admin, "approve_service"), false, "Admin cannot re-approve approved service");
   assert.strictEqual(WE.isServiceAuthorized({ id: "s_rej", status: "rejected", requesterId: "rep1" }, admin, "approve_service"), false, "Admin cannot approve rejected service");
-  assert.strictEqual(WE.isServiceAuthorized({ id: "s_app", status: "approved", requesterId: "rep1" }, admin, "reject_service"), true, "Admin can cancel/reject approved service");
+  assert.strictEqual(WE.isServiceAuthorized({ id: "s_app", status: "approved", requesterId: "rep1" }, admin, "reject_service"), false, "Already approved/ledgered service cannot be retroactively rejected even by Admin");
   assert.strictEqual(WE.isExpenseAuthorized({ id: "e_pend", status: "pending_dm", requesterId: "rep1" }, admin, "disburse_expense"), false, "Admin cannot disburse pending expense");
   assert.strictEqual(WE.isExpenseAuthorized({ id: "e_disb", status: "disbursed", requesterId: "rep1" }, admin, "reject_expense"), false, "Admin cannot reject disbursed expense");
   assert.strictEqual(WE.isExpenseAuthorized({ id: "e_app", status: "approved", requesterId: "rep1" }, admin, "disburse_expense"), true, "Admin can disburse approved expense");

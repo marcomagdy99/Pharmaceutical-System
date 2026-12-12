@@ -136,7 +136,7 @@
           const upperMgr = users.find((u) => u.id === dm.managerId);
           if (upperMgr && normalizeRoleLocal(upperMgr.role) === "line_manager") {
             lmId = upperMgr.id;
-          } else if (dm.managerId) {
+          } else if (!upperMgr && dm.managerId) {
             lmId = dm.managerId;
           }
         }
@@ -250,6 +250,8 @@
             prev.status !== savedUser.status ||
             prev.role !== savedUser.role ||
             prev.lineId !== savedUser.lineId ||
+            prev.managerId !== savedUser.managerId ||
+            prev.dmId !== savedUser.dmId ||
             JSON.stringify(prev.lineIds || []) !== JSON.stringify(savedUser.lineIds || []);
         } else {
           users.unshift(userObj);
@@ -1559,7 +1561,16 @@
             const mgr = repUser && repUser.managerId ? allUsers.find((u) => u.id === repUser.managerId) : null;
             recipientId = (mgr && normalizeRoleLocal(mgr.role) === "line_manager") ? mgr.id : (mgr && mgr.managerId ? mgr.managerId : null);
           } else if (initialStatus === "pending_bu") {
-            const buUser = allUsers.find((u) => normalizeRoleLocal(u.role) === "business_unit" && String(u.status || "Active").toLowerCase() === "active");
+            const activeBus = allUsers.filter((u) => normalizeRoleLocal(u.role) === "business_unit" && String(u.status || "Active").toLowerCase() === "active");
+            const repLineIds = repUser ? (typeof window.getUserLines === "function" ? window.getUserLines(repUser.id) : (Array.isArray(repUser.lineIds) && repUser.lineIds.length ? repUser.lineIds : (repUser.lineId ? [repUser.lineId] : []))) : [];
+            const buUser =
+              (repUser && activeBus.find((u) => typeof window.isUserInSubtree === "function" ? window.isUserInSubtree(repUser.id, u.id) : _isUserInSubtreeLocal(repUser.id, u.id, allUsers))) ||
+              (repLineIds.length ? activeBus.find((u) => {
+                const uLines = typeof window.getUserLines === "function" ? window.getUserLines(u.id) : (Array.isArray(u.lineIds) && u.lineIds.length ? u.lineIds : (u.lineId ? [u.lineId] : []));
+                return uLines.some((lid) => repLineIds.includes(lid));
+              }) : null) ||
+              activeBus[0] ||
+              null;
             recipientId = buUser ? buUser.id : null;
           }
           if (!recipientId) recipientId = fallbackAdmin ? fallbackAdmin.id : null;
@@ -1716,8 +1727,10 @@
         };
 
         let nextStatus = null;
-        if (role === "admin") {
+        if (role === "admin" || role === "business_unit") {
           nextStatus = "approved";
+        } else if (role === "line_manager" && (item.status === "pending" || item.status === "pending_dm" || item.status === "pending_lm")) {
+          nextStatus = wf.requireBu ? "pending_bu" : "approved";
         } else if (item.status === "pending" || item.status === "pending_dm") {
           if (wf.requireLm) {
             nextStatus = "pending_lm";
@@ -2421,6 +2434,7 @@
           (s) => s.salesType !== "bulk" && !s.splitParentId && (forceAll || !s.areaId || !s.repId) && (s.areaRaw || s.pharmacyCode || s.pharmacyName)
         );
         let matchedCount = 0;
+        let cleanedCount = 0;
 
         // Per-invocation O(1) caches for 50k+ row sheets
         const areaByIdCache = new Map((window.DEMO_DATA.areas || []).map((a) => [a.id, a]));
@@ -2450,8 +2464,6 @@
             }
           }
           const rowLineId = row.lineId || null;
-          // Do not attribute area/rep before the product is matched to a Sales Line
-          if (!rowLineId) return;
 
           // 1. High-priority check for pharmacy override (line-aware & future_only timestamp-aware)
           if (hasOverrides) {
@@ -2471,6 +2483,9 @@
               }
             }
           }
+
+          // Do not attribute generic area/rep aliases before the product is matched to a Sales Line
+          if (!area && !rowLineId) return;
 
           // 2, 2b, 2c: Territory text matching (cached per distributor + line + normalized areaRaw)
           if (!area && row.areaRaw) {
@@ -2516,6 +2531,7 @@
                 row.repId = null;
                 row.dmId = null;
                 row.lmId = null;
+                cleanedCount++;
               }
             }
             return;
@@ -2541,10 +2557,10 @@
           row.lmId = chainIds.lmId;
           matchedCount++;
         });
-        if (matchedCount) {
+        if (matchedCount || cleanedCount) {
           this.applyCutPointAndBulk(false);
           if (shouldAutoSave) {
-            autoSave("distributorSales", "applyAreaMatching", { matchedCount });
+            autoSave("distributorSales", "applyAreaMatching", { matchedCount, cleanedCount });
           }
         }
         return matchedCount;
@@ -2803,6 +2819,7 @@
       applyProductMatching(shouldAutoSave = true) {
         const rows = this.getAll().filter((s) => (!s.productId || !s.lineId) && s.product);
         let matchedCount = 0;
+        let cleanedCount = 0;
         const productCache = new Map();
         const areaByIdCache = new Map((window.DEMO_DATA.areas || []).map((a) => [a.id, a]));
         rows.forEach((row) => {

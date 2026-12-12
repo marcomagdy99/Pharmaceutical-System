@@ -234,7 +234,8 @@ function getSafeSystemDate() {
     if (repContainer) repContainer.style.display = 'block';
 
     if (typeof window.populateTabHierarchyFilters === 'function') {
-      window.populateTabHierarchyFilters('sops', currentUser, window.selectedReportLineId || 'all');
+      const selectedLine = typeof window.selectedReportLineId === 'string' ? window.selectedReportLineId : 'all';
+      window.populateTabHierarchyFilters('sops', currentUser, selectedLine);
     }
   }
 
@@ -250,9 +251,18 @@ function getSafeSystemDate() {
     const secDay = companySettings.secondaryWeekendDay || (companySettings.isThursdayWeekend ? 'thursday' : 'none');
     const secMode = companySettings.secondaryWeekendMode || 'full_day';
 
-    const publicHolidays = (window.store && window.store.publicHolidays)
+    let publicHolidays = (window.store && window.store.publicHolidays)
       ? window.store.publicHolidays.getAll()
       : (window.DEMO_DATA && window.DEMO_DATA.publicHolidays) || [];
+    if (!Array.isArray(publicHolidays) || publicHolidays.length === 0) {
+      try {
+        const rawHol = localStorage.getItem('pharma_public_holidays');
+        if (rawHol) {
+          const parsedHol = JSON.parse(rawHol);
+          if (Array.isArray(parsedHol)) publicHolidays = parsedHol;
+        }
+      } catch (_e) {}
+    }
 
     let statutoryWorkingDays = 0;
     let weekendDaysCount = 0;
@@ -270,11 +280,11 @@ function getSafeSystemDate() {
 
       const isFriday = (dayOfWeek === 5);
       const isSecondary = (secDay === 'saturday' && dayOfWeek === 6) || (secDay === 'thursday' && dayOfWeek === 4);
-      const holidayMatch = publicHolidays.find((h) => h.date === dateStr);
+      const holidayMatch = publicHolidays.find((h) => (typeof h === 'string' ? h : h && h.date) === dateStr);
 
       if (holidayMatch) {
         officialHolidaysCount++;
-        if (holidayMatch.duration === 'half' && !isFriday && !(isSecondary && secMode === 'full_day')) {
+        if (typeof holidayMatch === 'object' && holidayMatch.duration === 'half' && !isFriday && !(isSecondary && secMode === 'full_day')) {
           statutoryWorkingDays += 0.5;
           workingDateStrings.add(dateStr);
           halfWorkingDates.add(dateStr);
@@ -408,21 +418,30 @@ function getSafeSystemDate() {
     }
 
     const servicesByRep = new Map();
+    const pushServiceForUid = (uid, srv) => {
+      if (!uid) return;
+      let list = servicesByRep.get(uid);
+      if (!list) { list = []; servicesByRep.set(uid, list); }
+      if (!list.includes(srv)) list.push(srv);
+    };
     for (let i = 0; i < allServices.length; i++) {
       const srv = allServices[i];
       if (!srv) continue;
-      const st = (srv.status || '').toLowerCase();
-      if (!st.includes('approved') && st !== 'completed') continue;
-      const uid = srv.userId || srv.repId;
-      if (!uid) continue;
-      let list = servicesByRep.get(uid);
-      if (!list) { list = []; servicesByRep.set(uid, list); }
-      list.push(srv);
-      if (srv.repId && srv.repId !== srv.userId) {
-        let list2 = servicesByRep.get(srv.repId);
-        if (!list2) { list2 = []; servicesByRep.set(srv.repId, list2); }
-        list2.push(srv);
+      const st = String(srv.status || '').toLowerCase();
+      if (srv.isShared && Array.isArray(srv.shares) && srv.shares.length > 0) {
+        if (st === 'rejected' || st === 'cancelled' || st === 'canceled') continue;
+        srv.shares.forEach((sh) => {
+          if (!sh || !sh.repId) return;
+          const shSt = String(sh.status || '').toLowerCase();
+          if (shSt === 'approved' || shSt === 'completed' || (st === 'approved' && !shSt)) {
+            pushServiceForUid(sh.repId, srv);
+          }
+        });
+        continue;
       }
+      if (st !== 'approved' && st !== 'completed') continue;
+      pushServiceForUid(srv.requesterId || srv.userId || srv.repId, srv);
+      if (srv.repId) pushServiceForUid(srv.repId, srv);
     }
 
     const visitsByRep = new Map();
@@ -430,8 +449,8 @@ function getSafeSystemDate() {
       const v = allVisits[i];
       if (!v || v.isDeleted || v.archived || v.type === 'activity' || v.source === 'activity') continue;
       const vStatus = (v.status || '').toLowerCase();
-      if (['cancelled', 'rejected', 'planned', 'pending_approval', 'missed', 'rescheduled'].includes(vStatus)) continue;
-      if (vStatus !== 'completed' && !v.isActual && v.source !== 'actual') continue;
+      if (['cancelled', 'canceled', 'rejected', 'planned', 'pending_approval', 'missed', 'rescheduled'].includes(vStatus)) continue;
+      if (vStatus !== 'completed' && vStatus !== 'executed' && !v.isActual && v.source !== 'actual') continue;
       const vDate = v.date || v.visitDate || '';
       if (!monthPrefixes.some((p) => vDate.startsWith(p))) continue;
       const uid = v.repId || v.userId;
@@ -447,8 +466,16 @@ function getSafeSystemDate() {
     }
 
     const repRows = targetReps.map((rep) => {
-      const lineName = lineNameById.get(rep.lineId)
-        || (Array.isArray(rep.lineIds) && rep.lineIds.map((id) => lineNameById.get(id)).find(Boolean))
+      const resolvedUserLines = typeof window.getUserLines === 'function' ? (window.getUserLines(rep.id) || []) : [];
+      const repLineIds = resolvedUserLines.length > 0
+        ? resolvedUserLines.map((l) => l.id)
+        : (Array.isArray(rep.lineIds) && rep.lineIds.length > 0 ? rep.lineIds : (rep.lineId ? [rep.lineId] : []));
+      const activeLineId = (typeof window.selectedReportLineId === 'string' && window.selectedReportLineId && window.selectedReportLineId !== 'all' && repLineIds.includes(window.selectedReportLineId))
+        ? window.selectedReportLineId
+        : null;
+      const lineName = (activeLineId && lineNameById.get(activeLineId))
+        || lineNameById.get(rep.lineId)
+        || repLineIds.map((id) => lineNameById.get(id)).find(Boolean)
         || rep.division
         || 'Unassigned';
 
@@ -550,7 +577,8 @@ function getSafeSystemDate() {
               const status = (act.status || 'approved').toLowerCase();
               if (!actDate.startsWith(mPrefix) || actDate < effectiveStartStr || (status !== 'approved' && status !== 'completed' && status !== 'logged')) return;
               if (!mCal.workingDateStrings.has(actDate) || isFullyOnLeave(actDate)) return;
-              const type = (act.type || act.activityType || '').toLowerCase();
+              const type = (act.type || act.activityType || '').toLowerCase().trim();
+              if (!type || type === 'visit') return;
               if (type.includes('office') || type.includes('training') || type.includes('meeting')) {
                 distinctOfficeDates.add(actDate);
               } else {
@@ -638,7 +666,7 @@ function getSafeSystemDate() {
       return {
         repId: rep.id,
         repName: rep.name,
-        repCode: rep.employeeCode || rep.code || 'REP-' + rep.id.slice(-4),
+        repCode: rep.employeeCode || rep.code || 'REP-' + String(rep.id || '').slice(-4),
         lineName,
         workingDays: totalRepWorkingDays,
         daysInMonth: totalPeriodCalendarDays,
@@ -671,6 +699,9 @@ function getSafeSystemDate() {
    * Render the SOPs Report into DOM (Triggered when user clicks 'Show')
    */
   function renderSopsReport() {
+    const currentUser = (typeof checkAuth === 'function' ? checkAuth() : null);
+    if (!currentUser || !currentUser.id) return;
+
     // 1. Hide Prompt Container & Show Results Container
     const promptContainer = document.getElementById('sopsPromptContainer');
     const resultsContainer = document.getElementById('sopsResultsContainer');
@@ -879,9 +910,10 @@ function getSafeSystemDate() {
       const timelineRepSelect = document.getElementById('timelineRepSelect');
       if (timelineRepSelect) {
         if (!Array.from(timelineRepSelect.options).some((o) => o.value === repId)) {
+          const matchedRep = currentSopsData.find((r) => r.repId === repId);
           const opt = document.createElement('option');
           opt.value = repId;
-          opt.textContent = repId;
+          opt.textContent = (matchedRep && matchedRep.repName) || repId;
           timelineRepSelect.appendChild(opt);
         }
         timelineRepSelect.value = repId;
@@ -985,7 +1017,9 @@ function getSafeSystemDate() {
     const a = document.createElement('a');
     a.href = url;
     a.download = `${fileName}.csv`;
+    if (document.body && typeof document.body.appendChild === 'function') document.body.appendChild(a);
     a.click();
+    if (document.body && typeof document.body.removeChild === 'function') document.body.removeChild(a);
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 

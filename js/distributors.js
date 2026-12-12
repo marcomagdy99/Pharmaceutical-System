@@ -261,7 +261,11 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 });
 
-function renderDistributors(filterText = "") {
+function renderDistributors(filterText) {
+  if (filterText === undefined) {
+    const searchInput = document.getElementById("search-input");
+    filterText = searchInput ? searchInput.value : "";
+  }
   const tableBody = document.getElementById("distributors-table-body");
   const mobileCards = document.getElementById("mobile-cards-view");
   const emptyState = document.getElementById("empty-state");
@@ -527,6 +531,7 @@ function openMappingModal(id) {
   if (dist && Array.isArray(dist.mappingSampleHeaders) && dist.mappingSampleHeaders.length > 0 && typeof buildRolesTable === "function") {
     mappingDetectedHeaders = dist.mappingSampleHeaders.slice();
     buildRolesTable(mappingDetectedHeaders, dist.columnMap || {});
+    document.getElementById("mappingUploadStep").style.display = "none";
     document.getElementById("mappingRolesStep").style.display = "block";
     document.getElementById("saveMappingBtn").style.display = "inline-block";
   }
@@ -915,13 +920,16 @@ function renderPendingAreas() {
   const t = distributorTranslations.en;
   const pending = window.store.distributorSales.getPendingAreaTexts();
 
+  const mobileContainer = document.getElementById("pendingAreasMobileCards");
   if (!pending.length) {
     section.style.display = "none";
     tbody.replaceChildren();
+    if (mobileContainer) mobileContainer.replaceChildren();
     return;
   }
   section.style.display = "block";
   tbody.replaceChildren();
+  if (mobileContainer) mobileContainer.replaceChildren();
 
   const distributors = getDistributorsList();
   const rawAreas = (window.store.areas && window.store.areas.getAll()) || [];
@@ -947,9 +955,6 @@ function renderPendingAreas() {
   pending.sort((a, b) => (b.count || 0) - (a.count || 0));
   const showAll = Boolean(window._showAllPendingAreas);
   const visiblePending = showAll ? pending : pending.slice(0, 50);
-
-  const mobileContainer = document.getElementById("pendingAreasMobileCards");
-  if (mobileContainer) mobileContainer.replaceChildren();
 
   const populateAreaSelect = (sel) => {
     if (!sel || sel.dataset.populated === "1") return;
@@ -1275,6 +1280,8 @@ function renderMappedAliases() {
       distributors.map(d => `<option value="${window.escapeHtml(d.id)}">${window.escapeHtml(d.name)}</option>`).join("");
     if (currentVal && distributors.some(d => d.id === currentVal)) {
       distFilterSelect.value = currentVal;
+    } else if (aliasSelectedDistributor && !distributors.some(d => d.id === aliasSelectedDistributor)) {
+      aliasSelectedDistributor = "";
     }
   }
 
@@ -1854,7 +1861,7 @@ function openPharmacyOverrideModal(editId = null) {
     if (!existing) return;
     if (headingEl) headingEl.textContent = t.edit_pharmacy_override;
     if (editIdInput) editIdInput.value = existing.id;
-    if (distSelect) distSelect.value = existing.distributorId;
+    if (distSelect) distSelect.value = normalizeDistributorId(existing.distributorId) || existing.distributorId;
     if (codeInput) codeInput.value = existing.pharmacyCode || "";
     if (nameInput) nameInput.value = existing.pharmacyName || "";
     const existingMode = existing.mode || "single";
@@ -1997,9 +2004,11 @@ function savePharmacyOverride() {
     effectiveFromMonth: effectiveScope === "from_month" ? fromMonth : null,
     createdMonth: currentMonth,
   };
-  if (editId) {
+  let prevSnapshot = null;
+  if (editId && window.store && window.store.pharmacyOverrides) {
     const prev = window.store.pharmacyOverrides.getById(editId);
     if (prev) {
+      prevSnapshot = { ...prev };
       if (prev.createdAt) overrideObj.createdAt = prev.createdAt;
       if (prev.createdMonth) overrideObj.createdMonth = prev.createdMonth;
     }
@@ -2009,16 +2018,19 @@ function savePharmacyOverride() {
 
   const saved = window.store.pharmacyOverrides.save(overrideObj);
   let updatedCount = 0;
-  if (
-    window.store.distributorSales &&
-    typeof window.store.distributorSales.applyPharmacyOverride === "function"
-  ) {
-    updatedCount = window.store.distributorSales.applyPharmacyOverride(saved);
+  if (window.store.distributorSales) {
+    if (prevSnapshot && typeof window.store.distributorSales.revertPharmacyOverride === "function") {
+      window.store.distributorSales.revertPharmacyOverride(prevSnapshot);
+    }
+    if (typeof window.store.distributorSales.applyPharmacyOverride === "function") {
+      updatedCount = window.store.distributorSales.applyPharmacyOverride(saved);
+    }
   }
 
   const modal = getPharmacyOverrideModal();
   if (modal) modal.hide();
 
+  renderPendingAreas();
   renderMappedAliases();
 
   const msg = t.override_saved_success.replace("{count}", String(updatedCount));
@@ -2051,6 +2063,7 @@ function deletePharmacyOverride(id) {
       window.store.distributorSales.revertPharmacyOverride(deleted);
   }
 
+  renderPendingAreas();
   renderMappedAliases();
 
   const msg = t.override_deleted_success.replace(
@@ -2316,6 +2329,7 @@ function saveEditedAlias() {
       window.store.distributorSales.applyProductMatching();
       window.store.distributorSales.applyAreaMatching(true);
     }
+    renderPendingAreas();
     renderPendingProducts();
     renderMappedAliases();
   }
@@ -2372,6 +2386,8 @@ function renderImportBatches() {
       distributors.map(d => `<option value="${window.escapeHtml(d.id)}">${window.escapeHtml(d.name)}</option>`).join("");
     if (currentVal && distributors.some(d => d.id === currentVal)) {
       distFilterSelect.value = currentVal;
+    } else if (historySelectedDistributor && !distributors.some(d => d.id === historySelectedDistributor)) {
+      historySelectedDistributor = "";
     }
   }
 
@@ -2758,7 +2774,8 @@ function handleExcelUpload(e) {
       }
 
       const map = dist.columnMap;
-      const batchId = typeof window.genId === "function" ? window.genId("batch_") : ("batch_" + Date.now());
+      const importTs = Date.now();
+      const batchId = typeof window.genId === "function" ? window.genId("batch_") : ("batch_" + importTs);
       const imported = [];
       let returnsCount = 0;
       let skippedInvalid = 0;
@@ -2835,7 +2852,8 @@ function handleExcelUpload(e) {
           }
 
           imported.push({
-            id: typeof window.genId === "function" ? window.genId("dsale_") : `dsale_${Date.now()}_${idx}`,
+            // Keep leading numeric timestamp for store.pharmacyOverrides future_only checks
+            id: `dsale_${importTs}_${idx}${typeof window.genId === "function" ? "_" + window.genId("") : ""}`,
             batchId,
             distributorId: distId,
             month: monthKey,

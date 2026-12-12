@@ -88,11 +88,11 @@
         };
         const csvContent = [
           headers.map(escapeCsv).join(","),
-          ...dataRows.map((r) => r.map(escapeCsv).join(","))
+          ...dataRows.map((r) => (Array.isArray(r) ? r.map(escapeCsv).join(",") : ""))
         ].join("\r\n");
 
-        this.downloadBlob('\uFEFF' + csvContent, `${cleanFilename}.csv`, "text/csv;charset=utf-8;");
-        if (typeof window.showToast === "function") {
+        const ok = this.downloadBlob('\uFEFF' + csvContent, `${cleanFilename}.csv`, "text/csv;charset=utf-8;");
+        if (ok && typeof window.showToast === "function") {
           window.showToast("File exported successfully (.csv)", "success");
         }
       };
@@ -108,7 +108,7 @@
           const colWidths = headers.map((h, i) => {
             let maxLen = (h ? h.toString().length : 10);
             sanitizedDataRows.forEach((row) => {
-              const cell = row[i];
+              const cell = Array.isArray(row) ? row[i] : undefined;
               if (cell !== null && cell !== undefined) {
                 const len = cell.toString().length;
                 if (len > maxLen) maxLen = Math.min(len, 50);
@@ -146,33 +146,42 @@
       const headers = [];
       const rows = [];
 
-      // Accurately map headers taking colspan into account
-      const headRows = el.querySelectorAll("thead tr");
-      const thList = headRows.length > 1
-        ? Array.from(headRows[headRows.length - 1].querySelectorAll("th"))
-        : Array.from(el.querySelectorAll("thead th"));
-      let headerColIndex = 0;
-      thList.forEach((th) => {
-        const span = Math.max(1, parseInt(th.getAttribute("colspan") || "1", 10) || 1);
-        const txt = th.innerText.trim().toLowerCase();
-        const isAction = th.classList.contains("table-actions-cell") ||
-          th.classList.contains("actions-cell") ||
-          th.classList.contains("area-actions-cell") ||
-          txt === "actions" || txt === "action" || txt === "الإجراءات" || txt === "إجراءات";
-
-        for (let i = 0; i < span; i++) {
-          if (isAction) {
-            ignoredColIndices.add(headerColIndex + i);
+      // Accurately map headers taking both rowspan and colspan into account
+      const headRows = Array.from(el.querySelectorAll("thead tr"));
+      const grid = [];
+      headRows.forEach((tr, rIdx) => {
+        if (!grid[rIdx]) grid[rIdx] = [];
+        let cIdx = 0;
+        Array.from(tr.querySelectorAll("th")).forEach((th) => {
+          while (grid[rIdx][cIdx]) cIdx++;
+          const colSpan = Math.max(1, parseInt(th.getAttribute("colspan") || "1", 10) || 1);
+          const rowSpan = Math.max(1, parseInt(th.getAttribute("rowspan") || "1", 10) || 1);
+          const txt = th.innerText.trim();
+          const low = txt.toLowerCase();
+          const isAction = th.classList.contains("table-actions-cell") ||
+            th.classList.contains("actions-cell") ||
+            th.classList.contains("area-actions-cell") ||
+            low === "actions" || low === "action" || low === "الإجراءات" || low === "إجراءات";
+          for (let r = 0; r < rowSpan; r++) {
+            if (!grid[rIdx + r]) grid[rIdx + r] = [];
+            for (let c = 0; c < colSpan; c++) {
+              grid[rIdx + r][cIdx + c] = { text: c === 0 ? txt : "", isAction };
+            }
           }
+          cIdx += colSpan;
+        });
+      });
+      const leafRow = grid.length > 0 ? grid[headRows.length - 1] : [];
+      leafRow.forEach((cell, colIdx) => {
+        if (cell && cell.isAction) {
+          ignoredColIndices.add(colIdx);
+        } else {
+          headers.push(cell ? cell.text : "");
         }
-        if (!isAction) {
-          headers.push(th.innerText.trim());
-          for (let i = 1; i < span; i++) headers.push("");
-        }
-        headerColIndex += span;
       });
 
       el.querySelectorAll("tbody tr").forEach((tr) => {
+        if (tr.hidden || tr.classList.contains("d-none") || tr.style.display === "none") return;
         const tdList = Array.from(tr.querySelectorAll("td"));
         // Skip empty placeholder / "no data" rows (often single cell with colspan)
         if (tdList.length === 1 && (tdList[0].hasAttribute("colspan") || tdList[0].closest(".empty-state") || tr.classList.contains("empty-state-row") || tdList[0].innerText.toLowerCase().includes("no data") || tdList[0].innerText.toLowerCase().includes("no records"))) {

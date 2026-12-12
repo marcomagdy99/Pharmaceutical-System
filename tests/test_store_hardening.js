@@ -313,8 +313,8 @@ function runStoreHardeningTests() {
   assert.strictEqual(lv1Upd.status, 'approved', 'store.leaves.save updates existing leave');
   assert.strictEqual(s.leaves.getAll().length, 1, 'store.leaves.save does not duplicate on update');
 
-  // 15. accountLocationRequests.advanceApproval & reject enforce RBAC & block self-approval
-  const locReq2 = s.accountLocationRequests.submit({
+  // 15. accountLocationRequests.advanceApproval & reject enforce RBAC, subtree scoping & block self-approval
+  const locReqOrphan = s.accountLocationRequests.submit({
     targetId: docSaved.id,
     targetType: 'doctor',
     targetName: 'Dr. Direct',
@@ -323,8 +323,18 @@ function runStoreHardeningTests() {
     repId: 'rep_orphan',
     repName: 'Orphan Rep'
   });
+  assert.strictEqual(s.accountLocationRequests.advanceApproval(locReqOrphan.id, { id: 'dm1', name: 'DM One', role: 'dm' }, 'cross-team'), null, 'Unrelated DM blocked on orphan rep');
+  const locReq2 = s.accountLocationRequests.submit({
+    targetId: docSaved.id,
+    targetType: 'doctor',
+    targetName: 'Dr. Direct',
+    newLat: 30.1,
+    newLng: 31.1,
+    repId: 'rep_active',
+    repName: 'Active Rep'
+  });
   assert.strictEqual(s.accountLocationRequests.advanceApproval(locReq2.id, null), null, 'Null actor rejected');
-  assert.strictEqual(s.accountLocationRequests.advanceApproval(locReq2.id, { id: 'rep_orphan', role: 'medical_rep' }), null, 'Self-approval by rep blocked');
+  assert.strictEqual(s.accountLocationRequests.advanceApproval(locReq2.id, { id: 'rep_active', role: 'medical_rep' }), null, 'Self-approval by rep blocked');
   assert.strictEqual(s.accountLocationRequests.reject(locReq2.id, { id: 'pm1', role: 'product_manager' }), null, 'Unauthorized PM role blocked');
   const approvedByDm = s.accountLocationRequests.advanceApproval(locReq2.id, { id: 'dm1', name: 'DM One', role: 'dm' }, 'verified');
   assert.strictEqual(approvedByDm.status, 'approved', 'Authorized DM can approve');

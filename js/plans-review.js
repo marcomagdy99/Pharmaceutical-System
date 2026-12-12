@@ -150,6 +150,17 @@ function getMasterVisits() {
 }
 
 function saveMasterVisits(visits, modifiedVisits = []) {
+  const isOffline = typeof navigator !== "undefined" && navigator.onLine === false;
+  if (isOffline && Array.isArray(modifiedVisits)) {
+    const nowIso = _getPlanNowIso();
+    modifiedVisits.forEach((v) => {
+      if (v) {
+        v.isOffline = true;
+        v.syncedToCloud = false;
+        if (!v.offlineLoggedAt) v.offlineLoggedAt = nowIso;
+      }
+    });
+  }
   if (window.DEMO_DATA) {
     window.DEMO_DATA.visits = visits;
   }
@@ -263,11 +274,14 @@ function _resolvePlanActorTitle(role, t, rep, allUsers) {
 }
 
 function getPlansWfConfig() {
-  return (window.WorkflowEngine && typeof window.WorkflowEngine.getWorkflows === "function" && window.WorkflowEngine.getWorkflows().plans) || {
-    requireDm: true,
-    requireLm: false,
-    requireBu: false
-  };
+  return (
+    (window.WorkflowEngine && typeof window.WorkflowEngine.getWorkflows === "function" && window.WorkflowEngine.getWorkflows().plans) ||
+    (window.store && window.store.companySettings && typeof window.store.companySettings.get === "function" && (window.store.companySettings.get().approvalWorkflows || {}).plans) || {
+      requireDm: true,
+      requireLm: false,
+      requireBu: false
+    }
+  );
 }
 
 function getEffectivePlanStage(visit) {
@@ -288,8 +302,15 @@ function advancePlanVisitStep(visit, currentUser) {
 
   let nextStatus = null;
   let nextPlanStage = null;
-  if (role === "admin" || stage === "bu" || stage === "final") {
+  if (role === "admin" || role === "business_unit" || role === "bu" || stage === "bu" || stage === "final") {
     nextStatus = "planned";
+  } else if (role === "line_manager" || role === "lm") {
+    if (wf.requireBu) {
+      nextStatus = "pending_approval";
+      nextPlanStage = "bu";
+    } else {
+      nextStatus = "planned";
+    }
   } else if (stage === "dm") {
     if (wf.requireLm) {
       nextStatus = "pending_approval";
@@ -553,7 +574,8 @@ function renderPlansReview(currentUser) {
   const allUsersForStage = getPlanStoreUsers();
   const viewerRoleLower = window.normalizeRole ? window.normalizeRole(currentUser.role) : (currentUser.role || "").toLowerCase();
   const pendingVisits = allVisits.filter((v) => {
-    if (!scopedRepIds.includes(v.repId) || v.status !== "pending_approval") return false;
+    if (!scopedRepIds.includes(v.repId) || (v.status !== "pending_approval" && v.status !== "pending")) return false;
+    if (effectiveLineId !== "all" && v.lineId && v.lineId !== effectiveLineId) return false;
     if (viewerRoleLower === "admin" || viewerRoleLower === "general_manager" || viewerRoleLower === "gm") return true;
     const repObj = scopedReps.find((r) => r.id === v.repId);
     return repObj && canUserApproveForRep(currentUser, repObj, allUsersForStage, v);
@@ -1068,7 +1090,7 @@ const plansReview = {
       if (
         v.repId === repId &&
         v.date === dateStr &&
-        v.status === "pending_approval" &&
+        (v.status === "pending_approval" || v.status === "pending") &&
         (role === "admin" || (repObj && canUserApproveForRep(currentUser, repObj, allUsers, v)))
       ) {
         if (advancePlanVisitStep(v, currentUser)) {
@@ -1177,16 +1199,19 @@ const plansReview = {
     const actorTitle = _resolvePlanActorTitle(role, t, repObjNotif, allUsersNotif);
 
     if (typeof window.addWorkflowNotification === "function") {
+      const isFinalApproved = finalStatus === "planned";
       window.addWorkflowNotification({
         userId: visit.repId,
         type: "plan_approval",
-        title: "Planned Visit Approved",
-        message: `${actorTitle} (${currentUser.name}) approved your visit to (${doc ? doc.name : docName}) on ${visit.date}.`,
+        title: isFinalApproved ? "Planned Visit Approved" : "Plan Stage Approved",
+        message: isFinalApproved
+          ? `${actorTitle} (${currentUser.name}) approved your visit to (${doc ? doc.name : docName}) on ${visit.date}.`
+          : `${actorTitle} (${currentUser.name}) approved your visit to (${doc ? doc.name : docName}) on ${visit.date} (forwarded to ${(visit.planStage || "next").toUpperCase()} review).`,
         link: "calendar.html",
         icon: '<svg class="header-svg-icon" viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="1.85" fill="none"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
-        badgeClass: "bg-success",
+        badgeClass: isFinalApproved ? "bg-success" : "bg-info",
         actorName: currentUser.name,
-        action: "approved",
+        action: isFinalApproved ? "approved" : "stage_approved",
       });
     }
 
@@ -1212,7 +1237,7 @@ const plansReview = {
     const modifiedVisits = [];
     const approvedDates = new Set();
     visits.forEach((v) => {
-      if (v.repId === repId && v.status === "pending_approval") {
+      if (v.repId === repId && (v.status === "pending_approval" || v.status === "pending")) {
         if (repObj && !canUserApproveForRep(currentUser, repObj, allUsers, v)) return;
         if (effLineId && effLineId !== "all" && v.lineId && v.lineId !== effLineId) return;
         advancePlanVisitStep(v, currentUser);
@@ -1241,16 +1266,22 @@ const plansReview = {
     }
 
     if (typeof window.addWorkflowNotification === "function") {
+      const allFinalApproved = modifiedVisits.every((v) => v.status === "planned");
+      const nextStageLabel = (!allFinalApproved && modifiedVisits[0] && modifiedVisits[0].planStage)
+        ? modifiedVisits[0].planStage.toUpperCase()
+        : "next";
       window.addWorkflowNotification({
         userId: repId,
         type: "plan_approval",
-        title: "Field Plan Approved",
-        message: `${actorTitle} (${currentUser.name}) approved your field plan ${dateTextEn} (${count} visits total).`,
+        title: allFinalApproved ? "Field Plan Approved" : "Field Plan Stage Approved",
+        message: allFinalApproved
+          ? `${actorTitle} (${currentUser.name}) approved your field plan ${dateTextEn} (${count} visits total).`
+          : `${actorTitle} (${currentUser.name}) approved your field plan ${dateTextEn} (${count} visits forwarded to ${nextStageLabel} review).`,
         link: "calendar.html",
         icon: '<svg class="header-svg-icon" viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="1.85" fill="none"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
-        badgeClass: "bg-success",
+        badgeClass: allFinalApproved ? "bg-success" : "bg-info",
         actorName: currentUser.name,
-        action: "approved",
+        action: allFinalApproved ? "approved" : "stage_approved",
       });
     }
 
@@ -1294,7 +1325,7 @@ const plansReview = {
         if (visitLine !== effectiveLineId) return;
       }
       const rep = scopedReps.find((r) => r.id === v.repId);
-      if (rep && canUserApproveForRep(currentUser, rep, allUsers, v) && v.status === "pending_approval") {
+      if (rep && canUserApproveForRep(currentUser, rep, allUsers, v) && (v.status === "pending_approval" || v.status === "pending")) {
         advancePlanVisitStep(v, currentUser);
         repCounts[v.repId] = (repCounts[v.repId] || 0) + 1;
         modifiedVisits.push(v);
@@ -1313,16 +1344,23 @@ const plansReview = {
       Object.keys(repCounts).forEach((rId) => {
         const repForTitle = allUsers.find((u) => u.id === rId);
         const actorTitle = _resolvePlanActorTitle(role, t, repForTitle, allUsers);
+        const repModVisits = modifiedVisits.filter((mv) => mv.repId === rId);
+        const allRepFinal = repModVisits.every((mv) => mv.status === "planned");
+        const repNextStage = (!allRepFinal && repModVisits[0] && repModVisits[0].planStage)
+          ? repModVisits[0].planStage.toUpperCase()
+          : "next";
         window.addWorkflowNotification({
           userId: rId,
           type: "plan_approval",
-          title: "Field Plan Approved",
-          message: `${actorTitle} (${currentUser.name}) approved your full field plan (${repCounts[rId]} visits).`,
+          title: allRepFinal ? "Field Plan Approved" : "Field Plan Stage Approved",
+          message: allRepFinal
+            ? `${actorTitle} (${currentUser.name}) approved your full field plan (${repCounts[rId]} visits).`
+            : `${actorTitle} (${currentUser.name}) approved your field plan (${repCounts[rId]} visits forwarded to ${repNextStage} review).`,
           link: "calendar.html",
           icon: '<svg class="header-svg-icon" viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="1.85" fill="none"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
-          badgeClass: "bg-success",
+          badgeClass: allRepFinal ? "bg-success" : "bg-info",
           actorName: currentUser.name,
-          action: "approved",
+          action: allRepFinal ? "approved" : "stage_approved",
         });
       });
     }
@@ -1431,7 +1469,7 @@ const plansReview = {
       visits.forEach((v) => {
         if (
           v.repId === this.activeRejectTarget.repId &&
-          v.status === "pending_approval" &&
+          (v.status === "pending_approval" || v.status === "pending") &&
           (!effLineId || effLineId === "all" || !v.lineId || v.lineId === effLineId) &&
           (role === "admin" || (repObjRej && canUserApproveForRep(currentUser, repObjRej, allUsersRej, v)))
         ) {

@@ -128,11 +128,16 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         const reader = new FileReader();
+        reader.onerror = function () {
+          if (typeof showToast === "function") showToast("Failed to read the selected image file.", "error");
+          if (e && e.target) e.target.value = "";
+        };
         reader.onload = function (ev) {
           const rawDataUrl = ev.target.result;
           const img = new Image();
           img.onerror = function () {
             if (typeof showToast === "function") showToast("Failed to read the selected image file.", "error");
+            if (e && e.target) e.target.value = "";
           };
           img.onload = function () {
             // Compress profile photo to max 400x400 pixels to stay well within localStorage quota (< 50KB)
@@ -159,21 +164,28 @@ document.addEventListener("DOMContentLoaded", () => {
             ctx.drawImage(img, 0, 0, width, height);
             const photoData = canvas.toDataURL("image/jpeg", 0.85);
 
+            const currentUser = (window.checkAuth && window.checkAuth()) || null;
+            let savedPhotoOk = true;
+            if (currentUser && currentUser.id) {
+              try {
+                localStorage.setItem("user_photo_" + (currentUser.id || currentUser.employeeCode || "current"), photoData);
+              } catch (err) {
+                savedPhotoOk = false;
+                console.warn("Could not save photo to localStorage:", err);
+              }
+            }
+
             if (profileImagePreview) {
               profileImagePreview.src = photoData;
               profileImagePreview.style.display = "block";
             }
             if (profileInitials) profileInitials.style.display = "none";
+            if (e && e.target) e.target.value = "";
 
-            const currentUser = (window.checkAuth && window.checkAuth()) || null;
-            if (currentUser && currentUser.id) {
-              try {
-                localStorage.setItem("user_photo_" + (currentUser.id || currentUser.employeeCode || "current"), photoData);
-              } catch (err) {
-                console.warn("Could not save photo to localStorage:", err);
-              }
+            if (!savedPhotoOk) {
+              if (typeof showToast === "function") showToast("Storage quota exceeded: photo previewed but could not be saved locally.", "warning");
+              return;
             }
-
             const currentLang = (window.getCurrentLang && window.getCurrentLang()) || "en";
             const msg = (window.translations && window.translations[currentLang]?.photo_updated) ||
               "Profile photo updated successfully!";
@@ -444,6 +456,16 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   loadUserProfile();
+
+  let _profileSyncTimer = null;
+  document.addEventListener("pharma:storage:synced", (e) => {
+    if (e.detail && e.detail.key === "pharma_master_data") {
+      clearTimeout(_profileSyncTimer);
+      _profileSyncTimer = setTimeout(() => {
+        try { loadUserProfile(); } catch (_) {}
+      }, 100);
+    }
+  });
 });
 
 /**
@@ -1078,7 +1100,7 @@ function handleSaveCompanySettings(e) {
   const prevSettings = JSON.parse(JSON.stringify(rawPrev));
 
   if (window.store && window.store.companySettings) {
-    window.store.companySettings.update({
+    const updatedSettings = window.store.companySettings.update({
       requireGpsValidation,
       gpsMaxDistanceMeters,
       defaultDailyVisitsTarget,
@@ -1095,6 +1117,9 @@ function handleSaveCompanySettings(e) {
       plannedVisitExpiryDays,
       plannedExpiryDays: plannedVisitExpiryDays,
     });
+    try {
+      localStorage.setItem("pharma_company_settings", JSON.stringify(updatedSettings));
+    } catch (_) {}
   }
   if (typeof window.pushLocalToCloud === "function") {
     window.pushLocalToCloud(true);
@@ -1267,6 +1292,10 @@ window.handleSaveCompanySettings = handleSaveCompanySettings;
 let currentBrandLogoData = null;
 
 function handleBrandLogoUpload(e) {
+  if (!requireAdminProfileAction()) {
+    if (e && e.target) e.target.value = "";
+    return;
+  }
   const file = e.target.files && e.target.files[0];
   if (!file) return;
 
@@ -1281,6 +1310,10 @@ function handleBrandLogoUpload(e) {
   }
 
   const reader = new FileReader();
+  reader.onerror = function() {
+    if (typeof showToast === "function") showToast("Failed to read the selected logo image.", "error");
+    if (e && e.target) e.target.value = "";
+  };
   reader.onload = function(evt) {
     const img = new Image();
     img.onerror = function() {
@@ -1621,6 +1654,10 @@ window.handleDatabaseRestore = function (event) {
 
   const isAr = (localStorage.getItem("pharmaLang") || "en") === "ar";
   const reader = new FileReader();
+  reader.onerror = function () {
+    if (typeof showToast === "function") showToast("Failed to read the selected backup file.", "error");
+    if (event && event.target) event.target.value = "";
+  };
   reader.onload = async function (e) {
     try {
       const parsed = JSON.parse(e.target.result);
@@ -1662,7 +1699,7 @@ window.handleDatabaseRestore = function (event) {
       }
 
       // Reset any table keys absent from older backups and enforce array/object types AFTER merge
-      const allArrayTables = arrayTables.concat(["bulkWeights", "pharmacyOverrides", "targets", "dailyActivities", "requestExpenses", "expenses", "requestServices", "services", "distributors", "specialties", "notifications", "workflowNotifications", "sales", "accountLocationRequests", "importBatches", "quizzes", "quizScores", "publicHolidays"]);
+      const allArrayTables = arrayTables.concat(["bulkWeights", "pharmacyOverrides", "targets", "dailyActivities", "requestExpenses", "expenses", "requestServices", "services", "distributors", "specialties", "notifications", "workflowNotifications", "sales", "accountLocationRequests", "importBatches", "quizzes", "quizScores", "publicHolidays", "announcements", "territoryHistory"]);
       const mergedMaster = Object.assign({}, restoredMaster);
       allArrayTables.forEach((tbl) => {
         mergedMaster[tbl] = Array.isArray(restoredMaster[tbl]) ? restoredMaster[tbl] : [];
@@ -1674,9 +1711,12 @@ window.handleDatabaseRestore = function (event) {
       window.DEMO_DATA = mergedMaster;
       window.DEMO_DATA.distributorSales = restoredSales;
 
-      // Update local storage
+      // Update local storage & IndexedDB before reload
       if (typeof window.saveDataToStorage === "function") window.saveDataToStorage();
       if (typeof window.saveSalesDataToStorage === "function") window.saveSalesDataToStorage();
+      if (window.PharmaIDB && typeof window.PharmaIDB.set === "function") {
+        try { await window.PharmaIDB.set("distributor_sales_v1", restoredSales.length > 5000 ? restoredSales : null); } catch (_) {}
+      }
 
       try {
         localStorage.setItem("pharma_sales_data", JSON.stringify(restoredSales));
@@ -1800,6 +1840,26 @@ window.confirmAndExecuteGoLive = async function () {
   try {
     const selectedMode = document.querySelector('input[name="goLiveOption"]:checked')?.value || "keep_setup";
 
+    // Pre-validate blank_slate admin BEFORE wiping any data
+    let activeAdminForBlankSlate = null;
+    if (selectedMode === "blank_slate") {
+      const authUser = (window.checkAuth && window.checkAuth()) || window.currentUser || {};
+      const storeUsersList = (window.store && window.store.users && typeof window.store.users.getAll === "function")
+        ? window.store.users.getAll()
+        : ((window.DEMO_DATA && Array.isArray(window.DEMO_DATA.users)) ? window.DEMO_DATA.users : []);
+      activeAdminForBlankSlate = storeUsersList.find((u) => u.id === authUser.id);
+      if (!activeAdminForBlankSlate) {
+        activeAdminForBlankSlate = storeUsersList.find((u) => {
+          const r = window.normalizeRole ? window.normalizeRole(u.role) : String(u.role || "").toLowerCase();
+          return r === "admin";
+        }) || null;
+      }
+      const isApiBackend = Boolean(window.USE_SUPABASE_BACKEND && window.PHARMA_API_BASE);
+      if (!activeAdminForBlankSlate || (!isApiBackend && !activeAdminForBlankSlate.passwordHash && !activeAdminForBlankSlate.password)) {
+        throw new Error("Cannot perform Blank Slate Go-Live: active Admin record with valid credentials not found in store.");
+      }
+    }
+
     // 1. Mandatory Auto-Backup before doing anything destructive
     if (typeof window.exportDatabaseBackup === "function") {
       const backupSnapshot = window.exportDatabaseBackup();
@@ -1815,6 +1875,7 @@ window.confirmAndExecuteGoLive = async function () {
     window.DEMO_DATA.sales = [];
     window.DEMO_DATA.notifications = [];
     window.DEMO_DATA.workflowNotifications = [];
+    window.DEMO_DATA.announcements = [];
     window.DEMO_DATA.dailyActivities = [];
     window.DEMO_DATA.activities = {};
     window.DEMO_DATA._activitiesByUser = {};
@@ -1829,8 +1890,11 @@ window.confirmAndExecuteGoLive = async function () {
     window.DEMO_DATA.quizScores = [];
     window.DEMO_DATA.dmAccompaniments = {};
 
-    // Wipe distributor sales and auxiliary localStorage caches
+    // Wipe distributor sales, IndexedDB, and auxiliary localStorage caches
     window.DEMO_DATA.distributorSales = [];
+    if (window.PharmaIDB && typeof window.PharmaIDB.set === "function") {
+      try { await window.PharmaIDB.set("distributor_sales_v1", null); } catch (_) {}
+    }
     try {
       localStorage.setItem("pharma_sales_data", "[]");
       localStorage.setItem("pharma_expenses_data", "[]");
@@ -1839,6 +1903,7 @@ window.confirmAndExecuteGoLive = async function () {
       localStorage.removeItem("pharma_quizzes");
       localStorage.removeItem("pharma_quiz_scores");
       localStorage.removeItem("pharma_dm_accompaniments");
+      localStorage.removeItem("pharma_chat_messages_v1");
       for (let i = localStorage.length - 1; i >= 0; i--) {
         const k = localStorage.key(i);
         if (k && (k.startsWith("user_photo_") || k.startsWith("user_prefs_") || k.startsWith("pharma_activities_data_"))) {
@@ -1861,23 +1926,8 @@ window.confirmAndExecuteGoLive = async function () {
         });
       }
     } else if (selectedMode === "blank_slate") {
-      // White-label fresh start: keep only the active Super Admin account with valid credentials
-      const authUser = (window.checkAuth && window.checkAuth()) || window.currentUser || {};
-      const storeUsersList = (window.store && window.store.users && typeof window.store.users.getAll === "function")
-        ? window.store.users.getAll()
-        : ((window.DEMO_DATA && Array.isArray(window.DEMO_DATA.users)) ? window.DEMO_DATA.users : []);
-      let activeAdmin = storeUsersList.find((u) => u.id === authUser.id);
-      if (!activeAdmin) {
-        activeAdmin = storeUsersList.find((u) => {
-          const r = window.normalizeRole ? window.normalizeRole(u.role) : String(u.role || "").toLowerCase();
-          return r === "admin";
-        }) || null;
-      }
-      const isApiBackend = Boolean(window.USE_SUPABASE_BACKEND && window.PHARMA_API_BASE);
-      if (!activeAdmin || (!isApiBackend && !activeAdmin.passwordHash && !activeAdmin.password)) {
-        throw new Error("Cannot perform Blank Slate Go-Live: active Admin record with valid credentials not found in store.");
-      }
-      activeAdmin = { ...activeAdmin };
+      // White-label fresh start: keep only the pre-validated active Super Admin account
+      const activeAdmin = { ...activeAdminForBlankSlate };
       activeAdmin.areaIds = [];
       activeAdmin.areaId = null;
       activeAdmin.area = null;
@@ -1907,6 +1957,7 @@ window.confirmAndExecuteGoLive = async function () {
       window.DEMO_DATA.pharmacies = [];
       window.DEMO_DATA.hospitals = [];
       window.DEMO_DATA.areas = [];
+      window.DEMO_DATA.territoryHistory = [];
       window.DEMO_DATA.productLines = [];
       window.DEMO_DATA.distributors = [];
       window.DEMO_DATA.bulkWeights = [];

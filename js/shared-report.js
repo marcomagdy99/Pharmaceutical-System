@@ -150,20 +150,22 @@ function syncReportsData() {
       const seenVisitIdx = new Map();
 
       sourceVisits.forEach((v) => {
-        const isCompleted = v.status === 'completed' || Boolean(v.isActual) || v.source === 'actual';
+        const st = String(v.status || '').toLowerCase();
+        if (st === 'cancelled' || st === 'canceled') return;
+        const isCompleted = st === 'completed' || Boolean(v.isActual) || v.source === 'actual';
         if (!isCompleted) return;
 
         const rep = userById.get(v.repId);
         const repName = rep ? rep.name : (v.repName || 'Unknown Rep');
-        const doc = docById.get(v.doctorId);
+        const doc = docById.get(v.doctorId || v.targetId || v.hospitalId);
         const isPharm =
           v.targetType === 'pharmacy' ||
           (v.period && v.period.toLowerCase() === 'pharmacy') ||
           (v.doctorId && String(v.doctorId).startsWith('pharm'));
-        const isHosp = !isPharm && (v.period && v.period.toLowerCase() === 'am');
+        const isHosp = !isPharm && (v.targetType === 'hospital' || (v.period && v.period.toLowerCase() === 'am'));
         const mappedVisit = {
           id: v.id,
-          doctorId: v.doctorId || (doc ? doc.id : undefined),
+          doctorId: v.doctorId || v.targetId || v.hospitalId || (doc ? doc.id : undefined),
           targetName: v.doctorName || (doc ? doc.name : (v.targetName || 'Unknown Target')),
           class: isPharm ? 'Pharmacy' : doc ? doc.class : (isHosp ? 'Hospital' : 'B'),
           specialty: isPharm ? 'Pharmacy' : doc ? doc.specialty : (isHosp ? 'Hospital' : 'General'),
@@ -184,6 +186,8 @@ function syncReportsData() {
           lineId: v.lineId || (doc && doc.lineId) || null,
           doubleWithUserId: v.doubleWithUserId || null,
           doubleWithUserName: v.doubleWithUserName || null,
+          doubleWithUserIds: Array.isArray(v.doubleWithUserIds) ? v.doubleWithUserIds.slice() : (v.doubleWithUserId ? [v.doubleWithUserId] : []),
+          doubleWithUserNames: Array.isArray(v.doubleWithUserNames) ? v.doubleWithUserNames.slice() : (v.doubleWithUserName ? [v.doubleWithUserName] : []),
           visitType: v.visitType || 'single',
           isAccompanied: Boolean(v.isAccompanied),
           comment: v.comment || '',
@@ -593,13 +597,7 @@ function switchReportTab(tabKey) {
   }
   if (tabKey === 'missing-days') {
     if (typeof window.initMissingDaysTab === 'function') window.initMissingDaysTab();
-    const sopsLine = document.getElementById('sopsLineSelect');
-  if (sopsLine && !sopsLine.disabled) {
-    if (Array.from(sopsLine.options).some((o) => o.value === selectedLineId)) {
-      sopsLine.value = selectedLineId;
-    }
-  }
-  const missingLine = document.getElementById('missingLineSelect');
+    const missingLine = document.getElementById('missingLineSelect');
     if (missingLine && window.selectedReportLineId && Array.from(missingLine.options).some((o) => o.value === window.selectedReportLineId)) {
       missingLine.value = window.selectedReportLineId;
       try { if (typeof window.onMissingDaysLineChange === 'function') window.onMissingDaysLineChange(); } catch (e) {}
@@ -745,11 +743,16 @@ if (typeof document !== 'undefined') {
       populateReportLineFilter(u);
     }
   });
+  let _sharedReportSyncTimer = null;
   document.addEventListener('pharma:storage:synced', () => {
-    const u = typeof checkAuth === 'function' ? checkAuth() : null;
-    syncReportsData();
-    populateReportLineFilter(u);
-    populateUnifiedReportEmployeeFilters(u, window.selectedReportLineId || 'all');
+    clearTimeout(_sharedReportSyncTimer);
+    _sharedReportSyncTimer = setTimeout(() => {
+      const u = typeof checkAuth === 'function' ? checkAuth() : null;
+      syncReportsData();
+      populateReportLineFilter(u);
+      const lineParam = window.selectedReportLineId !== undefined ? window.selectedReportLineId : 'all';
+      populateUnifiedReportEmployeeFilters(u, lineParam);
+    }, 120);
   });
 }
 
@@ -900,6 +903,12 @@ window.refreshActiveReportIfVisible = function () {
 // ============================================================================
 
 // REPORT_TAB_CONFIGS is declared above before initializeReportsPage
+
+function isInactiveReportUser(u) {
+  if (!u) return true;
+  const st = String(u.status || '').toLowerCase().trim();
+  return st === 'inactive' || st === 'disabled' || st === 'suspended' || u.isActive === false;
+}
 
 function isUserInLine(userObj, targetLineId) {
   if (targetLineId === '') return false;
@@ -1183,7 +1192,7 @@ function populateTabRepOptions(tabKey, user, lineId) {
   const allUsers = typeof getSharedReportUsers === 'function' ? getSharedReportUsers() : ((window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []));
   const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
   const allReps = allUsers.filter(u => {
-    if (u.status === 'Inactive') return false;
+    if (isInactiveReportUser(u)) return false;
     return window.isRepRole ? window.isRepRole(u) : (u.role === 'medical_rep' || u.role === 'rep');
   });
 
@@ -1271,25 +1280,31 @@ function populateTabRepOptions(tabKey, user, lineId) {
         const subIds = new Set([effectiveUser.id, ...subs.map(s => s.id)]);
         vacantAreas = vacantAreas.filter(a => {
           const mgrId = typeof window.getAreaManagerId === 'function' ? window.getAreaManagerId(a, allUsers) : null;
-          return (mgrId && subIds.has(mgrId)) || (a.dmId && subIds.has(a.dmId)) || (a.buId && subIds.has(a.buId));
+          return (mgrId && subIds.has(mgrId)) || (a.dmId && subIds.has(a.dmId)) || (a.lmId && subIds.has(a.lmId)) || (a.buId && subIds.has(a.buId));
         });
       } else if (isLM) {
         const lmTeamIds = getLmTeamUserIds(allUsers, effectiveUser.id);
         vacantAreas = vacantAreas.filter(a => {
           const mgrId = typeof window.getAreaManagerId === 'function' ? window.getAreaManagerId(a, allUsers) : null;
-          return (mgrId && (mgrId === effectiveUser.id || lmTeamIds.has(mgrId))) || (a.dmId && lmTeamIds.has(a.dmId));
+          return a.lmId === effectiveUser.id || (mgrId && (mgrId === effectiveUser.id || lmTeamIds.has(mgrId))) || (a.dmId && lmTeamIds.has(a.dmId));
         });
       }
 
       if (selectedDmId && selectedDmId !== 'all') {
         vacantAreas = vacantAreas.filter(a => {
           const mgrId = typeof window.getAreaManagerId === 'function' ? window.getAreaManagerId(a, allUsers) : null;
-          return mgrId === selectedDmId;
+          return mgrId === selectedDmId || a.dmId === selectedDmId;
+        });
+      } else if (selectedLmId && selectedLmId !== 'all' && !isDM) {
+        const selLmTeamIds = getLmTeamUserIds(allUsers, selectedLmId);
+        vacantAreas = vacantAreas.filter(a => {
+          const mgrId = typeof window.getAreaManagerId === 'function' ? window.getAreaManagerId(a, allUsers) : null;
+          return a.lmId === selectedLmId || (mgrId && (mgrId === selectedLmId || selLmTeamIds.has(mgrId))) || (a.dmId && selLmTeamIds.has(a.dmId));
         });
       } else if (isDM) {
         vacantAreas = vacantAreas.filter(a => {
           const mgrId = typeof window.getAreaManagerId === 'function' ? window.getAreaManagerId(a, allUsers) : null;
-          return mgrId === effectiveUser.id;
+          return mgrId === effectiveUser.id || a.dmId === effectiveUser.id;
         });
       }
 
@@ -1470,7 +1485,7 @@ window.getReportHierarchyFilterScope = function (tabKey) {
   const isOpenRole = role === 'admin' || role === 'hr';
 
   let allowedReps = allUsers.filter(u => {
-    if (u.status === 'Inactive') return false;
+    if (isInactiveReportUser(u)) return false;
     return window.isRepRole ? window.isRepRole(u) : (u.role === 'medical_rep' || u.role === 'rep');
   });
 
@@ -1517,10 +1532,10 @@ window.getReportHierarchyFilterScope = function (tabKey) {
       } else if (isBU) {
         const subs = typeof window.getAllSubordinates === 'function' ? window.getAllSubordinates(user.id) : [];
         const subIds = new Set([user.id, ...subs.map(s => s.id)]);
-        canAccessVacant = Boolean((mgrId && subIds.has(mgrId)) || (targetVacant.dmId && subIds.has(targetVacant.dmId)) || (targetVacant.buId && subIds.has(targetVacant.buId)));
+        canAccessVacant = Boolean((mgrId && subIds.has(mgrId)) || (targetVacant.dmId && subIds.has(targetVacant.dmId)) || (targetVacant.lmId && subIds.has(targetVacant.lmId)) || (targetVacant.buId && subIds.has(targetVacant.buId)));
       } else if (isLM) {
         const lmTeamIds = getLmTeamUserIds(allUsers, user.id);
-        canAccessVacant = Boolean((mgrId && (mgrId === user.id || lmTeamIds.has(mgrId))) || (targetVacant.dmId && lmTeamIds.has(targetVacant.dmId)));
+        canAccessVacant = Boolean(targetVacant.lmId === user.id || (mgrId && (mgrId === user.id || lmTeamIds.has(mgrId))) || (targetVacant.dmId && lmTeamIds.has(targetVacant.dmId)));
       } else if (isDM) {
         canAccessVacant = Boolean(mgrId === user.id || targetVacant.dmId === user.id || targetVacant.managerId === user.id);
       }
@@ -1622,7 +1637,7 @@ function populateRepsFilter(repSelect, dmId = null, lineId = null) {
   const role = window.normalizeRole ? window.normalizeRole(currentUser.role) : (currentUser.role || '').toLowerCase();
   const isOpenRole = role === 'admin' || role === 'hr';
 
-  let reps = allUsers.filter((u) => u.status !== 'Inactive' && (window.isRepRole ? window.isRepRole(u) : (u.role === 'medical_rep' || u.role === 'rep')));
+  let reps = allUsers.filter((u) => !isInactiveReportUser(u) && (window.isRepRole ? window.isRepRole(u) : (u.role === 'medical_rep' || u.role === 'rep')));
 
   if (role === 'business_unit' || role === 'general_manager') {
     const mySubordinates = typeof window.getAllSubordinates === 'function'
@@ -1681,12 +1696,16 @@ function populateModalHierarchy(lmSelectId, dmSelectId, repSelectId, targetRepId
 
   // 2. Resolve selected Line / LM and District / DM from targetAreaId or targetRepId
   let selectedLineId = lines[0]?.id || '';
+  let resolvedFromArea = false;
   let selectedDmId = null;
 
   if (targetAreaId) {
     const area = allAreas.find((a) => a.id === targetAreaId);
     if (area) {
-      if (area.lineId) selectedLineId = area.lineId;
+      if (area.lineId) {
+        selectedLineId = area.lineId;
+        resolvedFromArea = true;
+      }
       if (!targetRepId && area.repId) targetRepId = area.repId;
     }
   }
@@ -1696,10 +1715,12 @@ function populateModalHierarchy(lmSelectId, dmSelectId, repSelectId, targetRepId
     const repDmId = rep ? (rep.dmId || rep.managerId) : null;
     if (repDmId) {
       selectedDmId = repDmId;
-      const dm = allUsers.find((u) => u.id === selectedDmId);
-      if (dm && (dm.lineId || dm.managerId)) {
-        const line = lines.find((l) => l.lineManagerId === dm.managerId || l.id === dm.lineId);
-        if (line) selectedLineId = line.id;
+      if (!resolvedFromArea) {
+        const dm = allUsers.find((u) => u.id === selectedDmId);
+        if (dm && (dm.lineId || dm.managerId)) {
+          const line = (dm.lineId && lines.find((l) => l.id === dm.lineId)) || lines.find((l) => l.lineManagerId === dm.managerId);
+          if (line) selectedLineId = line.id;
+        }
       }
     }
   }
@@ -1751,8 +1772,8 @@ function updateModalReps(dmSelectId, repSelectId, targetRepId = null, areaSelect
   if (!repSelect) return;
   const currentDmId = dmSelect ? dmSelect.value : '';
 
-  // Filter Medical Reps under selected DM
-  const reps = allUsers.filter((u) => (window.isRepRole ? window.isRepRole(u) : (u.role === 'medical_rep' || u.role === 'rep')) && (!currentDmId || u.managerId === currentDmId || u.dmId === currentDmId));
+  // Filter active Medical Reps under selected DM (preserve targetRepId if editing an inactive rep's record)
+  const reps = allUsers.filter((u) => (!isInactiveReportUser(u) || u.id === targetRepId) && (window.isRepRole ? window.isRepRole(u) : (u.role === 'medical_rep' || u.role === 'rep')) && (!currentDmId || u.managerId === currentDmId || u.dmId === currentDmId));
   renderSelectOptions(repSelect, reps, (r) => r.id, (r) => `${r.name} (${r.employeeCode || 'Rep'})`);
 
   if (targetRepId && reps.some((r) => r.id === targetRepId)) {
@@ -2185,8 +2206,17 @@ function handleDoctorsFileSelected(event) {
   };
 
   const ext = (file.name.split('.').pop() || '').toLowerCase();
+  if (!['csv', 'xlsx', 'xls'].includes(ext)) {
+    if (typeof showToast === 'function') showToast('Invalid file format. Only .csv, .xlsx, and .xls files are supported.', 'error');
+    if (event && event.target) event.target.value = '';
+    return;
+  }
   if (ext === 'csv') {
     const reader = new FileReader();
+    reader.onerror = function() {
+      if (typeof showToast === 'function') showToast('Failed to read CSV file.', 'error');
+      if (event && event.target) event.target.value = '';
+    };
     reader.onload = function(e) {
       try {
         const text = e.target.result;
@@ -2195,11 +2225,18 @@ function handleDoctorsFileSelected(event) {
       } catch (err) {
         console.error('CSV parse error:', err);
         if (typeof showToast === 'function') showToast('Error parsing CSV file', 'error');
+      } finally {
+        if (event && event.target) event.target.value = '';
       }
     };
     reader.readAsText(file);
   } else {
-    parseExcelFile(file, processRows);
+    parseExcelFile(file, (rows) => {
+      processRows(rows);
+      if (event && event.target) event.target.value = '';
+    }, () => {
+      if (event && event.target) event.target.value = '';
+    });
   }
 }
 window.handleDoctorsFileSelected = handleDoctorsFileSelected;
@@ -2207,10 +2244,12 @@ window.handleDoctorsFileSelected = handleDoctorsFileSelected;
 function resolveImportHierarchyBindings(repId, defaultArea, allUsers, allLines) {
   let dmId = null;
   let lmId = null;
-  const lineId = defaultArea ? (defaultArea.lineId || null) : null;
+  const repObj = repId ? allUsers.find((u) => u.id === repId) : null;
+  const lineId = (defaultArea && defaultArea.lineId)
+    || (repObj && (repObj.lineId || (Array.isArray(repObj.lineIds) && repObj.lineIds[0])))
+    || null;
 
   if (repId) {
-    const repObj = allUsers.find((u) => u.id === repId);
     const directMgrId = repObj ? (repObj.dmId || repObj.managerId) : null;
     if (directMgrId) {
       const directMgr = allUsers.find((u) => u.id === directMgrId);
@@ -2501,8 +2540,17 @@ function handlePharmaciesFileSelected(event) {
   };
 
   const ext = (file.name.split('.').pop() || '').toLowerCase();
+  if (!['csv', 'xlsx', 'xls'].includes(ext)) {
+    if (typeof showToast === 'function') showToast('Invalid file format. Only .csv, .xlsx, and .xls files are supported.', 'error');
+    if (event && event.target) event.target.value = '';
+    return;
+  }
   if (ext === 'csv') {
     const reader = new FileReader();
+    reader.onerror = function() {
+      if (typeof showToast === 'function') showToast('Failed to read CSV file.', 'error');
+      if (event && event.target) event.target.value = '';
+    };
     reader.onload = function(e) {
       try {
         const text = e.target.result;
@@ -2511,11 +2559,18 @@ function handlePharmaciesFileSelected(event) {
       } catch (err) {
         console.error('CSV parse error:', err);
         if (typeof showToast === 'function') showToast('Error parsing CSV file', 'error');
+      } finally {
+        if (event && event.target) event.target.value = '';
       }
     };
     reader.readAsText(file);
   } else {
-    parseExcelFile(file, processRows);
+    parseExcelFile(file, (rows) => {
+      processRows(rows);
+      if (event && event.target) event.target.value = '';
+    }, () => {
+      if (event && event.target) event.target.value = '';
+    });
   }
 }
 window.handlePharmaciesFileSelected = handlePharmaciesFileSelected;
@@ -2608,8 +2663,14 @@ window.confirmImportPharmacies = confirmImportPharmacies;
 /**
  * Parse an Excel file (.xlsx, .xls) using SheetJS into normalized objects
  */
-function parseExcelFile(file, callback) {
+function parseExcelFile(file, callback, onDone) {
   const reader = new FileReader();
+  reader.onerror = function () {
+    const errMsg = 'Failed to read Excel file.';
+    if (typeof showToast === 'function') showToast(errMsg, 'error');
+    else if (typeof window.showToast === 'function') window.showToast(errMsg, 'error');
+    if (typeof onDone === 'function') onDone();
+  };
   reader.onload = async function (e) {
     try {
       if (typeof XLSX === 'undefined' && typeof window.ensureXlsxLoaded === 'function') {
@@ -2662,6 +2723,8 @@ function parseExcelFile(file, callback) {
       const errMsg = 'Error parsing Excel file. Please make sure the file is a valid spreadsheet.';
       if (typeof showToast === 'function') showToast(errMsg, 'error');
       else if (typeof window.showToast === 'function') window.showToast(errMsg, 'error');
+    } finally {
+      if (typeof onDone === 'function') onDone();
     }
   };
   reader.readAsArrayBuffer(file);

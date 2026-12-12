@@ -1590,6 +1590,7 @@ function saveArea() {
 
   let reassignResult = null;
   window.store.areas.save({
+    ...(existingArea || {}),
     id: targetId,
     name,
     code: code.toUpperCase(),

@@ -284,7 +284,9 @@ function buildCoverageDataset() {
 
   const diffDays = _covDiffDays(startDate, endDate);
   const numMonths = Math.max(1, Math.round((diffDays / 30.4375) * 10) / 10);
-  const selectedLineId = window.selectedReportLineId || document.getElementById('reportLineFilter')?.value || 'all';
+  const selectedLineId = window.selectedReportLineId !== undefined
+    ? window.selectedReportLineId
+    : (document.getElementById('reportLineFilter')?.value ?? 'all');
 
   let lineObj = null;
   if (selectedLineId && selectedLineId !== 'all') {
@@ -343,6 +345,7 @@ function buildCoverageDataset() {
     if (isLM || isBU || isGM) {
       if (mgrId && _covSubIds.has(mgrId)) return true;
       if (vacantArea.dmId && _covSubIds.has(vacantArea.dmId)) return true;
+      if (vacantArea.lmId && _covSubIds.has(vacantArea.lmId)) return true;
       if (vacantArea.buId && _covSubIds.has(vacantArea.buId)) return true;
       return false;
     }
@@ -370,7 +373,7 @@ function buildCoverageDataset() {
   let scopedReps = [];
 
   if (isRep) {
-    targetList = targetList.filter((d) => d.repId === user.id);
+    targetList = targetList.filter((d) => _covMatchesRepTarget(d, user.id, allUsers, allAreas));
     scopedReps = [user];
   } else if (role === 'product_manager') {
     // PM is strictly scoped to their assigned product lines (fail-closed if none)
@@ -565,7 +568,7 @@ function buildCoverageDataset() {
   visits.forEach((v) => {
     if (!v) return;
     const vStatus = String(v.status || '').toLowerCase();
-    if (vStatus === 'rejected' || vStatus === 'missed' || vStatus === 'cancelled') return;
+    if (vStatus === 'rejected' || vStatus === 'missed' || vStatus === 'cancelled' || vStatus === 'canceled') return;
     const vSource = String(v.source || '').toLowerCase();
     const isCompleted = vStatus === 'completed' || Boolean(v.isActual) || vSource === 'actual';
     if (!isCompleted) return;
@@ -590,9 +593,11 @@ function buildCoverageDataset() {
     const defaultQuarterlyRate = clsUpper === 'A'
       ? freqA
       : (clsUpper === 'B' ? freqB : (clsUpper === 'C' ? 1 : 6));
-    const quarterlyRate = rawTarget.targetQuarterly || ((typeof window.getDoctorCallTarget === 'function')
-      ? window.getDoctorCallTarget(rawTarget)
-      : defaultQuarterlyRate);
+    const quarterlyRate = (rawTarget.targetQuarterly !== undefined && rawTarget.targetQuarterly !== null)
+      ? Number(rawTarget.targetQuarterly)
+      : ((typeof window.getDoctorCallTarget === 'function')
+        ? window.getDoctorCallTarget(rawTarget)
+        : defaultQuarterlyRate);
 
     return {
       ...rawTarget,
@@ -622,8 +627,16 @@ function buildCoverageDataset() {
     const repIdsInTargets = Array.from(new Set(enrichedTargets.map((d) => d.repId).filter(Boolean)));
     scopedReps = allUsers.filter((u) => u && repIdsInTargets.includes(u.id));
     if (!scopedReps.length && fullOrgAccess && selectedRep === 'all') {
-      scopedReps = allUsers.filter((u) => _covIsRep(u));
+      scopedReps = allUsers.filter((u) => _covIsRep(u) && String(u.status || '').toLowerCase() !== 'inactive' && u.isActive !== false);
     }
+  }
+  if (!isVacantFilter && (!selectedRep || selectedRep === 'all' || selectedRep === 'all_reps')) {
+    const activeTargetRepIds = new Set(enrichedTargets.map((d) => d.repId).filter(Boolean));
+    scopedReps = scopedReps.filter((r) => {
+      if (!r) return false;
+      const isInactive = String(r.status || '').toLowerCase() === 'inactive' || r.isActive === false;
+      return !isInactive || activeTargetRepIds.has(r.id);
+    });
   }
 
   if (selectedLineId !== 'all' && !isVacantFilter && (!selectedRep || selectedRep === 'all' || selectedRep === 'all_reps' || selectedRep === 'all_dms')) {
@@ -652,16 +665,16 @@ function buildCoverageDataset() {
 // Section 9: Tab 3 - Coverage & Frequency Report
 // ============================================================================
 function renderCoverageReport() {
-  const prompt = document.getElementById('coveragePromptContainer');
-  const results = document.getElementById('coverageResultsContainer');
-  if (prompt) prompt.style.display = 'none';
-  if (results) results.style.display = 'block';
-
   const dataset = buildCoverageDataset();
   if (!dataset) {
     coverageReportContext = null;
     return;
   }
+
+  const prompt = document.getElementById('coveragePromptContainer');
+  const results = document.getElementById('coverageResultsContainer');
+  if (prompt) prompt.style.display = 'none';
+  if (results) results.style.display = 'block';
 
   const rulesEl = document.getElementById('coverageRulesBox');
   if (rulesEl) {
@@ -1101,9 +1114,10 @@ function exportCoverageReport() {
   const a = document.createElement('a');
   a.href = url;
   a.download = `PharmaCare_Coverage_${startDate}_to_${endDate}.csv`;
+  document.body.appendChild(a);
   a.click();
   setTimeout(() => {
-    try { URL.revokeObjectURL(url); } catch (e) {}
+    try { if (a.parentNode) a.parentNode.removeChild(a); URL.revokeObjectURL(url); } catch (e) {}
   }, 1000);
 }
 

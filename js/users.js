@@ -848,7 +848,13 @@ if (typeof renderSidebar === "function") {
       const res = [];
       const seenAreaIds = new Set();
       allAreas.forEach((a) => {
-        if ((subIdSet.has(a.repId) || (norm === "BU" && a.buId === user.id)) && !seenAreaIds.has(a.id)) {
+        const isManagedVacant = !a.repId && (
+          subIdSet.has(a.dmId) ||
+          subIdSet.has(a.districtManagerId) ||
+          subIdSet.has(a.lmId) ||
+          subIdSet.has(a.managerId)
+        );
+        if ((subIdSet.has(a.repId) || isManagedVacant || (norm === "BU" && a.buId === user.id)) && !seenAreaIds.has(a.id)) {
           seenAreaIds.add(a.id);
           res.push(a);
         }
@@ -1484,7 +1490,7 @@ if (typeof renderSidebar === "function") {
     const preservedInactiveMgrId = (editingTarget && editingTarget.managerId) || null;
     if (preservedInactiveMgrId && !possibleManagers.some((m) => m.id === preservedInactiveMgrId)) {
       const inactiveMgr = this.users.find((u) => u.id === preservedInactiveMgrId);
-      if (inactiveMgr) possibleManagers.unshift(inactiveMgr);
+      if (inactiveMgr && !this.wouldCreateCycle(currentUserId, inactiveMgr.id)) possibleManagers.unshift(inactiveMgr);
     }
 
     const currentSelection = managerSelect.value;
@@ -1843,7 +1849,10 @@ if (typeof renderSidebar === "function") {
         "warning",
       );
     const duplicateCode = this.users.find(
-      (u) => u.id !== id && (u.code === code || u.employeeCode === code),
+      (u) => u.id !== id && (
+        String(u.code || "").trim().toUpperCase() === code ||
+        String(u.employeeCode || "").trim().toUpperCase() === code
+      ),
     );
     if (duplicateCode)
       return showToast(
@@ -1897,7 +1906,11 @@ if (typeof renderSidebar === "function") {
     let syncedBackendUserId = resolvedUserId;
 
     // When creating a new user, provision their backend/auth account with matching ID
-    if (!id && !rawExistingUser && window.USE_SUPABASE_BACKEND && window.PHARMA_API_BASE && navigator.onLine !== false) {
+    if (!id && !rawExistingUser && window.USE_SUPABASE_BACKEND && window.PHARMA_API_BASE) {
+      if (navigator.onLine === false) {
+        if (typeof showToast === "function") showToast("Internet connection required to create user on server.", "error");
+        return;
+      }
       const initialPassword = enteredPwd || "Pharma@2026";
       try {
         const jwt = (typeof sessionStorage !== "undefined" && sessionStorage.getItem("pharma_jwt")) ||
@@ -1936,7 +1949,11 @@ if (typeof renderSidebar === "function") {
         if (typeof showToast === "function") showToast("Failed to reach backend API to create user.", "error");
         return;
       }
-    } else if (id && enteredPwd && window.USE_SUPABASE_BACKEND && window.PHARMA_API_BASE && navigator.onLine !== false) {
+    } else if (id && enteredPwd && window.USE_SUPABASE_BACKEND && window.PHARMA_API_BASE) {
+      if (navigator.onLine === false) {
+        if (typeof showToast === "function") showToast("Internet connection required to update password on server.", "error");
+        return;
+      }
       try {
         const jwt = (typeof sessionStorage !== "undefined" && sessionStorage.getItem("pharma_jwt")) ||
           (typeof localStorage !== "undefined" && localStorage.getItem("pharma_jwt"));
@@ -2175,7 +2192,12 @@ if (typeof renderSidebar === "function") {
     }
 
     let resetSuccessMsg = `Password reset initiated for ${targetEmail}.`;
-    if (window.USE_SUPABASE_BACKEND && window.PHARMA_API_BASE && navigator.onLine !== false) {
+    if (window.USE_SUPABASE_BACKEND && window.PHARMA_API_BASE) {
+      if (navigator.onLine === false) {
+        this.closeModal("resetPwd");
+        if (typeof showToast === "function") showToast("Internet connection required to reset password on server.", "error");
+        return;
+      }
       try {
         const jwt = (typeof sessionStorage !== "undefined" && sessionStorage.getItem("pharma_jwt")) ||
           (typeof localStorage !== "undefined" && localStorage.getItem("pharma_jwt"));
@@ -2302,7 +2324,12 @@ if (typeof renderSidebar === "function") {
       }
       const nextStatus = willBeInactive ? "Inactive" : "Active";
 
-      if (window.USE_SUPABASE_BACKEND && window.PHARMA_API_BASE && navigator.onLine !== false) {
+      if (window.USE_SUPABASE_BACKEND && window.PHARMA_API_BASE) {
+        if (navigator.onLine === false) {
+          this.closeModal("deactivate");
+          if (typeof showToast === "function") showToast("Internet connection required to update user status on server.", "error");
+          return;
+        }
         try {
           const jwt = (typeof sessionStorage !== "undefined" && sessionStorage.getItem("pharma_jwt")) ||
             (typeof localStorage !== "undefined" && localStorage.getItem("pharma_jwt"));
@@ -2329,9 +2356,7 @@ if (typeof renderSidebar === "function") {
         }
       }
 
-      rawUser.status = nextStatus;
-      const uiTarget = this.users.find((u) => u.id === rawUser.id);
-      if (uiTarget) uiTarget.status = nextStatus;
+      const updatedUserPayload = { ...rawUser, status: nextStatus };
 
       const allSystemUsers = (window.DEMO_DATA && window.DEMO_DATA.users) || [];
       let hasSubordinateUpdates = false;
@@ -2339,12 +2364,12 @@ if (typeof renderSidebar === "function") {
       if (willBeInactive) {
         const assignedAreas = window.store.areas ? window.store.areas.getByRep(rawUser.id) : [];
         assignedAreas.forEach((assignedArea) => {
-          rawUser.vacantArea = assignedArea.name;
+          updatedUserPayload.vacantArea = assignedArea.name;
           window.store.areas.unassignRep(assignedArea.id);
         });
-        rawUser.area = null;
-        rawUser.areaId = null;
-        rawUser.areaIds = [];
+        updatedUserPayload.area = null;
+        updatedUserPayload.areaId = null;
+        updatedUserPayload.areaIds = [];
 
         this.lines.forEach((l) => {
           if (l.lineManagerId === rawUser.id) {
@@ -2357,11 +2382,12 @@ if (typeof renderSidebar === "function") {
         const updatedSubs = [];
         allSystemUsers.forEach((u) => {
           if (u.managerId === rawUser.id || u.dmId === rawUser.id) {
-            if (!u.previousManagerId) u.previousManagerId = rawUser.id;
-            if (u.managerId === rawUser.id) u.managerId = rawUser.managerId || null;
-            if (u.dmId === rawUser.id) u.dmId = null;
+            const nextSub = { ...u };
+            if (!nextSub.previousManagerId) nextSub.previousManagerId = rawUser.id;
+            if (nextSub.managerId === rawUser.id) nextSub.managerId = rawUser.managerId || null;
+            if (nextSub.dmId === rawUser.id) nextSub.dmId = null;
             hasSubordinateUpdates = true;
-            updatedSubs.push(u);
+            updatedSubs.push(nextSub);
           }
         });
         updatedSubs.forEach((u) => window.store.users.save(u));
@@ -2378,19 +2404,22 @@ if (typeof renderSidebar === "function") {
         const isRestoredDm = this._rawRole(rawUser) === "district_manager";
         allSystemUsers.forEach((u) => {
           if (u.previousManagerId === rawUser.id) {
-            u.managerId = rawUser.id;
+            const nextSub = { ...u, managerId: rawUser.id };
             if (isRestoredDm && this._rawRole(u) === "medical_rep") {
-              u.dmId = rawUser.id;
+              nextSub.dmId = rawUser.id;
             }
-            delete u.previousManagerId;
+            delete nextSub.previousManagerId;
             hasSubordinateUpdates = true;
-            restoredSubs.push(u);
+            restoredSubs.push(nextSub);
           }
         });
         restoredSubs.forEach((u) => window.store.users.save(u));
       }
 
-      window.store.users.save(rawUser);
+      window.store.users.save(updatedUserPayload);
+      if (typeof window.store.users.syncAreasFromStore === "function") {
+        window.store.users.syncAreasFromStore();
+      }
 
       if (hasSubordinateUpdates && typeof document !== "undefined") {
         document.dispatchEvent(

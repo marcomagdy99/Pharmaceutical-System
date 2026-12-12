@@ -212,7 +212,7 @@
         }
       }
       if (!dmUser && lineId && (!rep || !repDirectMgrId)) {
-        const lineDms = allUsers.filter((u) => this.userMatchesTier(u, "dm") && _isUserActive(u) && (u.lineId === lineId || (Array.isArray(u.lineIds) && u.lineIds.includes(lineId))));
+        const lineDms = allUsers.filter((u) => this.userMatchesTier(u, "dm") && _isUserActive(u) && _getUserLineIds(u).includes(lineId));
         if (lineDms.length === 1) dmUser = lineDms[0];
       }
 
@@ -228,7 +228,7 @@
       }
       const hasDirectHigherMgr = Boolean((dmUser && dmUser.managerId && !lmUser) || (!dmUser && rep && repDirectMgrId && !lmUser));
       if (!lmUser && lineId && !hasDirectHigherMgr) {
-        const lineLms = allUsers.filter((u) => this.userMatchesTier(u, "lm") && _isUserActive(u) && (u.lineId === lineId || (Array.isArray(u.lineIds) && u.lineIds.includes(lineId))));
+        const lineLms = allUsers.filter((u) => this.userMatchesTier(u, "lm") && _isUserActive(u) && _getUserLineIds(u).includes(lineId));
         if (lineLms.length === 1) lmUser = lineLms[0];
       }
 
@@ -241,7 +241,7 @@
         buUser = allUsers.find((u) => u.id === rep.managerId && this.userMatchesTier(u, "bu") && _isUserActive(u));
       }
       if (!buUser && lineId) {
-        buUser = allUsers.find((u) => this.userMatchesTier(u, "bu") && _isUserActive(u) && (u.lineId === lineId || (Array.isArray(u.lineIds) && u.lineIds.includes(lineId))));
+        buUser = allUsers.find((u) => this.userMatchesTier(u, "bu") && _isUserActive(u) && _getUserLineIds(u).includes(lineId));
       }
       if (!buUser && !lineId) {
         buUser = allUsers.find((u) => this.userMatchesTier(u, "bu") && _isUserActive(u)) || null;
@@ -249,7 +249,7 @@
 
       // 4. Resolve PM (Product Manager for marketing)
       if (lineId) {
-        pmUser = allUsers.find((u) => this.userMatchesTier(u, "pm") && _isUserActive(u) && (u.lineId === lineId || (Array.isArray(u.lineIds) && u.lineIds.includes(lineId))));
+        pmUser = allUsers.find((u) => this.userMatchesTier(u, "pm") && _isUserActive(u) && _getUserLineIds(u).includes(lineId));
       }
       if (!pmUser && !lineId) {
         pmUser = allUsers.find((u) => this.userMatchesTier(u, "pm") && _isUserActive(u)) || null;
@@ -355,7 +355,17 @@
         }
       }
 
-      while (startIndex < steps.length && steps[startIndex].role === "dm" && !hierarchy.dmId) {
+      const hasDirectBuNoLm = Boolean(
+        !hierarchy.lmId &&
+        hierarchy.buId &&
+        ((hierarchy.dmUser && hierarchy.dmUser.managerId === hierarchy.buId) ||
+          (!hierarchy.dmUser && submitterUser && submitterUser.managerId === hierarchy.buId))
+      );
+      while (
+        startIndex < steps.length &&
+        ((steps[startIndex].role === "dm" && !hierarchy.dmId) ||
+          (steps[startIndex].role === "lm" && hasDirectBuNoLm))
+      ) {
         startIndex++;
       }
 
@@ -387,11 +397,11 @@
       const hierarchy = this.resolveHierarchy(service.lineId, service.areaId, hierarchyRepId);
       const currentStatus = String(service.status || "").toLowerCase();
 
+      const actorRole = this.getUserBaseRole(currentActor);
+      if (actorRole === "admin") {
+        return { nextStatus: "approved", nextApproverId: null, isFinal: true };
+      }
       if (currentStatus === "pending_admin") {
-        const actorRole = this.getUserBaseRole(currentActor);
-        if (actorRole === "admin") {
-          return { nextStatus: "approved", nextApproverId: null, isFinal: true };
-        }
         return { nextStatus: "pending_admin", nextApproverId: null, isFinal: false };
       }
 
@@ -400,7 +410,7 @@
         return { nextStatus: currentStatus || "pending_admin", nextApproverId: null, isFinal: false };
       }
 
-      const nextIndex = currentIndex + 1;
+      let nextIndex = currentIndex + 1;
       const getStepApproverId = (step) => {
         if (!step) return null;
         if (step.role === "dm") return hierarchy.dmId;
@@ -409,6 +419,16 @@
         if (step.role === "pm") return hierarchy.pmId;
         return null;
       };
+
+      const hasDirectBuNoLm = Boolean(
+        !hierarchy.lmId &&
+        hierarchy.buId &&
+        hierarchy.dmUser &&
+        hierarchy.dmUser.managerId === hierarchy.buId
+      );
+      if (nextIndex < steps.length && steps[nextIndex].role === "lm" && hasDirectBuNoLm) {
+        nextIndex++;
+      }
 
       if (nextIndex >= steps.length) {
         return {
@@ -439,9 +459,8 @@
       const isReject = action === "reject_service";
       const isSelfRequester = service.requesterId === user.id;
 
-      if (status === "rejected" || status === "cancelled") return false;
-      if (status === "approved" && (!isReject || baseRole !== "admin")) return false;
-      if (baseRole === "admin") return !isSelfRequester || isReject;
+      if (status === "rejected" || status === "cancelled" || status === "approved") return false;
+      if (baseRole === "admin") return !isSelfRequester;
       if (baseRole === "general_manager") return false;
 
       // If shared service, check per-share permissions exclusively (never fall through to single-service checks)
@@ -471,7 +490,7 @@
           const pmLines = _getUserLineIds(user);
           return service.department === "marketing" && service.shares.some((sh) => {
             const matchesLine = pmLines.length > 0 && pmLines.includes(sh.lineId);
-            return matchesLine && sh.status === "pending_pm";
+            return matchesLine && sh.status === "pending_pm" && sh.repId !== user.id;
           });
         }
         return false;
@@ -530,8 +549,16 @@
         ? { nextStatus: "pending_hr", nextApproverId: hr ? hr.id : null, isFinal: false }
         : { nextStatus: "approved", nextApproverId: null, isFinal: true };
 
+      if (this.getUserBaseRole(currentActor) === "admin") {
+        return { nextStatus: "approved", nextApproverId: null, isFinal: true };
+      }
+
       if (currentStatus === "pending_dm") {
         if (cfg.requireLm !== false) {
+          const dmDirectToBu = Boolean(!lmId && buId && hierarchy.dmUser && hierarchy.dmUser.managerId === buId);
+          if (dmDirectToBu) {
+            return { nextStatus: "pending_bu", nextApproverId: buId, isFinal: false };
+          }
           return { nextStatus: "pending_lm", nextApproverId: lmId || null, isFinal: false };
         }
         if (needsBu) {
@@ -578,20 +605,18 @@
         return (this.userMatchesTier(user, "hr") || baseRole === "admin") && status === "approved";
       }
 
-      const isReject = action === "reject_expense";
-      if (status === "rejected" || status === "disbursed" || status === "cancelled") return false;
-      if (status === "approved" && (!isReject || baseRole !== "admin")) return false;
+      if (status === "rejected" || status === "disbursed" || status === "cancelled" || status === "approved") return false;
       if (baseRole === "admin") return true;
       if (baseRole === "medical_rep" && this.getUserLevel(user) <= 1) return false;
       if (baseRole === "general_manager") return false;
 
       if (status === "pending_dm") {
         if (!this.userMatchesTier(user, "dm")) return false;
-        return this._isInHierarchyChain(user, expense.requesterId);
+        return expense.nextApproverId === user.id || this._isInHierarchyChain(user, expense.requesterId);
       }
       if (status === "pending_lm") {
         if (!this.userMatchesTier(user, "lm")) return false;
-        return this._isInHierarchyChain(user, expense.requesterId);
+        return expense.nextApproverId === user.id || this._isInHierarchyChain(user, expense.requesterId);
       }
       if (status === "pending_bu") {
         if (!this.userMatchesTier(user, "bu")) return false;

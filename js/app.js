@@ -3334,12 +3334,24 @@ function renderTopbar(force = false) {
           const isAct = item.id === activePage;
           if (isAct && !linkEl.classList.contains("active")) linkEl.classList.add("active");
           if (!isAct && linkEl.classList.contains("active")) linkEl.classList.remove("active");
+          const expectedText = translations[lang]?.[item.i18n] || item.id;
           const textEl = linkEl.querySelector(".nav-item-text");
-          if (textEl) {
-            const expectedText = translations[lang]?.[item.i18n] || item.id;
-            const pCount = getNavPendingCount(item.id, user);
-            const badge = pCount > 0 ? ` <span class="badge bg-danger rounded-pill nav-pending-badge topbar-nav-pending-badge ms-1">${pCount}</span>` : "";
-            textEl.innerHTML = `${expectedText}${badge}`;
+          if (textEl && textEl.textContent !== expectedText) {
+            textEl.textContent = expectedText;
+          }
+          const pCount = getNavPendingCount(item.id, user);
+          let badgeEl = linkEl.querySelector(".nav-pending-badge");
+          if (pCount > 0) {
+            if (!badgeEl) {
+              badgeEl = document.createElement("span");
+              badgeEl.className = "nav-pending-badge";
+              linkEl.appendChild(badgeEl);
+            }
+            if (badgeEl.textContent !== String(pCount)) {
+              badgeEl.textContent = String(pCount);
+            }
+          } else if (badgeEl) {
+            badgeEl.remove();
           }
         }
       });
@@ -3348,11 +3360,11 @@ function renderTopbar(force = false) {
       allTopNavItems.forEach((item) => {
         const isAct = item.id === activePage;
         const pCount = getNavPendingCount(item.id, user);
-        const badge = pCount > 0 ? ` <span class="badge bg-danger rounded-pill nav-pending-badge topbar-nav-pending-badge ms-1">${pCount}</span>` : "";
         topNavLinksHtml += `
           <a href="${item.link}" class="pharma-nav-item ${isAct ? "active" : ""}">
             <span class="nav-item-icon">${getIconSymbol(item.id)}</span>
-            <span class="nav-item-text">${translations[lang]?.[item.i18n] || item.id}${badge}</span>
+            <span class="nav-item-text">${translations[lang]?.[item.i18n] || item.id}</span>
+            ${pCount > 0 ? `<span class="nav-pending-badge">${pCount}</span>` : ""}
           </a>
         `;
       });

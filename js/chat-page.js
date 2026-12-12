@@ -24,11 +24,16 @@
       return;
     }
 
+    if (!window.ChatService) {
+      showEmptyState();
+      return;
+    }
+
     // Role badge
     const roleBadge = document.getElementById("chatUserRoleBadge");
     if (roleBadge) {
-      const role = currentUser.role || "medical_rep";
-      roleBadge.textContent = `${currentUser.name} (${role.toUpperCase().replace("_", " ")})`;
+      const role = typeof window.normalizeRole === "function" ? window.normalizeRole(currentUser.role) : (currentUser.role || "medical_rep");
+      roleBadge.textContent = `${currentUser.name} (${String(role).toUpperCase().replace(/_/g, " ")})`;
     }
 
     bindEvents();
@@ -56,6 +61,27 @@
       if (activeConversationId && (!conversationId || activeConversationId === conversationId)) {
         renderMessages(activeConversationId);
       }
+    });
+
+    // Mark active conversation read when user returns to this tab
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && activeConversationId && currentUser && window.ChatService) {
+        window.ChatService.markAsRead(activeConversationId, currentUser.id);
+      }
+    });
+
+    // Refresh conversation list after cloud master data sync
+    let _chatSyncTimer = null;
+    document.addEventListener("pharma:storage:synced", (e) => {
+      if (e && e.detail && e.detail.key && e.detail.key !== "pharma_master_data") return;
+      clearTimeout(_chatSyncTimer);
+      _chatSyncTimer = setTimeout(() => {
+        renderConversations();
+        if (!activeConversationId) {
+          const syncedConvs = window.ChatService.getConversations(currentUser);
+          if (syncedConvs.length > 0) selectConversation(syncedConvs[0].id);
+        }
+      }, 120);
     });
   }
 
@@ -99,7 +125,8 @@
             input.value = "";
             renderMessages(activeConversationId);
           } catch (err) {
-            alert(err.message || "Failed to send message");
+            if (typeof window.showToast === "function") window.showToast(err.message || "Failed to send message", "error");
+            else alert(err.message || "Failed to send message");
           }
         }
       });
@@ -233,7 +260,8 @@
       avatarEl.className = `pharma-chat-avatar-circle ${conv.type === "group" ? "bg-info text-white" : conv.type === "announcement" ? "bg-warning text-dark" : "bg-primary text-white"}`;
     }
     if (subEl) {
-      subEl.textContent = (conv.type === "group" || conv.type === "announcement") ? `${conv.participantIds.length} members` : "Available online";
+      const memberCount = Array.isArray(conv.participantIds) ? conv.participantIds.length : 0;
+      subEl.textContent = (conv.type === "group" || conv.type === "announcement") ? `${memberCount} members` : "Available online";
     }
 
     // Handle canPost: hide message form & action buttons, show readonly banner if false
@@ -296,12 +324,15 @@
     let html = "";
 
     messages.forEach((m) => {
-      const msgDate = new Date(m.timestamp).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
-      if (msgDate !== lastDate) {
+      const parsedDate = m.timestamp ? new Date(m.timestamp) : null;
+      const msgDate = parsedDate && !isNaN(parsedDate.getTime())
+        ? parsedDate.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })
+        : "";
+      if (msgDate && msgDate !== lastDate) {
         lastDate = msgDate;
         html += `
           <div class="pharma-chat-date-separator">
-            <span>${msgDate}</span>
+            <span>${escapeHtml(msgDate)}</span>
           </div>
         `;
       }
@@ -368,7 +399,8 @@
     if (role === "general_manager" || role === "gm" || role === "business_unit" || role === "bu") {
       const subs = typeof window.getAllSubordinates === "function" ? window.getAllSubordinates(user.id) : [];
       const subIds = subs.map((u) => u.id);
-      const subAreaIds = allAreas.filter((a) => (a.repId && subIds.includes(a.repId)) || subIds.includes(a.dmId) || (role === "business_unit" && a.buId === user.id)).map((a) => a.id);
+      const isBu = role === "business_unit" || role === "bu";
+      const subAreaIds = allAreas.filter((a) => (a.repId && subIds.includes(a.repId)) || (a.dmId && subIds.includes(a.dmId)) || (a.lmId && subIds.includes(a.lmId)) || (isBu && a.buId === user.id)).map((a) => a.id);
       return allDoctors.filter((d) => (d.repId && subIds.includes(d.repId)) || (d.areaId && subAreaIds.includes(d.areaId)));
     }
 
@@ -386,15 +418,25 @@
       return allDoctors.filter((d) => (d.repId && subRepIds.includes(d.repId)) || (d.areaId && dmAreaIds.includes(d.areaId)));
     }
 
-    // Line Manager (LM): doctors belonging to areas in LM's product lines
+    // Line Manager (LM): scope to LM's reporting subtree (avoids cross-LM leaks on multi-LM lines)
     if (role === "line_manager" || role === "lm") {
-      let myLineIds = [];
-      if (typeof window.getUserLines === "function") {
-        myLineIds = (window.getUserLines(user.id) || []).map((l) => l.id);
+      const subs = typeof window.getAllSubordinates === "function" ? window.getAllSubordinates(user.id) : [];
+      if (subs.length > 0) {
+        const subIds = subs.map((u) => u.id);
+        const subAreaIds = allAreas.filter((a) => a.lmId === user.id || (a.dmId && subIds.includes(a.dmId)) || (a.repId && subIds.includes(a.repId))).map((a) => a.id);
+        return allDoctors.filter((d) => (d.repId && subIds.includes(d.repId)) || (d.areaId && subAreaIds.includes(d.areaId)));
       }
-      if (myLineIds.length === 0) {
-        myLineIds = user.lineIds || (user.lineId ? [user.lineId] : []);
-      }
+      let myLineIds = typeof window.getUserLines === "function" ? (window.getUserLines(user.id) || []).map((l) => l.id) : [];
+      if (myLineIds.length === 0) myLineIds = user.lineIds || (user.lineId ? [user.lineId] : []);
+      const lineAreaIds = allAreas.filter((a) => a.lineId && myLineIds.includes(a.lineId)).map((a) => a.id);
+      return allDoctors.filter((d) => (d.lineId && myLineIds.includes(d.lineId)) || (d.areaId && lineAreaIds.includes(d.areaId)));
+    }
+
+    // Product Manager (PM): doctors belonging to PM's assigned product lines
+    if (role === "product_manager" || role === "pm") {
+      let myLineIds = typeof window.getUserLines === "function" ? (window.getUserLines(user.id) || []).map((l) => l.id) : [];
+      if (myLineIds.length === 0) myLineIds = user.lineIds || (user.lineId ? [user.lineId] : []);
+      if (myLineIds.length === 0) return [];
       const lineAreaIds = allAreas.filter((a) => a.lineId && myLineIds.includes(a.lineId)).map((a) => a.id);
       return allDoctors.filter((d) => (d.lineId && myLineIds.includes(d.lineId)) || (d.areaId && lineAreaIds.includes(d.areaId)));
     }
@@ -403,13 +445,23 @@
     return allDoctors.filter((d) => d.repId === user.id);
   }
 
+  function notifyChat(msg, type = "warning") {
+    if (typeof window.showToast === "function") window.showToast(msg, type);
+    else alert(msg);
+  }
+
   function promptShareDoctorCard() {
-    if (!activeConversationId) return;
+    if (!activeConversationId || !window.ChatService) return;
+    const conv = window.ChatService.getConversations(currentUser).find((c) => c.id === activeConversationId);
+    if (!conv || conv.canPost === false) {
+      notifyChat("You do not have permission to post in this channel.", "warning");
+      return;
+    }
 
     const docs = getScopedDoctorsForUser(currentUser);
 
     if (!docs || docs.length === 0) {
-      alert("No accessible doctors available in your territory to share.");
+      notifyChat("No accessible doctors available in your territory to share.", "warning");
       return;
     }
 
@@ -421,7 +473,7 @@
       if (qt) {
         filteredDocs = docs.filter((d) => String(d.name || "").toLowerCase().includes(qt) || String(d.specialty || "").toLowerCase().includes(qt));
         if (filteredDocs.length === 0) {
-          alert("No matching doctors found.");
+          notifyChat("No matching doctors found.", "info");
           return;
         }
       }
@@ -442,7 +494,7 @@
           }
         });
       } catch (err) {
-        alert(err.message || "Failed to share doctor card");
+        notifyChat(err.message || "Failed to share doctor card", "error");
       }
     }
   }
@@ -459,6 +511,7 @@
   function formatTime(isoStr) {
     if (!isoStr) return "";
     const d = new Date(isoStr);
+    if (isNaN(d.getTime())) return "";
     return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   }
 

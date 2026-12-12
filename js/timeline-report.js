@@ -12,13 +12,6 @@ var svgInsertion = (typeof window !== 'undefined' && window.svgInsertion) || '<s
 // Section 8: Tab 2 - Daily Visits & Logged Activities Timeline
 // ============================================================================
 function renderDailyTimeline() {
-  const prompt = document.getElementById('timelinePromptContainer');
-  const results = document.getElementById('timelineResultsContainer');
-  if (prompt) prompt.style.display = 'none';
-  if (results) results.style.display = 'block';
-
-  syncReportsData();
-
   const _now = (window.getSystemDate && window.getSystemDate()) || new Date();
   const _pad = (n) => String(n).padStart(2, '0');
   const _todayStr = (window.getSystemTodayStr && window.getSystemTodayStr()) || `${_now.getFullYear()}-${_pad(_now.getMonth()+1)}-${_pad(_now.getDate())}`;
@@ -34,25 +27,36 @@ function renderDailyTimeline() {
     return;
   }
 
-  const lmSelect   = document.getElementById('timelineLmSelect');
-  const dmSelect   = document.getElementById('timelineDmSelect');
-  const repSelect  = document.getElementById('timelineRepSelect');
-  const selectedRep = (repSelect && repSelect.value !== 'all') ? repSelect.value : ((dmSelect && dmSelect.value !== 'all') ? dmSelect.value : ((lmSelect && lmSelect.value !== 'all') ? lmSelect.value : 'all'));
-
-  const container  = document.getElementById('timelineEventsContainer');
-  const summaryBar = document.getElementById('timelineSummaryBar');
-  const lang = getCurrentLang();
-
-  if (!container) return;
-  container.replaceChildren();
-  const pharmContainer = document.getElementById('timelineReportPharmacyContainer');
-  if (pharmContainer) pharmContainer.replaceChildren();
-
   const user = (typeof window.requireAuth === 'function' ? window.requireAuth() : null)
     || (typeof checkAuth === 'function' ? checkAuth() : null);
   if (!user || !user.id) {
     return;
   }
+
+  const prompt = document.getElementById('timelinePromptContainer');
+  const results = document.getElementById('timelineResultsContainer');
+  if (prompt) prompt.style.display = 'none';
+  if (results) results.style.display = 'block';
+
+  if (typeof syncReportsData === 'function') syncReportsData();
+
+  const lmSelect   = document.getElementById('timelineLmSelect');
+  const dmSelect   = document.getElementById('timelineDmSelect');
+  const repSelect  = document.getElementById('timelineRepSelect');
+  const selectedRep = (repSelect && repSelect.value && repSelect.value !== 'all')
+    ? repSelect.value
+    : ((dmSelect && dmSelect.value && dmSelect.value !== 'all')
+      ? dmSelect.value
+      : ((lmSelect && lmSelect.value && lmSelect.value !== 'all') ? lmSelect.value : 'all'));
+
+  const container  = document.getElementById('timelineEventsContainer');
+  const summaryBar = document.getElementById('timelineSummaryBar');
+  const lang = typeof getCurrentLang === 'function' ? getCurrentLang() : 'en';
+
+  if (!container) return;
+  container.replaceChildren();
+  const pharmContainer = document.getElementById('timelineReportPharmacyContainer');
+  if (pharmContainer) pharmContainer.replaceChildren();
   const role = window.normalizeRole ? window.normalizeRole(user.role) : String(user.role || '').toLowerCase();
   const isRep = window.isRepRole ? window.isRepRole(user) : (role === 'medical_rep' || role === 'rep');
   const isPM = window.isPMRole ? window.isPMRole(user) : (role === 'product_manager' || role === 'pm');
@@ -112,7 +116,9 @@ function renderDailyTimeline() {
 
   // Filter visits within the date range (only completed or actual visits)
   let visitsInRange = REPORTS_DATA.visits.filter((v) => {
-    if (!(v.status === 'completed' || v.isActual === true || v.source === 'actual')) return false;
+    const vStat = String(v.status || '').toLowerCase();
+    if (vStat === 'cancelled' || vStat === 'canceled') return false;
+    if (!(vStat === 'completed' || vStat === 'executed' || v.isActual === true || v.source === 'actual')) return false;
     const dStr = v.date ? String(v.date).slice(0, 10) : '';
     return dStr >= fromDate && dStr <= toDate;
   });
@@ -137,7 +143,7 @@ function renderDailyTimeline() {
         const pmLineIds = getUserEffectiveLinesSet(user);
         canViewVacant = Boolean(vacantArea.lineId && pmLineIds.has(vacantArea.lineId));
       } else if (role === 'general_manager' || role === 'business_unit' || role === 'line_manager') {
-        canViewVacant = Boolean((mgrId && allowedTeamSet.has(mgrId)) || (vacantArea.dmId && allowedTeamSet.has(vacantArea.dmId)) || (vacantArea.buId && allowedTeamSet.has(vacantArea.buId)));
+        canViewVacant = Boolean((mgrId && allowedTeamSet.has(mgrId)) || (vacantArea.dmId && allowedTeamSet.has(vacantArea.dmId)) || (vacantArea.lmId && allowedTeamSet.has(vacantArea.lmId)) || (vacantArea.buId && allowedTeamSet.has(vacantArea.buId)));
       } else if (role === 'district_manager') {
         canViewVacant = mgrId === user.id;
       }
@@ -282,7 +288,7 @@ function renderDailyTimeline() {
       ['AM', 'PM'].forEach((period) => {
         const act = dayActs[period] || dayActs[period.toLowerCase()];
         const actStatus = act ? String(act.status || '').toLowerCase() : '';
-        if (act && act.type && actStatus !== 'rejected' && actStatus !== 'cancelled') {
+        if (act && act.type && actStatus !== 'rejected' && actStatus !== 'cancelled' && actStatus !== 'canceled') {
           const actTypeTrans = (window.translations && window.translations[lang] && window.translations[lang][`type${act.type}`]) || act.type;
           activityEvents.push({
             id: `act_${targetId}_${dateKey}_${period}`,
@@ -372,13 +378,18 @@ function renderDailyTimeline() {
   }
 
   // Sort by date ascending (earliest day first), then AM before PM
+  const normTime = (raw) => {
+    const s = String(raw || '').trim();
+    const m = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+    return m ? `${m[1].padStart(2, '0')}:${m[2]}:${m[3] || '00'}` : s;
+  };
   const sortedTimeline = combinedTimeline.sort((a, b) => {
-    const dateComp = (a.date || '').localeCompare(b.date || '');
+    const dateComp = String(a.date || '').localeCompare(String(b.date || ''));
     if (dateComp !== 0) return dateComp;
     const periodA = (a.period || 'PM').toUpperCase() === 'AM' ? 0 : 1;
     const periodB = (b.period || 'PM').toUpperCase() === 'AM' ? 0 : 1;
     if (periodA !== periodB) return periodA - periodB;
-    return (a.time || '').localeCompare(b.time || '');
+    return normTime(a.time).localeCompare(normTime(b.time));
   });
 
   let reportMedicalCount = 0;
@@ -389,7 +400,8 @@ function renderDailyTimeline() {
     const isActual   = (v.source === 'actual' || !!v.isActual);
     const borderClass = isActivity ? 'activity-border' : (isActual ? 'actual-border' : 'planned-border');
     const dotClass    = isActivity ? 'activity' : (isActual ? 'actual' : 'planned');
-    const isPharm     = v.targetType === 'pharmacy' || (v.period || '').toLowerCase() === 'pharmacy' || (v.doctorId && String(v.doctorId).startsWith('pharm'));
+    const targetRef   = String(v.doctorId || v.targetId || v.pharmacyId || '');
+    const isPharm     = v.targetType === 'pharmacy' || (v.period || '').toLowerCase() === 'pharmacy' || targetRef.startsWith('pharm');
     const period      = isPharm ? 'PHARM' : (v.period || 'PM').toUpperCase();
     const periodClass = isPharm ? 'pharm' : period.toLowerCase();
 
@@ -417,10 +429,15 @@ function renderDailyTimeline() {
     const safePeriodClass = esc(periodClass);
     const safeTime = esc(v.time || '10:00');
     const safeInsDate = esc(v.insertionDate || (v.createdAt ? String(v.createdAt).slice(0, 10) : (v.date || '')));
-    const safeInsTime = esc(v.insertionTime || (v.createdAt ? new Date(v.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) : (v.time || '10:00')));
+    const createdDateObj = v.createdAt ? new Date(v.createdAt) : null;
+    const createdTimeStr = (createdDateObj && !isNaN(createdDateObj.getTime()))
+      ? createdDateObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+      : '';
+    const safeInsTime = esc(v.insertionTime || createdTimeStr || (v.time || '10:00'));
 
     const isDoubleVisit = !isActivity && (v.visitType === 'double' || v.isAccompanied || Boolean(v.doubleWithUserId) || (Array.isArray(v.doubleWithUserIds) && v.doubleWithUserIds.length > 0));
-    const safeDoubleWith = esc(v.doubleWithUserName || '');
+    const rawDoubleWith = v.doubleWithUserName || (Array.isArray(v.doubleWithUserNames) ? v.doubleWithUserNames.filter(Boolean).join(', ') : '');
+    const safeDoubleWith = esc(rawDoubleWith);
     const doubleBadgeHtml = isDoubleVisit
       ? `<span class="badge bg-info-subtle text-info border border-info-subtle ms-1" style="font-size:0.7rem;">Joint Visit${safeDoubleWith ? ` w/ ${safeDoubleWith}` : ''}</span>`
       : '';

@@ -88,6 +88,18 @@ function getSafeSystemDate() {
     return `${year}-${month}-${day}`;
   }
 
+  function resolveMissingSelectedLine(lineSelect) {
+    if (typeof window.selectedReportLineId === "string") return window.selectedReportLineId;
+    if (lineSelect) return lineSelect.value;
+    return "all";
+  }
+
+  function isLmUser(u) {
+    if (!u) return false;
+    const r = window.normalizeRole ? window.normalizeRole(u.role) : String(u.role || "").toLowerCase();
+    return r === "line_manager" || r === "lm";
+  }
+
   /**
    * Populates Line, DM, and Rep dropdowns according to logged-in user permissions.
    */
@@ -150,7 +162,11 @@ function getSafeSystemDate() {
             lineSelect.appendChild(opt);
           });
           lineSelect.disabled = userLines.length <= 1;
-          lineSelect.value = userLines[0]?.id || "all";
+          if (typeof window.selectedReportLineId === "string" && Array.from(lineSelect.options).some((o) => o.value === window.selectedReportLineId)) {
+            lineSelect.value = window.selectedReportLineId;
+          } else {
+            lineSelect.value = userLines[0]?.id || "all";
+          }
         }
       } else if (isAdminOrHR) {
         // Admin / HR / GM: Full Company Access
@@ -187,8 +203,10 @@ function getSafeSystemDate() {
       lmSelect.replaceChildren();
       if (isRep || isDM) {
         const myMgr = allUsers.find((u) => u.id === (user.dmId || user.managerId));
-        const mgrRole = myMgr ? (window.normalizeRole ? window.normalizeRole(myMgr.role) : (myMgr.role || "").toLowerCase()) : "";
-        const myLm = myMgr && (mgrRole === "line_manager" || mgrRole === "lm") ? myMgr : (myMgr && allUsers.find((u) => u.id === myMgr.managerId));
+        const candidateLm = isLmUser(myMgr)
+          ? myMgr
+          : (myMgr && allUsers.find((u) => u.id === myMgr.managerId));
+        const myLm = isLmUser(candidateLm) ? candidateLm : null;
         const opt = document.createElement("option");
         opt.value = myLm ? myLm.id : "";
         opt.textContent = myLm ? myLm.name : "Line Manager";
@@ -271,7 +289,7 @@ function getSafeSystemDate() {
     }
     const selectedLm = (lmSelect && lmSelect.value) ? lmSelect.value : "all";
 
-    const selectedLine = window.selectedReportLineId || (lineSelect && lineSelect.value ? lineSelect.value : "all");
+    const selectedLine = resolveMissingSelectedLine(lineSelect);
     const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
 
     // DM Filter
@@ -319,7 +337,9 @@ function getSafeSystemDate() {
           });
         }
 
-        if (selectedLine && selectedLine !== "all") {
+        if (selectedLine === "") {
+          dms = [];
+        } else if (selectedLine !== "all") {
           dms = dms.filter((dm) => {
             const uLines = typeof window.getUserLines === "function" ? window.getUserLines(dm.id).map((l) => l.id) : [];
             const lines = uLines.length > 0 ? uLines : (dm.lineIds || (dm.lineId ? [dm.lineId] : []));
@@ -396,12 +416,12 @@ function getSafeSystemDate() {
     repSelect.appendChild(optAll);
 
     const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
-    const selectedLine = window.selectedReportLineId || (lineSelect && lineSelect.value ? lineSelect.value : "all");
+    const selectedLine = resolveMissingSelectedLine(lineSelect);
     const selectedDm = (dmSelect && dmSelect.value) ? dmSelect.value : "all";
 
     let reps = allUsers.filter((u) => {
       const r = window.normalizeRole ? window.normalizeRole(u.role) : (u.role || "").toLowerCase();
-      return (r === "medical_rep" || r === "rep") && u.status !== "Inactive";
+      return (r === "medical_rep" || r === "rep") && String(u.status || "").toLowerCase() !== "inactive";
     });
 
     if (role === "district_manager" || role === "dm") {
@@ -433,13 +453,15 @@ function getSafeSystemDate() {
       reps = [];
     }
 
-    if (selectedLm && selectedLm !== "all") {
+    if (!isRep && role !== "district_manager" && role !== "dm" && selectedLm && selectedLm !== "all") {
       const lmSubs = typeof window.getAllSubordinates === "function" ? window.getAllSubordinates(selectedLm) : [];
       const lmSubIds = new Set(lmSubs.map((s) => s.id));
-      reps = reps.filter((r) => r.managerId === selectedLm || lmSubIds.has(r.id));
+      reps = reps.filter((r) => r.managerId === selectedLm || r.dmId === selectedLm || lmSubIds.has(r.id));
     }
 
-    if (selectedLine !== "all") {
+    if (selectedLine === "") {
+      reps = [];
+    } else if (selectedLine !== "all") {
       reps = reps.filter((r) => {
         const userLines = typeof window.getUserLines === "function" ? window.getUserLines(r.id).map((l) => l.id) : [];
         const lines = userLines.length > 0 ? userLines : (r.lineIds || (r.lineId ? [r.lineId] : []));
@@ -465,9 +487,14 @@ function getSafeSystemDate() {
    */
   function parseLocalDate(str) {
     if (!str) return null;
-    const parts = str.split("-");
+    if (str instanceof Date) return isNaN(str.getTime()) ? null : new Date(str.getFullYear(), str.getMonth(), str.getDate());
+    const parts = String(str).slice(0, 10).split("-");
     if (parts.length < 3) return null;
-    return new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+    const y = parseInt(parts[0], 10);
+    const m = parseInt(parts[1], 10) - 1;
+    const d = parseInt(parts[2], 10);
+    if (isNaN(y) || isNaN(m) || isNaN(d)) return null;
+    return new Date(y, m, d);
   }
 
   /**
@@ -481,6 +508,15 @@ function getSafeSystemDate() {
       list = window.DEMO_DATA.publicHolidays;
     } else if (companySettings && Array.isArray(companySettings.publicHolidays)) {
       list = companySettings.publicHolidays;
+    }
+    if (!Array.isArray(list) || list.length === 0) {
+      try {
+        const raw = localStorage.getItem("pharma_public_holidays");
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) list = parsed;
+        }
+      } catch (_e) {}
     }
     return list.map((h) => (typeof h === "string" ? h : h?.date)).filter(Boolean);
   }
@@ -562,6 +598,9 @@ function getSafeSystemDate() {
       return;
     }
 
+    const user = (typeof checkAuth === "function" ? checkAuth() : null);
+    if (!user || !user.id) return;
+
     // Toggle Prompt & Results Container
     const promptEl = document.getElementById("missingDaysPromptContainer");
     const resultsEl = document.getElementById("missingDaysResultsContainer");
@@ -574,12 +613,10 @@ function getSafeSystemDate() {
       periodPill.textContent = `Period: ${fromDateStr} to ${toDateStr}`;
     }
 
-    const user = (typeof checkAuth === "function" ? checkAuth() : null);
-    if (!user || !user.id) return;
     const role = window.normalizeRole ? window.normalizeRole(user.role) : (user.role || "").toLowerCase();
     const isRep = role === "medical_rep" || role === "rep";
     
-    const selectedLine = window.selectedReportLineId || (lineSelect && lineSelect.value ? lineSelect.value : "all");
+    const selectedLine = resolveMissingSelectedLine(lineSelect);
     const selectedDm = (dmSelect && dmSelect.value) ? dmSelect.value : "all";
     const selectedRep = (repSelect && repSelect.value) ? repSelect.value : "all";
 
@@ -614,7 +651,7 @@ function getSafeSystemDate() {
     // Filter Reps in scope
     let targetReps = allUsers.filter((u) => {
       const r = window.normalizeRole ? window.normalizeRole(u.role) : (u.role || "").toLowerCase();
-      return (r === "medical_rep" || r === "rep") && u.status !== "Inactive";
+      return (r === "medical_rep" || r === "rep") && String(u.status || "").toLowerCase() !== "inactive";
     });
 
     const isPM = role === "product_manager" || role === "pm";
@@ -647,16 +684,20 @@ function getSafeSystemDate() {
       targetReps = [];
     }
 
-    if (selectedLm && selectedLm !== "all") {
+    if (!isRep && role !== "district_manager" && role !== "dm" && selectedLm && selectedLm !== "all") {
+      const lmSubs = typeof window.getAllSubordinates === "function" ? window.getAllSubordinates(selectedLm) : [];
+      const lmSubIds = new Set(lmSubs.map((s) => s.id));
       const lmDmIds = allUsers.filter((u) => u.managerId === selectedLm).map((u) => u.id);
-      targetReps = targetReps.filter((r) => r.managerId === selectedLm || r.dmId === selectedLm || lmDmIds.includes(r.managerId) || lmDmIds.includes(r.dmId));
+      targetReps = targetReps.filter((r) => r.managerId === selectedLm || r.dmId === selectedLm || lmSubIds.has(r.id) || lmDmIds.includes(r.managerId) || lmDmIds.includes(r.dmId));
     }
 
     if (selectedDm && selectedDm !== "all") {
       targetReps = targetReps.filter((r) => r.managerId === selectedDm || r.dmId === selectedDm);
     }
 
-    if (selectedLine && selectedLine !== "all") {
+    if (selectedLine === "") {
+      targetReps = [];
+    } else if (selectedLine !== "all") {
       targetReps = targetReps.filter((r) => {
         const uLines = typeof window.getUserLines === "function" ? window.getUserLines(r.id).map((l) => l.id) : [];
         const lines = uLines.length > 0 ? uLines : (r.lineIds || (r.lineId ? [r.lineId] : []));
@@ -698,7 +739,8 @@ function getSafeSystemDate() {
       // 1. Line info
       const resolvedLines = typeof window.getUserLines === "function" ? (window.getUserLines(rep.id) || []) : [];
       const repLines = resolvedLines.length > 0 ? resolvedLines.map((l) => l.id) : (rep.lineIds || (rep.lineId ? [rep.lineId] : []));
-      const matchedLine = allLines.find((l) => repLines.includes(l.id)) || { name: "Unassigned" };
+      const preferredLineId = (selectedLine && selectedLine !== "all" && repLines.includes(selectedLine)) ? selectedLine : null;
+      const matchedLine = (preferredLineId && allLines.find((l) => l.id === preferredLineId)) || allLines.find((l) => repLines.includes(l.id)) || { name: "Unassigned" };
       const lineName = matchedLine.name || matchedLine.nameAr || "Unassigned";
 
       // 2. DM & AM info (support direct reporting to LM and dmId)
@@ -713,7 +755,7 @@ function getSafeSystemDate() {
       } else if (mgrRole === "district_manager" || mgrRole === "dm") {
         dmName = mgr.name;
         const lm = userById.get(mgr.managerId);
-        amName = lm ? lm.name : "—";
+        amName = isLmUser(lm) ? lm.name : "—";
       } else {
         dmName = mgr ? mgr.name : (rep.managerName || "—");
         amName = "—";
@@ -771,7 +813,7 @@ function getSafeSystemDate() {
           const hasNonVisitAct = ["AM", "PM"].some((sh) => {
             const act = dayActs[sh] || dayActs[sh.toLowerCase()];
             const st = (act && act.status ? String(act.status).toLowerCase() : "");
-            if (st === "rejected" || st === "cancelled") return false;
+            if (st === "rejected" || st === "cancelled" || st === "canceled") return false;
             return act && act.type && String(act.type).toLowerCase().trim() !== "visit";
           });
           if (!hasNonVisitAct) return;

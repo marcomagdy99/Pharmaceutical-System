@@ -33,11 +33,12 @@ function getScopedPharmacies(respectActiveFilters = true) {
   if (isRep) {
     const repAreas = (window.store && window.store.areas) ? window.store.areas.getByRep(currentUser.id) : [];
     const repAreaIds = repAreas.map((a) => a.id);
-    const repAreaNames = repAreas.map((a) => (a.name || "").toLowerCase().trim());
+    const repAreaNames = repAreas.map((a) => (a.name || "").toLowerCase().trim()).filter(Boolean);
+    const repLineIds = new Set(repAreas.map((a) => a.lineId).filter(Boolean));
     pharms = pharms.filter((p) =>
       p.repId === currentUser.id ||
       (p.areaId && repAreaIds.includes(p.areaId)) ||
-      (p.area && repAreaNames.includes(p.area.toLowerCase().trim()))
+      (!p.areaId && !p.repId && p.area && repAreaNames.includes(p.area.toLowerCase().trim()) && (!p.lineId || repLineIds.size === 0 || repLineIds.has(p.lineId)))
     );
   } else if (isMgr) {
     const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
@@ -138,13 +139,14 @@ function getScopedPharmacies(respectActiveFilters = true) {
 
       const buVacantAreas = allAreas.filter((a) => {
         if (a.repId) return false;
-        if (a.buId === currentUser.id) return true;
+        if (a.buId === currentUser.id || (a.lmId && allowedTeamIds.includes(a.lmId)) || (a.managerId && allowedTeamIds.includes(a.managerId))) return true;
         return buDmIds.some((dmId) => isAreaOwnedByDm(a, dmId));
       });
 
       const buAreas = allAreas.filter((a) =>
         (a.repId && allowedTeamIds.includes(a.repId)) ||
         a.buId === currentUser.id ||
+        (a.lmId && allowedTeamIds.includes(a.lmId)) ||
         buVacantAreas.some((va) => va.id === a.id)
       );
       allowedAreaIds = buAreas.map((a) => a.id);
@@ -197,7 +199,7 @@ function getScopedPharmacies(respectActiveFilters = true) {
         if (allowedAreaIds) {
           const pharmAreaName = (p.area || "").toLowerCase().trim();
           if (p.areaId && allowedAreaIds.includes(p.areaId)) return true;
-          if (pharmAreaName && allowedAreaNames && allowedAreaNames.includes(pharmAreaName)) return true;
+          if (!p.areaId && !p.repId && pharmAreaName && allowedAreaNames && allowedAreaNames.includes(pharmAreaName)) return true;
         }
         // Direct PM Product Line matching (in case pharmacy has no area or rep assigned yet)
         if ((role === "product_manager" || role === "pm") && pmLineIds) {
@@ -278,8 +280,10 @@ function getScopedPharmacies(respectActiveFilters = true) {
         } else {
           const repUser = allUsers.find((u) => u.id === repId);
           const repUserAreaIds = repUser ? (repUser.areaIds || (repUser.areaId ? [repUser.areaId] : [])) : [];
-          const repAreaIds = allAreas.filter((a) => a.repId === repId || repUserAreaIds.includes(a.id)).map((a) => a.id);
-          const repAreaNames = allAreas.filter((a) => a.repId === repId || repUserAreaIds.includes(a.id)).map((a) => (a.name || "").toLowerCase().trim());
+          const repAreaObjs = allAreas.filter((a) => a.repId === repId || repUserAreaIds.includes(a.id));
+          const repAreaIds = repAreaObjs.map((a) => a.id);
+          const repAreaNames = repAreaObjs.map((a) => (a.name || "").toLowerCase().trim()).filter(Boolean);
+          const repLineIds = new Set(repAreaObjs.map((a) => a.lineId).filter(Boolean));
           if (repUser && repUser.area) {
             repUser.area.split(',').forEach((s) => {
               const t = s.trim().toLowerCase();
@@ -289,7 +293,7 @@ function getScopedPharmacies(respectActiveFilters = true) {
           pharms = pharms.filter((p) =>
             p.repId === repId ||
             (p.areaId && repAreaIds.includes(p.areaId)) ||
-            (p.area && repAreaNames.includes(p.area.toLowerCase().trim()))
+            (!p.areaId && !p.repId && p.area && repAreaNames.includes(p.area.toLowerCase().trim()) && (!p.lineId || repLineIds.size === 0 || repLineIds.has(p.lineId)))
           );
         }
       }
@@ -299,7 +303,9 @@ function getScopedPharmacies(respectActiveFilters = true) {
     return [];
   }
 
-  const selectedLineId = window.selectedReportLineId || document.getElementById('reportLineFilter')?.value || 'all';
+  const selectedLineId = window.selectedReportLineId !== undefined
+    ? window.selectedReportLineId
+    : (document.getElementById('reportLineFilter')?.value ?? 'all');
   if (selectedLineId !== 'all') {
     const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
     pharms = pharms.filter((p) => {
@@ -307,13 +313,14 @@ function getScopedPharmacies(respectActiveFilters = true) {
         const a = allAreas.find((x) => x.id === p.areaId);
         if (a && a.lineId) return a.lineId === selectedLineId;
       }
-      if (p.area) {
-        const aName = (p.area || '').toLowerCase().trim();
-        const a = allAreas.find((x) => (x.name || '').toLowerCase().trim() === aName || (x.nameEn || '').toLowerCase().trim() === aName || (x.nameAr || '').toLowerCase().trim() === aName);
-        if (a && a.lineId) return a.lineId === selectedLineId;
-      }
       if (p.lineId) return p.lineId === selectedLineId;
       if (Array.isArray(p.lineIds) && p.lineIds.length > 0) return p.lineIds.includes(selectedLineId);
+      if (p.area) {
+        const aName = (p.area || '').toLowerCase().trim();
+        const matchingAreas = allAreas.filter((x) => (x.name || '').toLowerCase().trim() === aName || (x.nameEn || '').toLowerCase().trim() === aName || (x.nameAr || '').toLowerCase().trim() === aName);
+        if (matchingAreas.some((a) => a.lineId === selectedLineId)) return true;
+        if (matchingAreas.some((a) => a.lineId)) return false;
+      }
       if (p.repId) {
         const repLines = window.getUserLines ? window.getUserLines(p.repId) : [];
         if (repLines.some((l) => l.id === selectedLineId)) return true;
@@ -601,7 +608,10 @@ function savePharmacy() {
       const dmUserObj = allUsersList.find(u => u.id === dmId);
       if (dmUserObj && dmUserObj.managerId) {
         const lmUserObj = allUsersList.find(u => u.id === dmUserObj.managerId);
-        if (lmUserObj) assignedLmId = lmUserObj.id;
+        if (lmUserObj) {
+          const lmRole = window.normalizeRole ? window.normalizeRole(lmUserObj.role) : (lmUserObj.role || '').toLowerCase();
+          if (lmRole === 'line_manager' || lmRole === 'lm') assignedLmId = lmUserObj.id;
+        }
       }
     } else if (areaObj.lmId || areaObj.managerId) {
       const lmCandidateId = areaObj.lmId || areaObj.managerId;
@@ -762,7 +772,7 @@ function exportPharmaciesDirectory() {
   const rows = pharmsToExport.map((p) => {
     const pharmName = p.name || p.nameAr || "";
     const areaObj = p.areaId ? areaById.get(p.areaId) : null;
-    const areaName = p.area || (areaObj ? areaObj.name : "") || "";
+    const areaName = (areaObj ? areaObj.name : "") || p.area || "";
 
     // Product Line
     let lineName = "";
@@ -805,7 +815,7 @@ function exportPharmaciesDirectory() {
       if (/^\s*[=+\-@\t\r]/.test(s)) {
         s = "'" + s;
       }
-      if (s.includes('"') || s.includes(",") || s.includes("\n") || s.includes("\r")) {
+      if (s.includes('"') || s.includes(",") || s.includes("\n") || s.includes("\r") || s.startsWith("'")) {
         return '"' + s.replace(/"/g, '""') + '"';
       }
       return s;

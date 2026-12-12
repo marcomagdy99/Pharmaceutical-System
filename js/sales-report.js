@@ -84,11 +84,11 @@ function populateUploadControls() {
 function getPharmSalesAllowedLineIds(user) {
   if (!user) return [];
   const role = window.normalizeRole ? window.normalizeRole(user.role) : (user.role || '').toLowerCase();
-  const isOpenRole = role === 'admin' || role === 'hr' || role === 'general_manager' || role === 'gm';
+  const isOpenRole = role === 'admin' || role === 'hr';
   if (isOpenRole) return null;
   const userLines = typeof window.getUserLines === 'function' ? window.getUserLines(user.id) : [];
   if (userLines.length > 0) return userLines.map((l) => l.id);
-  if ((role === 'business_unit' || role === 'bu' || role === 'line_manager' || role === 'lm') && typeof window.getAllSubordinates === 'function') {
+  if ((role === 'general_manager' || role === 'gm' || role === 'business_unit' || role === 'bu' || role === 'line_manager' || role === 'lm') && typeof window.getAllSubordinates === 'function') {
     const subLineIds = new Set();
     window.getAllSubordinates(user.id).forEach((s) => {
       const sLines = typeof window.getUserLines === 'function' ? window.getUserLines(s.id) : [];
@@ -224,6 +224,7 @@ function initPharmSalesFilters(user) {
   syncPharmSalesPeriodBadge();
 
   if (distSelect) {
+    const prevDistVal = distSelect.value;
     const distributors = (window.store && window.store.distributors ? window.store.distributors.getAll() : []);
     const allLabel = 'All Distributors';
     distSelect.innerHTML = `<option value="all">${allLabel}</option>`;
@@ -233,6 +234,9 @@ function initPharmSalesFilters(user) {
       opt.textContent = d.name;
       distSelect.appendChild(opt);
     });
+    if (prevDistVal && (prevDistVal === 'all' || distributors.some((d) => d.id === prevDistVal))) {
+      distSelect.value = prevDistVal;
+    }
   }
 }
 
@@ -285,7 +289,7 @@ window.populatePharmSalesAreas = function (filterUser) {
       allAreas = allAreasRaw.filter((a) => {
         if (a.repId && subIdSet.has(a.repId)) return true;
         const mgrId = typeof window.getAreaManagerId === 'function' ? window.getAreaManagerId(a, allUsersForScope) : null;
-        return (mgrId && subIdSet.has(mgrId)) || (a.dmId && subIdSet.has(a.dmId)) || (a.buId && subIdSet.has(a.buId));
+        return (mgrId && subIdSet.has(mgrId)) || (a.dmId && subIdSet.has(a.dmId)) || (a.lmId && subIdSet.has(a.lmId)) || (a.buId && subIdSet.has(a.buId));
       });
     } else if (curRole === 'product_manager' || curRole === 'pm') {
       allAreas = allowedLineIds ? allAreasRaw.filter((a) => a.lineId && allowedLineIds.includes(a.lineId)) : [];
@@ -612,7 +616,7 @@ function getFilteredPharmSalesRows() {
     const buAreaIds = new Set(allAreas.filter((a) => {
       if (a.repId && allowedBuSet.has(a.repId)) return true;
       const mgrId = typeof window.getAreaManagerId === 'function' ? window.getAreaManagerId(a, allUsers) : null;
-      return (mgrId && allowedBuSet.has(mgrId)) || (a.dmId && allowedBuSet.has(a.dmId)) || (a.buId && allowedBuSet.has(a.buId));
+      return (mgrId && allowedBuSet.has(mgrId)) || (a.dmId && allowedBuSet.has(a.dmId)) || (a.lmId && allowedBuSet.has(a.lmId)) || (a.buId && allowedBuSet.has(a.buId));
     }).map((a) => a.id));
     rows = rows.filter((r) =>
       (r.repId && allowedBuUserIds.includes(r.repId)) ||
@@ -708,15 +712,17 @@ function getFilteredPharmSalesRows() {
   if (selectedArea && selectedArea !== 'all') {
     const chosenArea = (window.store && window.store.areas) ? window.store.areas.getById(selectedArea) : null;
     const chosenName = chosenArea && chosenArea.name ? chosenArea.name.trim().toLowerCase() : null;
+    const chosenLineId = chosenArea && chosenArea.lineId ? chosenArea.lineId : null;
     rows = rows.filter((r) => {
       if (r.areaId === selectedArea) return true;
       if (chosenName) {
         if (r.areaId) {
           const a = areaByIdMap.get(r.areaId);
-          if (a && a.name && a.name.trim().toLowerCase() === chosenName) return true;
+          if (a && a.name && a.name.trim().toLowerCase() === chosenName && (!chosenLineId || !a.lineId || a.lineId === chosenLineId)) return true;
         }
-        if (r.area && r.area.trim().toLowerCase() === chosenName) return true;
-        if (r.areaRaw && r.areaRaw.trim().toLowerCase() === chosenName) return true;
+        const rowLineOk = !chosenLineId || !r.lineId || r.lineId === chosenLineId;
+        if (rowLineOk && r.area && r.area.trim().toLowerCase() === chosenName) return true;
+        if (rowLineOk && r.areaRaw && r.areaRaw.trim().toLowerCase() === chosenName) return true;
       }
       return false;
     });
@@ -913,7 +919,7 @@ function applyPharmSalesViewAndSort(rows) {
       g._splits.add(r.splitPercent ?? null);
       g._bulks.add(r.bulkWeight ?? null);
       g.txCount += 1;
-      g.product = `${g.txCount} invoices`;
+      g.product = g.txCount === 1 ? '1 invoice' : `${g.txCount} invoices`;
       g.quantity = Math.round((g.quantity + (parseFloat(r.quantity) || 0)) * 100) / 100;
       g.value = Math.round((g.value + (parseFloat(r.value) || 0)) * 100) / 100;
     }
@@ -1029,8 +1035,10 @@ async function renderSalesReport(keepPage = false) {
         return;
       }
     } catch (err) {
+      if (seq !== _pharmSalesFetchSeq) return;
       console.warn('[SalesReport] Server-side report fallback to local:', err);
     }
+    if (seq !== _pharmSalesFetchSeq) return;
   }
 
   const rows = getFilteredPharmSalesRows();
@@ -1041,7 +1049,10 @@ async function renderSalesReport(keepPage = false) {
     const r = rows[i];
     totalValue += parseFloat(r.value) || 0;
     totalQuantity += parseFloat(r.quantity) || 0;
-    if (r.pharmacyName) pharmacySet.add(r.pharmacyName.trim().toLowerCase());
+    const pharmKey = (r.pharmacyCode && String(r.pharmacyCode).trim())
+      ? `code:${String(r.pharmacyCode).trim().toLowerCase()}`
+      : (r.pharmacyName && String(r.pharmacyName).trim() ? `name:${String(r.pharmacyName).trim().toLowerCase()}` : null);
+    if (pharmKey) pharmacySet.add(pharmKey);
   }
   totalValue = Math.round(totalValue * 100) / 100;
   totalQuantity = Math.round(totalQuantity * 100) / 100;
@@ -1106,7 +1117,7 @@ function ensureXlsxLoaded() {
   if (_xlsxLoadPromise) return _xlsxLoadPromise;
   _xlsxLoadPromise = new Promise((resolve, reject) => {
     const s = document.createElement('script');
-    s.src = 'js/xlsx.full.min.js?v=v404';
+    s.src = 'js/xlsx.full.min.js?v=v2.0.0';
     s.onload = () => resolve(true);
     s.onerror = () => {
       _xlsxLoadPromise = null;
@@ -1143,6 +1154,8 @@ function triggerExcelUpload() {
   if (fileInput) fileInput.click();
 }
 
+let _salesExcelUploadInProgress = false;
+
 function handleExcelUpload(e) {
   const user = typeof checkAuth === 'function' ? checkAuth() : null;
   if (!isTargetsAdminUser(user)) {
@@ -1150,9 +1163,25 @@ function handleExcelUpload(e) {
     if (e && e.target) e.target.value = '';
     return;
   }
+  if (_salesExcelUploadInProgress) {
+    if (typeof showToast === 'function') showToast('An upload is already in progress. Please wait.', 'warning');
+    if (e && e.target) e.target.value = '';
+    return;
+  }
   const file = e && e.target && e.target.files ? e.target.files[0] : null;
   if (!file) return;
-  const lang = getCurrentLang();
+
+  const excelExt = file.name ? file.name.split('.').pop().toLowerCase() : '';
+  if (!['xlsx', 'xls', 'csv'].includes(excelExt)) {
+    if (typeof showToast === 'function') showToast('Invalid file format. Only .xlsx, .xls, and .csv files are supported.', 'error');
+    if (e && e.target) e.target.value = '';
+    return;
+  }
+  if (file.size > 25 * 1024 * 1024) {
+    if (typeof showToast === 'function') showToast('File is too large. Maximum supported size is 25MB.', 'error');
+    if (e && e.target) e.target.value = '';
+    return;
+  }
 
   const distSelect = document.getElementById('uploadDistributorSelect');
   const monthSelect = document.getElementById('uploadMonthSelect');
@@ -1186,7 +1215,13 @@ function handleExcelUpload(e) {
 
   showToast(`Processing file: ${file.name}...`, 'info');
 
+  _salesExcelUploadInProgress = true;
   const reader = new FileReader();
+  reader.onerror = function () {
+    _salesExcelUploadInProgress = false;
+    if (typeof showToast === 'function') showToast('Failed to read Excel file. Please try again.', 'error');
+    if (e && e.target) e.target.value = '';
+  };
   reader.onload = async function (ev) {
     let progress = null;
     try {
@@ -1198,8 +1233,8 @@ function handleExcelUpload(e) {
       if (!worksheet) {
         throw new Error("No readable worksheet found in the uploaded workbook.");
       }
-      // Detect header row index to skip top banners and align object keys with mapped column names
-      const rawMatrix = XLSX.utils.sheet_to_json(worksheet, { header: 1, blankrows: false, defval: "" });
+      // Preserve blank rows so headerRowIndex aligns accurately with worksheet range
+      const rawMatrix = XLSX.utils.sheet_to_json(worksheet, { header: 1, blankrows: true, defval: "" });
       const headerKeywords = ['product', 'item', 'value', 'amount', 'total', 'pharmacy', 'client', 'customer', 'area', 'brick', 'qty', 'quantity', 'date', 'الصنف', 'المنتج', 'الصيدلية', 'العميل', 'القيمة', 'الكمية', 'المنطقة', 'التاريخ'];
       let headerRowIndex = 0;
       let bestScore = -1;
@@ -1220,10 +1255,14 @@ function handleExcelUpload(e) {
           }
         }
       }
-
-      const rows = XLSX.utils.sheet_to_json(worksheet, { range: headerRowIndex, defval: '', cellDates: true });
+      const refStartRow = worksheet['!ref'] ? XLSX.utils.decode_range(worksheet['!ref']).s.r : 0;
+      const rows = XLSX.utils.sheet_to_json(worksheet, { range: refStartRow + headerRowIndex, defval: '', cellDates: true });
 
       const totalRows = rows.length;
+      if (totalRows > 100000) {
+        showToast(`Excel file contains ${totalRows} rows. Maximum allowed is 100,000 rows per upload batch.`, 'error');
+        return;
+      }
       if (typeof window.openExcelImportProgress === 'function') {
         progress = window.openExcelImportProgress({
           title: `Importing Sales: ${dist.name}`,
@@ -1233,7 +1272,8 @@ function handleExcelUpload(e) {
       }
 
       const map = dist.columnMap;
-      const batchId = 'batch_' + Date.now();
+      const importTs = Date.now();
+      const batchId = typeof window.genId === 'function' ? window.genId('batch_') : ('batch_' + importTs);
       const imported = [];
       let returnsCount = 0;
       let skippedInvalid = 0;
@@ -1243,11 +1283,23 @@ function handleExcelUpload(e) {
       for (let i = 0; i < totalRows; i += CHUNK_SIZE) {
         const chunkEnd = Math.min(i + CHUNK_SIZE, totalRows);
         for (let idx = i; idx < chunkEnd; idx++) {
-          const row = rows[idx];
+          const rawRow = rows[idx];
+          const row = {};
+          if (rawRow && typeof rawRow === 'object') {
+            Object.keys(rawRow).forEach((k) => {
+              row[String(k).trim()] = rawRow[k];
+            });
+          }
           const productRaw = map.product ? row[map.product] : '';
           const valueRaw = map.value ? row[map.value] : '';
           const quantityRaw = map.quantity ? row[map.quantity] : '';
-          const dateRaw = map.date ? row[map.date] : '';
+          let dateRaw = map.date ? row[map.date] : '';
+          if (dateRaw instanceof Date && !isNaN(dateRaw.getTime())) {
+            const dy = dateRaw.getFullYear();
+            const dm = String(dateRaw.getMonth() + 1).padStart(2, '0');
+            const dd = String(dateRaw.getDate()).padStart(2, '0');
+            dateRaw = `${dy}-${dm}-${dd}`;
+          }
           const product = String(productRaw || '').trim();
 
           const numericValueRaw = parseSalesNumber(valueRaw);
@@ -1277,14 +1329,11 @@ function handleExcelUpload(e) {
 
           if (isReturn) {
             returnsCount++;
-
-            // Enforce consistent negative signs on both dimensions for correct arithmetic deduction
             numericValue = -Math.abs(numericValue);
             if (numericQuantity !== null && !isNaN(numericQuantity)) {
               numericQuantity = -Math.abs(numericQuantity);
             }
           } else {
-            // Ensure standard sales rows do not carry accidental negative artifacts
             numericValue = Math.abs(numericValue);
             if (numericQuantity !== null && !isNaN(numericQuantity)) {
               numericQuantity = Math.abs(numericQuantity);
@@ -1292,7 +1341,7 @@ function handleExcelUpload(e) {
           }
 
           imported.push({
-            id: `dsale_${Date.now()}_${idx}`,
+            id: `dsale_${importTs}_${idx}${typeof window.genId === 'function' ? '_' + window.genId('') : ''}`,
             batchId,
             distributorId: distId,
             month: monthKey,
@@ -1321,7 +1370,6 @@ function handleExcelUpload(e) {
       if (imported.length === 0) {
         if (progress) progress.close();
         showToast('No valid rows found in this file (previous data was kept untouched). Check the distributor column mapping.', 'warning');
-        e.target.value = '';
         return;
       }
 
@@ -1329,23 +1377,31 @@ function handleExcelUpload(e) {
         progress.update(totalRows, totalRows, 'Saving imported records...');
       }
 
-      if (replacingPreviousBatch && existingBatch && window.store && window.store.distributorSales) {
-        window.store.distributorSales.deleteByBatch(existingBatch.id);
-        window.store.importBatches.delete(existingBatch.id);
-      }
-
-      if (window.store && window.store.distributorSales) {
-        window.store.distributorSales.addBatch(imported);
-      }
-      if (window.store && window.store.importBatches) {
-        window.store.importBatches.save({
-          id: batchId,
-          distributorId: distId,
-          month: monthKey,
-          rowCount: imported.length,
-          fileName: file.name,
-          uploadedAt: ((typeof window.getSystemDate === 'function' ? window.getSystemDate() : new Date())).toISOString(),
-        });
+      // Save new batch first and only delete the previous batch on success (rollback on failure)
+      try {
+        if (window.store && window.store.distributorSales) {
+          window.store.distributorSales.addBatch(imported);
+        }
+        if (window.store && window.store.importBatches) {
+          window.store.importBatches.save({
+            id: batchId,
+            distributorId: distId,
+            month: monthKey,
+            rowCount: imported.length,
+            fileName: file.name,
+            uploadedAt: ((typeof window.getSystemDate === 'function' ? window.getSystemDate() : new Date())).toISOString(),
+          });
+        }
+        if (replacingPreviousBatch && existingBatch && window.store && window.store.distributorSales) {
+          window.store.distributorSales.deleteByBatch(existingBatch.id);
+          window.store.importBatches.delete(existingBatch.id);
+        }
+      } catch (saveErr) {
+        try {
+          if (window.store && window.store.distributorSales) window.store.distributorSales.deleteByBatch(batchId);
+          if (window.store && window.store.importBatches) window.store.importBatches.delete(batchId);
+        } catch (_) {}
+        throw saveErr;
       }
 
       const totalValue = Math.round(imported.reduce((sum, r) => sum + r.value, 0) * 100) / 100;
@@ -1365,8 +1421,10 @@ function handleExcelUpload(e) {
       if (progress) progress.close();
       console.error('Error parsing distributor sheet:', err);
       showToast("Couldn't read this file. Make sure it matches the sheet layout the mapping was configured from.", 'error');
+    } finally {
+      _salesExcelUploadInProgress = false;
+      if (e && e.target) e.target.value = '';
     }
-    e.target.value = '';
   };
   reader.readAsArrayBuffer(file);
 }

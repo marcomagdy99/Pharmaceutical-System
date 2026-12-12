@@ -210,19 +210,14 @@ function formatLeaveDateDisplay(startDate, endDate, lang) {
 }
 
 function formatLeaveUserRole(role, lang) {
-  const r = (role || "").toLowerCase();
-  if (r === "medical_rep" || r === "rep") {
-    return "Medical Rep";
-  }
-  if (r === "district_manager" || r === "dm") {
-    return "District Manager";
-  }
-  if (r === "line_manager" || r === "lm") {
-    return "Line Manager";
-  }
-  if (r === "admin" || r === "hr") {
-    return "HR / Admin";
-  }
+  const r = window.normalizeRole ? window.normalizeRole(role) : (role || "").toLowerCase();
+  if (r === "medical_rep" || r === "rep") return "Medical Rep";
+  if (r === "district_manager" || r === "dm") return "District Manager";
+  if (r === "line_manager" || r === "lm") return "Line Manager";
+  if (r === "business_unit" || r === "bu") return "Business Unit Head";
+  if (r === "general_manager" || r === "gm") return "General Manager";
+  if (r === "product_manager" || r === "pm") return "Product Manager";
+  if (r === "admin" || r === "hr") return "HR / Admin";
   return role || "Staff";
 }
 
@@ -523,7 +518,8 @@ function setupEventListeners() {
         balKey = "emergency";
       }
 
-      const rollover = balKey === "annual" ? getEmployeeLeaveRollover(currentUser.id) : { isValid: false, initialCarriedOver: 0, consumedFromNewAnnual: 0 };
+      const reqYearNum = Number(String(effectiveReqStart || "").slice(0, 4)) || ((window.getSystemDate && window.getSystemDate()) || new Date()).getFullYear();
+      const rollover = balKey === "annual" ? getEmployeeLeaveRollover(currentUser.id, reqYearNum) : { isValid: false, initialCarriedOver: 0, consumedFromNewAnnual: 0 };
       const activeRollover = rollover.isValid ? (rollover.initialCarriedOver || 0) : 0;
 
       const total =
@@ -539,7 +535,7 @@ function setupEventListeners() {
 
       let approvedUsed = 0;
       let pendingUsed = 0;
-      const currentYearStr = String(((window.getSystemDate && window.getSystemDate()) || new Date()).getFullYear());
+      const currentYearStr = String(reqYearNum);
 
       latestLeaves.forEach((l) => {
         if (l.userId === currentUser.id && l.status !== "rejected" && l.status !== "cancelled") {
@@ -592,31 +588,40 @@ function setupEventListeners() {
     const userRole = window.normalizeRole ? window.normalizeRole(currentUser.role) : (currentUser.role || "medical_rep").toLowerCase();
     let initialApprovals = {};
 
-    const lvsWf = (window.WorkflowEngine && typeof window.WorkflowEngine.getWorkflows === "function")
-      ? window.WorkflowEngine.getWorkflows().leaves
-      : { requireDm: true, requireLm: true, requireBu: false, requireHr: true };
+    const lvsWf = (window.WorkflowEngine && typeof window.WorkflowEngine.getWorkflows === "function" && window.WorkflowEngine.getWorkflows().leaves)
+      || (window.store && window.store.companySettings && typeof window.store.companySettings.get === "function" && (window.store.companySettings.get().approvalWorkflows || {}).leaves)
+      || { requireDm: true, requireLm: true, requireBu: false, requireHr: true };
 
     const requireDm = lvsWf.requireDm !== false;
     const requireLm = lvsWf.requireLm !== false;
     const requireBu = !!lvsWf.requireBu;
 
-    const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
+    const allUsers = _getLeavesUsers();
     const directMgr = allUsers.find((u) => u.id === currentUser.managerId);
     const directMgrRole = directMgr ? (window.normalizeRole ? window.normalizeRole(directMgr.role) : (directMgr.role || "").toLowerCase()) : null;
     const repReportsDirectlyToLm = directMgrRole === "line_manager" || directMgrRole === "lm";
+    const reportsDirectlyToBu = directMgrRole === "business_unit" || directMgrRole === "bu";
 
     if (userRole === "medical_rep" || userRole === "rep") {
       initialApprovals = {};
-      if (requireDm && !repReportsDirectlyToLm) {
+      if (requireDm && !repReportsDirectlyToLm && !reportsDirectlyToBu) {
         initialApprovals.dm = { status: "pending", approverName: null, updatedAt: null };
       }
-      if (requireLm) initialApprovals.lm = { status: "pending", approverName: null, updatedAt: null };
-      if (requireBu) initialApprovals.bu = { status: "pending", approverName: null, updatedAt: null };
+      if (requireLm && !reportsDirectlyToBu) {
+        initialApprovals.lm = { status: "pending", approverName: null, updatedAt: null };
+      }
+      if (requireBu || reportsDirectlyToBu) {
+        initialApprovals.bu = { status: "pending", approverName: null, updatedAt: null };
+      }
       initialApprovals.hr = { status: "pending", approverName: null, updatedAt: null };
     } else if (userRole === "district_manager" || userRole === "dm") {
       initialApprovals = {};
-      if (requireLm) initialApprovals.lm = { status: "pending", approverName: null, updatedAt: null };
-      if (requireBu) initialApprovals.bu = { status: "pending", approverName: null, updatedAt: null };
+      if (requireLm && !reportsDirectlyToBu) {
+        initialApprovals.lm = { status: "pending", approverName: null, updatedAt: null };
+      }
+      if (requireBu || reportsDirectlyToBu) {
+        initialApprovals.bu = { status: "pending", approverName: null, updatedAt: null };
+      }
       initialApprovals.hr = { status: "pending", approverName: null, updatedAt: null };
     } else if (userRole === "line_manager" || userRole === "lm") {
       initialApprovals = {};
@@ -679,14 +684,24 @@ function setupEventListeners() {
 
     if (typeof window.addWorkflowNotification === "function") {
       const firstNotifTargets = [];
+      const normR = (r) => window.normalizeRole ? window.normalizeRole(r) : String(r || "").toLowerCase();
       if (initialApprovals.dm || initialApprovals.lm) {
         const directMgrId = currentUser.managerId || currentUser.dmId;
         if (directMgrId && directMgrId !== currentUser.id) firstNotifTargets.push(directMgrId);
+      } else if (initialApprovals.bu) {
+        if (currentUser.managerId && currentUser.managerId !== currentUser.id) {
+          firstNotifTargets.push(currentUser.managerId);
+        } else {
+          const myLines = currentUser.lineIds || (currentUser.lineId ? [currentUser.lineId] : []);
+          allUsers
+            .filter((u) => normR(u.role) === "business_unit" && _isActiveLeaveUser(u) && u.id !== currentUser.id && (myLines.length === 0 || (u.lineIds || (u.lineId ? [u.lineId] : [])).some((lid) => myLines.includes(lid))))
+            .forEach((u) => firstNotifTargets.push(u.id));
+        }
       } else if (initialApprovals.admin) {
-        allUsers.filter((u) => (window.normalizeRole ? window.normalizeRole(u.role) : String(u.role || "").toLowerCase()) === "admin" && _isActiveLeaveUser(u) && u.id !== currentUser.id)
+        allUsers.filter((u) => normR(u.role) === "admin" && _isActiveLeaveUser(u) && u.id !== currentUser.id)
           .forEach((u) => firstNotifTargets.push(u.id));
       } else if (initialApprovals.hr) {
-        allUsers.filter((u) => (window.normalizeRole ? window.normalizeRole(u.role) : String(u.role || "").toLowerCase()) === "hr" && _isActiveLeaveUser(u) && u.id !== currentUser.id)
+        allUsers.filter((u) => normR(u.role) === "hr" && _isActiveLeaveUser(u) && u.id !== currentUser.id)
           .forEach((u) => firstNotifTargets.push(u.id));
       }
       Array.from(new Set(firstNotifTargets)).forEach((targetUid) => {
@@ -709,12 +724,22 @@ function setupEventListeners() {
       "success",
     );
     e.target.reset();
-    document.getElementById("daysCount").value = "";
+    const resetToday = getSysToday();
+    const sInp = document.getElementById("startDate");
+    const eInp = document.getElementById("endDate");
+    if (sInp) sInp.value = resetToday;
+    if (eInp) {
+      eInp.value = resetToday;
+      eInp.min = resetToday;
+    }
+    calcDays();
     const holidayNotice = document.getElementById("leaveHolidayNotice");
     if (holidayNotice) holidayNotice.classList.add("d-none");
+    calculateBalances();
     renderHistory();
     renderPendingApprovals();
     if (typeof renderHrAllLeaves === "function") renderHrAllLeaves();
+    if (typeof window.renderTopbar === "function") window.renderTopbar();
     } finally {
       if (submitBtn) submitBtn.disabled = false;
     }
@@ -1448,6 +1473,7 @@ function renderHistory() {
 
 window.deleteMyLeave = function(leaveId) {
   const todayStr = getSysToday();
+  demoLeaves = _getAllLeavesFresh();
 
   const idx = demoLeaves.findIndex((l) => l.id === leaveId);
   if (idx < 0) return;
@@ -2398,42 +2424,37 @@ Object.assign(leavesApp, {
         leave.rejectedById = currentUser.id;
         leave.rejectedAt = timestampStr;
 
-        if (isDM && leave.approvals.dm) {
+        if (isDM && leave.approvals.dm && leave.approvals.dm.status === "pending") {
           leave.approvals.dm.status = "rejected";
           leave.approvals.dm.approverId = currentUser.id;
           leave.approvals.dm.approverName = currentUser.name;
           leave.approvals.dm.updatedAt = timestampStr;
           leave.approvals.dm.rejectionReason = rejectionReason || null;
-        }
-        if (isLM && leave.approvals.lm) {
+        } else if (isLM && leave.approvals.lm && leave.approvals.lm.status === "pending") {
           leave.approvals.lm.status = "rejected";
           leave.approvals.lm.approverId = currentUser.id;
           leave.approvals.lm.approverName = currentUser.name;
           leave.approvals.lm.updatedAt = timestampStr;
           leave.approvals.lm.rejectionReason = rejectionReason || null;
-        }
-        if (isBU && leave.approvals.bu) {
+        } else if (isBU && leave.approvals.bu && leave.approvals.bu.status === "pending") {
           leave.approvals.bu.status = "rejected";
           leave.approvals.bu.approverId = currentUser.id;
           leave.approvals.bu.approverName = currentUser.name;
           leave.approvals.bu.updatedAt = timestampStr;
           leave.approvals.bu.rejectionReason = rejectionReason || null;
-        }
-        if (isAdmin && leave.approvals.gm) {
-          leave.approvals.gm.status = "rejected";
-          leave.approvals.gm.approverId = currentUser.id;
-          leave.approvals.gm.approverName = currentUser.name;
-          leave.approvals.gm.updatedAt = timestampStr;
-          leave.approvals.gm.rejectionReason = rejectionReason || null;
-        }
-        if (isAdmin && leave.approvals.admin) {
+        } else if (isAdmin && leave.approvals.admin && leave.approvals.admin.status === "pending") {
           leave.approvals.admin.status = "rejected";
           leave.approvals.admin.approverId = currentUser.id;
           leave.approvals.admin.approverName = currentUser.name;
           leave.approvals.admin.updatedAt = timestampStr;
           leave.approvals.admin.rejectionReason = rejectionReason || null;
-        }
-        if ((isHR || isAdmin) && leave.approvals.hr) {
+        } else if (isAdmin && leave.approvals.gm && leave.approvals.gm.status === "pending") {
+          leave.approvals.gm.status = "rejected";
+          leave.approvals.gm.approverId = currentUser.id;
+          leave.approvals.gm.approverName = currentUser.name;
+          leave.approvals.gm.updatedAt = timestampStr;
+          leave.approvals.gm.rejectionReason = rejectionReason || null;
+        } else if ((isHR || isAdmin) && leave.approvals.hr && leave.approvals.hr.status === "pending") {
           leave.approvals.hr.status = "rejected";
           leave.approvals.hr.approverId = currentUser.id;
           leave.approvals.hr.approverName = currentUser.name;
@@ -2471,12 +2492,14 @@ Object.assign(leavesApp, {
           leave.approvals.dm.approverName = currentUser.name;
           leave.approvals.dm.updatedAt = timestampStr;
 
-          const lvsWf = (window.WorkflowEngine && typeof window.WorkflowEngine.getWorkflows === "function")
-            ? window.WorkflowEngine.getWorkflows().leaves
-            : { requireLm: true };
-          const requireLm = lvsWf && lvsWf.requireLm !== false;
+          const lvsWf = (window.WorkflowEngine && typeof window.WorkflowEngine.getWorkflows === "function" && window.WorkflowEngine.getWorkflows().leaves)
+            || (window.store && window.store.companySettings && typeof window.store.companySettings.get === "function" && (window.store.companySettings.get().approvalWorkflows || {}).leaves)
+            || { requireLm: true, requireBu: false };
+          const hasPendingLm = Boolean(leave.approvals.lm && leave.approvals.lm.status === "pending");
+          const requireLm = lvsWf && lvsWf.requireLm !== false && hasPendingLm;
+          const nextIsBu = !requireLm && Boolean(leave.approvals.bu && leave.approvals.bu.status === "pending");
 
-          if (!requireLm && leave.approvals.lm) {
+          if (!requireLm && leave.approvals.lm && leave.approvals.lm.status === "pending") {
             leave.approvals.lm.status = "skipped";
             leave.approvals.lm.approverName = "Skipped (Workflow Config)";
             leave.approvals.lm.updatedAt = timestampStr;
@@ -2489,16 +2512,16 @@ Object.assign(leavesApp, {
               title: "Leave Approved by DM",
               message: requireLm
                 ? `District Manager (${currentUser.name}) approved your leave request and forwarded to LM.`
-                : `District Manager (${currentUser.name}) approved your leave request and forwarded directly to HR.`,
+                : nextIsBu
+                  ? `District Manager (${currentUser.name}) approved your leave request and forwarded to BU.`
+                  : `District Manager (${currentUser.name}) approved your leave request and forwarded directly to HR.`,
               link: "leaves.html",
               icon: "🏖️",
               badgeClass: "bg-info",
               actorName: currentUser.name,
               action: "approved",
             });
-            const allUsers = (window.store && window.store.users && typeof window.store.users.getAll === "function")
-              ? window.store.users.getAll()
-              : (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.users) ? window.DEMO_DATA.users : []);
+            const allUsers = _getLeavesUsers();
             const normRole = (r) => typeof window.normalizeRole === "function" ? window.normalizeRole(r) : String(r || "").toLowerCase();
             if (requireLm) {
               const lmUser = allUsers.find((u) => u.id === currentUser.managerId && _isActiveLeaveUser(u)) || null;
@@ -2515,6 +2538,23 @@ Object.assign(leavesApp, {
                   action: "forwarded",
                 });
               }
+            } else if (nextIsBu) {
+              const applicantObj = allUsers.find((u) => u && u.id === leave.userId);
+              const appLines = applicantObj ? (applicantObj.lineIds || (applicantObj.lineId ? [applicantObj.lineId] : [])) : [];
+              const buUsers = allUsers.filter((u) => normRole(u.role) === "business_unit" && _isActiveLeaveUser(u) && u.id !== currentUser.id && (appLines.length === 0 || (u.lineIds || (u.lineId ? [u.lineId] : [])).some((lid) => appLines.includes(lid))));
+              buUsers.forEach((buUser) => {
+                window.addWorkflowNotification({
+                  userId: buUser.id,
+                  type: "leave_request",
+                  title: "Leave Pending BU Approval",
+                  message: `${leave.userName} (${leave.days}d ${leave.type}) was approved by ${currentUser.name} and awaits BU review.`,
+                  link: "leaves.html",
+                  icon: "📋",
+                  badgeClass: "bg-warning",
+                  actorName: currentUser.name,
+                  action: "forwarded",
+                });
+              });
             } else {
               allUsers.filter((u) => normRole(u.role) === "hr" && _isActiveLeaveUser(u) && u.id !== currentUser.id).forEach((hrUser) => {
                 window.addWorkflowNotification({
@@ -2534,7 +2574,9 @@ Object.assign(leavesApp, {
 
           const msg = requireLm
             ? "Approved by District Manager. Forwarded to Line Manager."
-            : "Approved by District Manager. Forwarded directly to HR.";
+            : nextIsBu
+              ? "Approved by District Manager. Forwarded to Business Unit Head."
+              : "Approved by District Manager. Forwarded directly to HR.";
           if (typeof showToast === "function") showToast(msg, "success");
           else if (typeof window.showToast === "function")
             window.showToast(msg, "success");
@@ -2698,6 +2740,23 @@ Object.assign(leavesApp, {
               actorName: currentUser.name,
               action: "approved",
             });
+            if (hrPending) {
+              const allUsers = _getLeavesUsers();
+              const normRole = (r) => typeof window.normalizeRole === "function" ? window.normalizeRole(r) : String(r || "").toLowerCase();
+              allUsers.filter((u) => normRole(u.role) === "hr" && _isActiveLeaveUser(u) && u.id !== currentUser.id).forEach((hrUser) => {
+                window.addWorkflowNotification({
+                  userId: hrUser.id,
+                  type: "leave_request",
+                  title: "Leave Pending HR Approval",
+                  message: `${leave.userName} (${leave.days}d ${leave.type}) was approved by ${currentUser.name} and awaits HR review.`,
+                  link: "leaves.html",
+                  icon: "📋",
+                  badgeClass: "bg-warning",
+                  actorName: currentUser.name,
+                  action: "forwarded",
+                });
+              });
+            }
           }
 
           if (typeof showToast === "function") {

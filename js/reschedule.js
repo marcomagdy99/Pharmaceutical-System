@@ -35,6 +35,7 @@ function canManageVisitReschedule(user, visit) {
   if (!user || !user.id || !visit) return false;
   const role = window.normalizeRole ? window.normalizeRole(user.role) : String(user.role || "").toLowerCase();
   if (role === "general_manager" || role === "gm") return false;
+  if (role === "hr" || role === "product_manager") return false;
   if (visit.repId === user.id) return true;
   if (role === "admin") return true;
   if (typeof window.getAllSubordinates === "function") {
@@ -263,7 +264,7 @@ function releaseAccompanimentForDate(targetRepId, dateStr, allVisits) {
     const hasActiveDoubleForDm = (dmId) => (allVisits || []).some((v) => {
       if (v.repId !== targetRepId || v.date !== dateStr) return false;
       const st = String(v.status || "").toLowerCase();
-      if (st === "rejected" || st === "missed") return false;
+      if (st === "rejected" || st === "missed" || st === "cancelled" || st === "canceled") return false;
       const hasCompIds = Array.isArray(v.doubleWithUserIds) && v.doubleWithUserIds.length > 0;
       const isDouble = v.visitType === "double" || v.isAccompanied || v.accompaniedWith || Boolean(v.doubleWithUserId) || hasCompIds;
       if (!isDouble) return false;
@@ -353,12 +354,24 @@ function openRescheduleModal(visitId) {
       : `Manager / Admin Override (Unlimited daily adjustments)`;
   }
 
-  // Set Default Date to Tomorrow (local date without mutating shared Date instance)
+  // Set Default Date to Tomorrow clamped within the visit's plan month
   const tomorrowStr = getLocalTomorrowStr();
   const newDateInput = document.getElementById("rescheduleNewDate");
   if (newDateInput) {
     newDateInput.min = today;
-    newDateInput.value = tomorrowStr;
+    const visitMonth = visit.date ? String(visit.date).slice(0, 7) : "";
+    if (/^\d{4}-\d{2}$/.test(visitMonth)) {
+      const [vy, vm] = visitMonth.split("-").map(Number);
+      const lastDay = new Date(vy, vm, 0).getDate();
+      const monthEndStr = `${visitMonth}-${String(lastDay).padStart(2, "0")}`;
+      newDateInput.max = monthEndStr;
+      newDateInput.value = tomorrowStr.slice(0, 7) === visitMonth
+        ? tomorrowStr
+        : (today.slice(0, 7) === visitMonth ? today : (visit.date >= today ? visit.date : monthEndStr));
+    } else {
+      newDateInput.removeAttribute("max");
+      newDateInput.value = tomorrowStr;
+    }
   }
 
   const periodSelect = document.getElementById("rescheduleNewPeriod");
@@ -411,7 +424,7 @@ function notifyManagerOnRescheduleOrMissed(options) {
         ...(Array.isArray(visit.doubleWithUserIds) ? visit.doubleWithUserIds : []),
         ...(visit.doubleWithUserId ? [visit.doubleWithUserId] : []),
       ];
-  const recipientIds = Array.from(new Set([recipientDmId, ...companionIds].filter(Boolean)));
+  const recipientIds = Array.from(new Set([recipientDmId, ...companionIds].filter((rid) => rid && (!user || rid !== user.id))));
   const repDisplayName = (repObj && repObj.name) || user.name || "Medical Representative";
   const rawTargetName = visit.doctorName || visit.targetName || "Target";
   const isPharm = visit.targetType === "pharmacy" || (visit.period || "").toLowerCase() === "pharmacy" || (visit.doctorId && String(visit.doctorId).startsWith("pharm"));
@@ -608,16 +621,22 @@ function handleRescheduleSubmit(e) {
     visit.accompaniedWith = null;
     if (Array.isArray(visit.managers)) visit.managers = null;
 
+    const reschedNowIso = getRescheduleNowIso();
     visit.rescheduleHistory = visit.rescheduleHistory || [];
     visit.rescheduleHistory.push({
       action: "reschedule",
       fromOriginalDate: oldDate,
       toNewDate: newDate,
       reason: reason,
-      performedAt: getRescheduleNowIso(),
+      performedAt: reschedNowIso,
       performedOnDate: today,
       byUserId: user.id
     });
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      visit.isOffline = true;
+      visit.syncedToCloud = false;
+      if (!visit.offlineLoggedAt) visit.offlineLoggedAt = reschedNowIso;
+    }
 
     if (window.store && window.store.visits && typeof window.store.visits.update === "function") {
       window.store.visits.update(visit.id, visit);
@@ -673,6 +692,11 @@ function handleRescheduleSubmit(e) {
       performedOnDate: today,
       byUserId: user.id
     });
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      visit.isOffline = true;
+      visit.syncedToCloud = false;
+      if (!visit.offlineLoggedAt) visit.offlineLoggedAt = nowIso;
+    }
 
     if (window.store && window.store.visits && typeof window.store.visits.update === "function") {
       window.store.visits.update(visit.id, visit);

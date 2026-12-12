@@ -46,10 +46,10 @@ function initProductLinesData() {
   lines.forEach(line => {
     let updated = false;
     if (!line.lineManagerId) {
-      if (window.DEMO_MODE && (line.id === "line_1790626000001" || line.id === "line1") && allUsers.some((u) => u.id === "u1790626000012")) {
+      if (window.IS_DEMO_MODE === true && (line.id === "line_1790626000001" || line.id === "line1") && allUsers.some((u) => u.id === "u1790626000012")) {
         line.lineManagerId = "u1790626000012";
         updated = true;
-      } else if (window.DEMO_MODE && (line.id === "line_1790626000002" || line.id === "line2") && allUsers.some((u) => u.id === "u1790626000013")) {
+      } else if (window.IS_DEMO_MODE === true && (line.id === "line_1790626000002" || line.id === "line2") && allUsers.some((u) => u.id === "u1790626000013")) {
         line.lineManagerId = "u1790626000013";
         updated = true;
       } else {
@@ -220,7 +220,7 @@ document.addEventListener("DOMContentLoaded", () => {
     campaignFocusModal = getModal("campaignFocusModal");
   }
 
-  initProductLinesData();
+  if (isAdmin) initProductLinesData();
 
   populateLineManagersDropdown();
   renderProductLines();
@@ -231,6 +231,19 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("saveLineBtn")?.addEventListener("click", saveLine);
   document.getElementById("saveProductBtn")?.addEventListener("click", saveProduct);
   document.getElementById("confirmDeleteBtn")?.addEventListener("click", confirmDelete);
+
+  let _prodSyncTimer = null;
+  document.addEventListener("pharma:storage:synced", (e) => {
+    if (e.detail && e.detail.key === "pharma_master_data") {
+      clearTimeout(_prodSyncTimer);
+      _prodSyncTimer = setTimeout(() => {
+        const openCollapse = document.querySelector("#productLinesAccordion .accordion-collapse.show");
+        const openLineId = openCollapse && openCollapse.id ? openCollapse.id.replace(/^collapse/, "") : undefined;
+        try { populateLineManagersDropdown(); } catch (_) {}
+        try { renderProductLines(openLineId); } catch (_) {}
+      }, 100);
+    }
+  });
 });
 
 function populateLineManagersDropdown() {
@@ -289,7 +302,17 @@ function openEditLine(id) {
   const lineMgrEl = document.getElementById("lineManager");
   if (lineIdEl) lineIdEl.value = line.id;
   if (lineNameEl) lineNameEl.value = line.name || "";
-  if (lineMgrEl) lineMgrEl.value = resolvedManagerId;
+  if (lineMgrEl) {
+    if (resolvedManagerId && !Array.from(lineMgrEl.options).some((opt) => opt.value === resolvedManagerId)) {
+      const opt = document.createElement("option");
+      opt.value = resolvedManagerId;
+      const mgrLabel = manager ? manager.name : (line.lineManagerName || resolvedManagerId);
+      const inactiveTag = manager && String(manager.status || "").toLowerCase() === "inactive" ? " (Inactive)" : "";
+      opt.textContent = `${mgrLabel}${inactiveTag}`;
+      lineMgrEl.appendChild(opt);
+    }
+    lineMgrEl.value = resolvedManagerId;
+  }
 
   const freq = line.callFrequency || { classA: 4, classB: 3, classC: 1 };
   if (document.getElementById("lineFreqA")) document.getElementById("lineFreqA").value = freq.classA ?? 4;
@@ -542,10 +565,14 @@ function saveLine() {
     return;
   }
 
-  const manager = managerId ? getActiveLineManagers().find((m) => m.id === managerId) : null;
+  const manager = managerId
+    ? (getActiveLineManagers().find((m) => m.id === managerId) ||
+       (window.store && window.store.users && window.store.users.getById ? window.store.users.getById(managerId) : null))
+    : null;
   const managerName = manager ? manager.name : (managerId ? "Unknown" : "Unassigned");
 
   const existing = id ? window.store.productLines.getById(id) : null;
+  const prevManagerId = existing ? (existing.lineManagerId || null) : null;
   const lineIdToUse = id || generateUniqueProductId("line_");
   const lineObj = {
     ...(existing || {}),
@@ -569,31 +596,35 @@ function saveLine() {
   }
 
   if (window.store && window.store.users) {
-    const allUsers = window.store.users.getAll();
+    const allUsers = window.store.users.getAll().slice();
     allUsers.forEach((u) => {
-      if (isLineManagerUser(u)) {
-        let userChanged = false;
-        if (managerId && u.id === managerId) {
-          if (!Array.isArray(u.lineIds)) u.lineIds = u.lineId ? [u.lineId] : [];
-          if (!u.lineIds.includes(lineIdToUse)) {
-            u.lineIds.push(lineIdToUse);
-            userChanged = true;
-          }
-          if (u.lineId !== lineIdToUse) {
-            u.lineId = lineIdToUse;
-            userChanged = true;
-          }
-        } else {
-          if (Array.isArray(u.lineIds) && u.lineIds.includes(lineIdToUse)) {
-            u.lineIds = u.lineIds.filter((lid) => lid !== lineIdToUse);
-            if (u.lineId === lineIdToUse) u.lineId = u.lineIds[0] || null;
-            userChanged = true;
-          } else if (u.lineId === lineIdToUse) {
-            u.lineId = null;
-            userChanged = true;
-          }
+      if (!isLineManagerUser(u)) return;
+      const prevLineIds = Array.isArray(u.lineIds) ? u.lineIds.slice() : (u.lineId ? [u.lineId] : []);
+      let nextLineIds = prevLineIds.slice();
+      let nextLineId = u.lineId || null;
+      let userChanged = false;
+
+      if (managerId && u.id === managerId) {
+        if (!nextLineIds.includes(lineIdToUse)) {
+          nextLineIds.push(lineIdToUse);
+          userChanged = true;
         }
-        if (userChanged) window.store.users.save(u);
+        if (nextLineId !== lineIdToUse) {
+          nextLineId = lineIdToUse;
+          userChanged = true;
+        }
+      } else if (prevManagerId && prevManagerId !== managerId && u.id === prevManagerId) {
+        if (nextLineIds.includes(lineIdToUse)) {
+          nextLineIds = nextLineIds.filter((lid) => lid !== lineIdToUse);
+          if (nextLineId === lineIdToUse) nextLineId = nextLineIds[0] || null;
+          userChanged = true;
+        } else if (nextLineId === lineIdToUse) {
+          nextLineId = null;
+          userChanged = true;
+        }
+      }
+      if (userChanged) {
+        window.store.users.save({ ...u, lineId: nextLineId, lineIds: nextLineIds });
       }
     });
   }
@@ -919,21 +950,23 @@ function confirmDelete() {
       document.dispatchEvent(new CustomEvent("pharma:store:changed", { detail: { entity: "productLines", action: "delete", payload: { id: targetId } } }));
     }
 
-    // Clean up deleted line assignment from users (filter lineIds first so lineId falls back cleanly)
+    // Clean up deleted line assignment from users (clone before save so store.users.save detects changes)
     if (window.store && window.store.users) {
-      const allUsers = window.store.users.getAll();
+      const allUsers = window.store.users.getAll().slice();
       allUsers.forEach((u) => {
         let changed = false;
-        if (Array.isArray(u.lineIds) && u.lineIds.includes(targetId)) {
-          u.lineIds = u.lineIds.filter((id) => id !== targetId);
+        let nextLineIds = Array.isArray(u.lineIds) ? u.lineIds.slice() : u.lineIds;
+        let nextLineId = u.lineId;
+        if (Array.isArray(nextLineIds) && nextLineIds.includes(targetId)) {
+          nextLineIds = nextLineIds.filter((id) => id !== targetId);
           changed = true;
         }
-        if (u.lineId === targetId) {
-          u.lineId = Array.isArray(u.lineIds) ? (u.lineIds[0] || null) : null;
+        if (nextLineId === targetId) {
+          nextLineId = Array.isArray(nextLineIds) ? (nextLineIds[0] || null) : null;
           changed = true;
         }
         if (changed) {
-          window.store.users.save(u);
+          window.store.users.save({ ...u, lineId: nextLineId, lineIds: nextLineIds });
         }
       });
     }
@@ -957,13 +990,15 @@ function confirmDelete() {
         const remLines = window.store.productLines ? window.store.productLines.getAll().filter((l) => l.id !== targetId) : [];
         fallbackLineId = remLines.length > 0 ? remLines[0].id : null;
       }
-      const allAreas = window.store.areas.getAll();
+      const allAreas = window.store.areas.getAll().slice();
       allAreas.forEach((a) => {
         if (a.lineId === targetId) {
-          a.lineId = fallbackLineId;
-          window.store.areas.save(a);
+          window.store.areas.save({ ...a, lineId: fallbackLineId });
         }
       });
+    }
+    if (window.store && window.store.distributorSales && typeof window.store.distributorSales.applyCutPointAndBulk === "function") {
+      window.store.distributorSales.applyCutPointAndBulk();
     }
   } else if (type === "product") {
     if (window.store && window.store.productLines && lineId) {
@@ -979,10 +1014,16 @@ function confirmDelete() {
     if (window.store && window.store.bulkWeights && typeof window.store.bulkWeights.saveAll === "function") {
       window.store.bulkWeights.saveAll(targetId, []);
     }
+    if (window.store && window.store.distributorSales && typeof window.store.distributorSales.applyCutPointAndBulk === "function") {
+      window.store.distributorSales.applyCutPointAndBulk();
+    }
   }
 
   if (deleteModal) deleteModal.hide();
-  renderProductLines();
+  renderProductLines(type === "product" ? lineId : undefined);
+  if (typeof showToast === "function") {
+    showToast(type === "line" ? "Product Line deleted successfully." : "Product deleted successfully.", "info");
+  }
 }
 
 function openTransferModal(lineId, productId) {
@@ -1084,7 +1125,10 @@ function confirmTransferProduct() {
     });
     if (salesUpdated) {
       if (typeof window.store.distributorSales.applyAreaMatching === "function") {
-        window.store.distributorSales.applyAreaMatching(true);
+        window.store.distributorSales.applyAreaMatching(true, false);
+      }
+      if (typeof window.store.distributorSales.applyCutPointAndBulk === "function") {
+        window.store.distributorSales.applyCutPointAndBulk(true);
       } else if (typeof window.saveSalesDataToStorage === "function") {
         window.saveSalesDataToStorage();
       }
@@ -1106,7 +1150,7 @@ function confirmTransferProduct() {
   }
 
   if (transferProductModal) transferProductModal.hide();
-  renderProductLines();
+  renderProductLines(targetLineId);
 
   const successMsg = "Product transferred successfully. Quotas removed from old line reps; please set new targets for the new line reps in Reports.";
   if (typeof showToast === "function") showToast(successMsg, "info");

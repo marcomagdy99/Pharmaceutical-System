@@ -14,6 +14,7 @@
 
   // Active chart instances tracker to prevent canvas reuse conflicts
   const activeCharts = {};
+  const renderSeq = {};
 
   /**
    * Checks if current theme is dark mode.
@@ -64,18 +65,19 @@
     }
     const existing = document.querySelector('script[src*="chart.umd"]');
     if (existing) {
-      existing.addEventListener('load', () => callback());
+      existing.addEventListener('load', () => callback(), { once: true });
       existing.addEventListener('error', (err) => {
         console.error('Failed to load chart.umd.min.js:', err);
-      });
+      }, { once: true });
       return;
     }
     const script = document.createElement('script');
     script.src = 'js/chart.umd.min.js';
-    script.onload = () => callback();
-    script.onerror = (err) => {
+    script.addEventListener('load', () => callback(), { once: true });
+    script.addEventListener('error', (err) => {
       console.error('Failed to dynamically load chart.umd.min.js:', err);
-    };
+      if (script.parentNode) script.parentNode.removeChild(script);
+    }, { once: true });
     document.head.appendChild(script);
   }
 
@@ -85,9 +87,14 @@
    * @param {Object} options - Options containing monthly data arrays or custom config
    */
   function renderSalesTargetTrendChart(canvasId, options = {}) {
+    const seq = (renderSeq[canvasId] || 0) + 1;
+    renderSeq[canvasId] = seq;
     ensureChartJs(() => {
+      if (renderSeq[canvasId] !== seq) return;
       const canvas = document.getElementById(canvasId);
       if (!canvas) return;
+      const ctx = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
+      if (!ctx) return;
 
       destroyExistingChart(canvasId);
 
@@ -104,7 +111,6 @@
         return tgt > 0 ? Math.round((act / tgt) * 100) : 0;
       });
 
-      const ctx = canvas.getContext('2d');
       const chart = new Chart(ctx, {
         type: 'bar',
         data: {
@@ -206,7 +212,8 @@
                 color: textColor,
                 font: { size: 10 },
                 callback: function (val) {
-                  if (val >= 1000) return (val / 1000) + 'K';
+                  if (Math.abs(val) >= 1000000) return (Math.round((val / 1000000) * 10) / 10) + 'M';
+                  if (Math.abs(val) >= 1000) return (Math.round((val / 1000) * 10) / 10) + 'K';
                   return val;
                 }
               }
@@ -241,9 +248,14 @@
    * @param {number} hospitals - Count of Hospitals / Medical Centers
    */
   function renderDoctorClassesChart(canvasId, classA = 0, classB = 0, hospitals = 0) {
+    const seq = (renderSeq[canvasId] || 0) + 1;
+    renderSeq[canvasId] = seq;
     ensureChartJs(() => {
+      if (renderSeq[canvasId] !== seq) return;
       const canvas = document.getElementById(canvasId);
       if (!canvas) return;
+      const ctx = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
+      if (!ctx) return;
 
       destroyExistingChart(canvasId);
 
@@ -256,7 +268,6 @@
       const total = dataVals.reduce((a, b) => a + b, 0);
       const hasData = total > 0;
 
-      const ctx = canvas.getContext('2d');
       const chart = new Chart(ctx, {
         type: 'doughnut',
         data: {
@@ -336,9 +347,14 @@
       }
     }
 
+    const seq = (renderSeq[canvasId] || 0) + 1;
+    renderSeq[canvasId] = seq;
     ensureChartJs(() => {
+      if (renderSeq[canvasId] !== seq) return;
       const canvas = document.getElementById(canvasId);
       if (!canvas) return;
+      const ctx = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
+      if (!ctx) return;
 
       destroyExistingChart(canvasId);
 
@@ -346,7 +362,6 @@
 
       const labels = ['Covered', 'Remaining'];
 
-      const ctx = canvas.getContext('2d');
       const chart = new Chart(ctx, {
         type: 'doughnut',
         data: {
@@ -413,25 +428,28 @@
   window.destroyAllCharts = destroyAllCharts;
 
   // Auto-refresh charts on Theme (Dark/Light) or Language changes
+  function isVisibleEl(el) {
+    return Boolean(el && el.style.display !== "none" && el.offsetParent !== null);
+  }
   function refreshActiveCharts() {
     const user = typeof window.checkAuth === "function" ? window.checkAuth() : null;
-    if (user && typeof window.initDashboardCharts === "function" && document.getElementById("dashSalesTrendChart")) {
+    if (user && typeof window.initDashboardCharts === "function" && isVisibleEl(document.getElementById("dashSalesTrendChart"))) {
       window.initDashboardCharts(user);
     }
     const docRes = document.getElementById("doctorsResultsContainer");
-    if (docRes && docRes.style.display !== "none" && typeof window.renderDoctorsReport === "function" && document.getElementById("repDoctorClassesChart")) {
+    if (isVisibleEl(docRes) && typeof window.renderDoctorsReport === "function" && document.getElementById("repDoctorClassesChart")) {
       window.renderDoctorsReport();
     }
     const salesRes = document.getElementById("salesResultsContainer");
-    if (salesRes && salesRes.style.display !== "none" && typeof window.renderSalesReport === "function" && document.getElementById("salesReportTrendChart")) {
+    if (isVisibleEl(salesRes) && typeof window.renderSalesReport === "function" && document.getElementById("salesReportTrendChart")) {
       window.renderSalesReport();
     }
     const achRes = document.getElementById("achievementsResultsContainer");
-    if (achRes && achRes.style.display !== "none" && typeof window.renderAchievementsReport === "function" && document.getElementById("achSalesTrendChart")) {
+    if (isVisibleEl(achRes) && typeof window.renderAchievementsReport === "function" && document.getElementById("achSalesTrendChart")) {
       window.renderAchievementsReport();
     }
     const covRes = document.getElementById("coverageResultsContainer");
-    if (covRes && covRes.style.display !== "none" && typeof window.renderCoverageReport === "function" && document.getElementById("repCoverageGaugeChart")) {
+    if (isVisibleEl(covRes) && typeof window.renderCoverageReport === "function" && document.getElementById("repCoverageGaugeChart")) {
       window.renderCoverageReport();
     }
   }

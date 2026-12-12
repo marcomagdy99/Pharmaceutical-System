@@ -374,9 +374,12 @@ function getAllAuthenticatableUsers() {
 
   // Map dynamic users with appropriate department mapping
   const mappedStored = storedUsers.map((u) => {
+    const normRoleForDept = typeof window.normalizeRole === 'function'
+      ? window.normalizeRole(u.role)
+      : String(u.role || '').trim().toLowerCase();
     let dept = 'sales';
-    if (u.role === 'admin') dept = 'admin';
-    else if (u.role === 'hr') dept = 'hr';
+    if (normRoleForDept === 'admin' || normRoleForDept === 'administrator') dept = 'admin';
+    else if (normRoleForDept === 'hr' || normRoleForDept === 'human_resources' || normRoleForDept === 'human resources') dept = 'hr';
 
     let uRole = u.role || 'medical_rep';
     let uId = u.id;
@@ -624,6 +627,10 @@ async function handleLogin() {
           const apiInactive = ["inactive", "suspended", "disabled"].includes(String(apiLoginUser.status || "").toLowerCase());
           matchedUser = {
             ...matchedUser,
+            role: apiLoginUser.role || matchedUser.role,
+            name: apiLoginUser.name || matchedUser.name,
+            email: apiLoginUser.email || matchedUser.email,
+            employeeCode: apiLoginUser.employeeCode || apiLoginUser.employee_code || matchedUser.employeeCode,
             mustChangePassword: authMustChange,
             status: (localInactive || apiInactive) ? "Inactive" : (apiLoginUser.status || matchedUser.status)
           };
@@ -745,6 +752,23 @@ async function handleLogin() {
           showForcePasswordBox(matchedUser, sessionData, password);
           return;
         }
+
+        // Security: always purge any leftover impersonation records and prior-user cache on fresh login
+        try {
+          const prevUid = sessionStorage.getItem('userId') || localStorage.getItem('userId') || '';
+          ['impersonating_admin', 'impersonating_admin_jwt'].forEach((k) => {
+            sessionStorage.removeItem(k);
+            localStorage.removeItem(k);
+          });
+          if (prevUid && prevUid !== matchedUser.id) {
+            ['pharma_chat_messages_v1', 'pharma_sales_data', 'pharma_distributor_sales', 'pharma_master_updated_at'].forEach((k) => {
+              localStorage.removeItem(k);
+            });
+            if (window.PharmaIDB && typeof window.PharmaIDB.set === 'function') {
+              window.PharmaIDB.set('distributor_sales_v1', null);
+            }
+          }
+        } catch (e) {}
 
         sessionStorage.removeItem('pharma_logged_out');
         sessionStorage.setItem('pharma_remember_me', rememberMe ? 'true' : 'false');
@@ -1015,8 +1039,7 @@ syncPublicBrandingFromBackend();
             showError(pwData.error || "Failed to update password on server.");
             return;
           }
-        }
-        if (typeof firebase !== "undefined" && typeof firebase.auth === "function" && firebase.auth().currentUser) {
+        } else if (typeof firebase !== "undefined" && typeof firebase.auth === "function" && firebase.auth().currentUser) {
           await firebase.auth().currentUser.updatePassword(p1);
         }
 
@@ -1075,6 +1098,22 @@ syncPublicBrandingFromBackend();
         }
         const rememberCheckbox = document.getElementById('remember') || document.getElementById('rememberMe');
         const rememberMe = rememberCheckbox ? rememberCheckbox.checked : true;
+
+        try {
+          const prevUid = sessionStorage.getItem("userId") || localStorage.getItem("userId") || "";
+          ["impersonating_admin", "impersonating_admin_jwt"].forEach((k) => {
+            sessionStorage.removeItem(k);
+            localStorage.removeItem(k);
+          });
+          if (prevUid && prevUid !== _pendingForceSession.id) {
+            ["pharma_chat_messages_v1", "pharma_sales_data", "pharma_distributor_sales", "pharma_master_updated_at"].forEach((k) => {
+              localStorage.removeItem(k);
+            });
+            if (window.PharmaIDB && typeof window.PharmaIDB.set === "function") {
+              window.PharmaIDB.set("distributor_sales_v1", null);
+            }
+          }
+        } catch (e) {}
 
         sessionStorage.removeItem("pharma_logged_out");
         sessionStorage.setItem('pharma_remember_me', rememberMe ? 'true' : 'false');

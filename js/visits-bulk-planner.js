@@ -389,6 +389,19 @@
         }
       };
 
+      try {
+        this._saveBulkPlanVisitsInner(lang, todayStr, resetSaveBtn);
+      } catch (err) {
+        console.error("Error saving bulk plan visits:", err);
+        resetSaveBtn();
+        if (typeof window.showToast === "function") {
+          window.showToast("Failed to save planned visits. Please try again.", "error");
+        }
+      }
+    },
+
+    _saveBulkPlanVisitsInner(lang, todayStr, resetSaveBtn) {
+
       const currentUser = typeof window.checkAuth === "function" ? window.checkAuth() : null;
       if (!_canCreateBulkPlans(currentUser)) {
         resetSaveBtn();
@@ -488,13 +501,19 @@
           const exemption = window.isWorkdayExemptFromMinVisits(planDate, rId);
           if (exemption && exemption.exempt) return;
           const existingPmCount = visitsList.filter(
-            (v) =>
-              v.repId === rId &&
-              v.date === planDate &&
-              (v.period || "").toLowerCase() === "pm" &&
-              v.targetType !== "pharmacy" &&
-              !(v.doctorId && String(v.doctorId).startsWith("pharm")) &&
-              v.status !== "rejected"
+            (v) => {
+              const st = String((v && v.status) || "").toLowerCase();
+              return (
+                v.repId === rId &&
+                v.date === planDate &&
+                (v.period || "").toLowerCase() === "pm" &&
+                v.targetType !== "pharmacy" &&
+                !(v.doctorId && String(v.doctorId).startsWith("pharm")) &&
+                st !== "rejected" &&
+                st !== "cancelled" &&
+                st !== "canceled"
+              );
+            }
           ).length;
           const addedForRep = validItems.filter((it) => it.itemRepId === rId).length;
           const totalPm = existingPmCount + addedForRep;
@@ -527,7 +546,10 @@
       const usedTimesByRep = new Map();
       const getUsedSetForRep = (repId) => {
         if (!usedTimesByRep.has(repId)) {
-          const s = new Set(allSourceVisits.filter((v) => v && v.repId === repId && v.date === planDate && v.status !== "rejected").map((v) => v.time).filter(Boolean));
+          const s = new Set(allSourceVisits.filter((v) => {
+            const st = String((v && v.status) || "").toLowerCase();
+            return v && v.repId === repId && v.date === planDate && st !== "rejected" && st !== "cancelled" && st !== "canceled";
+          }).map((v) => v.time).filter(Boolean));
           usedTimesByRep.set(repId, s);
         }
         return usedTimesByRep.get(repId);
@@ -559,8 +581,12 @@
 
       const plansWf = (window.WorkflowEngine && typeof window.WorkflowEngine.getWorkflows === "function")
         ? window.WorkflowEngine.getWorkflows().plans
-        : null;
+        : (window.store && window.store.companySettings && typeof window.store.companySettings.get === "function"
+          ? (window.store.companySettings.get().approvalWorkflows || {}).plans
+          : null);
       const requirePlanApproval = !plansWf || plansWf.requireDm !== false || Boolean(plansWf.requireLm) || Boolean(plansWf.requireBu);
+      const needsApproval = !(role === "admin" || !requirePlanApproval);
+      const isCurrentlyOffline = typeof navigator !== "undefined" && navigator.onLine === false;
 
       const areaByIdForSave = new Map(allAreas.map((a) => [a.id, a]));
       const createdVisits = [];
@@ -590,29 +616,22 @@
           visitType: "single",
           products: [],
           comment: "",
-          status: (role === "admin" || !requirePlanApproval) ? "planned" : "pending_approval",
+          status: needsApproval ? "pending_approval" : "planned",
           source: "plan",
           createdAt: nowStamp.toISOString(),
           insertionDate: todayStr,
           insertionTime: insTime,
           entryDate: todayStr,
+          isOffline: isCurrentlyOffline,
+          ...(isCurrentlyOffline ? { offlineLoggedAt: nowStamp.toISOString(), syncedToCloud: false } : { syncedToCloud: true }),
         };
         createdVisits.push(newVisit);
       });
 
       if (useCentralStore) {
-        if (!window.DEMO_DATA) window.DEMO_DATA = {};
-        if (!Array.isArray(window.DEMO_DATA.visits)) window.DEMO_DATA.visits = [];
-        window.DEMO_DATA.visits.unshift(...createdVisits.slice().reverse());
-        if (typeof window.saveDataToStorage === "function") window.saveDataToStorage();
-        if (typeof window.syncVisitToCloud === "function") {
-          createdVisits.forEach((v) => {
-            try { window.syncVisitToCloud("create", v); } catch (e) {}
-          });
-        }
-        if (typeof document !== "undefined" && typeof CustomEvent === "function") {
-          document.dispatchEvent(new CustomEvent("pharma:store:changed", { detail: { entity: "visits", action: "bulk_create", count: createdVisits.length } }));
-        }
+        createdVisits.forEach((v) => {
+          window.store.visits.add(v);
+        });
         if (typeof window.getLiveVisits === "function") window.getLiveVisits();
       } else {
         visitsTarget.unshift(...createdVisits.slice().reverse());
@@ -638,12 +657,16 @@
         window.renderVisits(true);
       }
 
-      let successMsg = `✓ Successfully saved ${validItems.length} planned visit(s) for manager approval!`;
+      let successMsg = isCurrentlyOffline
+        ? `✓ Saved ${validItems.length} planned visit(s) locally offline. Will sync once online.`
+        : (needsApproval
+          ? `✓ Successfully saved ${validItems.length} planned visit(s) for manager approval!`
+          : `✓ Successfully saved ${validItems.length} planned visit(s)!`);
       if (pmReminder) successMsg += pmReminder;
       if (duplicateTargets.length > 0) successMsg += ` (Skipped duplicate targets: ${duplicateTargets.join(", ")})`;
 
       if (typeof window.showToast === "function") {
-        window.showToast(successMsg, "success");
+        window.showToast(successMsg, isCurrentlyOffline ? "info" : "success");
       }
     }
   };
