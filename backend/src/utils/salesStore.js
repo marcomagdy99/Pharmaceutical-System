@@ -59,7 +59,7 @@ async function ensureSalesRecordsTable() {
       const legacyRes = await query(`SELECT payload, updated_at, updated_by FROM app_state WHERE key = 'distributor_sales' LIMIT 1`);
       if (legacyRes.rows.length > 0 && Array.isArray(legacyRes.rows[0].payload) && legacyRes.rows[0].payload.length > 0) {
         const legacyRows = legacyRes.rows[0].payload;
-        const CHUNK = 3500;
+        const CHUNK = 500;
         for (let i = 0; i < legacyRows.length; i += CHUNK) {
           await insertSalesRowsChunk(legacyRows.slice(i, i + CHUNK));
         }
@@ -125,50 +125,54 @@ function normalizeRowForSql(r, idx) {
 
 async function insertSalesRowsChunk(rows) {
   if (!Array.isArray(rows) || rows.length === 0) return;
-  const prepared = rows.map((r, i) => normalizeRowForSql(r, i));
-  await query(
-    `INSERT INTO distributor_sales_records (
-       id, batch_id, distributor_id, sales_month, tx_date, product_id, product,
-       line_id, area_id, area_raw, rep_id, dm_id, lm_id, pharmacy_code, pharmacy_name,
-       quantity, value, sales_type, bulk_weight, split_percent, split_parent_id, zeroed_by_bulk, extra
-     )
-     SELECT
-       x.id, x.batch_id, x.distributor_id, COALESCE(x.sales_month, ''), x.tx_date, x.product_id, x.product,
-       x.line_id, x.area_id, x.area_raw, x.rep_id, x.dm_id, x.lm_id, x.pharmacy_code, x.pharmacy_name,
-       COALESCE(x.quantity, 0), COALESCE(x.value, 0), COALESCE(x.sales_type, 'private'),
-       x.bulk_weight, x.split_percent, x.split_parent_id, COALESCE(x.zeroed_by_bulk, FALSE), COALESCE(x.extra, '{}'::jsonb)
-     FROM jsonb_to_recordset($1::jsonb) AS x(
-       id TEXT, batch_id TEXT, distributor_id TEXT, sales_month TEXT, tx_date TEXT,
-       product_id TEXT, product TEXT, line_id TEXT, area_id TEXT, area_raw TEXT,
-       rep_id TEXT, dm_id TEXT, lm_id TEXT, pharmacy_code TEXT, pharmacy_name TEXT,
-       quantity NUMERIC, value NUMERIC, sales_type TEXT, bulk_weight NUMERIC,
-       split_percent NUMERIC, split_parent_id TEXT, zeroed_by_bulk BOOLEAN, extra JSONB
-     )
-     ON CONFLICT (id) DO UPDATE SET
-       batch_id = EXCLUDED.batch_id,
-       distributor_id = EXCLUDED.distributor_id,
-       sales_month = EXCLUDED.sales_month,
-       tx_date = EXCLUDED.tx_date,
-       product_id = EXCLUDED.product_id,
-       product = EXCLUDED.product,
-       line_id = EXCLUDED.line_id,
-       area_id = EXCLUDED.area_id,
-       area_raw = EXCLUDED.area_raw,
-       rep_id = EXCLUDED.rep_id,
-       dm_id = EXCLUDED.dm_id,
-       lm_id = EXCLUDED.lm_id,
-       pharmacy_code = EXCLUDED.pharmacy_code,
-       pharmacy_name = EXCLUDED.pharmacy_name,
-       quantity = EXCLUDED.quantity,
-       value = EXCLUDED.value,
-       sales_type = EXCLUDED.sales_type,
-       bulk_weight = EXCLUDED.bulk_weight,
-       split_percent = EXCLUDED.split_percent,
-       split_parent_id = EXCLUDED.split_parent_id,
-       zeroed_by_bulk = EXCLUDED.zeroed_by_bulk,
-       extra = EXCLUDED.extra`,
-    [JSON.stringify(prepared)]
-  );
+  const SUB_CHUNK = 500;
+  for (let start = 0; start < rows.length; start += SUB_CHUNK) {
+    const slice = rows.slice(start, start + SUB_CHUNK);
+    const prepared = slice.map((r, i) => normalizeRowForSql(r, start + i));
+    await query(
+      `INSERT INTO distributor_sales_records (
+         id, batch_id, distributor_id, sales_month, tx_date, product_id, product,
+         line_id, area_id, area_raw, rep_id, dm_id, lm_id, pharmacy_code, pharmacy_name,
+         quantity, value, sales_type, bulk_weight, split_percent, split_parent_id, zeroed_by_bulk, extra
+       )
+       SELECT
+         x.id, x.batch_id, x.distributor_id, COALESCE(x.sales_month, ''), x.tx_date, x.product_id, x.product,
+         x.line_id, x.area_id, x.area_raw, x.rep_id, x.dm_id, x.lm_id, x.pharmacy_code, x.pharmacy_name,
+         COALESCE(x.quantity, 0), COALESCE(x.value, 0), COALESCE(x.sales_type, 'private'),
+         x.bulk_weight, x.split_percent, x.split_parent_id, COALESCE(x.zeroed_by_bulk, FALSE), COALESCE(x.extra, '{}'::jsonb)
+       FROM jsonb_to_recordset($1::jsonb) AS x(
+         id TEXT, batch_id TEXT, distributor_id TEXT, sales_month TEXT, tx_date TEXT,
+         product_id TEXT, product TEXT, line_id TEXT, area_id TEXT, area_raw TEXT,
+         rep_id TEXT, dm_id TEXT, lm_id TEXT, pharmacy_code TEXT, pharmacy_name TEXT,
+         quantity NUMERIC, value NUMERIC, sales_type TEXT, bulk_weight NUMERIC,
+         split_percent NUMERIC, split_parent_id TEXT, zeroed_by_bulk BOOLEAN, extra JSONB
+       )
+       ON CONFLICT (id) DO UPDATE SET
+         batch_id = EXCLUDED.batch_id,
+         distributor_id = EXCLUDED.distributor_id,
+         sales_month = EXCLUDED.sales_month,
+         tx_date = EXCLUDED.tx_date,
+         product_id = EXCLUDED.product_id,
+         product = EXCLUDED.product,
+         line_id = EXCLUDED.line_id,
+         area_id = EXCLUDED.area_id,
+         area_raw = EXCLUDED.area_raw,
+         rep_id = EXCLUDED.rep_id,
+         dm_id = EXCLUDED.dm_id,
+         lm_id = EXCLUDED.lm_id,
+         pharmacy_code = EXCLUDED.pharmacy_code,
+         pharmacy_name = EXCLUDED.pharmacy_name,
+         quantity = EXCLUDED.quantity,
+         value = EXCLUDED.value,
+         sales_type = EXCLUDED.sales_type,
+         bulk_weight = EXCLUDED.bulk_weight,
+         split_percent = EXCLUDED.split_percent,
+         split_parent_id = EXCLUDED.split_parent_id,
+         zeroed_by_bulk = EXCLUDED.zeroed_by_bulk,
+         extra = EXCLUDED.extra`,
+      [JSON.stringify(prepared)]
+    );
+  }
 }
 
 function sqlRowToFrontendObj(s) {
@@ -211,7 +215,11 @@ async function getSalesMeta() {
 async function saveSalesRows(rows, mode, updatedBy, options = {}) {
   await ensureSalesRecordsTable();
   if (mode !== 'append') {
-    await query(`DELETE FROM distributor_sales_records`);
+    try {
+      await query(`TRUNCATE TABLE distributor_sales_records`);
+    } catch (_) {
+      await query(`DELETE FROM distributor_sales_records`);
+    }
   }
   if (Array.isArray(rows) && rows.length > 0) {
     await insertSalesRowsChunk(rows);
@@ -231,15 +239,48 @@ async function saveSalesRows(rows, mode, updatedBy, options = {}) {
   return { updatedAt: up.rows[0].updated_at, rowCount };
 }
 
-async function getAllSalesRows() {
+async function getFilteredSalesRows(filters = {}) {
   await ensureSalesRecordsTable();
-  const res = await query(`
+  const where = [];
+  const params = [];
+
+  if (Array.isArray(filters.lineIds)) {
+    if (filters.lineIds.length === 0) return [];
+    params.push(filters.lineIds.map(String));
+    where.push(`line_id = ANY($${params.length}::text[])`);
+  }
+  if (Array.isArray(filters.teamIds)) {
+    if (filters.teamIds.length === 0) return [];
+    params.push(filters.teamIds.map(String));
+    const idx = params.length;
+    where.push(`(rep_id = ANY($${idx}::text[]) OR dm_id = ANY($${idx}::text[]) OR lm_id = ANY($${idx}::text[]))`);
+  }
+  if (filters.month) {
+    params.push(String(filters.month).trim());
+    where.push(`sales_month = $${params.length}`);
+  }
+
+  let sql = `
     SELECT id, batch_id, distributor_id, sales_month, tx_date, product_id, product,
            line_id, area_id, area_raw, rep_id, dm_id, lm_id, pharmacy_code, pharmacy_name,
            quantity, value, sales_type, bulk_weight, split_percent, split_parent_id, zeroed_by_bulk, extra
     FROM distributor_sales_records
-  `);
+  `;
+  if (where.length > 0) {
+    sql += ` WHERE ${where.join(' AND ')}`;
+  }
+  if (Number.isFinite(filters.limit) && filters.limit > 0) {
+    const safeLimit = Math.min(Math.floor(filters.limit), 50000);
+    const safeOffset = Number.isFinite(filters.offset) && filters.offset > 0 ? Math.floor(filters.offset) : 0;
+    params.push(safeLimit, safeOffset);
+    sql += ` ORDER BY sales_month, id LIMIT $${params.length - 1} OFFSET $${params.length}`;
+  }
+  const res = await query(sql, params);
   return res.rows.map(sqlRowToFrontendObj);
+}
+
+async function getAllSalesRows() {
+  return getFilteredSalesRows({});
 }
 
 async function getSalesSummaryRows() {
@@ -283,6 +324,7 @@ module.exports = {
   ensureSalesRecordsTable,
   getSalesMeta,
   saveSalesRows,
+  getFilteredSalesRows,
   getAllSalesRows,
   getSalesSummaryRows,
   sqlRowToFrontendObj

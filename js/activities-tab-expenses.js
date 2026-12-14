@@ -532,6 +532,29 @@
     reader.readAsDataURL(file);
   }
 
+  let activeReceiptBlobUrl = null;
+  function revokeActiveReceiptBlobUrl() {
+    if (activeReceiptBlobUrl) {
+      try { URL.revokeObjectURL(activeReceiptBlobUrl); } catch (e) {}
+      activeReceiptBlobUrl = null;
+    }
+  }
+
+  function dataUrlPdfToBlobUrl(dataUrl) {
+    try {
+      const commaIdx = dataUrl.indexOf(",");
+      if (commaIdx < 0) return null;
+      const b64 = dataUrl.slice(commaIdx + 1);
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const blob = new Blob([bytes], { type: "application/pdf" });
+      return URL.createObjectURL(blob);
+    } catch (e) {
+      return null;
+    }
+  }
+
   function openReceiptPreviewModal(url) {
     if (!url) return;
     const trimmedUrl = String(url).trim();
@@ -540,6 +563,7 @@
     const modal = document.getElementById("receiptPreviewModal");
     const img = document.getElementById("receiptModalLargeImg");
     if (!modal) return;
+    revokeActiveReceiptBlobUrl();
 
     const isPdf = trimmedUrl.startsWith("data:application/pdf") || /\.pdf(\?.*)?$/i.test(trimmedUrl);
     let iframe = document.getElementById("receiptModalPdfFrame");
@@ -574,7 +598,15 @@
         }
         // Only load trusted origins in unsandboxed PDF iframe (built-in PDF viewer requires it)
         iframe.removeAttribute("sandbox");
-        iframe.src = trimmedUrl;
+        let resolvedFrameSrc = trimmedUrl;
+        if (/^data:application\/pdf;base64,/i.test(trimmedUrl)) {
+          const blobUrl = dataUrlPdfToBlobUrl(trimmedUrl);
+          if (blobUrl) {
+            activeReceiptBlobUrl = blobUrl;
+            resolvedFrameSrc = blobUrl;
+          }
+        }
+        iframe.src = resolvedFrameSrc;
         iframe.style.display = "block";
       } else if (iframe) {
         iframe.src = "about:blank";
@@ -617,6 +649,7 @@
     }
     const iframe = document.getElementById("receiptModalPdfFrame");
     if (iframe) iframe.src = "about:blank";
+    revokeActiveReceiptBlobUrl();
     const img = document.getElementById("receiptModalLargeImg");
     if (img) img.src = "";
   }

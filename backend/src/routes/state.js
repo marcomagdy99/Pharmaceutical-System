@@ -2,7 +2,7 @@ const express = require('express');
 const { query } = require('../config/db');
 const { requireAuth, requireRoles, normalizeRole, getSubordinateIds } = require('../middleware/auth');
 const { getCompanyPolicies, validateVisitAgainstPolicies } = require('../utils/policyEngine');
-const { getSalesMeta, saveSalesRows, getAllSalesRows } = require('../utils/salesStore');
+const { getSalesMeta, saveSalesRows, getFilteredSalesRows } = require('../utils/salesStore');
 
 const router = express.Router();
 
@@ -497,31 +497,27 @@ router.get('/distributor-sales', requireAuth, requireRoles(['admin', 'business_u
     if (sinceRaw > 0 && meta.updatedMs > 0 && meta.updatedMs <= sinceRaw) {
       return res.json({ unchanged: true, updatedAt: meta.updatedAt });
     }
-    let payload = await getAllSalesRows();
+    const filters = {};
     const role = normalizeRole(req.user.role);
     if (role !== 'admin') {
       if (role === 'product_manager') {
-        const lineSet = getActorLineSet(req.user);
-        payload = payload.filter((r) => r.lineId && lineSet.has(String(r.lineId)));
+        filters.lineIds = Array.from(getActorLineSet(req.user));
       } else {
         const subIds = await getSubordinateIds(req.user.id);
-        const allowed = new Set([String(req.user.id), ...subIds.map(String)]);
-        payload = payload.filter((r) =>
-          (r.repId && allowed.has(String(r.repId))) ||
-          (r.dmId && allowed.has(String(r.dmId))) ||
-          (r.lmId && allowed.has(String(r.lmId)))
-        );
+        filters.teamIds = Array.from(new Set([String(req.user.id), ...subIds.map(String)]));
       }
     }
     const monthFilter = req.query && req.query.month ? String(req.query.month).trim() : '';
     if (monthFilter) {
-      payload = payload.filter((r) => r.month === monthFilter);
+      filters.month = monthFilter;
     }
     const offset = Math.max(0, parseInt(req.query?.offset, 10) || 0);
     const limit = parseInt(req.query?.limit, 10);
     if (Number.isFinite(limit) && limit > 0) {
-      payload = payload.slice(offset, offset + Math.min(limit, 50000));
+      filters.limit = Math.min(limit, 50000);
+      filters.offset = offset;
     }
+    const payload = await getFilteredSalesRows(filters);
     return res.json({
       payload,
       updatedAt: meta.updatedAt

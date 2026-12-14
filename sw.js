@@ -3,7 +3,7 @@
  * @description Service Worker for PharmaCare PWA offline caching and reliable field performance.
  */
 
-const CACHE_VERSION = 'v2.0.0';
+const CACHE_VERSION = 'v2.0.1';
 const CACHE_NAME = `pharmacare-${CACHE_VERSION}`;
 const ASSETS_TO_CACHE = [
   './',
@@ -128,23 +128,26 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 
   const reqUrl = event.request.url || '';
-
-  // Do not intercept or cache live Firestore/Firebase backend streams
-  if (
-    reqUrl.includes('firestore.googleapis.com') ||
-    reqUrl.includes('firebaseio.com') ||
-    reqUrl.includes('google.com/recaptcha') ||
-    reqUrl.includes('apis.google.com')
-  ) {
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(reqUrl);
+  } catch (e) {
     return;
   }
-  // Network-First Strategy for all assets:
+
+  // Never intercept or cache cross-origin traffic (Backend API, Supabase, Firebase, CDNs) or /api/ routes
+  if (parsedUrl.origin !== self.location.origin || parsedUrl.pathname.startsWith('/api/')) {
+    return;
+  }
+
+  // Network-First Strategy for same-origin static assets:
   // Always fetch latest version from server first when online.
   // Fall back to cache only when offline or network fails.
   event.respondWith(
     fetch(event.request)
       .then((networkResponse) => {
-        if (networkResponse && networkResponse.status === 200) {
+        const cacheControl = networkResponse && networkResponse.headers ? (networkResponse.headers.get('cache-control') || '') : '';
+        if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic' && !/no-store/i.test(cacheControl)) {
           const clone = networkResponse.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
         }

@@ -19,7 +19,9 @@ function normalizeDbUrl(urlStr) {
 
 const isLocal = !rawConnectionString || rawConnectionString.includes('localhost') || rawConnectionString.includes('127.0.0.1');
 const connectionString = normalizeDbUrl(rawConnectionString);
-const poolMax = Number(process.env.PG_POOL_MAX) || 2;
+const defaultPoolMax = process.env.VERCEL ? 1 : 2;
+const poolMax = Number(process.env.PG_POOL_MAX) || defaultPoolMax;
+const statementTimeoutMs = Number(process.env.PG_STATEMENT_TIMEOUT_MS) || 15000;
 
 const pool = new Pool({
   connectionString,
@@ -27,8 +29,10 @@ const pool = new Pool({
     ? false
     : (process.env.PG_SSL_CA ? { ca: process.env.PG_SSL_CA, rejectUnauthorized: true } : { rejectUnauthorized: false }),
   max: poolMax,
-  idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 10000
+  idleTimeoutMillis: 10000,
+  connectionTimeoutMillis: 10000,
+  statement_timeout: statementTimeoutMs,
+  allowExitOnIdle: true
 });
 
 async function query(text, params) {
