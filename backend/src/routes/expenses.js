@@ -1,3 +1,7 @@
+// Not called by the web client. The client writes app_state.master_data through js/firebase-sync.js,
+// and the guards for that path are in backend/src/routes/state.js. Keep these rules in sync with
+// state.js, or delete this file as part of the migration.
+
 const express = require('express');
 const crypto = require('crypto');
 const { pool, query, writeAuditLog } = require('../config/db');

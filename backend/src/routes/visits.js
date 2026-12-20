@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const { query } = require('../config/db');
 const { requireAuth, requireRoles, getSubordinateIds } = require('../middleware/auth');
 const { getCompanyPolicies, validateVisitAgainstPolicies } = require('../utils/policyEngine');
+const { summarizeVisitWrite } = require('../utils/visitWrite');
 
 const router = express.Router();
 
@@ -47,7 +48,7 @@ router.get('/', requireAuth, async (req, res) => {
 
     if (role === 'medical_rep') {
       const r = await query(
-        `SELECT * FROM visits WHERE rep_id = $1 ORDER BY visit_date DESC, created_at DESC LIMIT $2 OFFSET $3`,
+        `SELECT * FROM visits WHERE rep_id = $1 OR double_with_user_id = $1 ORDER BY visit_date DESC, created_at DESC LIMIT $2 OFFSET $3`,
         [req.user.id, limit, offset]
       );
       return res.json({ data: r.rows });
@@ -123,7 +124,13 @@ router.post(
         ]
       );
 
-      return res.status(201).json({ data: inserted.rows[0] || null });
+      let existingRow = null;
+      if (!inserted.rows[0]) {
+        const existingRes = await query(`SELECT * FROM visits WHERE id = $1 LIMIT 1`, [visitId]);
+        existingRow = existingRes.rows[0] || null;
+      }
+      const outcome = summarizeVisitWrite(inserted.rows[0] || null, existingRow);
+      return res.status(outcome.status).json(outcome.body);
     } catch (err) {
       console.error('[Visits] POST error:', err);
       return res.status(500).json({ error: 'Failed to save visit.' });

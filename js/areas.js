@@ -2133,6 +2133,7 @@ function confirmMergeAreas() {
   // 2. Save updated target area with combined bricks/aliases and new name/code/rep
   targetArea.aliases = Array.from(aliasMap.values());
   window.store.areas.save({
+    ...targetArea,
     id: targetArea.id,
     name: newName,
     code: newCode,
@@ -2380,8 +2381,13 @@ function confirmSplitArea() {
     if (typeof window.saveDataToStorage === "function") window.saveDataToStorage();
   }
 
-  if (window.store.distributorSales && typeof window.store.distributorSales.applyAreaMatching === "function") {
-    window.store.distributorSales.applyAreaMatching(false, false);
+  if (window.store.distributorSales) {
+    if (typeof window.store.distributorSales.rematchAreaSales === "function") {
+      window.store.distributorSales.rematchAreaSales(newAreaId, newRepId);
+    }
+    if (typeof window.store.distributorSales.applyAreaMatching === "function") {
+      window.store.distributorSales.applyAreaMatching(false, false);
+    }
   }
 
   if (splitModal) splitModal.hide();

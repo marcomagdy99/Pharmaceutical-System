@@ -1,4 +1,4 @@
-const { query } = require('../config/db');
+const { pool, query } = require('../config/db');
 
 let salesTableEnsured = false;
 
@@ -50,6 +50,12 @@ async function ensureSalesRecordsTable() {
     query(`CREATE INDEX IF NOT EXISTS idx_dsr_product_month ON distributor_sales_records(product_id, sales_month)`),
     query(`CREATE INDEX IF NOT EXISTS idx_dsr_batch ON distributor_sales_records(batch_id)`)
   ]);
+
+  await query(`CREATE TABLE IF NOT EXISTS distributor_sales_staging (LIKE distributor_sales_records INCLUDING DEFAULTS)`);
+  await query(`ALTER TABLE distributor_sales_staging ADD COLUMN IF NOT EXISTS upload_batch_id TEXT`);
+  await query(`ALTER TABLE distributor_sales_staging ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`);
+  await query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_dss_upload_batch_row ON distributor_sales_staging(upload_batch_id, id)`);
+  await query(`DELETE FROM distributor_sales_staging WHERE created_at < NOW() - INTERVAL '1 day'`).catch(() => {});
 
   // One-time auto-migration from legacy app_state.distributor_sales JSONB if SQL table is empty
   const countRes = await query(`SELECT EXISTS(SELECT 1 FROM distributor_sales_records LIMIT 1) AS has_rows`);
@@ -123,56 +129,131 @@ function normalizeRowForSql(r, idx) {
   };
 }
 
-async function insertSalesRowsChunk(rows) {
-  if (!Array.isArray(rows) || rows.length === 0) return;
+function salesWritePlan(mode, { isFinal = true, batchId = null, rowCount = 0 } = {}) {
+  if (mode === 'replace') {
+    if (isFinal === false) {
+      return { useStaging: true, swap: false, cleanBatch: false, batchId };
+    }
+    return {
+      useStaging: Number(rowCount) > 0,
+      swap: true,
+      cleanBatch: true,
+      batchId
+    };
+  }
+  return { useStaging: false, swap: false, cleanBatch: false, batchId: null };
+}
+
+async function insertSalesRowsChunk(rows, options = {}) {
+  if (!Array.isArray(rows) || rows.length === 0) return { inserted: 0, skipped: 0 };
+  const runner = options.client || { query };
+  const stagingBatchId = options.stagingBatchId ? String(options.stagingBatchId) : null;
+  const onConflict = options.onConflict === 'nothing' ? 'nothing' : 'update';
   const SUB_CHUNK = 500;
+  let inserted = 0;
+
   for (let start = 0; start < rows.length; start += SUB_CHUNK) {
     const slice = rows.slice(start, start + SUB_CHUNK);
     const prepared = slice.map((r, i) => normalizeRowForSql(r, start + i));
-    await query(
-      `INSERT INTO distributor_sales_records (
-         id, batch_id, distributor_id, sales_month, tx_date, product_id, product,
-         line_id, area_id, area_raw, rep_id, dm_id, lm_id, pharmacy_code, pharmacy_name,
-         quantity, value, sales_type, bulk_weight, split_percent, split_parent_id, zeroed_by_bulk, extra
-       )
-       SELECT
-         x.id, x.batch_id, x.distributor_id, COALESCE(x.sales_month, ''), x.tx_date, x.product_id, x.product,
-         x.line_id, x.area_id, x.area_raw, x.rep_id, x.dm_id, x.lm_id, x.pharmacy_code, x.pharmacy_name,
-         COALESCE(x.quantity, 0), COALESCE(x.value, 0), COALESCE(x.sales_type, 'private'),
-         x.bulk_weight, x.split_percent, x.split_parent_id, COALESCE(x.zeroed_by_bulk, FALSE), COALESCE(x.extra, '{}'::jsonb)
-       FROM jsonb_to_recordset($1::jsonb) AS x(
-         id TEXT, batch_id TEXT, distributor_id TEXT, sales_month TEXT, tx_date TEXT,
-         product_id TEXT, product TEXT, line_id TEXT, area_id TEXT, area_raw TEXT,
-         rep_id TEXT, dm_id TEXT, lm_id TEXT, pharmacy_code TEXT, pharmacy_name TEXT,
-         quantity NUMERIC, value NUMERIC, sales_type TEXT, bulk_weight NUMERIC,
-         split_percent NUMERIC, split_parent_id TEXT, zeroed_by_bulk BOOLEAN, extra JSONB
-       )
-       ON CONFLICT (id) DO UPDATE SET
-         batch_id = EXCLUDED.batch_id,
-         distributor_id = EXCLUDED.distributor_id,
-         sales_month = EXCLUDED.sales_month,
-         tx_date = EXCLUDED.tx_date,
-         product_id = EXCLUDED.product_id,
-         product = EXCLUDED.product,
-         line_id = EXCLUDED.line_id,
-         area_id = EXCLUDED.area_id,
-         area_raw = EXCLUDED.area_raw,
-         rep_id = EXCLUDED.rep_id,
-         dm_id = EXCLUDED.dm_id,
-         lm_id = EXCLUDED.lm_id,
-         pharmacy_code = EXCLUDED.pharmacy_code,
-         pharmacy_name = EXCLUDED.pharmacy_name,
-         quantity = EXCLUDED.quantity,
-         value = EXCLUDED.value,
-         sales_type = EXCLUDED.sales_type,
-         bulk_weight = EXCLUDED.bulk_weight,
-         split_percent = EXCLUDED.split_percent,
-         split_parent_id = EXCLUDED.split_parent_id,
-         zeroed_by_bulk = EXCLUDED.zeroed_by_bulk,
-         extra = EXCLUDED.extra`,
-      [JSON.stringify(prepared)]
-    );
+
+    if (stagingBatchId) {
+      const res = await runner.query(
+        `INSERT INTO distributor_sales_staging (
+           upload_batch_id, id, batch_id, distributor_id, sales_month, tx_date, product_id, product,
+           line_id, area_id, area_raw, rep_id, dm_id, lm_id, pharmacy_code, pharmacy_name,
+           quantity, value, sales_type, bulk_weight, split_percent, split_parent_id, zeroed_by_bulk, extra
+         )
+         SELECT
+           $2::text, x.id, x.batch_id, x.distributor_id, COALESCE(x.sales_month, ''), x.tx_date, x.product_id, x.product,
+           x.line_id, x.area_id, x.area_raw, x.rep_id, x.dm_id, x.lm_id, x.pharmacy_code, x.pharmacy_name,
+           COALESCE(x.quantity, 0), COALESCE(x.value, 0), COALESCE(x.sales_type, 'private'),
+           x.bulk_weight, x.split_percent, x.split_parent_id, COALESCE(x.zeroed_by_bulk, FALSE), COALESCE(x.extra, '{}'::jsonb)
+         FROM jsonb_to_recordset($1::jsonb) AS x(
+           id TEXT, batch_id TEXT, distributor_id TEXT, sales_month TEXT, tx_date TEXT,
+           product_id TEXT, product TEXT, line_id TEXT, area_id TEXT, area_raw TEXT,
+           rep_id TEXT, dm_id TEXT, lm_id TEXT, pharmacy_code TEXT, pharmacy_name TEXT,
+           quantity NUMERIC, value NUMERIC, sales_type TEXT, bulk_weight NUMERIC,
+           split_percent NUMERIC, split_parent_id TEXT, zeroed_by_bulk BOOLEAN, extra JSONB
+         )
+         ON CONFLICT (upload_batch_id, id) DO UPDATE SET
+           batch_id = EXCLUDED.batch_id,
+           distributor_id = EXCLUDED.distributor_id,
+           sales_month = EXCLUDED.sales_month,
+           tx_date = EXCLUDED.tx_date,
+           product_id = EXCLUDED.product_id,
+           product = EXCLUDED.product,
+           line_id = EXCLUDED.line_id,
+           area_id = EXCLUDED.area_id,
+           area_raw = EXCLUDED.area_raw,
+           rep_id = EXCLUDED.rep_id,
+           dm_id = EXCLUDED.dm_id,
+           lm_id = EXCLUDED.lm_id,
+           pharmacy_code = EXCLUDED.pharmacy_code,
+           pharmacy_name = EXCLUDED.pharmacy_name,
+           quantity = EXCLUDED.quantity,
+           value = EXCLUDED.value,
+           sales_type = EXCLUDED.sales_type,
+           bulk_weight = EXCLUDED.bulk_weight,
+           split_percent = EXCLUDED.split_percent,
+           split_parent_id = EXCLUDED.split_parent_id,
+           zeroed_by_bulk = EXCLUDED.zeroed_by_bulk,
+           extra = EXCLUDED.extra
+         RETURNING id`,
+        [JSON.stringify(prepared), stagingBatchId]
+      );
+      inserted += res.rowCount || 0;
+    } else {
+      const conflictSql = onConflict === 'nothing'
+        ? 'ON CONFLICT (id) DO NOTHING'
+        : `ON CONFLICT (id) DO UPDATE SET
+             batch_id = EXCLUDED.batch_id,
+             distributor_id = EXCLUDED.distributor_id,
+             sales_month = EXCLUDED.sales_month,
+             tx_date = EXCLUDED.tx_date,
+             product_id = EXCLUDED.product_id,
+             product = EXCLUDED.product,
+             line_id = EXCLUDED.line_id,
+             area_id = EXCLUDED.area_id,
+             area_raw = EXCLUDED.area_raw,
+             rep_id = EXCLUDED.rep_id,
+             dm_id = EXCLUDED.dm_id,
+             lm_id = EXCLUDED.lm_id,
+             pharmacy_code = EXCLUDED.pharmacy_code,
+             pharmacy_name = EXCLUDED.pharmacy_name,
+             quantity = EXCLUDED.quantity,
+             value = EXCLUDED.value,
+             sales_type = EXCLUDED.sales_type,
+             bulk_weight = EXCLUDED.bulk_weight,
+             split_percent = EXCLUDED.split_percent,
+             split_parent_id = EXCLUDED.split_parent_id,
+             zeroed_by_bulk = EXCLUDED.zeroed_by_bulk,
+             extra = EXCLUDED.extra`;
+      const res = await runner.query(
+        `INSERT INTO distributor_sales_records (
+           id, batch_id, distributor_id, sales_month, tx_date, product_id, product,
+           line_id, area_id, area_raw, rep_id, dm_id, lm_id, pharmacy_code, pharmacy_name,
+           quantity, value, sales_type, bulk_weight, split_percent, split_parent_id, zeroed_by_bulk, extra
+         )
+         SELECT
+           x.id, x.batch_id, x.distributor_id, COALESCE(x.sales_month, ''), x.tx_date, x.product_id, x.product,
+           x.line_id, x.area_id, x.area_raw, x.rep_id, x.dm_id, x.lm_id, x.pharmacy_code, x.pharmacy_name,
+           COALESCE(x.quantity, 0), COALESCE(x.value, 0), COALESCE(x.sales_type, 'private'),
+           x.bulk_weight, x.split_percent, x.split_parent_id, COALESCE(x.zeroed_by_bulk, FALSE), COALESCE(x.extra, '{}'::jsonb)
+         FROM jsonb_to_recordset($1::jsonb) AS x(
+           id TEXT, batch_id TEXT, distributor_id TEXT, sales_month TEXT, tx_date TEXT,
+           product_id TEXT, product TEXT, line_id TEXT, area_id TEXT, area_raw TEXT,
+           rep_id TEXT, dm_id TEXT, lm_id TEXT, pharmacy_code TEXT, pharmacy_name TEXT,
+           quantity NUMERIC, value NUMERIC, sales_type TEXT, bulk_weight NUMERIC,
+           split_percent NUMERIC, split_parent_id TEXT, zeroed_by_bulk BOOLEAN, extra JSONB
+         )
+         ${conflictSql}
+         RETURNING id`,
+        [JSON.stringify(prepared)]
+      );
+      inserted += res.rowCount || 0;
+    }
   }
+  return { inserted, skipped: Math.max(0, rows.length - inserted) };
 }
 
 function sqlRowToFrontendObj(s) {
@@ -214,18 +295,66 @@ async function getSalesMeta() {
 
 async function saveSalesRows(rows, mode, updatedBy, options = {}) {
   await ensureSalesRecordsTable();
-  if (mode !== 'append') {
+  const rowList = Array.isArray(rows) ? rows : [];
+  const isFinal = !(options && options.isFinal === false);
+  const batchId = (options && options.batchId)
+    ? String(options.batchId)
+    : `srv_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const plan = salesWritePlan(mode, { isFinal, batchId, rowCount: rowList.length });
+
+  if (plan.useStaging && rowList.length > 0) {
+    await insertSalesRowsChunk(rowList, { stagingBatchId: batchId });
+  }
+
+  if (plan.useStaging && !plan.swap) {
+    return { staged: true, updatedAt: null, rowCount: null, batchId };
+  }
+
+  if (plan.swap) {
+    const client = await pool.connect();
     try {
-      await query(`TRUNCATE TABLE distributor_sales_records`);
-    } catch (_) {
-      await query(`DELETE FROM distributor_sales_records`);
+      await client.query('BEGIN');
+      await client.query(`DELETE FROM distributor_sales_records`);
+      const insRes = await client.query(
+        `INSERT INTO distributor_sales_records (
+           id, batch_id, distributor_id, sales_month, tx_date, product_id, product,
+           line_id, area_id, area_raw, rep_id, dm_id, lm_id, pharmacy_code, pharmacy_name,
+           quantity, value, sales_type, bulk_weight, split_percent, split_parent_id, zeroed_by_bulk, extra
+         )
+         SELECT
+           id, batch_id, distributor_id, sales_month, tx_date, product_id, product,
+           line_id, area_id, area_raw, rep_id, dm_id, lm_id, pharmacy_code, pharmacy_name,
+           quantity, value, sales_type, bulk_weight, split_percent, split_parent_id, zeroed_by_bulk, extra
+         FROM distributor_sales_staging
+         WHERE upload_batch_id = $1`,
+        [batchId]
+      );
+      await client.query(`DELETE FROM distributor_sales_staging WHERE upload_batch_id = $1`, [batchId]);
+      const rowCount = insRes.rowCount || 0;
+      const up = await client.query(
+        `INSERT INTO app_state (key, payload, updated_at, updated_by)
+         VALUES ('distributor_sales_meta', $1::jsonb, NOW(), $2)
+         ON CONFLICT (key) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW(), updated_by = EXCLUDED.updated_by
+         RETURNING updated_at`,
+        [JSON.stringify({ rowCount }), updatedBy || 'system']
+      );
+      await client.query('COMMIT');
+      return { updatedAt: up.rows[0].updated_at, rowCount, inserted: rowCount, skipped: 0 };
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
     }
   }
-  if (Array.isArray(rows) && rows.length > 0) {
-    await insertSalesRowsChunk(rows);
-  }
-  if (options && options.isFinal === false) {
-    return { updatedAt: null, rowCount: null };
+
+  const onConflict = mode === 'upsert' ? 'update' : 'nothing';
+  const stats = rowList.length > 0
+    ? await insertSalesRowsChunk(rowList, { onConflict })
+    : { inserted: 0, skipped: 0 };
+
+  if (!isFinal) {
+    return { updatedAt: null, rowCount: null, inserted: stats.inserted, skipped: stats.skipped };
   }
   const countRes = await query(`SELECT COUNT(*)::int AS cnt FROM distributor_sales_records`);
   const rowCount = countRes.rows[0]?.cnt || 0;
@@ -236,7 +365,7 @@ async function saveSalesRows(rows, mode, updatedBy, options = {}) {
      RETURNING updated_at`,
     [JSON.stringify({ rowCount }), updatedBy || 'system']
   );
-  return { updatedAt: up.rows[0].updated_at, rowCount };
+  return { updatedAt: up.rows[0].updated_at, rowCount, inserted: stats.inserted, skipped: stats.skipped };
 }
 
 async function getFilteredSalesRows(filters = {}) {
@@ -323,6 +452,8 @@ async function getSalesSummaryRows() {
 module.exports = {
   ensureSalesRecordsTable,
   getSalesMeta,
+  salesWritePlan,
+  insertSalesRowsChunk,
   saveSalesRows,
   getFilteredSalesRows,
   getAllSalesRows,

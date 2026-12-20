@@ -1,8 +1,16 @@
 const express = require('express');
-const { query } = require('../config/db');
+const { pool, query } = require('../config/db');
 const { requireAuth, requireRoles, normalizeRole, getSubordinateIds } = require('../middleware/auth');
 const { getCompanyPolicies, validateVisitAgainstPolicies } = require('../utils/policyEngine');
 const { getSalesMeta, saveSalesRows, getFilteredSalesRows } = require('../utils/salesStore');
+const { assertSalesPayload, authorizeSalesWriteMode, filterSalesRowsForActor } = require('../utils/salesPayload');
+const { mergeBudgetWrites } = require('../utils/budgetGuards');
+const { assertCompleteMasterPayload, checkPrecondition } = require('../utils/masterPayload');
+const { didShareDecisionChange, restoreLockedMoneyFields } = require('../utils/moneyLock');
+const { scopeMasterPayload, mergeScopedMasterPayload } = require('../utils/masterScope');
+const { canReadChannel, canPostChannel } = require('../utils/chatAccess');
+const { assertStepAllowed } = require('../utils/workflowSteps');
+const { mapLeafRow, mapExpenseRow, mapServiceRow } = require('../utils/seedMappers');
 
 const router = express.Router();
 
@@ -47,6 +55,19 @@ function preserveUserIdentityFields(existingUser, incomingUser) {
 function sanitizeXssStringsDeep(val, keyName = '') {
   if (val == null) return val;
   if (typeof val === 'string') {
+    if (keyName === 'receiptPath') {
+      const trimmed = val.trim();
+      if (
+        !trimmed ||
+        /^(https?:)?\/\//i.test(trimmed) ||
+        /^[a-z]+:/i.test(trimmed) ||
+        trimmed.startsWith('..') ||
+        trimmed.split('/').some((seg) => seg === '..' || seg === '.')
+      ) {
+        return '';
+      }
+      return trimmed;
+    }
     if (keyName === 'receiptUrl' || keyName === 'attachmentData' || keyName === 'image' || keyName === 'avatar') {
       if (/^\s*javascript:/i.test(val) || /^\s*data:text\/html/i.test(val)) return '';
       return val;
@@ -74,16 +95,55 @@ function sanitizeXssStringsDeep(val, keyName = '') {
   return val;
 }
 
-function getActorLineSet(actor) {
+function getActorLineSet(actor, payload) {
   const set = new Set();
   if (actor && actor.line_id) set.add(String(actor.line_id));
   if (actor && Array.isArray(actor.line_ids)) {
     actor.line_ids.forEach((lid) => { if (lid) set.add(String(lid)); });
   }
+  const actorId = actor && actor.id != null ? String(actor.id) : '';
+  if (actorId && payload && typeof payload === 'object') {
+    if (Array.isArray(payload.areas)) {
+      payload.areas.forEach((a) => {
+        if (!a || !a.lineId) return;
+        if (String(a.repId || '') === actorId || String(a.dmId || '') === actorId || String(a.lmId || '') === actorId || String(a.buId || '') === actorId) {
+          set.add(String(a.lineId));
+        }
+      });
+    }
+    if (Array.isArray(payload.productLines)) {
+      payload.productLines.forEach((pl) => {
+        if (pl && pl.id && String(pl.lineManagerId || '') === actorId) {
+          set.add(String(pl.id));
+        }
+      });
+    }
+  }
   return set;
 }
 
-function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet, actorLineSet) {
+function scopeMasterPayloadForRead(payload, actor, subSet, actorLineSet) {
+  const sanitized = sanitizeMasterPayloadForRead(payload);
+  if (!sanitized || typeof sanitized !== 'object' || !actor) return sanitized;
+  return scopeMasterPayload(sanitized, actor, actor.role, {
+    subordinateIds: subSet,
+    lineIds: actorLineSet
+  });
+}
+
+function hasVacantDmForUser(userId, existingUsers) {
+  if (!userId || !Array.isArray(existingUsers) || existingUsers.length === 0) return false;
+  const uid = String(userId);
+  const owner = existingUsers.find((u) => u && String(u.id) === uid);
+  if (!owner) return false;
+  const mgrId = String(owner.dmId || owner.managerId || '');
+  if (!mgrId) return false;
+  const mgr = existingUsers.find((u) => u && String(u.id) === mgrId);
+  if (!mgr) return true;
+  return String(mgr.status || 'Active').toLowerCase() === 'inactive';
+}
+
+function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet, actorLineSet, existingUsers = []) {
   if (!Array.isArray(incomingList)) return { blocked: false };
   const actorRole = normalizeRole(actor.role);
   const existingArr = Array.isArray(existingList) ? existingList : [];
@@ -127,16 +187,23 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
     const reqOwnerId = String(prev.requesterId || prev.userId || prev.repId || '');
     const prevStatus = String(prev.status || '').toLowerCase();
     const nextStatus = String(item.status || '').toLowerCase();
+    const shareChanged = didShareDecisionChange(prev, item);
     const statusOrApprovalsChanged =
       prevStatus !== nextStatus ||
+      shareChanged ||
       JSON.stringify(prev.approvals || {}) !== JSON.stringify(item.approvals || {});
 
-    if (!statusOrApprovalsChanged) {
-      if (actorRole !== 'admin' && (['approved', 'disbursed', 'rejected'].includes(prevStatus) || reqOwnerId !== String(actor.id))) {
-        for (const k of ['requesterId', 'userId', 'repId', 'amount', 'cost', 'days', 'lineId', 'receiptUrl', 'shares']) {
-          if (k in prev) item[k] = prev[k];
+    if (actorRole === 'admin') {
+      for (const k of ['amount', 'cost', 'days']) {
+        if (k in prev && k in item && item[k] !== prev[k]) {
+          console.info(`[State] Admin corrected ${wfKey}.${k} on ${prev.id}: ${prev[k]} -> ${item[k]}`);
         }
       }
+    } else {
+      restoreLockedMoneyFields(prev, item, actorRole, actor.id);
+    }
+
+    if (!statusOrApprovalsChanged) {
       continue;
     }
 
@@ -172,23 +239,18 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
 
     // 2. Medical Reps cannot modify approval states/transitions of existing items (except cancelling own pending item)
     if (actorRole === 'medical_rep') {
-      const isOwnCancel = reqOwnerId === String(actor.id) && nextStatus === 'cancelled' && prevStatus.startsWith('pending');
+      const effectivePrev = wfKey === 'leaves' && prevStatus === 'pending' ? 'pending' : prevStatus;
+      const isOwnCancel = reqOwnerId === String(actor.id) && (nextStatus === 'cancelled' || nextStatus === 'canceled') && effectivePrev.startsWith('pending');
       if (!isOwnCancel) {
         return { blocked: true, error: `Access Denied: Medical Reps cannot modify workflow decisions on ${wfKey}.` };
       }
-      continue;
-    }
-
-    // 3. HR scope: leaves and expenses only (cannot alter services or GPS approvals)
-    if (actorRole === 'hr') {
+    } else if (actorRole === 'hr') {
+      // 3. HR scope: leaves and expenses only (cannot alter services or GPS approvals)
       if (wfKey !== 'leaves' && wfKey !== 'expenses') {
         return { blocked: true, error: `Access Denied: HR cannot modify ${wfKey} workflow decisions.` };
       }
-      continue;
-    }
-
-    // 4. Product Manager scope: marketing services on their assigned product line(s)
-    if (actorRole === 'product_manager') {
+    } else if (actorRole === 'product_manager') {
+      // 4. Product Manager scope: marketing services on their assigned product line(s)
       if (wfKey !== 'services' || String(prev.department || item.department || '').toLowerCase() !== 'marketing') {
         return { blocked: true, error: `Access Denied: Product Manager is restricted to marketing services only.` };
       }
@@ -196,18 +258,48 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
       if (!srvLines.some((lid) => actorLineSet.has(lid))) {
         return { blocked: true, error: 'Access Denied: Marketing service does not belong to your assigned product line.' };
       }
-      continue;
+    } else {
+      // 5. Field Managers (DM / LM / BU): must belong to reporting subtree (or BU/LM line match for services)
+      const inSubtree = Boolean(reqOwnerId && subSet.has(reqOwnerId));
+      let lineMatch = false;
+      if (wfKey === 'services' && ['business_unit', 'line_manager'].includes(actorRole)) {
+        const srvLines = [prev.lineId || item.lineId, ...(Array.isArray(prev.shares) ? prev.shares.map((s) => s && s.lineId) : [])].filter(Boolean).map(String);
+        lineMatch = srvLines.some((lid) => actorLineSet.has(lid));
+      }
+      if (!inSubtree && !lineMatch) {
+        return { blocked: true, error: `Access Denied: ${wfKey} item belongs outside your reporting hierarchy.` };
+      }
     }
 
-    // 5. Field Managers (DM / LM / BU): must belong to reporting subtree (or BU/LM line match for services)
-    const inSubtree = Boolean(reqOwnerId && subSet.has(reqOwnerId));
-    let lineMatch = false;
-    if (wfKey === 'services' && ['business_unit', 'line_manager'].includes(actorRole)) {
-      const srvLines = [prev.lineId || item.lineId, ...(Array.isArray(prev.shares) ? prev.shares.map((s) => s && s.lineId) : [])].filter(Boolean).map(String);
-      lineMatch = srvLines.some((lid) => actorLineSet.has(lid));
-    }
-    if (!inSubtree && !lineMatch) {
-      return { blocked: true, error: `Access Denied: ${wfKey} item belongs outside your reporting hierarchy.` };
+    // 6. Tier-to-step check: actor role must match the pending step being decided
+    if (wfKey === 'services' && prev.isShared && Array.isArray(prev.shares) && Array.isArray(item.shares) && shareChanged) {
+      for (let idx = 0; idx < prev.shares.length; idx++) {
+        const psh = prev.shares[idx];
+        const nsh = item.shares[idx];
+        if (!psh || !nsh) continue;
+        const pshStatus = String(psh.status || '').toLowerCase();
+        const nshStatus = String(nsh.status || '').toLowerCase();
+        if (pshStatus === nshStatus) continue;
+        const shareOwnerId = String(psh.repId || reqOwnerId || '');
+        const shareHasVacantDm = Boolean(prev.vacantDm) || hasVacantDmForUser(shareOwnerId, existingUsers);
+        const stepCheck = assertStepAllowed('services', pshStatus, nshStatus, actorRole, actor, {
+          ownerId: shareOwnerId,
+          hasVacantDm: shareHasVacantDm
+        });
+        if (!stepCheck.allowed) {
+          return { blocked: true, error: stepCheck.error };
+        }
+      }
+    } else {
+      const hasVacantDm = Boolean(prev.vacantDm) || hasVacantDmForUser(reqOwnerId, existingUsers);
+      const stepCheck = assertStepAllowed(wfKey, prevStatus, nextStatus, actorRole, actor, {
+        ownerId: reqOwnerId,
+        prevItem: prev,
+        hasVacantDm
+      });
+      if (!stepCheck.allowed) {
+        return { blocked: true, error: stepCheck.error };
+      }
     }
   }
   return { blocked: false };
@@ -220,17 +312,22 @@ async function enforceMasterWriteGuards(incomingPayload, existingPayload, actor)
   }
 
   const base = existingPayload && typeof existingPayload === 'object' ? existingPayload : {};
-  const next = sanitizeXssStringsDeep({ ...incomingPayload });
+  const sanitizedIncoming = sanitizeXssStringsDeep({ ...incomingPayload });
   const subSet = new Set([String(actor.id)]);
   if (actorRole !== 'admin' && actorRole !== 'medical_rep') {
     const subs = await getSubordinateIds(actor.id);
     subs.forEach((id) => subSet.add(String(id)));
   }
-  const actorLineSet = getActorLineSet(actor);
+  const actorLineSet = getActorLineSet(actor, base);
+  const next = mergeScopedMasterPayload(base, sanitizedIncoming, actor, actorRole, {
+    subordinateIds: subSet,
+    lineIds: actorLineSet
+  });
+  const baseUsers = Array.isArray(base.users) ? base.users : [];
 
   for (const wfKey of ['leaves', 'expenses', 'services', 'gpsRequests', 'accountLocationRequests', 'rescheduleRequests']) {
     if (wfKey in next) {
-      const checked = enforceWorkflowGuards(wfKey, next[wfKey], base[wfKey], actor, subSet, actorLineSet);
+      const checked = enforceWorkflowGuards(wfKey, next[wfKey], base[wfKey], actor, subSet, actorLineSet, baseUsers);
       if (checked && checked.blocked) {
         return { statusCode: 403, error: checked.error };
       }
@@ -252,6 +349,16 @@ async function enforceMasterWriteGuards(incomingPayload, existingPayload, actor)
       if (base.publicHolidays !== undefined) next.publicHolidays = base.publicHolidays;
       if (base.areas !== undefined) next.areas = base.areas;
     }
+
+    // Protect salesBudgets per line and per reporting tier
+    next.salesBudgets = mergeBudgetWrites(
+      base.salesBudgets,
+      next.salesBudgets,
+      actor,
+      actorRole,
+      actorLineSet,
+      subSet
+    );
 
     const existingUsers = Array.isArray(base.users) ? base.users : [];
     const existingUserMap = new Map(existingUsers.filter((u) => u && u.id).map((u) => [String(u.id), u]));
@@ -325,7 +432,14 @@ async function buildInitialMasterFromTables() {
     query(`SELECT id, rep_id, doctor_id, target_type, doctor_name, line_id, area_id, visit_date, visit_time, period, visit_type, status, gps_status, products, product_ids, comment FROM visits ORDER BY visit_date DESC LIMIT 500`),
     query(`SELECT * FROM leaves ORDER BY created_at DESC LIMIT 200`),
     query(`SELECT * FROM expenses ORDER BY created_at DESC LIMIT 200`),
-    query(`SELECT * FROM services ORDER BY created_at DESC LIMIT 200`),
+    query(
+      `SELECT s.*, COALESCE(json_agg(ss.*) FILTER (WHERE ss.id IS NOT NULL), '[]'::json) AS shares
+       FROM services s
+       LEFT JOIN service_shares ss ON ss.service_id = s.id
+       GROUP BY s.id
+       ORDER BY s.created_at DESC
+       LIMIT 200`
+    ).catch(() => query(`SELECT * FROM services ORDER BY created_at DESC LIMIT 200`)),
     query(`SELECT id, settings FROM company_settings WHERE id = 'default' LIMIT 1`)
   ]);
 
@@ -399,9 +513,9 @@ async function buildInitialMasterFromTables() {
       productIds: Array.isArray(v.product_ids) ? v.product_ids : [],
       comment: v.comment
     })),
-    leaves: leavesRes.rows,
-    expenses: expRes.rows,
-    services: svcRes.rows,
+    leaves: leavesRes.rows.map(mapLeafRow),
+    expenses: expRes.rows.map(mapExpenseRow),
+    services: svcRes.rows.map(mapServiceRow),
     companySettings: cfgRes.rows[0]?.settings || {}
   };
 }
@@ -421,10 +535,17 @@ router.get('/master', requireAuth, async (req, res) => {
       }
     }
     const existing = await query(`SELECT payload, updated_at, updated_by FROM app_state WHERE key = 'master_data' LIMIT 1`);
+    const actorRole = normalizeRole(req.user.role);
+    const subSet = new Set([String(req.user.id)]);
+    if (actorRole !== 'admin' && actorRole !== 'medical_rep') {
+      const subs = await getSubordinateIds(req.user.id);
+      subs.forEach((id) => subSet.add(String(id)));
+    }
     if (existing.rows.length > 0) {
       const row = existing.rows[0];
+      const actorLineSet = getActorLineSet(req.user, row.payload);
       return res.json({
-        payload: sanitizeMasterPayloadForRead(row.payload),
+        payload: scopeMasterPayloadForRead(row.payload, req.user, subSet, actorLineSet),
         updatedAt: row.updated_at,
         updatedBy: row.updated_by
       });
@@ -438,8 +559,9 @@ router.get('/master', requireAuth, async (req, res) => {
        RETURNING payload, updated_at, updated_by`,
       [JSON.stringify(seeded)]
     );
+    const seededLineSet = getActorLineSet(req.user, ins.rows[0].payload);
     return res.json({
-      payload: sanitizeMasterPayloadForRead(ins.rows[0].payload),
+      payload: scopeMasterPayloadForRead(ins.rows[0].payload, req.user, subSet, seededLineSet),
       updatedAt: ins.rows[0].updated_at,
       updatedBy: ins.rows[0].updated_by
     });
@@ -453,28 +575,64 @@ router.put('/master', requireAuth, async (req, res) => {
   try {
     await ensureAppStateTable();
     const rawPayload = req.body && typeof req.body === 'object' ? (req.body.payload || req.body) : null;
-    if (!rawPayload || typeof rawPayload !== 'object') {
+    if (!rawPayload || typeof rawPayload !== 'object' || Array.isArray(rawPayload)) {
       return res.status(400).json({ error: 'Invalid master_data payload.' });
     }
-
-    const curRes = await query(`SELECT payload FROM app_state WHERE key = 'master_data' LIMIT 1`);
-    const existingPayload = curRes.rows[0]?.payload || null;
-    const guardResult = await enforceMasterWriteGuards(rawPayload, existingPayload, req.user);
-    if (!guardResult.ok) {
-      return res.status(guardResult.statusCode || 403).json({ error: guardResult.error });
+    const completeness = assertCompleteMasterPayload(rawPayload);
+    if (!completeness.ok) {
+      return res.status(400).json({
+        error: 'Incomplete master payload',
+        missing: completeness.missing
+      });
     }
-    const payload = guardResult.payload;
 
-    const updatedBy = req.user.email || req.user.id || 'system';
-    const up = await query(
-      `INSERT INTO app_state (key, payload, updated_at, updated_by)
-       VALUES ('master_data', $1::jsonb, NOW(), $2)
-       ON CONFLICT (key) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW(), updated_by = EXCLUDED.updated_by
-       RETURNING updated_at`,
-      [JSON.stringify(payload), updatedBy]
-    );
+    const baseUpdatedAt = req.body && typeof req.body === 'object' ? req.body.baseUpdatedAt : undefined;
+    const actorRole = normalizeRole(req.user.role);
 
-    if (normalizeRole(req.user.role) === 'admin' && payload.companySettings && typeof payload.companySettings === 'object') {
+    const client = await pool.connect();
+    let payload = null;
+    let savedUpdatedAt = null;
+    try {
+      await client.query('BEGIN');
+      const curRes = await client.query(`SELECT payload, updated_at FROM app_state WHERE key = 'master_data' FOR UPDATE`);
+      const existingRow = curRes.rows[0] || null;
+      const pre = checkPrecondition(existingRow ? existingRow.updated_at : null, baseUpdatedAt, actorRole);
+      if (!pre.ok) {
+        await client.query('ROLLBACK');
+        const errBody = { error: pre.error };
+        if (pre.updatedAt) errBody.updatedAt = pre.updatedAt;
+        return res.status(pre.status || 409).json(errBody);
+      }
+      if (pre.forcedByAdmin) {
+        console.info(`[State] Admin force-write on master_data without baseUpdatedAt by ${req.user.email || req.user.id}`);
+      }
+
+      const existingPayload = existingRow ? existingRow.payload : null;
+      const guardResult = await enforceMasterWriteGuards(rawPayload, existingPayload, req.user);
+      if (!guardResult.ok) {
+        await client.query('ROLLBACK');
+        return res.status(guardResult.statusCode || 403).json({ error: guardResult.error });
+      }
+      payload = guardResult.payload;
+
+      const updatedBy = req.user.email || req.user.id || 'system';
+      const up = await client.query(
+        `INSERT INTO app_state (key, payload, updated_at, updated_by)
+         VALUES ('master_data', $1::jsonb, NOW(), $2)
+         ON CONFLICT (key) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW(), updated_by = EXCLUDED.updated_by
+         RETURNING updated_at`,
+        [JSON.stringify(payload), updatedBy]
+      );
+      savedUpdatedAt = up.rows[0].updated_at;
+      await client.query('COMMIT');
+    } catch (txErr) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw txErr;
+    } finally {
+      client.release();
+    }
+
+    if (actorRole === 'admin' && payload && payload.companySettings && typeof payload.companySettings === 'object') {
       await query(
         `INSERT INTO company_settings (id, settings, updated_at)
          VALUES ('default', $1::jsonb, NOW())
@@ -483,7 +641,7 @@ router.put('/master', requireAuth, async (req, res) => {
       ).catch(() => {});
     }
 
-    return res.json({ ok: true, updatedAt: up.rows[0].updated_at });
+    return res.json({ ok: true, updatedAt: savedUpdatedAt });
   } catch (err) {
     console.error('[State] PUT /master error:', err);
     return res.status(500).json({ error: 'Failed to save master state.' });
@@ -530,17 +688,61 @@ router.get('/distributor-sales', requireAuth, requireRoles(['admin', 'business_u
 
 router.put('/distributor-sales', requireAuth, requireRoles(['admin', 'business_unit', 'line_manager', 'product_manager']), async (req, res) => {
   try {
-    const mode = req.body && req.body.mode === 'append' ? 'append' : 'replace';
-    if (mode === 'replace' && normalizeRole(req.user.role) !== 'admin') {
-      return res.status(403).json({ error: 'Access Denied: Full replace of company distributor sales is restricted to Administrators.' });
+    const rawMode = req.body && typeof req.body.mode === 'string' ? req.body.mode.trim().toLowerCase() : 'replace';
+    if (!['replace', 'append', 'upsert'].includes(rawMode)) {
+      return res.status(400).json({ error: 'Invalid sales write mode.' });
     }
+    const actorRole = normalizeRole(req.user.role);
+    const modeAuth = authorizeSalesWriteMode(rawMode, actorRole);
+    if (!modeAuth.allowed) {
+      return res.status(modeAuth.status || 403).json({ error: modeAuth.error });
+    }
+    const mode = modeAuth.mode;
     const isFinal = req.body && req.body.isFinal === false ? false : true;
+    const rawBatchId = req.body && req.body.batchId != null ? String(req.body.batchId).trim() : '';
+    if (rawBatchId && !/^[A-Za-z0-9_-]{8,64}$/.test(rawBatchId)) {
+      return res.status(400).json({ error: 'Invalid batchId format.' });
+    }
+    if (mode === 'replace' && !isFinal && !rawBatchId) {
+      return res.status(400).json({ error: 'batchId is required for non-final replace chunks.' });
+    }
     const payload = req.body && 'payload' in req.body ? req.body.payload : req.body;
     if (!Array.isArray(payload)) {
       return res.status(400).json({ error: 'distributor-sales payload must be an array.' });
     }
+    const validation = assertSalesPayload(payload);
+    if (!validation.ok) {
+      return res.status(400).json({ error: 'Sales payload rejected', reason: validation.reason });
+    }
+
     const updatedBy = req.user.email || req.user.id || 'system';
-    const saved = await saveSalesRows(payload, mode, updatedBy, { isFinal });
+    if (mode === 'append') {
+      let subIds = [];
+      let lineIds = [];
+      if (actorRole !== 'admin') {
+        subIds = await getSubordinateIds(req.user.id);
+        const curMaster = await query(`SELECT payload FROM app_state WHERE key = 'master_data' LIMIT 1`);
+        lineIds = Array.from(getActorLineSet(req.user, curMaster.rows[0]?.payload || null));
+      }
+      const { kept, dropped } = filterSalesRowsForActor(payload, req.user, actorRole, subIds, lineIds);
+      const saved = await saveSalesRows(kept, 'append', updatedBy, { isFinal });
+      return res.json({
+        ok: true,
+        updatedAt: saved.updatedAt,
+        rowCount: saved.rowCount,
+        inserted: saved.inserted || 0,
+        skipped: saved.skipped || 0,
+        outOfScope: dropped.length
+      });
+    }
+
+    const saved = await saveSalesRows(payload, mode, updatedBy, {
+      isFinal,
+      batchId: rawBatchId || undefined
+    });
+    if (saved.staged) {
+      return res.json({ ok: true, staged: true });
+    }
     return res.json({ ok: true, updatedAt: saved.updatedAt, rowCount: saved.rowCount });
   } catch (err) {
     console.error('[State] PUT /distributor-sales error:', err);
@@ -688,6 +890,70 @@ function mapChatRow(r) {
   };
 }
 
+async function buildChatAccessContext(user) {
+  const actorRole = normalizeRole(user && user.role);
+  if (actorRole === 'admin') {
+    return { subordinateIds: [], lineIds: [], ancestorIds: [], dmLineMap: {} };
+  }
+  const userId = String((user && user.id) || '');
+  const [subIds, masterRes] = await Promise.all([
+    actorRole !== 'medical_rep' && userId ? getSubordinateIds(userId) : Promise.resolve([]),
+    query(`SELECT payload FROM app_state WHERE key = 'master_data' LIMIT 1`).catch(() => ({ rows: [] }))
+  ]);
+  const payload = masterRes.rows[0]?.payload || null;
+  const lineSet = getActorLineSet(user, payload);
+
+  const ancestorIds = [];
+  const dmLineMap = {};
+  if (payload && Array.isArray(payload.users)) {
+    const userMap = new Map(payload.users.filter((u) => u && u.id != null).map((u) => [String(u.id), u]));
+    let cur = userMap.get(userId);
+    let hops = 0;
+    while (cur && hops < 10) {
+      const mgrId = String(cur.managerId || cur.dmId || '');
+      if (!mgrId || ancestorIds.includes(mgrId)) break;
+      ancestorIds.push(mgrId);
+      cur = userMap.get(mgrId);
+      hops++;
+    }
+
+    // For upper managers (BU / GM / LM), also include lines of their subordinates so line chat & district chat resolve
+    if (['business_unit', 'line_manager', 'general_manager'].includes(actorRole)) {
+      subIds.forEach((sid) => {
+        const su = userMap.get(String(sid));
+        if (!su) return;
+        if (su.lineId) lineSet.add(String(su.lineId));
+        if (Array.isArray(su.lineIds)) su.lineIds.forEach((l) => { if (l) lineSet.add(String(l)); });
+      });
+    }
+
+    payload.users.forEach((u) => {
+      if (!u || u.id == null) return;
+      const uid = String(u.id);
+      const uLines = new Set();
+      if (u.lineId) uLines.add(String(u.lineId));
+      if (Array.isArray(u.lineIds)) u.lineIds.forEach((l) => { if (l) uLines.add(String(l)); });
+      if (Array.isArray(payload.areas)) {
+        payload.areas.forEach((a) => {
+          if (a && a.lineId && (String(a.dmId || '') === uid || String(a.lmId || '') === uid)) {
+            uLines.add(String(a.lineId));
+          }
+        });
+      }
+      if (uLines.size > 0) {
+        dmLineMap[uid] = Array.from(uLines);
+      }
+    });
+  }
+
+  return {
+    subordinateIds: subIds.map(String),
+    lineIds: Array.from(lineSet),
+    ancestorIds,
+    dmLineMap
+  };
+}
+
 router.get('/chat', requireAuth, async (req, res) => {
   try {
     await ensureChatTable();
@@ -698,20 +964,28 @@ router.get('/chat', requireAuth, async (req, res) => {
     if (sinceRaw > 0 && maxMs > 0 && maxMs <= sinceRaw) {
       return res.json({ unchanged: true, updatedAt: new Date(maxMs).toISOString() });
     }
+    const chatCtx = await buildChatAccessContext(req.user);
+    const groupIdsRes = await query(
+      `SELECT DISTINCT conversation_id FROM chat_messages WHERE conversation_id NOT LIKE 'direct_%'`
+    );
+    const allowedGroupIds = groupIdsRes.rows
+      .map((r) => String(r.conversation_id || ''))
+      .filter((cid) => cid && canReadChannel(cid, req.user, chatCtx));
+
     const escUid = userId.replace(/[\\%_]/g, '\\$&');
     const rowsRes = await query(
       `SELECT id, conversation_id, sender_id, sender_name, sender_role, text, timestamp, status, read_by, shared_card
        FROM chat_messages
-       WHERE conversation_id NOT LIKE 'direct_%'
-          OR conversation_id LIKE $1 ESCAPE '\\'
+       WHERE conversation_id = ANY($1::text[])
           OR conversation_id LIKE $2 ESCAPE '\\'
-          OR sender_id = $3
+          OR conversation_id LIKE $3 ESCAPE '\\'
        ORDER BY timestamp DESC
        LIMIT 2000`,
-      [`direct_${escUid}_%`, `direct_%_${escUid}`, userId]
+      [allowedGroupIds, `direct_${escUid}_%`, `direct_%_${escUid}`]
     );
+    const visibleRows = rowsRes.rows.filter((r) => canReadChannel(r.conversation_id, req.user, chatCtx));
     return res.json({
-      payload: rowsRes.rows.reverse().map(mapChatRow),
+      payload: visibleRows.reverse().map(mapChatRow),
       updatedAt: maxMs > 0 ? new Date(maxMs).toISOString() : new Date().toISOString()
     });
   } catch (err) {
@@ -730,14 +1004,12 @@ router.post('/chat', requireAuth, async (req, res) => {
     if (!conversationId || !text) {
       return res.status(400).json({ error: 'conversationId and text are required.' });
     }
+    const chatCtx = await buildChatAccessContext(req.user);
+    if (!canPostChannel(conversationId, req.user, chatCtx)) {
+      return res.status(403).json({ error: 'Access Denied: not a member of this channel' });
+    }
     const id = String(b.id || `msg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
     const senderId = String(req.user.id);
-    if (conversationId.startsWith('direct_')) {
-      const participates = conversationId.startsWith(`direct_${senderId}_`) || conversationId.endsWith(`_${senderId}`);
-      if (!participates) {
-        return res.status(403).json({ error: 'Access Denied: Cannot post into another user direct conversation.' });
-      }
-    }
     const senderName = String(req.user.name || req.user.email || 'Employee');
     const senderRole = String(req.user.role || 'rep');
     const safeTs = new Date();
@@ -762,11 +1034,12 @@ router.post('/chat/read', requireAuth, async (req, res) => {
     await ensureChatTable();
     const conversationId = String((req.body && req.body.conversationId) || '').trim();
     if (!conversationId) return res.status(400).json({ error: 'conversationId is required.' });
+    const chatCtx = await buildChatAccessContext(req.user);
+    if (!canReadChannel(conversationId, req.user, chatCtx)) {
+      return res.status(403).json({ error: 'Access Denied: not a member of this channel' });
+    }
     const userId = String(req.user.id);
     const isDirect = conversationId.startsWith('direct_');
-    if (isDirect && !conversationId.startsWith(`direct_${userId}_`) && !conversationId.endsWith(`_${userId}`)) {
-      return res.status(403).json({ error: 'Access Denied: Cannot mark another user direct conversation as read.' });
-    }
 
     await query(
       `UPDATE chat_messages
@@ -784,5 +1057,14 @@ router.post('/chat/read', requireAuth, async (req, res) => {
     return res.status(500).json({ error: 'Failed to mark chat messages as read.' });
   }
 });
+
+router._testHelpers = {
+  scopeMasterPayloadForRead,
+  enforceMasterWriteGuards,
+  getActorLineSet,
+  mapLeafRow,
+  mapExpenseRow,
+  mapServiceRow
+};
 
 module.exports = router;

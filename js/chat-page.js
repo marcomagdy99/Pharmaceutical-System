@@ -427,7 +427,7 @@
         return allDoctors.filter((d) => (d.repId && subIds.includes(d.repId)) || (d.areaId && subAreaIds.includes(d.areaId)));
       }
       let myLineIds = typeof window.getUserLines === "function" ? (window.getUserLines(user.id) || []).map((l) => l.id) : [];
-      if (myLineIds.length === 0) myLineIds = user.lineIds || (user.lineId ? [user.lineId] : []);
+      if (myLineIds.length === 0) myLineIds = Array.isArray(user.lineIds) && user.lineIds.length > 0 ? user.lineIds : (user.lineId ? [user.lineId] : []);
       const lineAreaIds = allAreas.filter((a) => a.lineId && myLineIds.includes(a.lineId)).map((a) => a.id);
       return allDoctors.filter((d) => (d.lineId && myLineIds.includes(d.lineId)) || (d.areaId && lineAreaIds.includes(d.areaId)));
     }
@@ -435,7 +435,7 @@
     // Product Manager (PM): doctors belonging to PM's assigned product lines
     if (role === "product_manager" || role === "pm") {
       let myLineIds = typeof window.getUserLines === "function" ? (window.getUserLines(user.id) || []).map((l) => l.id) : [];
-      if (myLineIds.length === 0) myLineIds = user.lineIds || (user.lineId ? [user.lineId] : []);
+      if (myLineIds.length === 0) myLineIds = Array.isArray(user.lineIds) && user.lineIds.length > 0 ? user.lineIds : (user.lineId ? [user.lineId] : []);
       if (myLineIds.length === 0) return [];
       const lineAreaIds = allAreas.filter((a) => a.lineId && myLineIds.includes(a.lineId)).map((a) => a.id);
       return allDoctors.filter((d) => (d.lineId && myLineIds.includes(d.lineId)) || (d.areaId && lineAreaIds.includes(d.areaId)));

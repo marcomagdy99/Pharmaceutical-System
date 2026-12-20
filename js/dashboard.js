@@ -223,6 +223,12 @@ window.switchDmLineFilter = function (lineId) {
  * Accurately queries live users, roles, manager assignments, and line filters.
  * @param {string} dmId
  */
+function _dashUserLineIds(u) {
+  if (!u) return [];
+  if (Array.isArray(u.lineIds) && u.lineIds.length > 0) return u.lineIds;
+  return u.lineId ? [u.lineId] : [];
+}
+
 window.openDmTeamModal = function (dmId) {
   const authUser = (window.checkAuth && window.checkAuth()) || (window.DEMO_MODE && window.DEMO_DATA && window.DEMO_DATA.currentUser) || null;
   if (!authUser) return;
@@ -240,10 +246,10 @@ window.openDmTeamModal = function (dmId) {
     const reportsToMe = dm.managerId === authUser.id;
     let isAuthorizedPm = false;
     if (userRole === "product_manager" || userRole === "pm") {
-      const dmLines = dm.lineIds || (dm.lineId ? [dm.lineId] : []);
+      const dmLines = _dashUserLineIds(dm);
       const userLines = typeof window.getUserLines === "function"
         ? window.getUserLines(authUser.id).map((l) => l.id)
-        : (authUser.lineIds || (authUser.lineId ? [authUser.lineId] : []));
+        : _dashUserLineIds(authUser);
       isAuthorizedPm = dmLines.some((lid) => userLines.includes(lid));
     }
     if (!reportsToMe && !isAuthorizedPm) {
@@ -270,7 +276,7 @@ window.openDmTeamModal = function (dmId) {
     if (!isRep) return false;
     if (r.managerId !== dm.id && r.dmId !== dm.id) return false;
     if (activeLmLine !== "all") {
-      const rLines = r.lineIds || (r.lineId ? [r.lineId] : []);
+      const rLines = _dashUserLineIds(r);
       if (!rLines.includes(activeLmLine)) return false;
     }
     return true;
@@ -287,7 +293,7 @@ window.openDmTeamModal = function (dmId) {
     document.body.appendChild(overlay);
   }
 
-  const dmLines = (dm.lineIds || (dm.lineId ? [dm.lineId] : []))
+  const dmLines = _dashUserLineIds(dm)
     .map((lid) => {
       const l = allLines.find((x) => x.id === lid);
       return l ? l.name : lid;
@@ -1366,7 +1372,8 @@ function renderRepDashboard(userName, user) {
                       <div class="dt-time-line">⏰ ${dt.time}</div>
                       ${(() => {
                         const insD = v.insertionDate || (v.createdAt ? v.createdAt.slice(0, 10) : v.date);
-                        const insT = v.insertionTime || (v.createdAt ? new Date(v.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) : (v.time || "10:00"));
+                        const _insDate = v.createdAt ? new Date(v.createdAt) : null;
+                        const insT = v.insertionTime || (_insDate && !isNaN(_insDate.getTime()) ? _insDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) : (v.time || "10:00"));
                         return `<div class="dt-ins-line" title="Insertion Date & Time"><svg class="header-svg-icon" viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="1.85" fill="none"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg> Ins: ${insD} ${insT}</div>`;
                       })()}
                     </td>
@@ -1609,7 +1616,7 @@ function renderDMDashboard(userName, user) {
   const myReps = activeDmLine === "all"
     ? allMyReps
     : allMyReps.filter((r) => {
-        const rLines = r.lineIds || (r.lineId ? [r.lineId] : []);
+        const rLines = _dashUserLineIds(r);
         return rLines.includes(activeDmLine);
       });
   const myRepIds = myReps.map((r) => r.id);
@@ -2270,7 +2277,7 @@ function renderLMDashboard(userName, user) {
     activeLmLine === "all"
       ? allMyDMs
       : allMyDMs.filter((dm) => {
-          const dmLines = dm.lineIds || (dm.lineId ? [dm.lineId] : []);
+          const dmLines = _dashUserLineIds(dm);
           return dmLines.includes(activeLmLine);
         });
 
@@ -2288,7 +2295,7 @@ function renderLMDashboard(userName, user) {
     activeLmLine === "all"
       ? allMyLineReps
       : allMyLineReps.filter((r) => {
-          const rLines = r.lineIds || (r.lineId ? [r.lineId] : []);
+          const rLines = _dashUserLineIds(r);
           return rLines.includes(activeLmLine);
         });
   const lineRepIds = myLineReps.map((r) => r.id);
@@ -2527,9 +2534,11 @@ function renderPMDashboard(userName, user) {
   const allServices = (window.store && window.store.services ? window.store.services.getAll() : null) || [];
   const pmLineIds = pmLines.map((l) => l.id);
   const pendingMarketingRequests = allServices.filter((s) => {
-    return s.department === "marketing" &&
+    const dept = String(s.department || "").toLowerCase();
+    const st = String(s.status || "").toLowerCase();
+    return dept === "marketing" &&
            (pmLineIds.includes(s.lineId) || (s.isShared && s.shares && s.shares.some((sh) => pmLineIds.includes(sh.lineId)))) &&
-           s.status && s.status.startsWith("pending");
+           st.startsWith("pending");
   }).length;
 
   return `
@@ -2765,7 +2774,7 @@ function renderBUDashboard(userName, user) {
     activeBuLine === "all"
       ? myLMs
       : myLMs.filter((lm) => {
-          const lmLineIds = lm.lineIds || (lm.lineId ? [lm.lineId] : []);
+          const lmLineIds = _dashUserLineIds(lm);
           const managesLine = lines.some(
             (l) =>
               l.id === activeBuLine &&
@@ -2778,14 +2787,14 @@ function renderBUDashboard(userName, user) {
     activeBuLine === "all"
       ? myDMs
       : myDMs.filter((dm) =>
-          (dm.lineIds || (dm.lineId ? [dm.lineId] : [])).includes(activeBuLine),
+          _dashUserLineIds(dm).includes(activeBuLine),
         );
 
   const displayReps =
     activeBuLine === "all"
       ? myReps
       : myReps.filter((r) =>
-          (r.lineIds || (r.lineId ? [r.lineId] : [])).includes(activeBuLine),
+          _dashUserLineIds(r).includes(activeBuLine),
         );
 
   return `
@@ -2869,7 +2878,7 @@ function renderBUDashboard(userName, user) {
                               (u) =>
                                 u.managerId === lm.id &&
                                 (u.role === "district_manager" || u.role === "dm") &&
-                                (u.lineIds || [u.lineId]).includes(line.id),
+                                _dashUserLineIds(u).includes(line.id),
                             );
                           });
 
@@ -2882,14 +2891,14 @@ function renderBUDashboard(userName, user) {
                             if (lm) {
                               const lineDMs = allUsers.filter((u) => {
                                 if (u.role !== "district_manager" && u.role !== "dm") return false;
-                                const userLineIds = u.lineIds || (u.lineId ? [u.lineId] : []);
+                                const userLineIds = _dashUserLineIds(u);
                                 const inLine = userLineIds.length > 0 ? userLineIds.includes(line.id) : true;
                                 return u.managerId === lm.id && inLine;
                               });
                               const lineDmIds = lineDMs.map((d) => d.id);
                               const lineReps = allUsers.filter((u) => {
                                 if (u.role !== "medical_rep" && u.role !== "rep") return false;
-                                const userLineIds = u.lineIds || (u.lineId ? [u.lineId] : []);
+                                const userLineIds = _dashUserLineIds(u);
                                 const inLine = userLineIds.length > 0 ? userLineIds.includes(line.id) : true;
                                 return (u.managerId === lm.id || lineDmIds.includes(u.managerId) || lineDmIds.includes(u.dmId)) && inLine;
                               });
@@ -2927,7 +2936,7 @@ function renderBUDashboard(userName, user) {
                       (activeBuLine === "all"
                         ? (() => {
                             const unassignedLMs = myLMs.filter((lm) => {
-                              const lmLineIds = lm.lineIds || (lm.lineId ? [lm.lineId] : []);
+                              const lmLineIds = _dashUserLineIds(lm);
                               const managesAnyLine = lines.some((l) => l.lineManagerId === lm.id || (l.id && lmLineIds.includes(l.id)));
                               return lmLineIds.length === 0 && !managesAnyLine;
                             });
@@ -3379,7 +3388,7 @@ function populateDashCompanions(repId) {
     const linePMs = repLines.length > 0
       ? users.filter((u) => {
           if (u.id === repId || u.status === "Inactive" || normRole(u) !== "product_manager") return false;
-          const uLines = typeof window.getUserLines === "function" ? window.getUserLines(u.id).map((l) => l.id) : (u.lineIds || (u.lineId ? [u.lineId] : []));
+          const uLines = typeof window.getUserLines === "function" ? window.getUserLines(u.id).map((l) => l.id) : _dashUserLineIds(u);
           return uLines.some((lid) => repLines.includes(lid));
         })
       : [];

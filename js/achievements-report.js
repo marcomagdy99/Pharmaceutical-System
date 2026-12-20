@@ -38,9 +38,29 @@ function getAchTranslation(key, fallback) {
  * they carry no productId, so they can't be placed in this breakdown.
  */
 
-const ACH_MONTHS = (typeof window !== 'undefined' && Array.isArray(window.MONTH_NAMES) && window.MONTH_NAMES.length === 12)
-  ? window.MONTH_NAMES
-  : ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+function getAchMonths() {
+  return (typeof window !== 'undefined' && Array.isArray(window.MONTH_NAMES) && window.MONTH_NAMES.length === 12)
+    ? window.MONTH_NAMES
+    : ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+}
+
+function getAchUserLineIds(uObj) {
+  if (!uObj) return [];
+  if (typeof window.getUserLines === 'function') {
+    const dyn = window.getUserLines(uObj.id) || [];
+    if (dyn.length > 0) return dyn.map((l) => l && l.id).filter(Boolean);
+  }
+  return Array.isArray(uObj.lineIds) && uObj.lineIds.length > 0
+    ? uObj.lineIds
+    : (uObj.lineId ? [uObj.lineId] : []);
+}
+
+function resolveAchSelectedLine() {
+  const lineEl = document.getElementById('reportLineFilter');
+  if (lineEl && typeof lineEl.value === 'string') return lineEl.value;
+  if (typeof window.selectedReportLineId === 'string') return window.selectedReportLineId;
+  return 'all';
+}
 
 function ensureAchMonthCheckboxes() {
   const container = document.getElementById('achMonthCheckboxList');
@@ -48,7 +68,7 @@ function ensureAchMonthCheckboxes() {
   const lang = typeof getCurrentLang === 'function' ? getCurrentLang() : 'en';
   if (container.dataset.populated && container.dataset.lang === lang) return;
   const now = (window.getSystemDate && window.getSystemDate()) || new Date();
-  const monthsList = ACH_MONTHS;
+  const monthsList = getAchMonths();
   const prevChecked = container.dataset.populated
     ? new Set(Array.from(container.querySelectorAll('.ach-month-checkbox:checked')).map((cb) => cb.value))
     : null;
@@ -127,7 +147,7 @@ window.onAchMonthCheckboxChange = function() {
 function updateAchMonthDropdownLabel() {
   const labelEl = document.getElementById('achMonthDropdownLabel');
   if (!labelEl) return;
-  const monthsList = ACH_MONTHS;
+  const monthsList = getAchMonths();
   const allBoxes = document.querySelectorAll('.ach-month-checkbox');
   const checkedBoxes = Array.from(document.querySelectorAll('.ach-month-checkbox:checked'));
 
@@ -202,7 +222,7 @@ function populateAchAreas(filterUser) {
   const dmSelect = document.getElementById('achDmSelect');
   const repSelect = document.getElementById('achRepSelect');
   const selectedRepVal = (repSelect && repSelect.value !== 'all') ? repSelect.value : ((dmSelect && dmSelect.value !== 'all') ? dmSelect.value : ((lmSelect && lmSelect.value !== 'all') ? lmSelect.value : 'all'));
-  const selectedLineId = document.getElementById('reportLineFilter')?.value || window.selectedReportLineId || 'all';
+  const selectedLineId = resolveAchSelectedLine();
 
   const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
   let areasToDisplay = [];
@@ -244,15 +264,15 @@ function populateAchAreas(filterUser) {
       const lmReps = allUsers.filter((u) => u.managerId === selectedRepVal || dms.includes(u.managerId) || dms.includes(u.dmId)).map((u) => u.id);
       const lineLmsCount = (lineId) => allUsers.filter((u) => {
         const r = window.normalizeRole ? window.normalizeRole(u.role) : (u.role || '').toLowerCase();
-        return (r === 'line_manager' || r === 'lm') && ((u.lineIds && u.lineIds.includes(lineId)) || u.lineId === lineId);
+        return (r === 'line_manager' || r === 'lm') && getAchUserLineIds(u).includes(lineId);
       }).length;
+      const selLmLines = getAchUserLineIds(selUser);
       areasToDisplay = allAreas.filter((a) => {
         if (a.repId && lmReps.includes(a.repId)) return true;
         const mgrId = typeof window.getAreaManagerId === 'function' ? window.getAreaManagerId(a, allUsers) : null;
         if (mgrId && (mgrId === selectedRepVal || dms.includes(mgrId))) return true;
-        if (lineLmsCount(a.lineId) <= 1) {
-          if (selUser.lineId && a.lineId === selUser.lineId) return true;
-          if (selUser.lineIds && selUser.lineIds.includes(a.lineId)) return true;
+        if (lineLmsCount(a.lineId) <= 1 && a.lineId && selLmLines.includes(a.lineId)) {
+          return true;
         }
         return false;
       });
@@ -286,16 +306,16 @@ function populateAchAreas(filterUser) {
       const lmReps = allUsers.filter((u) => u.managerId === curUser.id || dmIds.includes(u.managerId) || dmIds.includes(u.dmId)).map((u) => u.id);
       const lineLmsCount = (lineId) => allUsers.filter((u) => {
         const r = window.normalizeRole ? window.normalizeRole(u.role) : (u.role || '').toLowerCase();
-        return (r === 'line_manager' || r === 'lm') && ((u.lineIds && u.lineIds.includes(lineId)) || u.lineId === lineId);
+        return (r === 'line_manager' || r === 'lm') && getAchUserLineIds(u).includes(lineId);
       }).length;
+      const curLmLines = getAchUserLineIds(curUser);
       areasToDisplay = allAreas.filter((a) => {
         if (a.repId && lmReps.includes(a.repId)) return true;
         const mgrId = typeof window.getAreaManagerId === 'function' ? window.getAreaManagerId(a, allUsers) : null;
         if (mgrId && (mgrId === curUser.id || dmIds.includes(mgrId))) return true;
         if (!mgrId && (a.dmId && dmIds.includes(a.dmId))) return true;
-        if (lineLmsCount(a.lineId) <= 1) {
-          if (curUser.lineId && a.lineId === curUser.lineId) return true;
-          if (curUser.lineIds && curUser.lineIds.includes(a.lineId)) return true;
+        if (lineLmsCount(a.lineId) <= 1 && a.lineId && curLmLines.includes(a.lineId)) {
+          return true;
         }
         return false;
       });
@@ -312,7 +332,7 @@ function populateAchAreas(filterUser) {
         return false;
       });
     } else if (curUser && (curRole === 'product_manager' || curRole === 'pm')) {
-      const pmLineIds = curUser.lineIds || (curUser.lineId ? [curUser.lineId] : []);
+      const pmLineIds = getAchUserLineIds(curUser);
       areasToDisplay = allAreas.filter((a) => a.lineId && pmLineIds.includes(a.lineId));
     } else if (isAdminViewer) {
       areasToDisplay = selectedLineId !== 'all' ? allAreas.filter((a) => a.lineId === selectedLineId) : allAreas;
@@ -321,8 +341,54 @@ function populateAchAreas(filterUser) {
     }
   }
 
+  // Enforce viewer scope even when a specific rep/DM/LM is selected in dropdown
+  if (curUser && !isRep && selectedRepVal && selectedRepVal !== 'all' && selectedRepVal !== 'all_reps' && selectedRepVal !== 'all_dms') {
+    const allUsersScope = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
+    const viewerRole = window.normalizeRole ? window.normalizeRole(curUser.role) : String(curUser.role || '').toLowerCase();
+    const isAdminViewer = viewerRole === 'admin' || viewerRole === 'administrator';
+    if (!isAdminViewer) {
+      let viewerAllowedIds = null;
+      if (viewerRole === 'district_manager' || viewerRole === 'dm') {
+        const myReps = allUsersScope.filter((u) => u.managerId === curUser.id || u.dmId === curUser.id).map((u) => u.id);
+        viewerAllowedIds = new Set(allAreas.filter((a) => {
+          if (a.repId && myReps.includes(a.repId)) return true;
+          const mgrId = typeof window.getAreaManagerId === 'function' ? window.getAreaManagerId(a, allUsersScope) : null;
+          return mgrId === curUser.id || (!mgrId && (a.dmId === curUser.id || a.managerId === curUser.id));
+        }).map((a) => a.id));
+      } else if (viewerRole === 'line_manager' || viewerRole === 'lm') {
+        const dms = allUsersScope.filter((u) => u.managerId === curUser.id).map((d) => d.id);
+        const lmReps = allUsersScope.filter((u) => u.managerId === curUser.id || dms.includes(u.managerId) || dms.includes(u.dmId)).map((u) => u.id);
+        viewerAllowedIds = new Set(allAreas.filter((a) => {
+          if (a.repId && lmReps.includes(a.repId)) return true;
+          const mgrId = typeof window.getAreaManagerId === 'function' ? window.getAreaManagerId(a, allUsersScope) : null;
+          return (mgrId && (mgrId === curUser.id || dms.includes(mgrId))) || (a.dmId && dms.includes(a.dmId)) || a.lmId === curUser.id;
+        }).map((a) => a.id));
+      } else if (viewerRole === 'business_unit' || viewerRole === 'bu' || viewerRole === 'general_manager' || viewerRole === 'gm') {
+        const subs = typeof window.getAllSubordinates === 'function' ? window.getAllSubordinates(curUser.id) : [];
+        const subIds = new Set([curUser.id, ...subs.map((u) => u.id)]);
+        viewerAllowedIds = new Set(allAreas.filter((a) => {
+          if (a.repId && subIds.has(a.repId)) return true;
+          const mgrId = typeof window.getAreaManagerId === 'function' ? window.getAreaManagerId(a, allUsersScope) : null;
+          return (mgrId && subIds.has(mgrId)) || (a.dmId && subIds.has(a.dmId)) || (a.lmId && subIds.has(a.lmId)) || (a.buId && subIds.has(a.buId));
+        }).map((a) => a.id));
+      } else if (viewerRole === 'product_manager' || viewerRole === 'pm') {
+        const pmLineIds = typeof window.getUserLines === 'function'
+          ? (window.getUserLines(curUser.id) || []).map((l) => l.id)
+          : (curUser.lineIds || (curUser.lineId ? [curUser.lineId] : []));
+        viewerAllowedIds = new Set(allAreas.filter((a) => a.lineId && pmLineIds.includes(a.lineId)).map((a) => a.id));
+      } else {
+        viewerAllowedIds = new Set();
+      }
+      if (viewerAllowedIds) {
+        areasToDisplay = areasToDisplay.filter((a) => viewerAllowedIds.has(a.id));
+      }
+    }
+  }
+
   // Strict line isolation: filter areas by selected line if a line is active
-  if (selectedLineId !== 'all') {
+  if (selectedLineId === '') {
+    allowedRepIds = [];
+  } else if (selectedLineId !== 'all') {
     areasToDisplay = areasToDisplay.filter((a) => a.lineId === selectedLineId);
   }
 
@@ -384,7 +450,7 @@ function getAchievementsScopeRepIds(user) {
       .filter((u) => window.isRepRole ? window.isRepRole(u) : (u.role === 'medical_rep' || u.role === 'rep'))
       .map((u) => u.id);
   } else if (role === 'product_manager' || role === 'pm') {
-    const pmLineIds = user.lineIds || (user.lineId ? [user.lineId] : []);
+    const pmLineIds = getAchUserLineIds(user);
     allowedRepIds = pmLineIds.length === 0
       ? []
       : allUsers
@@ -427,8 +493,10 @@ function getAchievementsScopeRepIds(user) {
     return [selectedRep];
   }
 
-  const selectedLineId = document.getElementById('reportLineFilter')?.value || window.selectedReportLineId || 'all';
-  if (selectedLineId !== 'all') {
+  const selectedLineId = resolveAchSelectedLine();
+  if (selectedLineId === '') {
+    allowedRepIds = [];
+  } else if (selectedLineId !== 'all') {
     const repsForLine = allUsers
       .filter((u) => (window.isRepRole ? window.isRepRole(u) : (u.role === 'medical_rep' || u.role === 'rep')))
       .filter((u) => {
@@ -457,7 +525,7 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
   const userRole = window.normalizeRole ? window.normalizeRole(curUser.role) : (curUser.role || '').toLowerCase();
 
   const keysSet = new Set(keys);
-  const selectedLineId = document.getElementById('reportLineFilter')?.value || window.selectedReportLineId || 'all';
+  const selectedLineId = resolveAchSelectedLine();
 
   const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
   const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
@@ -552,22 +620,22 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
     const lmReps = allUsers.filter((u) => u.managerId === curUser.id || dmIds.includes(u.managerId) || dmIds.includes(u.dmId)).map((u) => u.id);
     const lineLmsCount = (lineId) => allUsers.filter((u) => {
       const r = window.normalizeRole ? window.normalizeRole(u.role) : (u.role || '').toLowerCase();
-      return (r === 'line_manager' || r === 'lm') && ((u.lineIds && u.lineIds.includes(lineId)) || u.lineId === lineId);
+      return (r === 'line_manager' || r === 'lm') && getAchUserLineIds(u).includes(lineId);
     }).length;
+    const curLmLines = getAchUserLineIds(curUser);
     const lmAreas = allAreas.filter((a) => {
       if (a.repId && lmReps.includes(a.repId)) return true;
       const mgrId = typeof window.getAreaManagerId === 'function' ? window.getAreaManagerId(a, allUsers) : null;
       if (mgrId && (mgrId === curUser.id || dmIds.includes(mgrId))) return true;
       if (!mgrId && (a.dmId && dmIds.includes(a.dmId))) return true;
-      if (lineLmsCount(a.lineId) <= 1) {
-        if (curUser.lineId && a.lineId === curUser.lineId) return true;
-        if (curUser.lineIds && curUser.lineIds.includes(a.lineId)) return true;
+      if (lineLmsCount(a.lineId) <= 1 && a.lineId && curLmLines.includes(a.lineId)) {
+        return true;
       }
       return false;
     });
     allowedAreaIds = new Set(lmAreas.map((a) => a.id));
   } else if (userRole === 'product_manager' || userRole === 'pm') {
-    const pmLineIds = curUser.lineIds || (curUser.lineId ? [curUser.lineId] : []);
+    const pmLineIds = getAchUserLineIds(curUser);
     const pmAreas = allAreas.filter((a) => a.lineId && pmLineIds.includes(a.lineId));
     allowedAreaIds = new Set(pmAreas.map((a) => a.id));
   } else {
@@ -634,7 +702,9 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
     } else if (selectedRepVal === 'all_reps') {
       filteredAreaIds = new Set(Array.from(filteredAreaIds).filter((id) => {
         const a = areasMap.get(id);
-        return a && a.repId;
+        if (!a) return false;
+        if (a.repId) return true;
+        return keys.some((mKey) => Boolean(resolveHistoricalRepForMonth(id, mKey, null)));
       }));
     } else if (selectedRepVal === 'all_dms') {
       // Keep all
@@ -653,10 +723,10 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
       } else if (selRole === 'line_manager' || selRole === 'lm') {
         const dms = allUsers.filter((u) => u.managerId === selectedRepVal).map((d) => d.id);
         const lmReps = allUsers.filter((u) => u.managerId === selectedRepVal || dms.includes(u.managerId) || dms.includes(u.dmId)).map((u) => u.id);
-        const lmUserLineIds = selUser ? (selUser.lineIds || (selUser.lineId ? [selUser.lineId] : [])) : [];
+        const lmUserLineIds = getAchUserLineIds(selUser);
         const lineLmsCount = (lineId) => allUsers.filter((u) => {
           const r = window.normalizeRole ? window.normalizeRole(u.role) : (u.role || '').toLowerCase();
-          return (r === 'line_manager' || r === 'lm') && ((u.lineIds && u.lineIds.includes(lineId)) || u.lineId === lineId);
+          return (r === 'line_manager' || r === 'lm') && getAchUserLineIds(u).includes(lineId);
         }).length;
         filteredAreaIds = new Set(Array.from(filteredAreaIds).filter((id) => {
           const a = areasMap.get(id);
@@ -691,7 +761,9 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
     filteredAreaIds = filteredAreaIds.has(selectedArea) ? new Set([selectedArea]) : new Set();
   }
 
-  if (selectedLineId && selectedLineId !== 'all') {
+  if (selectedLineId === '') {
+    filteredAreaIds = new Set();
+  } else if (selectedLineId !== 'all') {
     filteredAreaIds = new Set(Array.from(filteredAreaIds).filter((id) => {
       const a = areasMap.get(id);
       if (!a) return false;
@@ -736,7 +808,9 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
     ? getPharmSalesAllowedLineIds(curUser)
     : null;
 
-  if (selectedLineId !== 'all') {
+  if (selectedLineId === '') {
+    allowedRepIds = [];
+  } else if (selectedLineId !== 'all') {
     targets = targets.filter((t) => {
       const prod = productsMap.get(t.productId);
       return prod && prod.lineId === selectedLineId;
@@ -819,7 +893,9 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
     if (!filteredAreaIds.has(tAreaId)) return;
 
     if (!prod && productsMap.size > 0) return;
-    if (selectedLineId && selectedLineId !== 'all') {
+    if (selectedLineId === '') {
+    filteredAreaIds = new Set();
+  } else if (selectedLineId !== 'all') {
       if (!prod || prod.lineId !== selectedLineId) return;
     } else {
       const area = areasMap.get(tAreaId);
@@ -873,7 +949,9 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
     if (!filteredAreaIds.has(sAreaId)) return;
 
     if (!prod && productsMap.size > 0) return;
-    if (selectedLineId && selectedLineId !== 'all') {
+    if (selectedLineId === '') {
+    filteredAreaIds = new Set();
+  } else if (selectedLineId !== 'all') {
       if (!prod || prod.lineId !== selectedLineId) return;
     } else {
       const area = areasMap.get(sAreaId);
@@ -1034,7 +1112,7 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
   // Sort: assigned reps first, then vacant areas
   groups.sort((a, b) => {
     if (a.isVacant !== b.isVacant) return a.isVacant ? 1 : -1;
-    return (a.isVacant ? a.areaName : a.repName).localeCompare(b.isVacant ? b.areaName : b.repName);
+    return String((a.isVacant ? a.areaName : a.repName) || '').localeCompare(String((b.isVacant ? b.areaName : b.repName) || ''));
   });
   groups.monthlyTotals = monthlyTotals;
   return groups;
@@ -1080,6 +1158,7 @@ function renderAchievementsReport() {
 
   const achBtn = document.getElementById("achRunBtn") || document.querySelector('[onclick*="renderAchievementsReport"]');
   if (achBtn) {
+    achBtn.disabled = true;
     achBtn.classList.add("disabled");
     achBtn.setAttribute("aria-busy", "true");
   }
@@ -1141,7 +1220,8 @@ function renderAchievementsReport() {
     if (kpiPct) kpiPct.textContent = '0%';
     if (kpiReps) kpiReps.textContent = '0';
     if (typeof window.renderSalesTargetTrendChart === 'function') {
-      const emptyLabels = selectedMonths.map((mVal) => ACH_MONTHS[parseInt(mVal, 10) - 1]);
+      const achMonths = getAchMonths();
+      const emptyLabels = selectedMonths.map((mVal) => achMonths[parseInt(mVal, 10) - 1]);
       window.renderSalesTargetTrendChart('achSalesTrendChart', {
         labels: emptyLabels,
         targets: selectedMonths.map(() => 0),
@@ -1257,7 +1337,7 @@ function renderAchievementsReport() {
   if (typeof window.renderSalesTargetTrendChart === 'function') {
     const chartLabels = selectedMonths.map((mVal) => {
       const idx = parseInt(mVal, 10) - 1;
-      return ACH_MONTHS[idx];
+      return getAchMonths()[idx];
     });
 
     const chartTargets = selectedMonths.map((mVal) => {
@@ -1293,6 +1373,7 @@ function renderAchievementsReport() {
     }
   } finally {
     if (achBtn) {
+      achBtn.disabled = false;
       achBtn.classList.remove("disabled");
       achBtn.removeAttribute("aria-busy");
     }
@@ -1461,7 +1542,7 @@ function exportAchievementsReport() {
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 window.populateAchFilters = populateAchFilters;

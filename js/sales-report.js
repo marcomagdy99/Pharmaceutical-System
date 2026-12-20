@@ -668,7 +668,7 @@ function getFilteredPharmSalesRows() {
       } else if (isDM) {
         const repsUnderDM = allUsers.filter((u) => u.managerId === selectedRep || u.dmId === selectedRep).map((u) => u.id);
         const dmUser = allUsers.find((u) => u.id === selectedRep);
-        const dmUserAreaIds = dmUser ? (dmUser.areaIds || (dmUser.areaId ? [dmUser.areaId] : [])) : [];
+        const dmUserAreaIds = dmUser ? (Array.isArray(dmUser.areaIds) && dmUser.areaIds.length > 0 ? dmUser.areaIds : (dmUser.areaId ? [dmUser.areaId] : [])) : [];
         const dmAreaObjs = allAreas.filter((a) => {
           if (a.repId && repsUnderDM.includes(a.repId)) return true;
           if (dmUserAreaIds.includes(a.id)) return true;
@@ -686,7 +686,7 @@ function getFilteredPharmSalesRows() {
         );
       } else {
         const repUser = allUsers.find((u) => u.id === selectedRep);
-        const repUserAreaIds = repUser ? (repUser.areaIds || (repUser.areaId ? [repUser.areaId] : [])) : [];
+        const repUserAreaIds = repUser ? (Array.isArray(repUser.areaIds) && repUser.areaIds.length > 0 ? repUser.areaIds : (repUser.areaId ? [repUser.areaId] : [])) : [];
         const targetRepAreas = allAreas.filter((a) => a.repId === selectedRep || repUserAreaIds.includes(a.id));
         const targetRepAreaIds = new Set(targetRepAreas.map((a) => a.id));
         const targetRepAreaNames = new Set(targetRepAreas.map((a) => (a.name || '').toLowerCase().trim()).filter(Boolean));
@@ -1071,7 +1071,7 @@ window.onPharmSalesSearchInput = function () {
   clearTimeout(_pharmSearchTimer);
   _pharmSearchTimer = setTimeout(() => {
     const resEl = document.getElementById('salesResultsContainer');
-    if (resEl && resEl.style.display !== 'none') {
+    if (resEl && resEl.style.display === 'block') {
       renderSalesReport();
     }
   }, 300);
@@ -1106,7 +1106,7 @@ window.selectPharmSalesPeriodPreset = function (preset) {
     updatePharmSalesMonthDropdownLabel();
   }
   const resEl = document.getElementById('salesResultsContainer');
-  if (resEl && resEl.style.display !== 'none') {
+  if (resEl && resEl.style.display === 'block') {
     renderSalesReport();
   }
 };
@@ -1394,7 +1394,7 @@ function handleExcelUpload(e) {
         }
         if (replacingPreviousBatch && existingBatch && window.store && window.store.distributorSales) {
           window.store.distributorSales.deleteByBatch(existingBatch.id);
-          window.store.importBatches.delete(existingBatch.id);
+          if (window.store.importBatches) window.store.importBatches.delete(existingBatch.id);
         }
       } catch (saveErr) {
         try {
@@ -1819,7 +1819,7 @@ function closeTargetsModal() {
     targetsModalEl.classList.remove('active');
   }
   const achResults = document.getElementById('achievementsResultsContainer');
-  if (achResults && achResults.style.display !== 'none' && typeof renderAchievementsReport === 'function') {
+  if (achResults && achResults.style.display === 'block' && typeof renderAchievementsReport === 'function') {
     renderAchievementsReport();
   }
 }
@@ -1975,7 +1975,7 @@ function saveTarget() {
   resetTargetForm();
   renderTargetsTable();
   const achResults = document.getElementById('achievementsResultsContainer');
-  if (achResults && achResults.style.display !== 'none' && typeof renderAchievementsReport === 'function') {
+  if (achResults && achResults.style.display === 'block' && typeof renderAchievementsReport === 'function') {
     renderAchievementsReport();
   }
   if (typeof showToast === 'function') showToast('Target saved successfully.', 'success');
@@ -1993,7 +1993,7 @@ function deleteTarget(id) {
   }
   renderTargetsTable();
   const achResults = document.getElementById('achievementsResultsContainer');
-  if (achResults && achResults.style.display !== 'none' && typeof renderAchievementsReport === 'function') {
+  if (achResults && achResults.style.display === 'block' && typeof renderAchievementsReport === 'function') {
     renderAchievementsReport();
   }
   if (typeof showToast === 'function') showToast('Target deleted.', 'info');

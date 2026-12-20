@@ -310,7 +310,7 @@
         : (window.DEMO_DATA && window.DEMO_DATA.productLines) || []);
 
       if ((!userLines || userLines.length === 0) && allProductLines.length > 0) {
-        const uLineIds = currentUser.lineIds || (currentUser.lineId ? [currentUser.lineId] : []);
+        const uLineIds = Array.isArray(currentUser.lineIds) && currentUser.lineIds.length > 0 ? currentUser.lineIds : (currentUser.lineId ? [currentUser.lineId] : []);
         userLines = allProductLines.filter((l) => uLineIds.includes(l.id));
       }
 
@@ -321,7 +321,7 @@
 
       // Friendly fallback dictionary for standard system product lines
       if (!userLines || userLines.length === 0) {
-        const uLineIds = currentUser.lineIds || (currentUser.lineId ? [currentUser.lineId] : []);
+        const uLineIds = Array.isArray(currentUser.lineIds) && currentUser.lineIds.length > 0 ? currentUser.lineIds : (currentUser.lineId ? [currentUser.lineId] : []);
         const fallbackNames = {
           "line_1790626000001": { name: "Pioneers Line", nameAr: "خط الرواد (Pioneers)" },
           "line_1790626000002": { name: "Challengers Line", nameAr: "خط المتحدين (Challengers)" },
@@ -346,7 +346,7 @@
               if (Array.isArray(resolved) && resolved.some((l) => l && l.id === lid)) return true;
             } catch (e) {}
           }
-          const uLids = u.lineIds || (u.lineId ? [u.lineId] : []);
+          const uLids = Array.isArray(u.lineIds) && u.lineIds.length > 0 ? u.lineIds : (u.lineId ? [u.lineId] : []);
           return uLids.includes(lid);
         });
 
@@ -525,9 +525,10 @@
       if (!currentUser || !currentUser.id) {
         throw new Error("Must be logged in to send messages");
       }
-      if (!text || !text.trim()) {
+      if (!text || !String(text).trim()) {
         return null;
       }
+      text = String(text).trim().slice(0, 4000);
 
       // Security & Permission Enforcement: Check membership and canPost
       const convs = this.getConversations(currentUser);
@@ -1087,6 +1088,7 @@
   function formatChatTime(isoStr) {
     if (!isoStr) return "";
     const d = new Date(isoStr);
+    if (isNaN(d.getTime())) return "";
     return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   }
 

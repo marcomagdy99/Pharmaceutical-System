@@ -108,6 +108,7 @@
 
     // Row filtering: Only show requests within user's scope (strict hierarchy scoping for GM, BU, LM, DM)
     const visibleRequests = requests.filter((req) => {
+      if (!req) return false;
       const targetRepId = req.repId || req.userId || req.requesterId;
       if (role === "admin" || role === Core.ROLES.ADMIN) return true;
       if (role === "medical_rep" || role === "rep" || role === Core.ROLES.REP || role === Core.ROLES.REP_ALT) return targetRepId === currentUser.id;
@@ -317,6 +318,7 @@
     } catch (e) {
       console.warn("Auth/topbar initialization warning:", e);
     }
+    if (!Core._state.currentUser) return;
 
     // Defensive guarantee: Ensure all modals are strictly closed and hidden on startup
     ["activityModal", "expenseModal", "serviceModal", "decisionModal", "receiptPreviewModal", "lmDetailModal"].forEach((mId) => {
@@ -400,30 +402,47 @@
     }
   });
 
+  let _storeChangeTimer = null;
+  const _pendingStoreEntities = new Set();
   document.addEventListener("pharma:store:changed", (e) => {
     const entity = e.detail?.entity;
-    if (entity === "activities" && Core._state.activeTab === Core.TABS.ACTIVITIES) {
-      window.ActivitiesDaily?.renderActivitiesView?.();
-    } else if (entity === "expenses" && Core._state.activeTab === Core.TABS.EXPENSES) {
-      window.ActivitiesExpenses?.renderExpensesTab?.();
-    } else if (entity === "services" && Core._state.activeTab === Core.TABS.SERVICES) {
-      window.ActivitiesServices?.renderServicesTab?.();
-    } else if (entity === "budgets") {
-      if (Core._state.activeTab === Core.TABS.BUDGET) window.ActivitiesBudget?.renderBudgetTab?.();
-      if (Core._state.activeTab === Core.TABS.SERVICES) window.ActivitiesServices?.renderServicesTab?.();
-    } else if (entity === "locations" || entity === "accountLocationRequests") {
-      if (Core._state.activeTab === "tab-locations") renderLocationRequestsTable();
-    } else if (entity === "users" || entity === "areas" || entity === "productLines") {
-      const expLineSelect = document.getElementById("expenseFilterLine");
-      if (expLineSelect) expLineSelect.dataset.lastUser = "";
-      const srvLineSelect = document.getElementById("serviceBudgetLineSelect");
-      if (srvLineSelect) srvLineSelect.dataset.lastUser = "";
-      if (Core._state.activeTab === Core.TABS.ACTIVITIES) window.ActivitiesDaily?.renderActivitiesView?.();
-      else if (Core._state.activeTab === Core.TABS.EXPENSES) window.ActivitiesExpenses?.renderExpensesTab?.();
-      else if (Core._state.activeTab === Core.TABS.SERVICES) window.ActivitiesServices?.renderServicesTab?.();
-      else if (Core._state.activeTab === Core.TABS.BUDGET) window.ActivitiesBudget?.renderBudgetTab?.();
-      else if (Core._state.activeTab === "tab-locations") renderLocationRequestsTable();
-    }
+    if (entity) _pendingStoreEntities.add(entity);
+    if (_storeChangeTimer) clearTimeout(_storeChangeTimer);
+    _storeChangeTimer = setTimeout(() => {
+      const entities = new Set(_pendingStoreEntities);
+      _pendingStoreEntities.clear();
+      _storeChangeTimer = null;
+
+      if (entities.has("users") || entities.has("areas") || entities.has("productLines")) {
+        const expLineSelect = document.getElementById("expenseFilterLine");
+        if (expLineSelect) expLineSelect.dataset.lastUser = "";
+        const srvLineSelect = document.getElementById("serviceBudgetLineSelect");
+        if (srvLineSelect) srvLineSelect.dataset.lastUser = "";
+        if (Core._state.activeTab === Core.TABS.ACTIVITIES) window.ActivitiesDaily?.renderActivitiesView?.();
+        else if (Core._state.activeTab === Core.TABS.EXPENSES) window.ActivitiesExpenses?.renderExpensesTab?.();
+        else if (Core._state.activeTab === Core.TABS.SERVICES) window.ActivitiesServices?.renderServicesTab?.();
+        else if (Core._state.activeTab === Core.TABS.BUDGET) window.ActivitiesBudget?.renderBudgetTab?.();
+        else if (Core._state.activeTab === "tab-locations") renderLocationRequestsTable();
+        return;
+      }
+
+      if (entities.has("activities") && Core._state.activeTab === Core.TABS.ACTIVITIES) {
+        window.ActivitiesDaily?.renderActivitiesView?.();
+      }
+      if (entities.has("expenses") && Core._state.activeTab === Core.TABS.EXPENSES) {
+        window.ActivitiesExpenses?.renderExpensesTab?.();
+      }
+      if (entities.has("services") && Core._state.activeTab === Core.TABS.SERVICES) {
+        window.ActivitiesServices?.renderServicesTab?.();
+      }
+      if (entities.has("budgets")) {
+        if (Core._state.activeTab === Core.TABS.BUDGET) window.ActivitiesBudget?.renderBudgetTab?.();
+        if (Core._state.activeTab === Core.TABS.SERVICES) window.ActivitiesServices?.renderServicesTab?.();
+      }
+      if ((entities.has("locations") || entities.has("accountLocationRequests")) && Core._state.activeTab === "tab-locations") {
+        renderLocationRequestsTable();
+      }
+    }, 120);
   });
 
   document.addEventListener("languageChanged", () => {

@@ -70,7 +70,7 @@ function renderDailyTimeline() {
     if (!uObj) return new Set();
     const lines = window.getUserLines ? window.getUserLines(uObj.id) : [];
     if (lines && lines.length > 0) return new Set(lines.map((l) => l.id));
-    return new Set(uObj.lineIds || (uObj.lineId ? [uObj.lineId] : []));
+    return new Set(Array.isArray(uObj.lineIds) && uObj.lineIds.length > 0 ? uObj.lineIds : (uObj.lineId ? [uObj.lineId] : []));
   };
 
   // Determine allowed team IDs based on role (Fail-Closed for unknown roles)
@@ -533,7 +533,7 @@ window.switchReportTimelineScope = function (scope) {
 
 window.onTimelineFilterChange = function () {
   const results = document.getElementById('timelineResultsContainer');
-  if (results && results.style.display !== 'none' && typeof renderDailyTimeline === 'function') {
+  if (results && results.style.display === 'block' && typeof renderDailyTimeline === 'function') {
     renderDailyTimeline();
   }
 };

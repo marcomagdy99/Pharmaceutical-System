@@ -639,7 +639,7 @@ function buildCoverageDataset() {
     });
   }
 
-  if (selectedLineId !== 'all' && !isVacantFilter && (!selectedRep || selectedRep === 'all' || selectedRep === 'all_reps' || selectedRep === 'all_dms')) {
+  if (selectedLineId !== 'all' && !isVacantFilter) {
     scopedReps = scopedReps.filter((r) => _covGetUserLineIds(r && r.id).includes(selectedLineId));
   }
 
@@ -735,6 +735,7 @@ function renderCoverageReportView() {
   const renderedRepRows = [];
 
   const scopedRepIdsSet = new Set(scopedReps.filter(Boolean).map((r) => r.id));
+  const isSingleSpecificRep = Boolean(selectedRep && selectedRep !== 'all' && selectedRep !== 'all_reps' && selectedRep !== 'all_dms' && !String(selectedRep).startsWith('vacant:'));
 
   scopedReps.forEach((rep) => {
     if (!rep) return;
@@ -748,7 +749,7 @@ function renderCoverageReportView() {
       ]);
       repTargets = targetList.filter((d) => d.repId && dmTeamIds.has(d.repId));
     } else {
-      repTargets = targetList.filter((d) => d.repId === rep.id || (!d.repId && scopedReps.length === 1));
+      repTargets = targetList.filter((d) => d.repId === rep.id || (!d.repId && scopedReps.length === 1 && isSingleSpecificRep));
     }
 
     const doctorsCount = repTargets.length;
@@ -774,6 +775,31 @@ function renderCoverageReportView() {
       repTargets,
     });
   });
+
+  if (!scopedReps.some((r) => r && r._isVacantGroup) && !(scopedReps.length === 1 && isSingleSpecificRep)) {
+    const unassignedTargets = targetList.filter((d) => !d.repId);
+    if (unassignedTargets.length > 0) {
+      const uDocs = unassignedTargets.length;
+      const uVisited = unassignedTargets.filter((t) => t._visitsCount > 0).length;
+      const uUnvisited = uDocs - uVisited;
+      const uActual = unassignedTargets.reduce((acc, t) => acc + (t._actualVisitsCount || 0), 0);
+      const uAvgFreq = uVisited > 0 ? (uActual / uVisited).toFixed(2) : '0.00';
+      grandDoctors += uDocs;
+      grandVisited += uVisited;
+      grandUnvisited += uUnvisited;
+      grandActualVisits += uActual;
+      renderedRepRows.push({
+        rep: { id: '__unassigned__', name: 'Vacant / Unassigned' },
+        territory: 'Vacant / Unassigned',
+        doctorsCount: uDocs,
+        visitedCount: uVisited,
+        unvisitedCount: uUnvisited,
+        actualVisitsCount: uActual,
+        avgFrequency: uAvgFreq,
+        repTargets: unassignedTargets,
+      });
+    }
+  }
 
   if (summaryTbody) {
     if (renderedRepRows.length === 0) {
@@ -1123,7 +1149,7 @@ function exportCoverageReport() {
 
 window.onCoverageFilterChange = function () {
   const results = document.getElementById('coverageResultsContainer');
-  if (results && results.style.display !== 'none' && typeof renderCoverageReport === 'function') {
+  if (results && results.style.display === 'block' && typeof renderCoverageReport === 'function') {
     renderCoverageReport();
   }
 };

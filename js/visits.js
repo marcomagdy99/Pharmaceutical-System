@@ -183,7 +183,10 @@ function isWorkdayExemptFromMinVisits(dateStr, repId) {
   }
 
   // 2. Official public holidays check
-  const holidays = [...((window.DEMO_DATA && window.DEMO_DATA.publicHolidays) || [])];
+  const storeHolidays = (window.store && window.store.publicHolidays && typeof window.store.publicHolidays.getAll === "function")
+    ? window.store.publicHolidays.getAll()
+    : ((window.DEMO_DATA && window.DEMO_DATA.publicHolidays) || []);
+  const holidays = Array.isArray(storeHolidays) ? [...storeHolidays] : [];
   try {
     const cachedHolidays = localStorage.getItem("pharma_public_holidays");
     if (cachedHolidays) {
@@ -1349,7 +1352,7 @@ function getAvailableAreas() {
   }
 
   if (!isMgr) {
-    const repLineIds = activeUser.lineIds || (activeUser.lineId ? [activeUser.lineId] : []);
+    const repLineIds = _getUserEffectiveLineIds(activeUser);
     let repAreas = getRepAssignedAreas(activeUser.id);
 
     // STRICT ISOLATION: If the rep has NO assigned area or doctors, return empty array

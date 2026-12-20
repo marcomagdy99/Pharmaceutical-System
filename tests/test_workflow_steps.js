@@ -1,0 +1,73 @@
+'use strict';
+const assert = require('assert');
+const { assertStepAllowed } = require('../backend/src/utils/workflowSteps');
+
+console.log('=== Fix 9: Workflow Approval Step Guard Tests ===');
+
+// 1. LM approving pending_dm -> blocked
+const lmOnPendingDm = assertStepAllowed('expenses', 'pending_dm', 'approved', 'line_manager', { id: 'u_lm' }, { ownerId: 'u_rep' });
+assert.strictEqual(lmOnPendingDm.allowed, false);
+assert.strictEqual(lmOnPendingDm.status, 403);
+assert.ok(lmOnPendingDm.error.includes('line_manager cannot decide pending_dm on expenses'));
+
+// 2. DM clearing pending_bu -> blocked
+const dmOnPendingBu = assertStepAllowed('services', 'pending_bu', 'approved', 'district_manager', { id: 'u_dm' }, { ownerId: 'u_rep' });
+assert.strictEqual(dmOnPendingBu.allowed, false);
+
+// 3. DM approving pending_dm -> allowed
+const dmOnPendingDm = assertStepAllowed('expenses', 'pending_dm', 'pending_lm', 'district_manager', { id: 'u_dm' }, { ownerId: 'u_rep' });
+assert.strictEqual(dmOnPendingDm.allowed, true);
+const dmDirectApprove = assertStepAllowed('expenses', 'pending_dm', 'approved', 'district_manager', { id: 'u_dm' }, { ownerId: 'u_rep' });
+assert.strictEqual(dmDirectApprove.allowed, true);
+
+// 4. HR approving pending_hr on an expense -> allowed; HR approving pending_dm -> blocked
+assert.strictEqual(
+  assertStepAllowed('expenses', 'pending_hr', 'approved', 'hr', { id: 'u_hr' }, { ownerId: 'u_rep' }).allowed,
+  true
+);
+assert.strictEqual(
+  assertStepAllowed('expenses', 'pending_dm', 'approved', 'hr', { id: 'u_hr' }, { ownerId: 'u_rep' }).allowed,
+  false
+);
+
+// 5. Rep cancelling their own pending_dm -> allowed; non-owner cancelling -> blocked
+assert.strictEqual(
+  assertStepAllowed('expenses', 'pending_dm', 'cancelled', 'medical_rep', { id: 'u_rep' }, { ownerId: 'u_rep' }).allowed,
+  true
+);
+assert.strictEqual(
+  assertStepAllowed('expenses', 'pending_dm', 'cancelled', 'medical_rep', { id: 'u_other' }, { ownerId: 'u_rep' }).allowed,
+  false
+);
+
+// 6. LM disbursing -> blocked; HR disbursing approved -> allowed; HR self-disbursing -> blocked
+assert.strictEqual(
+  assertStepAllowed('expenses', 'approved', 'disbursed', 'line_manager', { id: 'u_lm' }, { ownerId: 'u_rep' }).allowed,
+  false
+);
+assert.strictEqual(
+  assertStepAllowed('expenses', 'approved', 'disbursed', 'hr', { id: 'u_hr' }, { ownerId: 'u_rep' }).allowed,
+  true
+);
+assert.strictEqual(
+  assertStepAllowed('expenses', 'approved', 'disbursed', 'hr', { id: 'u_hr' }, { ownerId: 'u_hr' }).allowed,
+  false
+);
+
+// 7. Leaves object-based approvals derivation (status: 'pending' with approvals.dm.status === 'pending')
+const pendingDmLeave = {
+  status: 'pending',
+  approvals: { dm: { status: 'pending' }, lm: { status: 'pending' }, hr: { status: 'pending' } }
+};
+assert.strictEqual(
+  assertStepAllowed('leaves', 'pending', 'rejected', 'line_manager', { id: 'u_lm' }, { ownerId: 'u_rep', prevItem: pendingDmLeave }).allowed,
+  false,
+  'LM cannot reject leave while DM stage is still pending'
+);
+assert.strictEqual(
+  assertStepAllowed('leaves', 'pending', 'pending', 'district_manager', { id: 'u_dm' }, { ownerId: 'u_rep', prevItem: pendingDmLeave }).allowed,
+  true,
+  'DM can advance leave at DM stage'
+);
+
+console.log('test_workflow_steps.js PASSED');

@@ -244,9 +244,9 @@ function getSafeSystemDate() {
    */
   function computeMonthWorkingDays(year, monthInt) {
     const daysInMonth = new Date(year, monthInt, 0).getDate();
-    const companySettings = (window.store && window.store.companySettings)
+    const companySettings = ((window.store && window.store.companySettings)
       ? window.store.companySettings.get()
-      : (window.DEMO_DATA && window.DEMO_DATA.companySettings) || {};
+      : (window.DEMO_DATA && window.DEMO_DATA.companySettings)) || {};
 
     const secDay = companySettings.secondaryWeekendDay || (companySettings.isThursdayWeekend ? 'thursday' : 'none');
     const secMode = companySettings.secondaryWeekendMode || 'full_day';
@@ -386,9 +386,9 @@ function getSafeSystemDate() {
     }
 
     // Load leaves, activities, services, and visits stores once outside the rep loop
-    const companySettings = (window.store && window.store.companySettings)
+    const companySettings = ((window.store && window.store.companySettings)
       ? window.store.companySettings.get()
-      : ((window.DEMO_DATA && window.DEMO_DATA.companySettings) || {});
+      : (window.DEMO_DATA && window.DEMO_DATA.companySettings)) || {};
     const rawCompanyDaily = (companySettings.defaultDailyVisitsTarget !== undefined && companySettings.defaultDailyVisitsTarget !== null && companySettings.defaultDailyVisitsTarget !== '')
       ? Number(companySettings.defaultDailyVisitsTarget)
       : 8.0;

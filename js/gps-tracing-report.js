@@ -73,9 +73,9 @@
   // GPS Tracing Tab Visibility & Governance Controller
   // ============================================================================
   window.checkGpsTracingVisibility = function () {
-    const companySettings = (window.store && window.store.companySettings)
+    const companySettings = ((window.store && window.store.companySettings)
       ? window.store.companySettings.get()
-      : (window.DEMO_DATA && window.DEMO_DATA.companySettings) || {};
+      : (window.DEMO_DATA && window.DEMO_DATA.companySettings)) || {};
 
     const curUser = typeof checkAuth === "function" ? checkAuth() : null;
     const curRole = curUser ? (window.normalizeRole ? window.normalizeRole(curUser.role) : String(curUser.role || "").toLowerCase()) : "";
@@ -125,7 +125,7 @@
     if (lat == null || lng == null || lat === "" || lng === "") return false;
     const nLat = Number(lat);
     const nLng = Number(lng);
-    return Number.isFinite(nLat) && Number.isFinite(nLng) && Math.abs(nLat) <= 90 && Math.abs(nLng) <= 180;
+    return Number.isFinite(nLat) && Number.isFinite(nLng) && Math.abs(nLat) <= 90 && Math.abs(nLng) <= 180 && !(nLat === 0 && nLng === 0);
   }
 
   function formatDateForInput(d) {
@@ -477,9 +477,9 @@
     const allHospitals = (window.store && window.store.hospitals ? window.store.hospitals.getAll() : (window.DEMO_DATA && window.DEMO_DATA.hospitals)) || [];
     const allPharmacies = (window.store && window.store.pharmacies ? window.store.pharmacies.getAll() : (window.DEMO_DATA && window.DEMO_DATA.pharmacies) || []);
 
-    const companySettings = (window.store && window.store.companySettings)
+    const companySettings = ((window.store && window.store.companySettings)
       ? window.store.companySettings.get()
-      : { requireGpsValidation: true, gpsMaxDistanceMeters: 200 };
+      : { requireGpsValidation: true, gpsMaxDistanceMeters: 200 }) || {};
     const rawMaxRadius = Number(companySettings.gpsMaxDistanceMeters);
     const maxRadius = (Number.isFinite(rawMaxRadius) && rawMaxRadius > 0) ? rawMaxRadius : 200;
 
@@ -591,26 +591,18 @@
       const hasDeviceCoords = hasValidCoordPair(v.deviceLat, v.deviceLng);
       const hasTargetCoords = hasValidCoordPair(v.targetLat, v.targetLng);
 
-      // If device coordinates exist but distance was not stored, calculate it
-      if (v.distanceMeters == null && hasDeviceCoords && hasTargetCoords) {
-        if (typeof window.calculateDistanceMeters === "function") {
-          v.distanceMeters = window.calculateDistanceMeters(Number(v.deviceLat), Number(v.deviceLng), Number(v.targetLat), Number(v.targetLng));
-        }
-      }
-
-      // Determine GPS Status if missing or recalculate retroactively if target coords newly available
+      // Recalculate distance & status whenever all 4 coordinates are present (unless denied)
       if (hasTargetCoords && hasDeviceCoords) {
-        if (v.distanceMeters == null) {
-          if (typeof window.calculateDistanceMeters === "function") {
-            v.distanceMeters = window.calculateDistanceMeters(Number(v.deviceLat), Number(v.deviceLng), Number(v.targetLat), Number(v.targetLng));
-          } else if (window.GpsService && typeof window.GpsService.calculateDistanceMeters === "function") {
-            v.distanceMeters = window.GpsService.calculateDistanceMeters(Number(v.deviceLat), Number(v.deviceLng), Number(v.targetLat), Number(v.targetLng));
-          }
+        const calcFn = typeof window.calculateDistanceMeters === "function"
+          ? window.calculateDistanceMeters
+          : (window.GpsService && typeof window.GpsService.calculateDistanceMeters === "function"
+            ? window.GpsService.calculateDistanceMeters.bind(window.GpsService)
+            : null);
+        if (calcFn) {
+          v.distanceMeters = calcFn(Number(v.deviceLat), Number(v.deviceLng), Number(v.targetLat), Number(v.targetLng));
         }
-        if (v.gpsStatus === "no_target_coords" || !v.gpsStatus) {
-          if (v.distanceMeters != null) {
-            v.gpsStatus = v.distanceMeters <= maxRadius ? "in_range" : "out_of_range";
-          }
+        if (v.gpsStatus !== "permission_denied" && v.distanceMeters != null) {
+          v.gpsStatus = v.distanceMeters <= maxRadius ? "in_range" : "out_of_range";
         }
       } else if (!v.gpsStatus) {
         if (!hasDeviceCoords) {

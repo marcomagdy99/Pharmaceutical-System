@@ -14,10 +14,59 @@
   let pushQueuedWhileBusy = false;
   let pushDebounceTimer = null;
   let lastCloudTimestamp = 0;
+  let masterConflictLatched = false;
+
+  function setMasterUpdatedAtIso(isoStr) {
+    if (!isoStr || typeof isoStr !== "string") return;
+    window.__masterUpdatedAt = isoStr;
+    try { localStorage.setItem("pharma_master_updated_at_iso", isoStr); } catch (_) {}
+  }
+
+  function getMasterUpdatedAtIso() {
+    if (window.__masterUpdatedAt) return window.__masterUpdatedAt;
+    try {
+      const saved = localStorage.getItem("pharma_master_updated_at_iso");
+      if (saved) {
+        window.__masterUpdatedAt = saved;
+        return saved;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function showMasterSyncBanner(message, allowReload = true) {
+    if (typeof document === "undefined" || !document.body) return;
+    let bar = document.getElementById("pharmaMasterSyncBanner");
+    if (!bar) {
+      bar = document.createElement("div");
+      bar.id = "pharmaMasterSyncBanner";
+      bar.setAttribute("role", "alert");
+      bar.style.cssText = "position:fixed;top:0;left:0;right:0;z-index:10999;background:#991b1b;color:#fff;padding:10px 16px;display:flex;align-items:center;justify-content:center;gap:12px;font-size:0.9rem;font-weight:600;box-shadow:0 2px 10px rgba(0,0,0,0.25);";
+      document.body.appendChild(bar);
+    }
+    bar.replaceChildren();
+    const span = document.createElement("span");
+    span.textContent = message;
+    bar.appendChild(span);
+    if (allowReload) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = "Reload";
+      btn.style.cssText = "background:#fff;color:#991b1b;border:none;border-radius:6px;padding:4px 12px;font-weight:700;cursor:pointer;";
+      btn.onclick = () => window.location.reload();
+      bar.appendChild(btn);
+    }
+  }
   let isSalesListening = false;
   let isLocalSalesPushInProgress = false;
+  let salesPushQueuedWhileBusy = false;
   let salesPushDebounceTimer = null;
   let lastCloudSalesTimestamp = 0;
+  let salesViewIsSummary = false;
+
+  function isSyntheticSalesRow(row) {
+    return !row || typeof row !== "object" || row.id == null || String(row.id).trim() === "" || /^sum_\d+$/.test(String(row.id).trim());
+  }
 
   // Initialize Firebase & Firestore directly (No conflicting IndexedDB persistence layer)
   function initFirestore() {
@@ -237,7 +286,8 @@
           if (!isInitialSync && currentUid && newIncomingNotifs.length > 0 && typeof window.showToast === "function") {
             newIncomingNotifs.forEach((n) => {
               const nId = String(n.id || "");
-              if ((n.userId === currentUid || n.userId === "all") && !n.read && !hasToastBeenShown(nId)) {
+              const alreadyRead = n.read || (Array.isArray(n.readBy) && n.readBy.includes(currentUid));
+              if ((n.userId === currentUid || n.userId === "all") && !alreadyRead && !hasToastBeenShown(nId)) {
                 markToastShown(nId);
                 window.showToast(`${n.title || n.message || "New Notification"}`, "info");
               }
@@ -360,6 +410,7 @@
     clearTimeout(pushDebounceTimer);
 
     const executePush = async () => {
+      if (masterConflictLatched) return;
       if (isLocalPushInProgress) {
         pushQueuedWhileBusy = true;
         return;
@@ -370,19 +421,78 @@
         updateSyncStatusUI("syncing");
 
         const { distributorSales, visits, ...cleanMasterData } = window.DEMO_DATA;
+        if (typeof window.assertPayloadBudget === "function") {
+          try {
+            window.assertPayloadBudget(cleanMasterData);
+          } catch (budgetErr) {
+            const msg = (budgetErr && budgetErr.message) ? String(budgetErr.message) : "Master payload exceeds 3.5 MB budget.";
+            window.__saveFailed = { at: Date.now(), message: msg };
+            if (typeof window.showSaveFailureBanner === "function") {
+              window.showSaveFailureBanner(msg);
+            }
+            updateSyncStatusUI("error");
+            return;
+          }
+        }
         let serverMasterTs = null;
         if (useApiBackend()) {
+          let baseUpdatedAt = getMasterUpdatedAtIso();
+          if (!baseUpdatedAt) {
+            try {
+              const preRes = await apiFetch("/api/state/master");
+              if (preRes && preRes.ok) {
+                const preJson = await preRes.json().catch(() => null);
+                if (preJson && preJson.updatedAt) {
+                  setMasterUpdatedAtIso(preJson.updatedAt);
+                  baseUpdatedAt = preJson.updatedAt;
+                }
+              }
+            } catch (_) {}
+          }
+          const putBody = { payload: cleanMasterData };
+          if (baseUpdatedAt) putBody.baseUpdatedAt = baseUpdatedAt;
           const res = await apiFetch("/api/state/master", {
             method: "PUT",
-            body: JSON.stringify({ payload: cleanMasterData })
+            body: JSON.stringify(putBody)
           });
+          if (res.status === 409) {
+            masterConflictLatched = true;
+            pushQueuedWhileBusy = false;
+            updateSyncStatusUI("conflict");
+            showMasterSyncBanner("Someone else saved a change. Reload to see the latest version.", true);
+            return;
+          }
+          if (res.status === 428) {
+            pushQueuedWhileBusy = false;
+            try {
+              if (!sessionStorage.getItem("pharma_428_reloaded")) {
+                sessionStorage.setItem("pharma_428_reloaded", "1");
+                window.location.reload();
+                return;
+              }
+            } catch (_) {}
+            throw new Error("HTTP 428 (baseUpdatedAt required)");
+          }
+          if (res.status === 400) {
+            const errJson = await res.json().catch(() => ({}));
+            if (Array.isArray(errJson.missing) && errJson.missing.length > 0) {
+              masterConflictLatched = true;
+              pushQueuedWhileBusy = false;
+              updateSyncStatusUI("error");
+              showMasterSyncBanner(`Save rejected: incomplete client payload (missing: ${errJson.missing.join(", ")}).`, true);
+              return;
+            }
+            throw new Error(`HTTP 400`);
+          }
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           try {
             const j = await res.json();
             if (j && j.updatedAt) {
+              setMasterUpdatedAtIso(j.updatedAt);
               const parsedTs = Date.parse(j.updatedAt);
               if (!isNaN(parsedTs)) serverMasterTs = parsedTs;
             }
+            try { sessionStorage.removeItem("pharma_428_reloaded"); } catch (_) {}
           } catch (_) {}
         } else {
           const payloadString = JSON.stringify(cleanMasterData);
@@ -450,14 +560,14 @@
       if (typeof window.renderSalesReport === "function") {
         const salesPanel = document.getElementById("tabPanel-sales");
         const salesRes = document.getElementById("salesResultsContainer");
-        if (salesPanel && salesPanel.classList.contains("active") && salesRes && salesRes.style.display !== "none") {
+        if (salesPanel && salesPanel.classList.contains("active") && salesRes && salesRes.style.display === "block") {
           try { window.renderSalesReport(true); } catch (e) {}
         }
       }
       if (typeof window.renderAchievementsReport === "function") {
         const achPanel = document.getElementById("tabPanel-achievements");
         const achRes = document.getElementById("achievementsResultsContainer");
-        if (achPanel && achPanel.classList.contains("active") && achRes && achRes.style.display !== "none") {
+        if (achPanel && achPanel.classList.contains("active") && achRes && achRes.style.display === "block") {
           try { window.renderAchievementsReport(); } catch (e) {}
         }
       }
@@ -580,6 +690,17 @@
     clearTimeout(salesPushDebounceTimer);
 
     const executeSalesPush = async () => {
+      const candidateSales = (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.distributorSales)) ? window.DEMO_DATA.distributorSales : [];
+      if (salesViewIsSummary || getSalesSyncModeForPage() === "summary" || candidateSales.some(isSyntheticSalesRow)) {
+        console.warn("[FirebaseSync] Refusing to push a summary payload as the ledger");
+        window.__salesPushBlocked = { at: Date.now(), reason: "summary" };
+        return;
+      }
+      if (isLocalSalesPushInProgress) {
+        salesPushQueuedWhileBusy = true;
+        return;
+      }
+      const batchId = "b_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
       try {
         if (!hasFirebaseAuthUser()) return;
         isLocalSalesPushInProgress = true;
@@ -592,16 +713,21 @@
           if (sales.length <= CHUNK_SIZE) {
             const res = await apiFetch("/api/state/distributor-sales", {
               method: "PUT",
-              body: JSON.stringify({ mode: "replace", isFinal: true, payload: sales })
+              body: JSON.stringify({ mode: "replace", isFinal: true, batchId, payload: sales })
             });
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            try { const j = await res.json(); if (j && j.updatedAt) serverUpdatedAt = Date.parse(j.updatedAt); } catch (_) {}
+            if (!res.ok) throw new Error(`HTTP ${res.status} (batch ${batchId})`);
+            try {
+              const j = await res.json();
+              if (j && j.updatedAt) serverUpdatedAt = Date.parse(j.updatedAt);
+              if (j && (j.inserted !== undefined || j.skipped !== undefined)) {
+                console.log("[FirebaseSync] sales push:", j.inserted || 0, "inserted,", j.skipped || 0, "skipped");
+              }
+            } catch (_) {}
           } else {
             const totalChunks = Math.ceil(sales.length / CHUNK_SIZE);
             for (let i = 0; i < sales.length; i += CHUNK_SIZE) {
               const chunk = sales.slice(i, i + CHUNK_SIZE);
               const chunkNum = Math.floor(i / CHUNK_SIZE) + 1;
-              const mode = i === 0 ? "replace" : "append";
               const isFinal = (i + CHUNK_SIZE >= sales.length);
               let lastErr = null;
               let res = null;
@@ -609,10 +735,10 @@
                 try {
                   res = await apiFetch("/api/state/distributor-sales", {
                     method: "PUT",
-                    body: JSON.stringify({ mode, isFinal, payload: chunk })
+                    body: JSON.stringify({ mode: "replace", isFinal, batchId, payload: chunk })
                   });
                   if (res && res.ok) break;
-                  lastErr = new Error(`HTTP ${res ? res.status : 'network'} (chunk ${chunkNum}/${totalChunks})`);
+                  lastErr = new Error(`HTTP ${res ? res.status : 'network'} (chunk ${chunkNum}/${totalChunks}, batch ${batchId})`);
                 } catch (e) {
                   lastErr = e;
                 }
@@ -620,10 +746,19 @@
                   await new Promise((r) => setTimeout(r, 800 * attempt));
                 }
               }
-              if (!res || !res.ok) throw (lastErr || new Error(`Chunk ${chunkNum}/${totalChunks} failed`));
-              console.log(`[FirebaseSync] Pushed sales chunk ${chunkNum}/${totalChunks} (${chunk.length} rows)`);
+              if (!res || !res.ok) {
+                console.error(`[FirebaseSync] Sales batch ${batchId} failed on chunk ${chunkNum}/${totalChunks}`);
+                throw (lastErr || new Error(`Chunk ${chunkNum}/${totalChunks} failed (batch ${batchId})`));
+              }
+              console.log(`[FirebaseSync] Pushed sales chunk ${chunkNum}/${totalChunks} (${chunk.length} rows, batch ${batchId})`);
               if (isFinal) {
-                try { const j = await res.json(); if (j && j.updatedAt) serverUpdatedAt = Date.parse(j.updatedAt); } catch (_) {}
+                try {
+                  const j = await res.json();
+                  if (j && j.updatedAt) serverUpdatedAt = Date.parse(j.updatedAt);
+                  if (j && (j.inserted !== undefined || j.skipped !== undefined)) {
+                    console.log("[FirebaseSync] sales push:", j.inserted || 0, "inserted,", j.skipped || 0, "skipped");
+                  }
+                } catch (_) {}
               }
             }
           }
@@ -649,6 +784,10 @@
       } finally {
         setTimeout(() => {
           isLocalSalesPushInProgress = false;
+          if (salesPushQueuedWhileBusy) {
+            salesPushQueuedWhileBusy = false;
+            pushSalesToCloud(false);
+          }
         }, 300);
       }
     };
@@ -952,6 +1091,7 @@
       try {
         updateSyncStatusUI("syncing");
         const salesSyncMode = getSalesSyncModeForPage();
+        salesViewIsSummary = salesSyncMode === "summary";
         if (salesSyncMode === "full" && !isManual && lastCloudSalesTimestamp === 0 && window.PharmaIDB && typeof window.PharmaIDB.get === "function") {
           const cached = await window.PharmaIDB.get("distributor_sales_v1");
           if (cached && Array.isArray(cached.payload) && cached.updatedAtMs) {
@@ -993,10 +1133,14 @@
         let hasNewChanges = false;
         if (mJson && mJson.unchanged) {
           if (mJson.updatedAt) {
+            setMasterUpdatedAtIso(mJson.updatedAt);
             lastCloudTimestamp = Date.parse(mJson.updatedAt) || lastCloudTimestamp;
             try { localStorage.setItem("pharma_master_updated_at", String(lastCloudTimestamp)); } catch (_) {}
           }
         } else if (parsed) {
+          if (mJson.updatedAt) {
+            setMasterUpdatedAtIso(mJson.updatedAt);
+          }
           hasNewChanges = mergeCloudIntoLocal(parsed, !window._pharmaCloudInitialSyncDone);
           if (Array.isArray(parsed.visits)) {
             if (!window.DEMO_DATA) window.DEMO_DATA = {};
@@ -1283,6 +1427,7 @@
   // Hook into global scope
   window.pushLocalToCloud = pushLocalToCloud;
   window.pushSalesToCloud = pushSalesToCloud;
+  window.getSalesSyncModeForPage = getSalesSyncModeForPage;
   window.syncFromCloudNow = fetchCloudInitial;
   window.syncPendingOfflineVisits = syncPendingOfflineVisits;
   window.syncVisitToCloud = syncVisitToCloud;

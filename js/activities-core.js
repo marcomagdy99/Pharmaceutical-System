@@ -357,7 +357,11 @@
       "noDataToExport": "No data to export.",
       "sessionExpired": "Your session has expired. Please sign in again.",
       "unassignedTerritory": "Unassigned Territory",
-      "unassigned": "Unassigned"
+      "unassigned": "Unassigned",
+      "budgetUsedLabel": "Used",
+      "budgetCommittedLabel": "Committed",
+      "receiptUnavailableExpired": "Receipt unavailable, link expired",
+      "btnGetReceiptLink": "Get link"
     }
   };
 
@@ -459,6 +463,9 @@
       lineId: "all",
     },
     currentReceiptBase64: null,
+    currentReceiptPath: null,
+    currentReceiptLocalKey: null,
+    currentReceiptLocalMime: null,
     currentServiceFileBase64: null,
     pendingDecision: null,
     sharedLines: [],
@@ -541,6 +548,7 @@
           localStorage.setItem(`pharma_activities_data_${userId}`, JSON.stringify(all));
         } catch (e) {
           console.error("[ActivitiesCore] Failed to save deleted activity to storage:", e);
+          return false;
         }
         return true;
       }
@@ -570,18 +578,18 @@
         console.warn(`[ActivitiesCore] Denied saveExpense: requesterId mismatch for '${actor.id}'.`);
         return null;
       }
+      const existingList = this.getExpenses();
+      const dupIdx = expObj.id ? existingList.findIndex((e) => String(e.id) === String(expObj.id)) : -1;
+      if (dupIdx !== -1) {
+        console.warn(`[ActivitiesCore] Denied saveExpense overwrite on existing expense '${expObj.id}' by '${actor.id}'.`);
+        return null;
+      }
       if (window.store && window.store.expenses) {
         return window.store.expenses.add(expObj);
       }
-      const list = this.getExpenses();
-      const dupIdx = expObj.id ? list.findIndex((e) => e.id === expObj.id) : -1;
-      if (dupIdx !== -1) {
-        list[dupIdx] = Object.assign({}, list[dupIdx], expObj);
-      } else {
-        list.unshift(expObj);
-      }
+      existingList.unshift(expObj);
       try {
-        localStorage.setItem("pharma_expenses_data", JSON.stringify(list));
+        localStorage.setItem("pharma_expenses_data", JSON.stringify(existingList));
       } catch (e) { console.warn("[ActivitiesCore] Storage quota exceeded while saving expenses:", e); return null; }
       return expObj;
     },
@@ -608,30 +616,35 @@
         console.warn(`[ActivitiesCore] Denied updateExpenseStatus(${action}) for user '${actor.id}'.`);
         return null;
       }
-      if (!isAdminRole(actor) && getNormalizedRole(actor) === ROLES.DM && stLower === REQUEST_STATUS.APPROVED) {
-        console.warn(`[ActivitiesCore] Denied updateExpenseStatus: DM '${actor.id}' cannot directly approve expense.`);
+      const actorNormRole = getNormalizedRole(actor);
+      if (!isAdminRole(actor) && (actorNormRole === ROLES.DM || actorNormRole === ROLES.LM) && stLower === REQUEST_STATUS.APPROVED) {
+        console.warn(`[ActivitiesCore] Denied updateExpenseStatus: ${actorNormRole} '${actor.id}' cannot directly approve expense.`);
         return null;
       }
       if (window.store && window.store.expenses) {
         return window.store.expenses.updateStatus(existing.id, stLower, actor, comment, nextApproverId);
       }
-      existing.status = stLower;
-      if (nextApproverId !== undefined) {
-        existing.nextApproverId = nextApproverId;
-      }
-      if (!existing.history) existing.history = [];
-      existing.history.push({
-        action: stLower,
-        at: new Date().toISOString(),
-        by: actor.id,
-        role: actor.role,
-        comment: comment || "",
-        nextApproverId: nextApproverId || null,
-      });
+      const nextItem = {
+        ...existing,
+        status: stLower,
+        nextApproverId: nextApproverId !== undefined ? nextApproverId : existing.nextApproverId,
+        history: [
+          ...(Array.isArray(existing.history) ? existing.history : []),
+          {
+            action: stLower,
+            at: new Date().toISOString(),
+            by: actor.id,
+            role: actor.role,
+            comment: comment || "",
+            nextApproverId: nextApproverId || null,
+          }
+        ]
+      };
+      const nextList = list.map((item) => (String(item.id) === String(existing.id) ? nextItem : item));
       try {
-        localStorage.setItem("pharma_expenses_data", JSON.stringify(list));
+        localStorage.setItem("pharma_expenses_data", JSON.stringify(nextList));
       } catch (e) { console.warn("[ActivitiesCore] Storage quota exceeded while saving expenses:", e); return null; }
-      return existing;
+      return nextItem;
     },
 
     getServices() {
@@ -659,8 +672,10 @@
         return null;
       }
       if (existing) {
-        const sharesChanged = Array.isArray(srvObj.shares) && Array.isArray(existing.shares) &&
-          srvObj.shares.some((sh, i) => existing.shares[i] && sh.status !== existing.shares[i].status);
+        const sharesChanged = Array.isArray(srvObj.shares) && Array.isArray(existing.shares) && (
+          srvObj.shares.length !== existing.shares.length ||
+          srvObj.shares.some((sh, i) => existing.shares[i] && sh.status !== existing.shares[i].status)
+        );
         const statusChanged = srvObj.status && srvObj.status !== existing.status;
         if (statusChanged || sharesChanged) {
           const stLower = String(srvObj.status || "").toLowerCase();
@@ -671,8 +686,8 @@
             console.warn(`[ActivitiesCore] Denied saveService status transition (${action}) for user '${actor.id}'.`);
             return null;
           }
-        } else if (!isAdminRole(actor) && existing.requesterId !== actor.id) {
-          console.warn(`[ActivitiesCore] Denied saveService overwrite on another user's service by '${actor.id}'.`);
+        } else if (!isAdminRole(actor)) {
+          console.warn(`[ActivitiesCore] Denied saveService overwrite on existing service '${existing.id}' by non-admin '${actor.id}'.`);
           return null;
         }
       }
@@ -722,21 +737,27 @@
       if (window.store && window.store.services) {
         return window.store.services.updateStatus(existing.id, stLower, actor, comment, nextApproverId);
       }
-      existing.status = stLower;
-      if (nextApproverId !== undefined) existing.nextApproverId = nextApproverId;
-      if (!existing.history) existing.history = [];
-      existing.history.push({
-        action: stLower,
-        at: new Date().toISOString(),
-        by: actor.id,
-        role: actor.role,
-        comment: comment || "",
-        nextApproverId: nextApproverId || null,
-      });
+      const nextItem = {
+        ...existing,
+        status: stLower,
+        nextApproverId: nextApproverId !== undefined ? nextApproverId : existing.nextApproverId,
+        history: [
+          ...(Array.isArray(existing.history) ? existing.history : []),
+          {
+            action: stLower,
+            at: new Date().toISOString(),
+            by: actor.id,
+            role: actor.role,
+            comment: comment || "",
+            nextApproverId: nextApproverId || null,
+          }
+        ]
+      };
+      const nextList = list.map((item) => (String(item.id) === String(existing.id) ? nextItem : item));
       try {
-        localStorage.setItem("pharma_services_data", JSON.stringify(list));
+        localStorage.setItem("pharma_services_data", JSON.stringify(nextList));
       } catch (e) { console.warn("[ActivitiesCore] Storage quota exceeded while saving services:", e); return null; }
-      return existing;
+      return nextItem;
     },
 
     getBudgets() {
@@ -835,6 +856,85 @@
       : (sh.sharePercent ? (totalServiceCost * Number(sh.sharePercent)) / 100 : Number(sh.cost || 0));
     if (!isFinite(rawShareCost)) return 0;
     return Math.round(rawShareCost * 100) / 100;
+  }
+
+  const SHARED_PENDING_ORDER = [
+    "pending",
+    "pending_dm",
+    "pending_lm",
+    "pending_bu",
+    "pending_pm",
+    "pending_hr",
+    "pending_admin",
+    "pending_shared"
+  ];
+
+  function deriveSharedServiceStatus(shares) {
+    const list = Array.isArray(shares) ? shares.filter((sh) => sh && typeof sh === "object") : [];
+    if (list.length === 0) return REQUEST_STATUS.REJECTED;
+    const pendingStatuses = [];
+    let hasApproved = false;
+    list.forEach((sh) => {
+      const st = String(sh.status || "").trim().toLowerCase();
+      if (st === "pending" || st.startsWith("pending_")) {
+        pendingStatuses.push(st === "pending" ? REQUEST_STATUS.PENDING_DM : st);
+      } else if (st === "approved" || st === "accepted") {
+        hasApproved = true;
+      }
+    });
+    if (pendingStatuses.length > 0) {
+      let best = pendingStatuses[0];
+      let bestRank = SHARED_PENDING_ORDER.indexOf(best);
+      if (bestRank === -1) bestRank = SHARED_PENDING_ORDER.length;
+      for (let i = 1; i < pendingStatuses.length; i++) {
+        const cand = pendingStatuses[i];
+        let rank = SHARED_PENDING_ORDER.indexOf(cand);
+        if (rank === -1) rank = SHARED_PENDING_ORDER.length;
+        if (rank < bestRank) {
+          best = cand;
+          bestRank = rank;
+        }
+      }
+      return best;
+    }
+    return hasApproved ? REQUEST_STATUS.APPROVED : REQUEST_STATUS.REJECTED;
+  }
+
+  function deriveSharedServiceNextApprover(shares, derivedStatus) {
+    const st = String(derivedStatus || "").trim().toLowerCase();
+    if (st !== "pending" && !st.startsWith("pending_")) return null;
+    const list = Array.isArray(shares) ? shares.filter((sh) => sh && typeof sh === "object") : [];
+    const matching = list.find((sh) => {
+      const shSt = String(sh.status || "").trim().toLowerCase();
+      return shSt === st || (st === "pending_dm" && shSt === "pending");
+    }) || list.find((sh) => {
+      const shSt = String(sh.status || "").trim().toLowerCase();
+      return shSt === "pending" || shSt.startsWith("pending_");
+    });
+    if (!matching) return null;
+    if (matching.nextApproverId) return matching.nextApproverId;
+    if (st === "pending_dm") return matching.dmId || null;
+    if (st === "pending_lm") return matching.lmId || null;
+    return null;
+  }
+
+  function getShareMoneyState(service, share) {
+    const parentSt = String((service && service.status) || "").trim().toLowerCase();
+    const shareSt = String((share && share.status) || "").trim().toLowerCase();
+    if (
+      parentSt === "rejected" ||
+      parentSt === "cancelled" ||
+      parentSt === "canceled" ||
+      shareSt === "rejected" ||
+      shareSt === "cancelled" ||
+      shareSt === "canceled"
+    ) {
+      return "excluded";
+    }
+    if (shareSt === "approved" || shareSt === "accepted") {
+      return "approved";
+    }
+    return "pending";
   }
 
   function getAuthUser() {
@@ -960,7 +1060,7 @@
         return false;
       }
       if (role === ROLES.BU) {
-        const uLines = typeof window.getUserLines === "function" ? window.getUserLines(user.id).map(l => l.id) : (user.lineIds || (user.lineId ? [user.lineId] : []));
+        const uLines = typeof window.getUserLines === "function" ? window.getUserLines(user.id).map(l => l.id) : ((Array.isArray(user.lineIds) && user.lineIds.length > 0) ? user.lineIds : (user.lineId ? [user.lineId] : []));
         if (uLines.length === 0) return false;
         if (resource.isShared && Array.isArray(resource.shares)) {
           return resource.shares.some(sh => uLines.includes(sh.lineId) && sh.status === REQUEST_STATUS.PENDING_BU && sh.repId !== user.id && (!isSelfRequester || Boolean(sh.lmId || sh.dmId)));
@@ -972,7 +1072,7 @@
       if (role === ROLES.PM) {
         if (isSelfRequester) return false;
         const userLines = getUserAssignedLines(user).map(l => l.id);
-        if (resource.department === "marketing") {
+        if (String(resource.department || "").toLowerCase() === "marketing") {
           if (resource.isShared && Array.isArray(resource.shares)) {
             return resource.shares.some(sh => userLines.includes(sh.lineId) && sh.status === REQUEST_STATUS.PENDING_PM && sh.repId !== user.id);
           }
@@ -1127,7 +1227,7 @@
       const resolved = window.getUserLines(user.id);
       if (Array.isArray(resolved) && resolved.length > 0) return resolved;
     }
-    const userLineIds = user.lineIds || (user.lineId ? [user.lineId] : []);
+    const userLineIds = (Array.isArray(user.lineIds) && user.lineIds.length > 0) ? user.lineIds : (user.lineId ? [user.lineId] : []);
     if (userLineIds.length === 0) return [];
     return allLines.filter((l) => userLineIds.includes(l.id));
   }
@@ -1361,7 +1461,7 @@
           return dynLines.some((l) => l && l.id === lineId);
         }
       }
-      const lines = u.lineIds || (u.lineId ? [u.lineId] : []);
+      const lines = (Array.isArray(u.lineIds) && u.lineIds.length > 0) ? u.lineIds : (u.lineId ? [u.lineId] : []);
       return lines.includes(lineId);
     });
   }
@@ -1391,7 +1491,7 @@
           return dynLines.some(l => l && l.id === lineId);
         }
       }
-      const uLines = u.lineIds || (u.lineId ? [u.lineId] : []);
+      const uLines = (Array.isArray(u.lineIds) && u.lineIds.length > 0) ? u.lineIds : (u.lineId ? [u.lineId] : []);
       return uLines.includes(lineId);
     }
 
@@ -1403,6 +1503,10 @@
       return subs.filter(u => u.id !== user.id && matchLine(u));
     }
     if (role === ROLES.LM) {
+      const treeSubs = typeof window.getAllSubordinates === "function" ? window.getAllSubordinates(user.id) : [];
+      if (treeSubs.length > 0) {
+        return treeSubs.filter(u => u.id !== user.id && matchLine(u));
+      }
       const myDms = allUsers.filter(u => isDmRole(u) && u.managerId === user.id);
       const dmIds = myDms.map(d => d.id);
       const myReps = allUsers.filter(u => isRepRole(u) && (u.managerId === user.id || dmIds.includes(u.managerId) || dmIds.includes(u.dmId)));
@@ -1419,7 +1523,7 @@
         const dynLines = typeof window.getUserLines === "function" ? window.getUserLines(u.id) : null;
         const uLines = (Array.isArray(dynLines) && dynLines.length > 0)
           ? dynLines.map(l => l && l.id).filter(Boolean)
-          : (u.lineIds || (u.lineId ? [u.lineId] : []));
+          : ((Array.isArray(u.lineIds) && u.lineIds.length > 0) ? u.lineIds : (u.lineId ? [u.lineId] : []));
         return uLines.some(l => pmLines.includes(l)) && matchLine(u);
       });
     }
@@ -1494,6 +1598,9 @@
     isHrRole,
     isPmRole,
     getShareCost,
+    deriveSharedServiceStatus,
+    deriveSharedServiceNextApprover,
+    getShareMoneyState,
     roundCurrency,
   };
 })(window);

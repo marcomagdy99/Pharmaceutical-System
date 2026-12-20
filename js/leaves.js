@@ -4,6 +4,12 @@
  * Full/Half Day Duration, File Attachments, Dynamic Balance Deduction, and HR Public Holiday declarations.
  */
 
+function _leaveUserLineIds(u) {
+  if (!u) return [];
+  if (Array.isArray(u.lineIds) && u.lineIds.length > 0) return u.lineIds;
+  return u.lineId ? [u.lineId] : [];
+}
+
 function resolveLeaveUserName(userId, fallback) {
   if (typeof window !== "undefined" && window.store && window.store.users && userId) {
     if (typeof window.store.users.getById === "function") {
@@ -692,9 +698,9 @@ function setupEventListeners() {
         if (currentUser.managerId && currentUser.managerId !== currentUser.id) {
           firstNotifTargets.push(currentUser.managerId);
         } else {
-          const myLines = currentUser.lineIds || (currentUser.lineId ? [currentUser.lineId] : []);
+          const myLines = _leaveUserLineIds(currentUser);
           allUsers
-            .filter((u) => normR(u.role) === "business_unit" && _isActiveLeaveUser(u) && u.id !== currentUser.id && (myLines.length === 0 || (u.lineIds || (u.lineId ? [u.lineId] : [])).some((lid) => myLines.includes(lid))))
+            .filter((u) => normR(u.role) === "business_unit" && _isActiveLeaveUser(u) && u.id !== currentUser.id && (myLines.length === 0 || _leaveUserLineIds(u).some((lid) => myLines.includes(lid))))
             .forEach((u) => firstNotifTargets.push(u.id));
         }
       } else if (initialApprovals.admin) {
@@ -882,9 +888,9 @@ function resolveLeaveDaysDetailed(start, end) {
   }
   if (!Array.isArray(publicHolidays)) publicHolidays = [];
 
-  const companySettings = (window.store && window.store.companySettings)
+  const companySettings = ((window.store && window.store.companySettings)
     ? window.store.companySettings.get()
-    : (window.DEMO_DATA && window.DEMO_DATA.companySettings) || {};
+    : (window.DEMO_DATA && window.DEMO_DATA.companySettings)) || {};
   const secDay = companySettings.secondaryWeekendDay || (companySettings.isThursdayWeekend ? "thursday" : "none");
   const secMode = companySettings.secondaryWeekendMode || "full_day";
 
@@ -1009,9 +1015,9 @@ function updateUIForUser() {
  * Real-world policy: Leaves taken in the new year consume carried-over balance FIRST before deducting from new year quota.
  */
 function getEmployeeLeaveRollover(userId, targetYear) {
-  const companySettings = (window.store && window.store.companySettings)
+  const companySettings = ((window.store && window.store.companySettings)
     ? window.store.companySettings.get()
-    : (window.DEMO_DATA && window.DEMO_DATA.companySettings) || {};
+    : (window.DEMO_DATA && window.DEMO_DATA.companySettings)) || {};
 
   if (companySettings.allowLeaveRollover === false) {
     return {
@@ -2540,8 +2546,8 @@ Object.assign(leavesApp, {
               }
             } else if (nextIsBu) {
               const applicantObj = allUsers.find((u) => u && u.id === leave.userId);
-              const appLines = applicantObj ? (applicantObj.lineIds || (applicantObj.lineId ? [applicantObj.lineId] : [])) : [];
-              const buUsers = allUsers.filter((u) => normRole(u.role) === "business_unit" && _isActiveLeaveUser(u) && u.id !== currentUser.id && (appLines.length === 0 || (u.lineIds || (u.lineId ? [u.lineId] : [])).some((lid) => appLines.includes(lid))));
+              const appLines = _leaveUserLineIds(applicantObj);
+              const buUsers = allUsers.filter((u) => normRole(u.role) === "business_unit" && _isActiveLeaveUser(u) && u.id !== currentUser.id && (appLines.length === 0 || _leaveUserLineIds(u).some((lid) => appLines.includes(lid))));
               buUsers.forEach((buUser) => {
                 window.addWorkflowNotification({
                   userId: buUser.id,
@@ -2616,11 +2622,11 @@ Object.assign(leavesApp, {
             const targetRole = requireBu ? "business_unit" : "hr";
             const targetTitle = requireBu ? "Leave Pending BU Approval" : "Leave Pending HR Approval";
             const applicantObj = allUsers.find((u) => u && u.id === leave.userId);
-            const appLines = applicantObj ? (applicantObj.lineIds || (applicantObj.lineId ? [applicantObj.lineId] : [])) : [];
+            const appLines = _leaveUserLineIds(applicantObj);
             const nextRecipients = requireBu
               ? (currentUser.managerId
                   ? allUsers.filter((u) => u.id === currentUser.managerId && _isActiveLeaveUser(u) && u.id !== currentUser.id)
-                  : allUsers.filter((u) => normRole(u.role) === "business_unit" && _isActiveLeaveUser(u) && u.id !== currentUser.id && (appLines.length === 0 || (u.lineIds || (u.lineId ? [u.lineId] : [])).some((l) => appLines.includes(l)))))
+                  : allUsers.filter((u) => normRole(u.role) === "business_unit" && _isActiveLeaveUser(u) && u.id !== currentUser.id && (appLines.length === 0 || _leaveUserLineIds(u).some((l) => appLines.includes(l)))))
               : allUsers.filter((u) => normRole(u.role) === "hr" && _isActiveLeaveUser(u) && u.id !== currentUser.id);
             nextRecipients.forEach((nextUser) => {
               window.addWorkflowNotification({

@@ -18,7 +18,7 @@
     if (lineSelect && (lineSelect.children.length === 0 || lineSelect.dataset.lastUser !== currentUserId)) {
       const assignedLines = Core.getUserAssignedLines(user);
       if (assignedLines.length > 0) {
-        lineSelect.innerHTML = assignedLines.map((l) => `<option value="${l.id}">${Core.escapeHTML(l.name)}</option>`).join("");
+        lineSelect.innerHTML = assignedLines.map((l) => `<option value="${Core.escapeHTML(l.id)}">${Core.escapeHTML(l.name)}</option>`).join("");
         lineSelect.value = assignedLines[0].id;
       } else {
         lineSelect.innerHTML = "";
@@ -39,11 +39,11 @@
         const curVal = empSelect.value;
         empSelect.innerHTML = `
           <option value="all">${Core.t("allEmployees")}</option>
-          <option value="${user?.id || ""}">${Core.t("myRequestsOnly")}</option>
+          <option value="${Core.escapeHTML(user?.id || "")}">${Core.t("myRequestsOnly")}</option>
           ${subs
             .map(
               (s) =>
-                `<option value="${s.id}">${Core.escapeHTML(Core.getUserDisplayName(s.id))} (${Core.escapeHTML(
+                `<option value="${Core.escapeHTML(s.id)}">${Core.escapeHTML(Core.getUserDisplayName(s.id))} (${Core.escapeHTML(
                   Core.getUserRoleLabel(s.role)
                 )})</option>`
             )
@@ -67,6 +67,7 @@
   function getBudgetMetricsForUser(arg1, arg2) {
     const lineId = typeof arg1 === "string" ? arg1 : (typeof arg2 === "string" ? arg2 : "");
     const user = (arg1 && typeof arg1 === "object") ? arg1 : (arg2 && typeof arg2 === "object" ? arg2 : Core._state.currentUser);
+    if (!user) return { allocated: 0, distributed: 0, utilized: 0, pending: 0, remaining: 0 };
     const budgets = Core.StoreAdapter.getBudgets();
     const lineBudget = budgets[lineId] || { totalBudget: 0, lmAllocations: {}, dmAllocations: {}, repAllocations: {} };
     const allServices = Core.StoreAdapter.getServices();
@@ -84,16 +85,23 @@
       if (s.isShared && Array.isArray(s.shares) && s.shares.length > 0) {
         return s.shares
           .filter((sh) => {
-            const st = String(sh && sh.status || "").toLowerCase();
-            return sh && sh.lineId === lineId && st !== "rejected" && st !== "cancelled";
+            if (!sh || sh.lineId !== lineId) return false;
+            const state = Core.getShareMoneyState ? Core.getShareMoneyState(s, sh) : (() => {
+              const st = String(sh.status || "").toLowerCase();
+              return (st === "rejected" || st === "cancelled") ? "excluded" : ((st === "approved" || st === "accepted") ? "approved" : "pending");
+            })();
+            return state !== "excluded";
           })
-          .map((sh) => ({
-            cost: Core.getShareCost ? Core.getShareCost(s, sh) : Number(sh.shareAmount || 0),
-            status: sh.status || s.status,
-            repId: sh.repId || null,
-            dmId: sh.dmId || null,
-            lmId: sh.lmId || null
-          }));
+          .map((sh) => {
+            const state = Core.getShareMoneyState ? Core.getShareMoneyState(s, sh) : ((sh.status === "approved" || sh.status === "accepted") ? "approved" : "pending");
+            return {
+              cost: Core.getShareCost ? Core.getShareCost(s, sh) : Number(sh.shareAmount || 0),
+              status: state === "approved" ? Core.REQUEST_STATUS.APPROVED : "pending_shared",
+              repId: sh.repId || null,
+              dmId: sh.dmId || null,
+              lmId: sh.lmId || null
+            };
+          });
       }
       if (s.lineId === lineId) {
         return [{
@@ -181,7 +189,7 @@
           const dynLines = window.getUserLines(u.id);
           if (Array.isArray(dynLines) && dynLines.length > 0) return isRep && isSub && dynLines.some((l) => l && l.id === lineId);
         }
-        const uLines = u.lineIds || (u.lineId ? [u.lineId] : []);
+        const uLines = Array.isArray(u.lineIds) && u.lineIds.length > 0 ? u.lineIds : (u.lineId ? [u.lineId] : []);
         return isRep && isSub && uLines.includes(lineId);
       });
       distributed = round2(myReps.reduce((sum, rep) => sum + ((lineBudget.repAllocations && Number(lineBudget.repAllocations[rep.id])) || 0), 0));
@@ -263,10 +271,24 @@
     if (!lineSelect) return;
 
     const assignedLines = Core.getUserAssignedLines(user);
-    if (assignedLines.length === 0) return;
+    if (assignedLines.length === 0) {
+      const curr = Core.t("currency") || "EGP";
+      ["srvMetricTotal", "srvMetricApproved", "srvMetricPending", "srvMetricRemaining"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) {
+          el.textContent = `0 ${curr}`;
+          if (id === "srvMetricRemaining") el.style.color = "";
+        }
+      });
+      ["lmDistributionSection", "dmDistributionSection"].forEach((id) => {
+        const sec = document.getElementById(id);
+        if (sec) sec.style.display = "none";
+      });
+      return;
+    }
 
     if (!lineSelect.value || !assignedLines.some((l) => l.id === lineSelect.value)) {
-      lineSelect.innerHTML = assignedLines.map((l) => `<option value="${l.id}">${Core.escapeHTML(l.name)}</option>`).join("");
+      lineSelect.innerHTML = assignedLines.map((l) => `<option value="${Core.escapeHTML(l.id)}">${Core.escapeHTML(l.name)}</option>`).join("");
       lineSelect.value = assignedLines[0].id;
     }
 
@@ -291,7 +313,7 @@
       if (uTitle) uTitle.textContent = Core.t("distributedToDms") || "Distributed to DMs";
       if (uEl) uEl.textContent = `${metrics.distributed.toLocaleString()} ${curr}`;
 
-      if (pTitle) pTitle.textContent = Core.t("pendingServices") || "Pending In Requests";
+      if (pTitle) pTitle.textContent = Core.t("pendingInRequests") || "Pending in Requests";
       if (pEl) pEl.textContent = `${metrics.pending.toLocaleString()} ${curr}`;
 
       if (rTitle) rTitle.textContent = Core.t("unallocatedRemaining") || "Remaining Balance";
@@ -306,7 +328,7 @@
       if (uTitle) uTitle.textContent = Core.t("distributedToReps") || "Distributed to Reps";
       if (uEl) uEl.textContent = `${metrics.distributed.toLocaleString()} ${curr}`;
 
-      if (pTitle) pTitle.textContent = Core.t("pendingServices") || "Pending In Requests";
+      if (pTitle) pTitle.textContent = Core.t("pendingInRequests") || "Pending in Requests";
       if (pEl) pEl.textContent = `${metrics.pending.toLocaleString()} ${curr}`;
 
       if (rTitle) rTitle.textContent = Core.t("unallocatedRemaining") || "Remaining Balance";
@@ -321,7 +343,7 @@
       if (uTitle) uTitle.textContent = Core.t("approvedSpent") || "Approved & Utilized";
       if (uEl) uEl.textContent = `${metrics.utilized.toLocaleString()} ${curr}`;
 
-      if (pTitle) pTitle.textContent = Core.t("pendingServices") || "Pending In Requests";
+      if (pTitle) pTitle.textContent = Core.t("pendingInRequests") || "Pending in Requests";
       if (pEl) pEl.textContent = `${metrics.pending.toLocaleString()} ${curr}`;
 
       if (rTitle) rTitle.textContent = Core.t("remainingBudget") || "Remaining Balance";
@@ -336,7 +358,7 @@
       if (uTitle) uTitle.textContent = Core.t("allocatedToLms") || "Allocated to LMs";
       if (uEl) uEl.textContent = `${metrics.distributed.toLocaleString()} ${curr}`;
 
-      if (pTitle) pTitle.textContent = Core.t("pendingServices") || "Pending In Requests";
+      if (pTitle) pTitle.textContent = Core.t("pendingInRequests") || "Pending in Requests";
       if (pEl) pEl.textContent = `${metrics.pending.toLocaleString()} ${curr}`;
 
       if (rTitle) rTitle.textContent = Core.t("unallocatedRemaining") || "Remaining Balance";
@@ -383,7 +405,7 @@
     }
 
     if (role === Core.ROLES.BU) {
-      const uLines = typeof window.getUserLines === "function" ? window.getUserLines(user.id).map((l) => l.id) : (user.lineIds || (user.lineId ? [user.lineId] : []));
+      const uLines = typeof window.getUserLines === "function" ? window.getUserLines(user.id).map((l) => l.id) : (Array.isArray(user.lineIds) && user.lineIds.length > 0 ? user.lineIds : (user.lineId ? [user.lineId] : []));
       const inSubordinates = typeof window.canApproveFor === "function" ? window.canApproveFor(srv.requesterId) : false;
       const matchesSingleLine = srv.lineId && uLines.includes(srv.lineId);
       const matchesSharedLine = srv.isShared && Array.isArray(srv.shares) && srv.shares.some((sh) => uLines.includes(sh.lineId));
@@ -409,7 +431,8 @@
       return Boolean(directMgr && directMgr.managerId === user.id);
     }
     if (role === Core.ROLES.PM) {
-      const userLines = Core.getUserAssignedLines ? Core.getUserAssignedLines(user).map((l) => l.id) : (user.lineIds || (user.lineId ? [user.lineId] : []));
+      if (String(srv.department || "").toLowerCase() !== "marketing") return false;
+      const userLines = Core.getUserAssignedLines ? Core.getUserAssignedLines(user).map((l) => l.id) : (Array.isArray(user.lineIds) && user.lineIds.length > 0 ? user.lineIds : (user.lineId ? [user.lineId] : []));
       if (userLines.includes(srv.lineId)) return true;
       if (srv.isShared && Array.isArray(srv.shares) && srv.shares.some((sh) => userLines.includes(sh.lineId))) return true;
     }
@@ -756,6 +779,10 @@
 
   function openServiceModal() {
     Core._state.currentUser = Core.getAuthUser();
+    if (!Core._state.currentUser) {
+      Core.safeShowToast(Core.t("sessionExpired") || "Session expired. Please sign in again.", "danger");
+      return;
+    }
     const modal = document.getElementById("serviceModal");
     if (!modal) return;
     document.getElementById("serviceForm")?.reset();
@@ -784,7 +811,7 @@
     const userLines = Core.getUserAssignedLines(Core._state.currentUser);
     const lineSelect = document.getElementById("serviceFormLineSelect");
     if (lineSelect) {
-      lineSelect.innerHTML = userLines.map((l) => `<option value="${l.id}">${Core.escapeHTML(l.name)}</option>`).join("");
+      lineSelect.innerHTML = userLines.map((l) => `<option value="${Core.escapeHTML(l.id)}">${Core.escapeHTML(l.name)}</option>`).join("");
       const activeBudgetLine = document.getElementById("serviceBudgetLineSelect")?.value;
       if (activeBudgetLine && userLines.some((l) => l.id === activeBudgetLine)) {
         lineSelect.value = activeBudgetLine;
@@ -811,7 +838,13 @@
     modal.classList.add("active");
   }
 
+  let serviceUploadSeq = 0;
+  let isServiceFileUploading = false;
+
   function closeServiceModal() {
+    serviceUploadSeq++;
+    isServiceFileUploading = false;
+    Core._state.currentServiceFileBase64 = null;
     const modal = document.getElementById("serviceModal");
     if (modal) {
       modal.style.display = "none";
@@ -832,7 +865,7 @@
       areaSelect.innerHTML = `<option value="" disabled selected>No areas assigned to you for this line</option>`;
       areaSelect.value = "";
     } else {
-      areaSelect.innerHTML = areas.map((a) => `<option value="${a.id}">${Core.escapeHTML(a.name)} (${Core.escapeHTML(a.code || a.id)})</option>`).join("");
+      areaSelect.innerHTML = areas.map((a) => `<option value="${Core.escapeHTML(a.id)}">${Core.escapeHTML(a.name)} (${Core.escapeHTML(a.code || a.id)})</option>`).join("");
       if (Core._state.currentUser.areaId && areas.some((a) => a.id === Core._state.currentUser.areaId)) {
         areaSelect.value = Core._state.currentUser.areaId;
       } else {
@@ -870,7 +903,7 @@
         if (filteredHosp.length === 0) {
           hospSelect.innerHTML = `<option value="" disabled selected>No hospitals available</option>`;
         } else {
-          hospSelect.innerHTML = filteredHosp.map((h) => `<option value="${h.id}">${Core.escapeHTML(h.name)}</option>`).join("");
+          hospSelect.innerHTML = filteredHosp.map((h) => `<option value="${Core.escapeHTML(h.id)}">${Core.escapeHTML(h.name)}</option>`).join("");
         }
       }
     }
@@ -886,7 +919,7 @@
         } else {
           docSelect.innerHTML = filteredDoc.map((d) => {
             const docName = d.name || d.nameAr || "";
-            return `<option value="${d.id}">${Core.escapeHTML(docName)} (${Core.escapeHTML(d.specialty || "-")})</option>`;
+            return `<option value="${Core.escapeHTML(d.id)}" data-name="${Core.escapeHTML(docName)}">${Core.escapeHTML(docName)} (${Core.escapeHTML(d.specialty || "-")})</option>`;
           }).join("");
         }
       }
@@ -909,14 +942,17 @@
     const input = event.target;
     const file = input?.files?.[0];
     const submitBtn = document.getElementById("btnSubmitService");
+    const seq = ++serviceUploadSeq;
 
     if (!file) {
+      isServiceFileUploading = false;
       Core._state.currentServiceFileBase64 = null;
       if (submitBtn) submitBtn.disabled = false;
       return;
     }
 
     // Disable submit button while converting/compressing to prevent async race condition
+    isServiceFileUploading = true;
     if (submitBtn) submitBtn.disabled = true;
 
     const useStorageApi = Boolean(window.USE_SUPABASE_BACKEND && window.PHARMA_API_BASE);
@@ -927,6 +963,7 @@
     const canUseCloudStorage = useStorageApi && navigator.onLine !== false && hasCloudJwt;
     const MAX_FILE_SIZE = canUseCloudStorage ? (5 * 1024 * 1024) : (800 * 1024);
     if (file.size > MAX_FILE_SIZE) {
+      isServiceFileUploading = false;
       Core.safeShowToast(Core.t("fileTooLarge") || (canUseCloudStorage ? "Receipt file is too large. Maximum size is 5MB." : "Receipt file is too large. Maximum size is 800KB."), "warning");
       Core._state.currentServiceFileBase64 = null;
       if (input) input.value = "";
@@ -941,6 +978,7 @@
 
     // Must satisfy BOTH MIME type and extension check to prevent spoofing
     if (!isMimeValid || !isExtValid) {
+      isServiceFileUploading = false;
       Core.safeShowToast("Unsupported file type. Please upload a valid JPG, PNG, WEBP, or PDF file.", "warning");
       Core._state.currentServiceFileBase64 = null;
       if (input) input.value = "";
@@ -963,9 +1001,10 @@
         })
           .then((r) => r.json().then((d) => ({ ok: r.ok, data: d })))
           .then(({ ok, data }) => {
+            if (seq !== serviceUploadSeq) return;
             if (!ok || !data.url) {
               Core._state.currentServiceFileBase64 = null;
-              Core.safeShowToast((data && data.error) || "Cloud receipt upload failed.", "error");
+              Core.safeShowToast((data && data.error) || "Cloud receipt upload failed.", "danger");
               if (input) input.value = "";
               return;
             }
@@ -973,10 +1012,14 @@
             Core.safeShowToast("Attachment uploaded securely to cloud storage.", "success");
           })
           .catch(() => {
+            if (seq !== serviceUploadSeq) return;
             Core._state.currentServiceFileBase64 = null;
-            Core.safeShowToast("Network error while uploading attachment.", "error");
+            Core.safeShowToast("Network error while uploading attachment.", "danger");
+            if (input) input.value = "";
           })
           .finally(() => {
+            if (seq !== serviceUploadSeq) return;
+            isServiceFileUploading = false;
             if (submitBtn) submitBtn.disabled = false;
           });
         return;
@@ -985,24 +1028,32 @@
 
     const reader = new FileReader();
     reader.onerror = function () {
+      if (seq !== serviceUploadSeq) return;
+      isServiceFileUploading = false;
       Core._state.currentServiceFileBase64 = null;
       Core.safeShowToast("Failed to read file.", "warning");
       if (submitBtn) submitBtn.disabled = false;
     };
 
     reader.onload = function (e) {
+      if (seq !== serviceUploadSeq) return;
       if (isPdf) {
+        isServiceFileUploading = false;
         Core._state.currentServiceFileBase64 = e.target.result;
         if (submitBtn) submitBtn.disabled = false;
         return;
       }
       const img = new Image();
       img.onerror = function () {
+        if (seq !== serviceUploadSeq) return;
+        isServiceFileUploading = false;
         Core._state.currentServiceFileBase64 = null;
         Core.safeShowToast("Failed to load image file.", "warning");
         if (submitBtn) submitBtn.disabled = false;
       };
       img.onload = function () {
+        if (seq !== serviceUploadSeq) return;
+        isServiceFileUploading = false;
         const canvas = document.createElement("canvas");
         const MAX_WIDTH = 800;
         let width = img.width;
@@ -1207,7 +1258,7 @@
     const badgeEl = document.getElementById(`sharedRepBadge_${index}`);
 
     if (areaSelect) {
-      areaSelect.innerHTML = areasForLine.map(a => `<option value="${a.id}" ${a.id === newAreaId ? "selected" : ""}>${Core.escapeHTML(a.name)} (${Core.escapeHTML(a.code || a.id)})</option>`).join("");
+      areaSelect.innerHTML = areasForLine.map(a => `<option value="${Core.escapeHTML(a.id)}" ${a.id === newAreaId ? "selected" : ""}>${Core.escapeHTML(a.name)} (${Core.escapeHTML(a.code || a.id)})</option>`).join("");
       if (badgeEl) {
         const liveRep = Core.getLiveRepForArea(newAreaId);
         const repLabel = liveRep
@@ -1332,7 +1383,14 @@
 
     const submitBtn = document.getElementById("btnSubmitService") || e.target?.querySelector("button[type='submit']");
     if (submitBtn) {
-      if (submitBtn.disabled) return;
+      if (submitBtn.disabled) {
+        if (isServiceFileUploading) {
+          Core.safeShowToast("Attachment is still uploading. Please wait a moment.", "info");
+        } else if (document.getElementById("serviceFormSharedToggle")?.checked) {
+          Core.safeShowToast("Shared service percentages must total exactly 100% before submitting.", "warning");
+        }
+        return;
+      }
       submitBtn.disabled = true;
     }
 
@@ -1398,12 +1456,14 @@
 
     const [sy, sm, sd] = (date || "").split("-").map(Number);
     const srvDate = new Date(sy, sm - 1, sd);
+    const isExactCalendarDate = Number.isInteger(sy) && Number.isInteger(sm) && Number.isInteger(sd) &&
+      srvDate.getFullYear() === sy && srvDate.getMonth() === (sm - 1) && srvDate.getDate() === sd;
     const now = (window.getSystemDate && window.getSystemDate()) || new Date();
     const ninetyDaysAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 90, 0, 0, 0, 0);
     const futureLimit = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 30, 23, 59, 59, 999);
 
-    if (!date || isNaN(srvDate.getTime()) || srvDate < ninetyDaysAgo || srvDate > futureLimit) {
-      Core.safeShowToast(Core.t("invalidServiceDate") || "Service date must be within the last 90 days and not in the distant future.", "warning");
+    if (!date || !isExactCalendarDate || isNaN(srvDate.getTime()) || srvDate < ninetyDaysAgo || srvDate > futureLimit) {
+      Core.safeShowToast(Core.t("invalidServiceDate") || "Service date must be a valid calendar date within the last 90 days and not in the distant future.", "warning");
       if (submitBtn) submitBtn.disabled = false;
       return;
     }
@@ -1429,7 +1489,7 @@
       targetType = "doctor";
       targetId = docSelect.value;
       const opt = docSelect.options[docSelect.selectedIndex];
-      targetName = opt ? opt.text : targetId;
+      targetName = opt ? ((opt.dataset && opt.dataset.name) || opt.text) : targetId;
     }
 
     if (!targetId) {
@@ -1548,7 +1608,7 @@
         const buUser = Core.getAllUsers().find((u) => {
           const r = Core.getNormalizedRole ? Core.getNormalizedRole(u) : String(u.role || "").toLowerCase();
           if (r !== Core.ROLES.BU) return false;
-          const uLines = Core.getUserAssignedLines ? Core.getUserAssignedLines(u).map((l) => l.id) : (u.lineIds || (u.lineId ? [u.lineId] : []));
+          const uLines = Core.getUserAssignedLines ? Core.getUserAssignedLines(u).map((l) => l.id) : (Array.isArray(u.lineIds) && u.lineIds.length > 0 ? u.lineIds : (u.lineId ? [u.lineId] : []));
           return !targetLineId || uLines.includes(targetLineId);
         });
         return buUser ? buUser.id : null;
@@ -1560,15 +1620,21 @@
       if (userRole === Core.ROLES.ADMIN) {
         primaryShareStatus = Core.REQUEST_STATUS.APPROVED;
       } else if (window.WorkflowEngine && typeof window.WorkflowEngine.resolveInitialServiceStatus === "function") {
+        const isPrimaryLmDirectNoDm = userRole === Core.ROLES.LM && primaryLmId === Core._state.currentUser.id && (!primaryDmId || primaryDmId === Core._state.currentUser.id);
+        const isPrimaryOwnDm = userRole === Core.ROLES.DM && primaryDmId === Core._state.currentUser.id;
+        const primaryActor =
+          (isPrimaryLmDirectNoDm || isPrimaryOwnDm || primaryOwnerUser.id === Core._state.currentUser.id)
+            ? Core._state.currentUser
+            : primaryOwnerUser;
         const initRes = window.WorkflowEngine.resolveInitialServiceStatus({
           department: department,
           cost: myShareCost,
           lineId: lineId,
           areaId: areaId
-        }, Core._state.currentUser);
+        }, primaryActor);
         primaryShareStatus = initRes.status;
         primaryNextApproverId = initRes.nextApproverId || null;
-      } else if (userRole === Core.ROLES.DM) {
+      } else if (userRole === Core.ROLES.DM && primaryDmId === Core._state.currentUser.id) {
         if (primaryLmId) {
           primaryShareStatus = Core.REQUEST_STATUS.PENDING_LM;
           primaryNextApproverId = primaryLmId;
@@ -1576,10 +1642,10 @@
           primaryShareStatus = Core.REQUEST_STATUS.PENDING_BU;
           primaryNextApproverId = resolveLineBuId(lineId);
         }
-      } else if (userRole === Core.ROLES.LM) {
+      } else if (userRole === Core.ROLES.LM && primaryLmId === Core._state.currentUser.id && (!primaryDmId || primaryDmId === Core._state.currentUser.id)) {
         primaryShareStatus = Core.REQUEST_STATUS.PENDING_BU;
         primaryNextApproverId = resolveLineBuId(lineId);
-      } else if (userRole === Core.ROLES.BU) {
+      } else if (userRole === Core.ROLES.BU && !primaryDmId && !primaryLmId) {
         primaryShareStatus = Core.REQUEST_STATUS.PENDING_ADMIN || "pending_admin";
         primaryNextApproverId = resolveAdminId();
       }
@@ -1771,7 +1837,11 @@
           nextApprover = dmMgrId;
         } else if (userRole === Core.ROLES.LM) {
           globalStatus = Core.REQUEST_STATUS.PENDING_BU;
-          const buUser = Core.getAllUsers().find((u) => (Core.getNormalizedRole ? Core.getNormalizedRole(u) : (u.role || "").toLowerCase()) === Core.ROLES.BU && (u.lineIds && u.lineIds.includes(lineId) || u.lineId === lineId));
+          const buUser = Core.getAllUsers().find((u) => {
+            if ((Core.getNormalizedRole ? Core.getNormalizedRole(u) : (u.role || "").toLowerCase()) !== Core.ROLES.BU) return false;
+            const uLines = Core.getUserAssignedLines ? Core.getUserAssignedLines(u).map((l) => l.id) : (Array.isArray(u.lineIds) && u.lineIds.length > 0 ? u.lineIds : (u.lineId ? [u.lineId] : []));
+            return uLines.includes(lineId);
+          });
           nextApprover = buUser ? buUser.id : (Core._state.currentUser.managerId || null);
         } else if (userRole === Core.ROLES.ADMIN) {
           globalStatus = Core.REQUEST_STATUS.APPROVED;

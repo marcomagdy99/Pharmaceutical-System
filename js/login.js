@@ -417,12 +417,12 @@ function getAllAuthenticatableUsers() {
       mustChangePassword: Boolean(u.mustChangePassword),
       managerId: u.managerId || null,
       areaId: u.areaId || null,
-      areaIds: Array.isArray(u.areaIds) ? u.areaIds : (u.areaId ? [u.areaId] : []),
+      areaIds: Array.isArray(u.areaIds) && u.areaIds.length > 0 ? u.areaIds : (u.areaId ? [u.areaId] : []),
       phone: u.phone || null,
       hireDate: u.hireDate || null,
       leaveBalance: u.leaveBalance !== undefined ? u.leaveBalance : null,
       lineId: u.lineId || null,
-      lineIds: Array.isArray(u.lineIds) ? u.lineIds : (u.lineId ? [u.lineId] : []),
+      lineIds: Array.isArray(u.lineIds) && u.lineIds.length > 0 ? u.lineIds : (u.lineId ? [u.lineId] : []),
       productIds: Array.isArray(u.productIds) ? u.productIds : []
     };
   });
@@ -543,6 +543,22 @@ async function handleLogin() {
           else sessionStorage.setItem('pharma_jwt', data.token);
         } catch (e) {}
         apiLoginUser = data.user || null;
+        try {
+          const meRes = await fetch(`${window.PHARMA_API_BASE}/api/auth/me`, {
+            headers: { Authorization: `Bearer ${data.token}` }
+          });
+          if (meRes && meRes.ok) {
+            const meJson = await meRes.json().catch(() => null);
+            if (meJson && meJson.user) {
+              apiLoginUser = (window.AuthService && typeof window.AuthService.mergeServerSession === 'function')
+                ? window.AuthService.mergeServerSession(apiLoginUser || {}, meJson)
+                : meJson.user;
+              if (window.AuthService && typeof window.AuthService.setAuthoritativeServerUser === 'function') {
+                window.AuthService.setAuthoritativeServerUser(apiLoginUser);
+              }
+            }
+          }
+        } catch (_) {}
       } catch (netErr) {
         resetLoginLock();
         showLoginError("Network error. Please check your internet connection and try again.");
@@ -722,12 +738,12 @@ async function handleLogin() {
           managerId: matchedUser.managerId || null,
           dmId: matchedUser.dmId || null,
           areaId: matchedUser.areaId || null,
-          areaIds: Array.isArray(matchedUser.areaIds) ? matchedUser.areaIds : (matchedUser.areaId ? [matchedUser.areaId] : []),
+          areaIds: Array.isArray(matchedUser.areaIds) && matchedUser.areaIds.length > 0 ? matchedUser.areaIds : (matchedUser.areaId ? [matchedUser.areaId] : []),
           phone: matchedUser.phone || null,
           hireDate: matchedUser.hireDate || null,
           leaveBalance: matchedUser.leaveBalance !== undefined ? matchedUser.leaveBalance : null,
           lineId: matchedUser.lineId || null,
-          lineIds: Array.isArray(matchedUser.lineIds) ? matchedUser.lineIds : (matchedUser.lineId ? [matchedUser.lineId] : []),
+          lineIds: Array.isArray(matchedUser.lineIds) && matchedUser.lineIds.length > 0 ? matchedUser.lineIds : (matchedUser.lineId ? [matchedUser.lineId] : []),
           productIds: Array.isArray(matchedUser.productIds) ? matchedUser.productIds : [],
           mustChangePassword: false,
           token: useApiBackend
@@ -741,12 +757,21 @@ async function handleLogin() {
 
         // First-Time Login / Security Reset Check
         if (matchedUser.mustChangePassword) {
-          // Clear any prior user session so browsing directly to index.html cannot reuse an older session
+          // Clear any prior user session and cache before opening force-password screen
           try {
+            const prevUid = sessionStorage.getItem('userId') || localStorage.getItem('userId') || '';
             ['pharmaUser', 'userRole', 'userId'].forEach((k) => {
               sessionStorage.removeItem(k);
               localStorage.removeItem(k);
             });
+            if (prevUid && prevUid !== matchedUser.id) {
+              ['pharma_chat_messages_v1', 'pharma_sales_data', 'pharma_distributor_sales', 'pharma_master_updated_at'].forEach((k) => {
+                localStorage.removeItem(k);
+              });
+              if (window.PharmaIDB && typeof window.PharmaIDB.set === 'function') {
+                window.PharmaIDB.set('distributor_sales_v1', null);
+              }
+            }
           } catch (e) {}
           resetLoginLock();
           showForcePasswordBox(matchedUser, sessionData, password);

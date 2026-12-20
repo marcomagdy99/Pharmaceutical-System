@@ -1,0 +1,155 @@
+'use strict';
+
+function normalizeRoleLocal(role) {
+  const r = String(role || '').toLowerCase().trim();
+  if (r === 'dm' || r === 'district manager') return 'district_manager';
+  if (r === 'lm' || r === 'line manager') return 'line_manager';
+  if (r === 'bu' || r === 'business unit') return 'business_unit';
+  if (r === 'gm' || r === 'general manager') return 'general_manager';
+  if (r === 'pm' || r === 'product manager') return 'product_manager';
+  if (r === 'rep' || r === 'medical rep') return 'medical_rep';
+  if (r === 'administrator') return 'admin';
+  return r;
+}
+
+const STEP_ROLE_MAP = Object.freeze({
+  services: {
+    pending: ['district_manager'],
+    pending_dm: ['district_manager'],
+    pending_lm: ['line_manager'],
+    pending_bu: ['business_unit'],
+    pending_pm: ['product_manager'],
+    pending_hr: ['hr'],
+    pending_shared: ['business_unit', 'line_manager']
+  },
+  expenses: {
+    pending: ['district_manager'],
+    pending_dm: ['district_manager'],
+    pending_lm: ['line_manager'],
+    pending_bu: ['business_unit'],
+    pending_hr: ['hr']
+  },
+  leaves: {
+    pending_dm: ['district_manager'],
+    pending_lm: ['line_manager'],
+    pending_bu: ['business_unit'],
+    pending_hr: ['hr']
+  },
+  accountLocationRequests: {
+    pending: ['district_manager'],
+    pending_dm: ['district_manager'],
+    pending_lm: ['line_manager'],
+    pending_bu: ['business_unit']
+  },
+  gpsRequests: {
+    pending: ['district_manager'],
+    pending_dm: ['district_manager'],
+    pending_lm: ['line_manager'],
+    pending_bu: ['business_unit']
+  },
+  rescheduleRequests: {
+    pending: ['district_manager', 'line_manager', 'business_unit'],
+    pending_dm: ['district_manager'],
+    pending_lm: ['line_manager'],
+    pending_bu: ['business_unit']
+  }
+});
+
+const ALLOWED_NEXT_STATUSES = new Set([
+  'pending',
+  'pending_dm',
+  'pending_lm',
+  'pending_bu',
+  'pending_pm',
+  'pending_hr',
+  'pending_shared',
+  'pending_admin',
+  'approved',
+  'accepted',
+  'rejected'
+]);
+
+function deriveEffectiveLeavePrevStatus(prevItem, rawPrevStatus) {
+  const prev = String(rawPrevStatus || '').trim().toLowerCase();
+  if (prev !== 'pending' || !prevItem || typeof prevItem !== 'object') return prev;
+  const app = prevItem.approvals;
+  if (!app || typeof app !== 'object') return 'pending_dm';
+  if (app.dm && String(app.dm.status || '').toLowerCase() === 'pending') return 'pending_dm';
+  if (app.lm && String(app.lm.status || '').toLowerCase() === 'pending') return 'pending_lm';
+  if (app.bu && String(app.bu.status || '').toLowerCase() === 'pending') return 'pending_bu';
+  if (app.hr && String(app.hr.status || '').toLowerCase() === 'pending') return 'pending_hr';
+  return prev;
+}
+
+function assertStepAllowed(wfKey, prevStatus, nextStatus, actorRole, actor, options = {}) {
+  const role = normalizeRoleLocal(actorRole || (actor && actor.role));
+  const prev = wfKey === 'leaves'
+    ? deriveEffectiveLeavePrevStatus(options.prevItem, prevStatus)
+    : String(prevStatus || '').trim().toLowerCase();
+  const next = String(nextStatus || '').trim().toLowerCase();
+  const actorId = actor && actor.id != null ? String(actor.id) : '';
+  const ownerId = options && options.ownerId != null ? String(options.ownerId) : '';
+
+  const deny = () => ({
+    allowed: false,
+    status: 403,
+    error: `Access Denied: ${role || 'unknown'} cannot decide ${prev || 'unknown'} on ${wfKey}.`
+  });
+
+  if (next === 'disbursed') {
+    if (wfKey !== 'expenses' || prev !== 'approved' || (role !== 'hr' && role !== 'admin')) {
+      return deny();
+    }
+    if (ownerId && actorId && ownerId === actorId) {
+      return deny();
+    }
+    return { allowed: true };
+  }
+
+  if (role === 'admin') {
+    return { allowed: true };
+  }
+
+  // 1. Cancellation: requester only while pending
+  if (next === 'cancelled' || next === 'canceled') {
+    const isPending = prev === 'pending' || prev.startsWith('pending_');
+    const isOwner = !ownerId || (actorId && actorId === ownerId);
+    return isPending && isOwner ? { allowed: true } : deny();
+  }
+
+  // 3. Cannot transition out of terminal states
+  if (!prev || (!prev.startsWith('pending_') && prev !== 'pending')) {
+    return deny();
+  }
+
+  if (!ALLOWED_NEXT_STATUSES.has(next)) {
+    return deny();
+  }
+
+  const wfMap = STEP_ROLE_MAP[wfKey];
+  if (!wfMap) {
+    return deny();
+  }
+
+  const allowedRolesForStep = wfMap[prev] || [];
+  let matchesRole = allowedRolesForStep.includes(role);
+
+  // Vacant-DM escalation: when requester has no active DM, LM/BU may decide pending_dm
+  if (!matchesRole && (prev === 'pending_dm' || prev === 'pending') && options.hasVacantDm === true) {
+    if (role === 'line_manager' || role === 'business_unit') {
+      matchesRole = true;
+    }
+  }
+
+  if (!matchesRole) {
+    return deny();
+  }
+
+  return { allowed: true };
+}
+
+module.exports = {
+  STEP_ROLE_MAP,
+  deriveEffectiveLeavePrevStatus,
+  assertStepAllowed
+};

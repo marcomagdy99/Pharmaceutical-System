@@ -84,7 +84,7 @@ function getScopedPharmacies(respectActiveFilters = true) {
       const repIds = allUsers.filter((u) => dmIds.includes(u.managerId) || dmIds.includes(u.dmId) || u.managerId === currentUser.id || u.dmId === currentUser.id).map((u) => u.id);
       allowedTeamIds = [currentUser.id, ...dmIds, ...repIds];
 
-      const lmUserLineIds = currentUser.lineIds || (currentUser.lineId ? [currentUser.lineId] : []);
+      const lmUserLineIds = Array.isArray(currentUser.lineIds) && currentUser.lineIds.length > 0 ? currentUser.lineIds : (currentUser.lineId ? [currentUser.lineId] : []);
       const lineLmsCount = (lineId) => allUsers.filter((u) => {
         const r = window.normalizeRole ? window.normalizeRole(u.role) : (u.role || '').toLowerCase();
         return (r === 'line_manager' || r === 'lm') && ((u.lineIds && u.lineIds.includes(lineId)) || u.lineId === lineId);
@@ -249,7 +249,7 @@ function getScopedPharmacies(respectActiveFilters = true) {
           const dmsUnderLM = allUsers.filter((u) => u.managerId === repId).map((u) => u.id);
           const repsUnderLM = allUsers.filter((u) => dmsUnderLM.includes(u.managerId) || dmsUnderLM.includes(u.dmId) || u.managerId === repId || u.dmId === repId).map((u) => u.id);
           const lmTeamIds = [repId, ...dmsUnderLM, ...repsUnderLM];
-          const lmUserLineIds = selLmUser ? (selLmUser.lineIds || (selLmUser.lineId ? [selLmUser.lineId] : [])) : [];
+          const lmUserLineIds = selLmUser ? (Array.isArray(selLmUser.lineIds) && selLmUser.lineIds.length > 0 ? selLmUser.lineIds : (selLmUser.lineId ? [selLmUser.lineId] : [])) : [];
           const lineLmsCount = (lineId) => allUsers.filter((u) => {
             const r = window.normalizeRole ? window.normalizeRole(u.role) : (u.role || '').toLowerCase();
             return (r === 'line_manager' || r === 'lm') && ((u.lineIds && u.lineIds.includes(lineId)) || u.lineId === lineId);
@@ -266,7 +266,7 @@ function getScopedPharmacies(respectActiveFilters = true) {
           const repsUnderDM = allUsers.filter((u) => u.managerId === repId || u.dmId === repId).map((u) => u.id);
           const dmTeamIds = [repId, ...repsUnderDM];
           const dmUser = allUsers.find((u) => u.id === repId);
-          const dmUserAreaIds = dmUser ? (dmUser.areaIds || (dmUser.areaId ? [dmUser.areaId] : [])) : [];
+          const dmUserAreaIds = dmUser ? (Array.isArray(dmUser.areaIds) && dmUser.areaIds.length > 0 ? dmUser.areaIds : (dmUser.areaId ? [dmUser.areaId] : [])) : [];
           const dmAreaIds = allAreas.filter((a) =>
             (a.repId && dmTeamIds.includes(a.repId)) ||
             dmUserAreaIds.includes(a.id) ||
@@ -279,7 +279,7 @@ function getScopedPharmacies(respectActiveFilters = true) {
           );
         } else {
           const repUser = allUsers.find((u) => u.id === repId);
-          const repUserAreaIds = repUser ? (repUser.areaIds || (repUser.areaId ? [repUser.areaId] : [])) : [];
+          const repUserAreaIds = repUser ? (Array.isArray(repUser.areaIds) && repUser.areaIds.length > 0 ? repUser.areaIds : (repUser.areaId ? [repUser.areaId] : [])) : [];
           const repAreaObjs = allAreas.filter((a) => a.repId === repId || repUserAreaIds.includes(a.id));
           const repAreaIds = repAreaObjs.map((a) => a.id);
           const repAreaNames = repAreaObjs.map((a) => (a.name || "").toLowerCase().trim()).filter(Boolean);
@@ -719,7 +719,7 @@ function confirmDeletePharmacy() {
 
 function onPharmacyFilterChange() {
   const results = document.getElementById("pharmaciesResultsContainer");
-  if (results && results.style.display !== "none" && typeof renderPharmaciesReport === "function") {
+  if (results && results.style.display === "block" && typeof renderPharmaciesReport === "function") {
     renderPharmaciesReport();
   }
 }

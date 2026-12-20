@@ -67,9 +67,9 @@
         curD = new Date(Core._state.currentDate || ((window.getSystemDate && window.getSystemDate()) || new Date()));
       }
       const dow = !isNaN(curD.getTime()) ? curD.getDay() : -1;
-      const companySettings = (window.store && window.store.companySettings && typeof window.store.companySettings.get === "function")
+      const companySettings = ((window.store && window.store.companySettings && typeof window.store.companySettings.get === "function")
         ? window.store.companySettings.get()
-        : (window.DEMO_DATA && window.DEMO_DATA.companySettings) || {};
+        : (window.DEMO_DATA && window.DEMO_DATA.companySettings)) || {};
       const secDay = companySettings.secondaryWeekendDay || (companySettings.isThursdayWeekend ? "thursday" : "none");
       const secMode = companySettings.secondaryWeekendMode || "full_day";
       const isSecondaryDay = (secDay === "saturday" && dow === 6) || (secDay === "thursday" && dow === 4);
@@ -141,9 +141,9 @@
     const userId = Core._state.currentUser?.id;
     if (!userId) return;
 
-    const companySettings = (window.store && window.store.companySettings && typeof window.store.companySettings.get === "function")
+    const companySettings = ((window.store && window.store.companySettings && typeof window.store.companySettings.get === "function")
       ? window.store.companySettings.get()
-      : (window.DEMO_DATA && window.DEMO_DATA.companySettings) || {};
+      : (window.DEMO_DATA && window.DEMO_DATA.companySettings)) || {};
     const secDay = companySettings.secondaryWeekendDay || (companySettings.isThursdayWeekend ? "thursday" : "none");
     const secMode = companySettings.secondaryWeekendMode || "full_day";
 
@@ -304,7 +304,7 @@
     // 1. Friday official weekend check (local date parsing avoids UTC midnight offset shifts)
     const [y, m, d] = (curDateStr || "").split("-").map(Number);
     const actDate = new Date(y, m - 1, d);
-    if (!y || !m || !d || isNaN(actDate.getTime())) {
+    if (!y || !m || !d || isNaN(actDate.getTime()) || actDate.getFullYear() !== y || actDate.getMonth() !== m - 1 || actDate.getDate() !== d) {
       Core.safeShowToast(Core.t("invalidDate", "Invalid activity date."), "warning");
       return;
     }
@@ -314,9 +314,9 @@
     }
 
     // 2. Company secondary weekend check
-    const companySettings = (window.store && window.store.companySettings && typeof window.store.companySettings.get === "function")
+    const companySettings = ((window.store && window.store.companySettings && typeof window.store.companySettings.get === "function")
       ? window.store.companySettings.get()
-      : (window.DEMO_DATA && window.DEMO_DATA.companySettings) || {};
+      : (window.DEMO_DATA && window.DEMO_DATA.companySettings)) || {};
     const secDay = companySettings.secondaryWeekendDay || (companySettings.isThursdayWeekend ? "thursday" : "none");
     const secMode = companySettings.secondaryWeekendMode || "full_day";
     const dayOfWeek = actDate.getDay(); // 0: Sun, 1: Mon, ..., 4: Thu, 5: Fri, 6: Sat
@@ -333,11 +333,15 @@
       }
     }
 
-    Core.StoreAdapter.saveActivity(userId, curDateStr, period, {
+    const savedAct = Core.StoreAdapter.saveActivity(userId, curDateStr, period, {
       type,
       notes,
       updatedAt: new Date().toISOString(),
     });
+    if (!savedAct) {
+      Core.safeShowToast(Core.t("saveFailed", "Failed to save activity. Please try again."), "danger");
+      return;
+    }
 
     closeActivityModal();
     renderActivitiesView();
@@ -352,7 +356,11 @@
       const period = document.getElementById("activityPeriod")?.value || Core.PERIODS.AM;
       const userId = Core._state.currentUser?.id;
       if (!userId) return;
-      Core.StoreAdapter.deleteActivity(userId, curDateStr, period);
+      const deleted = Core.StoreAdapter.deleteActivity(userId, curDateStr, period);
+      if (!deleted) {
+        Core.safeShowToast(Core.t("deleteFailed", "Failed to delete activity. Please try again."), "danger");
+        return;
+      }
       closeActivityModal();
       renderActivitiesView();
       Core.safeShowToast(Core.t("activityDeleted"), "info");

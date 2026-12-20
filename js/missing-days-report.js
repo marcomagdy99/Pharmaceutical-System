@@ -100,6 +100,12 @@ function getSafeSystemDate() {
     return r === "line_manager" || r === "lm";
   }
 
+  function _mdUserLineIds(u) {
+    if (!u) return [];
+    if (Array.isArray(u.lineIds) && u.lineIds.length > 0) return u.lineIds;
+    return u.lineId ? [u.lineId] : [];
+  }
+
   /**
    * Populates Line, DM, and Rep dropdowns according to logged-in user permissions.
    */
@@ -233,11 +239,11 @@ function getSafeSystemDate() {
           const subIds = new Set(subs.map((s) => s.id));
           lms = lms.filter((lm) => subIds.has(lm.id));
         } else if (isPM) {
-          const pmLineIds = window.getUserLines ? window.getUserLines(user.id).map((l) => l.id) : (user.lineIds || (user.lineId ? [user.lineId] : []));
+          const pmLineIds = window.getUserLines ? window.getUserLines(user.id).map((l) => l.id) : _mdUserLineIds(user);
           lms = pmLineIds.length === 0
             ? []
             : lms.filter((lm) => {
-                const lmLines = window.getUserLines ? window.getUserLines(lm.id).map((l) => l.id) : (lm.lineIds || (lm.lineId ? [lm.lineId] : []));
+                const lmLines = window.getUserLines ? window.getUserLines(lm.id).map((l) => l.id) : _mdUserLineIds(lm);
                 return lmLines.some((lid) => pmLineIds.includes(lid));
               });
         }
@@ -332,7 +338,7 @@ function getSafeSystemDate() {
           const pmLineIds = pmLines.map((l) => l.id);
           dms = dms.filter((dm) => {
             const uLines = typeof window.getUserLines === "function" ? window.getUserLines(dm.id).map((l) => l.id) : [];
-            const dmLines = uLines.length > 0 ? uLines : (dm.lineIds || (dm.lineId ? [dm.lineId] : []));
+            const dmLines = uLines.length > 0 ? uLines : _mdUserLineIds(dm);
             return dmLines.some((id) => pmLineIds.includes(id));
           });
         }
@@ -342,7 +348,7 @@ function getSafeSystemDate() {
         } else if (selectedLine !== "all") {
           dms = dms.filter((dm) => {
             const uLines = typeof window.getUserLines === "function" ? window.getUserLines(dm.id).map((l) => l.id) : [];
-            const lines = uLines.length > 0 ? uLines : (dm.lineIds || (dm.lineId ? [dm.lineId] : []));
+            const lines = uLines.length > 0 ? uLines : _mdUserLineIds(dm);
             return lines.includes(selectedLine);
           });
         }
@@ -438,7 +444,7 @@ function getSafeSystemDate() {
       const pmLineIds = pmLines.map(l => l.id);
       reps = reps.filter((r) => {
         const userLines = typeof window.getUserLines === "function" ? window.getUserLines(r.id).map(l => l.id) : [];
-        const rLines = userLines.length > 0 ? userLines : (r.lineIds || (r.lineId ? [r.lineId] : []));
+        const rLines = userLines.length > 0 ? userLines : _mdUserLineIds(r);
         return rLines.some(id => pmLineIds.includes(id));
       });
       if (selectedDm !== "all") {
@@ -464,7 +470,7 @@ function getSafeSystemDate() {
     } else if (selectedLine !== "all") {
       reps = reps.filter((r) => {
         const userLines = typeof window.getUserLines === "function" ? window.getUserLines(r.id).map((l) => l.id) : [];
-        const lines = userLines.length > 0 ? userLines : (r.lineIds || (r.lineId ? [r.lineId] : []));
+        const lines = userLines.length > 0 ? userLines : _mdUserLineIds(r);
         return lines.includes(selectedLine);
       });
     }
@@ -673,7 +679,7 @@ function getSafeSystemDate() {
       } else {
         targetReps = targetReps.filter((r) => {
           const uLines = typeof window.getUserLines === "function" ? window.getUserLines(r.id).map(l => l.id) : [];
-          const rLines = uLines.length > 0 ? uLines : (r.lineIds || (r.lineId ? [r.lineId] : []));
+          const rLines = uLines.length > 0 ? uLines : _mdUserLineIds(r);
           return rLines.some(id => pmLineIds.includes(id));
         });
       }
@@ -700,7 +706,7 @@ function getSafeSystemDate() {
     } else if (selectedLine !== "all") {
       targetReps = targetReps.filter((r) => {
         const uLines = typeof window.getUserLines === "function" ? window.getUserLines(r.id).map((l) => l.id) : [];
-        const lines = uLines.length > 0 ? uLines : (r.lineIds || (r.lineId ? [r.lineId] : []));
+        const lines = uLines.length > 0 ? uLines : _mdUserLineIds(r);
         return lines.includes(selectedLine);
       });
     }
@@ -738,7 +744,7 @@ function getSafeSystemDate() {
     targetReps.forEach((rep) => {
       // 1. Line info
       const resolvedLines = typeof window.getUserLines === "function" ? (window.getUserLines(rep.id) || []) : [];
-      const repLines = resolvedLines.length > 0 ? resolvedLines.map((l) => l.id) : (rep.lineIds || (rep.lineId ? [rep.lineId] : []));
+      const repLines = resolvedLines.length > 0 ? resolvedLines.map((l) => l.id) : _mdUserLineIds(rep);
       const preferredLineId = (selectedLine && selectedLine !== "all" && repLines.includes(selectedLine)) ? selectedLine : null;
       const matchedLine = (preferredLineId && allLines.find((l) => l.id === preferredLineId)) || allLines.find((l) => repLines.includes(l.id)) || { name: "Unassigned" };
       const lineName = matchedLine.name || matchedLine.nameAr || "Unassigned";

@@ -665,9 +665,7 @@ function renderAnnouncementCard(ann) {
             `
                 : ""
             }
-            <div class="card-body ${isExpanded ? "expanded" : "collapsed"}" style="white-space: pre-line;">
-                ${body}
-            </div>
+            <div class="card-body ${isExpanded ? "expanded" : "collapsed"}" style="white-space: pre-line;">${body}</div>
             <div class="card-footer">
                 <button type="button" class="btn btn-text" data-ann-action="toggle-expand" data-ann-id="${safeId}">
                     <span data-i18n="${isExpanded ? "readLess" : "readMore"}">${isExpanded ? "Read Less" : "Read More"}</span>
@@ -828,8 +826,13 @@ function markAsRead(id) {
   if (!isAnnouncementVisibleToUser(ann, userObj)) return;
   if (!Array.isArray(ann.readBy)) ann.readBy = [];
   if (!ann.readBy.includes(currentUserId)) {
+    const prevReadBy = ann.readBy.slice();
     ann.readBy.push(currentUserId);
-    saveAnnouncementsToStorage();
+    if (saveAnnouncementsToStorage() === false) {
+      ann.readBy = prevReadBy;
+      try { localStorage.setItem("pharmaAnnouncements", JSON.stringify(announcements)); } catch (e) {}
+      return;
+    }
     renderPage();
     if (window.i18n) window.i18n.updatePage();
   }
@@ -1073,6 +1076,8 @@ function removeAnnouncementImage() {
   currentAnnouncementImage = null;
   const input = document.getElementById("annImageInput");
   if (input) input.value = "";
+  const saveBtn = document.getElementById("btnSaveAnnouncement");
+  if (saveBtn) saveBtn.disabled = false;
   renderImagePreview();
 }
 /**
@@ -1185,6 +1190,8 @@ function closeModal(modalId) {
   }
   if (modalId === "announcementModal") {
     imageLoadSeq++;
+    const saveBtn = document.getElementById("btnSaveAnnouncement");
+    if (saveBtn) saveBtn.disabled = false;
   }
   document.body.style.overflow = "";
 }
@@ -1395,9 +1402,9 @@ document.addEventListener("pharma:storage:synced", () => {
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
-    closeModal("announcementModal");
-    closeModal("deleteModal");
-    closeImageLightbox();
+    if (document.getElementById("announcementModal")?.classList.contains("active")) closeModal("announcementModal");
+    if (document.getElementById("deleteModal")?.classList.contains("active")) closeModal("deleteModal");
+    if (document.getElementById("imageLightboxModal")?.classList.contains("active")) closeImageLightbox();
   }
 });
 document.addEventListener("DOMContentLoaded", initAnnouncementsPage);

@@ -298,7 +298,7 @@
           if (!a.repId) return;
           const rep = users.find((u) => u.id === a.repId);
           const isRepRole = isRepUserLocal(rep);
-          const repLines = rep ? (rep.lineIds || (rep.lineId ? [rep.lineId] : [])) : [];
+          const repLines = rep ? (Array.isArray(rep.lineIds) && rep.lineIds.length > 0 ? rep.lineIds : (rep.lineId ? [rep.lineId] : [])) : [];
           const lineMismatch = a.lineId && repLines.length > 0 && !repLines.includes(a.lineId);
 
           if (!rep || rep.status === "Inactive" || !isRepRole || lineMismatch) {

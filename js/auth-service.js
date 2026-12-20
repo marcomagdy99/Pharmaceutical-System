@@ -1,6 +1,7 @@
+// Role checks here are UX. The security boundary is backend/src/routes/state.js.
 /**
  * @file auth-service.js
- * @description Centralized Authentication, Session Integrity & Tamper-Proof Auth Guard Service
+ * @description Centralized Authentication & Session Sync Service
  */
 
 (function (root, factory) {
@@ -12,8 +13,33 @@
 })(typeof window !== "undefined" ? window : globalThis, function () {
   "use strict";
 
-  // ثابت في الكود ومش سر؛ التوقيع مجرد كشف تلاعب عرضي، مش حماية (الإنفاذ الحقيقي لازم server-side)
-  const SESSION_SIGNATURE_SALT = "pharma_sec_token_2026_#9xK2@pLm!";
+  let authoritativeServerUser = null;
+
+  function setAuthoritativeServerUser(u) {
+    authoritativeServerUser = u || null;
+    if (typeof window !== "undefined") {
+      window.__authoritativeServerUser = authoritativeServerUser;
+    }
+  }
+
+  function getAuthoritativeServerUser() {
+    if (authoritativeServerUser) return authoritativeServerUser;
+    if (typeof window !== "undefined" && window.__authoritativeServerUser) {
+      return window.__authoritativeServerUser;
+    }
+    return null;
+  }
+
+  function hasActiveApiJwt() {
+    try {
+      return Boolean(
+        (typeof sessionStorage !== "undefined" && sessionStorage.getItem("pharma_jwt")) ||
+        (typeof localStorage !== "undefined" && localStorage.getItem("pharma_jwt"))
+      );
+    } catch (e) {
+      return false;
+    }
+  }
 
   function getRegisteredUsers() {
     if (typeof DEMO_DATA !== "undefined" && Array.isArray(DEMO_DATA.users) && DEMO_DATA.users.length > 0) {
@@ -54,9 +80,6 @@
       if (parsed.email && reg.email && String(parsed.email).toLowerCase().trim() !== String(reg.email).toLowerCase().trim()) {
         return null;
       }
-      if (parsed._sig && parsed._sig !== computeSessionSignature(reg)) {
-        return null;
-      }
       return reg;
     } catch (e) {
       return null;
@@ -80,34 +103,152 @@
     return r;
   }
 
-  /**
-   * Computes deterministic cryptographic session integrity signature for a user.
-   * Binds user ID, employee code, role, and salt.
-   * @param {Object} user 
-   * @returns {string} Hex signature hash
-   */
-  function computeSessionSignature(user) {
-    if (!user || !user.id) return "";
-    let codeStr = String(user.employeeCode || user.employee_code || user.code || "").trim();
-    if (normalizeRole(user.role) === "medical_rep" && /^EMP-/i.test(codeStr)) {
-      codeStr = codeStr.replace(/^EMP-/i, "REP-");
-    }
-    const canonical = [
-      String(user.id).trim(),
-      codeStr,
-      String(user.role || "").trim(),
-      SESSION_SIGNATURE_SALT
-    ].join("::");
+  function computeSessionSignature() {
+    return undefined;
+  }
 
-    let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
-    for (let i = 0; i < canonical.length; i++) {
-      const ch = canonical.charCodeAt(i);
-      h1 = Math.imul(h1 ^ ch, 2654435761);
-      h2 = Math.imul(h2 ^ ch, 1597334677);
+  function extractAuthoritativeServerUser(serverResponse) {
+    const raw = serverResponse && typeof serverResponse === "object" && serverResponse.user && typeof serverResponse.user === "object"
+      ? serverResponse.user
+      : serverResponse;
+    if (!raw || typeof raw !== "object" || !raw.id) return null;
+
+    const pick = (camel, snake) => (raw[camel] !== undefined ? raw[camel] : raw[snake]);
+    const lineId = pick("lineId", "line_id");
+    const rawLineIds = pick("lineIds", "line_ids");
+    const lineIds = Array.isArray(rawLineIds)
+      ? [...rawLineIds]
+      : (lineId ? [lineId] : []);
+    const areaId = pick("areaId", "area_id");
+    const rawAreaIds = pick("areaIds", "area_ids");
+    const areaIds = Array.isArray(rawAreaIds)
+      ? [...rawAreaIds]
+      : (areaId ? [areaId] : []);
+    const rawProductIds = pick("productIds", "product_ids");
+    const productIds = Array.isArray(rawProductIds) ? [...rawProductIds] : [];
+
+    const out = {
+      id: String(raw.id),
+      role: normalizeRole(raw.role),
+      managerId: pick("managerId", "manager_id") ?? null,
+      dmId: pick("dmId", "dm_id") ?? null,
+      lineId: lineId ?? null,
+      lineIds,
+      areaId: areaId ?? null,
+      areaIds,
+      productIds,
+      status: raw.status !== undefined ? raw.status : "Active"
+    };
+    if (raw.email !== undefined) out.email = raw.email;
+    if (raw.name !== undefined) out.name = raw.name;
+    const nameAr = pick("nameAr", "name_ar");
+    if (nameAr !== undefined) out.nameAr = nameAr;
+    const empCode = pick("employeeCode", "employee_code") || raw.code;
+    if (empCode !== undefined) out.employeeCode = empCode;
+    const mustChange = pick("mustChangePassword", "must_change_password");
+    if (mustChange !== undefined) out.mustChangePassword = Boolean(mustChange);
+    return out;
+  }
+
+  function mergeServerSession(cachedSession, serverResponse) {
+    const authFields = extractAuthoritativeServerUser(serverResponse);
+    const base = cachedSession && typeof cachedSession === "object" ? { ...cachedSession } : {};
+    if (!authFields) return base;
+
+    if (base.role && normalizeRole(base.role) !== authFields.role) {
+      console.warn(
+        `[AuthService] Cached session role '${base.role}' disagrees with server role '${authFields.role}'; applying server role.`
+      );
     }
-    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
+    const merged = {
+      ...base,
+      ...authFields
+    };
+    delete merged._sig;
+    delete merged._unverified;
+    delete merged._pendingCloudUsers;
+    return merged;
+  }
+
+  async function syncSessionFromServer() {
+    if (typeof window === "undefined" || !window.USE_SUPABASE_BACKEND || !window.PHARMA_API_BASE) {
+      return null;
+    }
+    if (typeof fetch !== "function") return null;
+    let jwt = null;
+    try {
+      jwt = (typeof sessionStorage !== "undefined" && sessionStorage.getItem("pharma_jwt")) ||
+        (typeof localStorage !== "undefined" && localStorage.getItem("pharma_jwt"));
+    } catch (e) {}
+    if (!jwt) return null;
+
+    try {
+      const res = await fetch(`${window.PHARMA_API_BASE}/api/auth/me`, {
+        headers: { Authorization: `Bearer ${jwt}` }
+      });
+      if (res.status === 401) {
+        purgeTamperedSession("Server rejected expired or invalid JWT");
+        return null;
+      }
+      if (!res.ok) return null;
+      const body = await res.json().catch(() => null);
+      const authFields = extractAuthoritativeServerUser(body);
+      if (!authFields) return null;
+      if (isUserInactive(authFields)) {
+        purgeTamperedSession("Server reports account is inactive");
+        return null;
+      }
+
+      setAuthoritativeServerUser(authFields);
+
+      // Repair in-memory DEMO_DATA.users entry if local cache was edited
+      const users = getRegisteredUsers();
+      const cachedUserRecord = users.find((u) => u && String(u.id) === authFields.id);
+      if (cachedUserRecord && normalizeRole(cachedUserRecord.role) !== authFields.role) {
+        console.warn("[AuthService] Local master_data user role mismatch; restoring server role:", authFields.role);
+        cachedUserRecord.role = authFields.role;
+      }
+
+      let rawSession = null;
+      let inSessionStorage = false;
+      let inLocalStorage = false;
+      try {
+        if (typeof sessionStorage !== "undefined") {
+          const s = sessionStorage.getItem("pharmaUser");
+          if (s) { rawSession = s; inSessionStorage = true; }
+        }
+        if (typeof localStorage !== "undefined") {
+          const l = localStorage.getItem("pharmaUser");
+          if (l) { if (!rawSession) rawSession = l; inLocalStorage = true; }
+        }
+      } catch (e) {}
+
+      let parsedSession = {};
+      if (rawSession) {
+        try { parsedSession = JSON.parse(rawSession) || {}; } catch (_) { parsedSession = {}; }
+      }
+      const merged = mergeServerSession(parsedSession, authFields);
+      const serialized = JSON.stringify(merged);
+      try {
+        if (inSessionStorage || !inLocalStorage) {
+          if (typeof sessionStorage !== "undefined") sessionStorage.setItem("pharmaUser", serialized);
+        }
+        if (inLocalStorage && typeof localStorage !== "undefined") {
+          localStorage.setItem("pharmaUser", serialized);
+          localStorage.setItem("userRole", merged.role);
+          localStorage.setItem("userId", merged.id);
+        }
+      } catch (e) {}
+
+      window.currentUser = merged;
+      enforcePageRoleSecurity(merged);
+      if (typeof window.renderTopbar === "function" && getCurrentPageName() !== "login.html") {
+        try { window.renderTopbar(); } catch (_) {}
+      }
+      return merged;
+    } catch (_) {
+      return null;
+    }
   }
 
   /**
@@ -174,7 +315,32 @@
         return null;
       }
 
-      // Authority Binding: Lookup against genuine company database (DEMO_DATA or store.users)
+      const serverUser = getAuthoritativeServerUser();
+      if (serverUser && String(serverUser.id) === String(parsed.id)) {
+        if (isUserInactive(serverUser)) {
+          purgeTamperedSession("Account is inactive or suspended");
+          return null;
+        }
+        const mergedFromServer = mergeServerSession(parsed, serverUser);
+        const nextStr = JSON.stringify(mergedFromServer);
+        try {
+          if (typeof sessionStorage !== "undefined" && sessionStr && nextStr !== sessionStr) {
+            sessionStorage.setItem("pharmaUser", nextStr);
+          }
+          if (typeof localStorage !== "undefined" && localStr) {
+            if (nextStr !== localStr) localStorage.setItem("pharmaUser", nextStr);
+            if (mergedFromServer.role && localStorage.getItem("userRole") !== mergedFromServer.role) {
+              localStorage.setItem("userRole", mergedFromServer.role);
+            }
+            if (localStorage.getItem("userId") !== mergedFromServer.id) {
+              localStorage.setItem("userId", mergedFromServer.id);
+            }
+          }
+        } catch (e) {}
+        return mergedFromServer;
+      }
+
+      // Offline fallback: compare against local registeredUsers when /api/auth/me has not answered
       const registeredUsers = getRegisteredUsers();
 
       // If user store has not loaded yet, do NOT treat session as verified or elevate privileges
@@ -186,11 +352,10 @@
       // Lookup strictly by ID (never id OR email)
       const registered = registeredUsers.find((u) => u && u.id === parsed.id);
 
-      // Strict Anti-Impersonation (allow pre-sync cloud sessions with valid _sig before pharma_master_data arrives)
       if (!registered) {
         const hasMasterStorage = typeof localStorage !== "undefined" && Boolean(localStorage.getItem("pharma_master_data"));
         const isCloudBackend = typeof window !== "undefined" && window.USE_SUPABASE_BACKEND === true;
-        if (!hasMasterStorage && isCloudBackend && parsed._sig) {
+        if (!hasMasterStorage && isCloudBackend && (hasActiveApiJwt() || parsed._sig)) {
           parsed._pendingCloudUsers = true;
         } else {
           purgeTamperedSession("Unknown user identity");
@@ -271,16 +436,7 @@
         }
       }
 
-      // Client-side Session Signature Check (computed strictly from registered record, or parsed when pre-sync cloud user).
-      // NOTE: Client-side signature is NOT a cryptographic security boundary (SESSION_SIGNATURE_SALT
-      // is hardcoded in client JS and hash is non-cryptographic); real enforcement must be server-side.
-      const expectedSig = computeSessionSignature(registered || parsed);
-      if (parsed._sig && parsed._sig !== expectedSig) {
-        purgeTamperedSession("Cryptographic session signature mismatch");
-        return null;
-      }
-      // Auto-sign legitimate sessions
-      parsed._sig = expectedSig;
+      delete parsed._sig;
 
       // Sync verified session back only when serialized content or role/id keys changed
       const nextSerialized = JSON.stringify(parsed);
@@ -425,6 +581,10 @@
         } catch (e) {}
         if (active && !jwt && (typeof navigator === "undefined" || navigator.onLine !== false)) {
           purgeTamperedSession("API session token missing or signed out");
+          return;
+        }
+        if (jwt && (typeof navigator === "undefined" || navigator.onLine !== false)) {
+          syncSessionFromServer();
         }
         return;
       }
@@ -544,7 +704,6 @@
       hireDate: admin.hireDate || "",
       phone: admin.phone || ""
     };
-    restoredSession._sig = computeSessionSignature(admin);
 
     try {
       const serialized = JSON.stringify(restoredSession);
@@ -560,7 +719,7 @@
     try {
       if (savedAdminJwt) {
         if (typeof sessionStorage !== "undefined") sessionStorage.setItem("pharma_jwt", savedAdminJwt);
-        if (typeof localStorage !== "undefined" && localStorage.getItem("pharma_jwt") !== null) {
+        if (typeof localStorage !== "undefined") {
           localStorage.setItem("pharma_jwt", savedAdminJwt);
         }
       }
@@ -582,6 +741,10 @@
   const AuthService = {
     normalizeRole,
     computeSessionSignature,
+    extractAuthoritativeServerUser,
+    mergeServerSession,
+    syncSessionFromServer,
+    setAuthoritativeServerUser,
     purgeTamperedSession,
     checkAuth,
     enforcePageRoleSecurity,
@@ -594,6 +757,8 @@
   if (typeof window !== "undefined") {
     window.AuthService = AuthService;
     window.computeSessionSignature = computeSessionSignature;
+    window.mergeServerSession = mergeServerSession;
+    window.syncSessionFromServer = syncSessionFromServer;
     window.purgeTamperedSession = purgeTamperedSession;
     window.checkAuth = checkAuth;
     window.enforcePageRoleSecurity = enforcePageRoleSecurity;

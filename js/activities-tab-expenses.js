@@ -22,7 +22,7 @@
       if (canSeeAll || assignedLines.length > 1 || assignedLines.length === 0) {
         html += `<option value="all">${Core.t("allLines")}</option>`;
       }
-      html += assignedLines.map((l) => `<option value="${l.id}">${Core.escapeHTML(l.name)}</option>`).join("");
+      html += assignedLines.map((l) => `<option value="${Core.escapeHTML(l.id)}">${Core.escapeHTML(l.name)}</option>`).join("");
       lineSelect.innerHTML = html;
       lineSelect.value = canSeeAll || assignedLines.length !== 1 ? "all" : assignedLines[0].id;
       lineSelect.dataset.lastUser = currentUserId;
@@ -47,7 +47,9 @@
     }
 
     const selectedLine = document.getElementById("expenseFilterLine")?.value || "all";
-    const subs = Core.getSubordinatesForUser(user, selectedLine);
+    const subs = role === Core.ROLES.PM
+      ? (typeof window.getAllSubordinates === "function" ? window.getAllSubordinates(user.id) : [])
+      : Core.getSubordinatesForUser(user, selectedLine);
     if (role === Core.ROLES.PM && subs.length === 0) {
       empSelect.style.display = "none";
       empSelect.value = "all";
@@ -62,7 +64,7 @@
       ${subs
         .map(
           (s) =>
-            `<option value="${s.id}">${Core.escapeHTML(Core.getUserDisplayName(s.id))} (${Core.escapeHTML(
+            `<option value="${Core.escapeHTML(s.id)}">${Core.escapeHTML(Core.getUserDisplayName(s.id))} (${Core.escapeHTML(
               Core.getUserRoleLabel(s.role)
             )})</option>`
         )
@@ -103,7 +105,7 @@
       const matchStatus =
         statusFilter === "all" ||
         e.status === statusFilter ||
-        (statusFilter === "pending" && e.status && e.status.startsWith("pending"));
+        (statusFilter === "pending" && String(e.status || "").toLowerCase().startsWith("pending"));
       const matchCat = categoryFilter === "all" || e.category === categoryFilter;
       return matchLine && matchEmp && matchStatus && matchCat;
     });
@@ -124,8 +126,8 @@
       return subordinates.some((s) => s.id === exp.requesterId);
     }
     if (role === Core.ROLES.PM || role === "product_manager" || role === "pm") {
-      const userLines = Core.getUserAssignedLines(user).map((l) => l.id);
-      return userLines.length > 0 && Boolean(exp.lineId && userLines.includes(exp.lineId));
+      const subordinates = typeof window.getAllSubordinates === "function" ? window.getAllSubordinates(user.id) : [];
+      return subordinates.some((s) => s.id === exp.requesterId);
     }
     if (role === Core.ROLES.BU) {
       if (typeof window.canApproveFor === "function" && window.canApproveFor(exp.requesterId)) return true;
@@ -185,13 +187,15 @@
       tbody.addEventListener("click", (e) => {
         const btn = e.target.closest(".btn-receipt-zoom");
         if (btn) {
-          let url = btn.dataset.receiptUrl;
-          if (!url && btn.dataset.expenseId) {
-            const exp = Core.StoreAdapter.getExpenses().find((x) => String(x.id) === String(btn.dataset.expenseId));
-            url = exp ? exp.receiptUrl : null;
+          const exp = btn.dataset.expenseId
+            ? Core.StoreAdapter.getExpenses().find((x) => String(x.id) === String(btn.dataset.expenseId))
+            : null;
+          if (exp) {
+            openExpenseReceipt(exp);
+            return;
           }
-          if (url) {
-            openReceiptPreviewModal(url);
+          if (btn.dataset.receiptUrl) {
+            openReceiptPreviewModal(btn.dataset.receiptUrl);
             return;
           }
         }
@@ -216,8 +220,12 @@
         const requesterName = Core.escapeHTML(Core.getUserDisplayName(exp.requesterId));
         const requesterRole = Core.escapeHTML(Core.getUserRoleLabel(exp.requesterRole));
         const actionsHtml = getExpenseActionButtons(exp, Core._state.currentUser);
-        const isPdfReceipt = typeof exp.receiptUrl === "string" && (exp.receiptUrl.startsWith("data:application/pdf") || /\.pdf(\?.*)?$/i.test(exp.receiptUrl));
-        const receiptThumb = exp.receiptUrl
+        const hasReceipt = Boolean(exp.receiptPath || exp.receiptUrl || exp.receiptLocalKey);
+        const isPdfReceipt =
+          (typeof exp.receiptPath === "string" && /\.pdf$/i.test(exp.receiptPath)) ||
+          exp.receiptLocalMime === "application/pdf" ||
+          (typeof exp.receiptUrl === "string" && (exp.receiptUrl.startsWith("data:application/pdf") || /\.pdf(\?.*)?$/i.test(exp.receiptUrl)));
+        const receiptThumb = hasReceipt
           ? `<button type="button" class="receipt-preview-btn btn-receipt-zoom" data-expense-id="${Core.escapeHTML(exp.id)}" title="${Core.escapeHTML(Core.t("viewAttachment") || "View receipt attachment")}" aria-label="${Core.escapeHTML(Core.t("viewAttachment") || "View receipt attachment")}">
                ${isPdfReceipt
                  ? `<span class="receipt-pdf-badge" style="display:inline-flex; align-items:center; justify-content:center; width:36px; height:36px; background:#fee2e2; color:#ef4444; border-radius:6px; font-weight:700; font-size:11px;"><svg class="badge-svg-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> PDF</span>`
@@ -320,14 +328,47 @@
   }
 
   let receiptUploadSeq = 0;
+  const inMemoryLocalReceipts = new Map();
+
+  function resetDraftReceiptState() {
+    Core._state.currentReceiptBase64 = null;
+    Core._state.currentReceiptPath = null;
+    Core._state.currentReceiptLocalKey = null;
+    Core._state.currentReceiptLocalMime = null;
+  }
+
+  async function saveLocalReceiptBlob(dataUrl) {
+    const key = "receipt_local_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
+    let storedInIdb = false;
+    if (typeof window.PharmaIDB !== "undefined" && window.PharmaIDB && typeof window.PharmaIDB.set === "function") {
+      storedInIdb = await window.PharmaIDB.set(key, dataUrl);
+    }
+    if (!storedInIdb) {
+      inMemoryLocalReceipts.set(key, dataUrl);
+    }
+    return key;
+  }
+
+  async function loadLocalReceiptBlob(key) {
+    if (!key) return null;
+    if (typeof window.PharmaIDB !== "undefined" && window.PharmaIDB && typeof window.PharmaIDB.get === "function") {
+      const fromIdb = await window.PharmaIDB.get(key);
+      if (fromIdb) return fromIdb;
+    }
+    return inMemoryLocalReceipts.get(key) || null;
+  }
 
   function openExpenseModal() {
     Core._state.currentUser = Core.getAuthUser();
+    if (!Core._state.currentUser) {
+      Core.safeShowToast(Core.t("sessionExpired") || "Session expired. Please sign in again.", "danger");
+      return;
+    }
     const modal = document.getElementById("expenseModal");
     if (!modal) return;
     receiptUploadSeq++;
     document.getElementById("expenseForm")?.reset();
-    Core._state.currentReceiptBase64 = null;
+    resetDraftReceiptState();
     const previewContainer = document.getElementById("receiptPreviewBox");
     if (previewContainer) previewContainer.style.display = "none";
     const submitBtn = document.getElementById("btnSubmitExpense");
@@ -354,7 +395,7 @@
       modal.style.display = "none";
       modal.classList.remove("active");
     }
-    Core._state.currentReceiptBase64 = null;
+    resetDraftReceiptState();
     document.getElementById("expenseForm")?.reset();
     const previewContainer = document.getElementById("receiptPreviewBox");
     if (previewContainer) previewContainer.style.display = "none";
@@ -369,7 +410,7 @@
 
     if (!file) {
       receiptUploadSeq++;
-      Core._state.currentReceiptBase64 = null;
+      resetDraftReceiptState();
       const previewBox = document.getElementById("receiptPreviewBox");
       if (previewBox) previewBox.style.display = "none";
       if (submitBtn) submitBtn.disabled = false;
@@ -434,13 +475,16 @@
           .then(({ ok, data }) => {
             if (seq !== receiptUploadSeq) return;
             if (!ok || !data.url) {
-              Core._state.currentReceiptBase64 = null;
+              resetDraftReceiptState();
               hidePreviewBox();
-              Core.safeShowToast((data && data.error) || "Cloud receipt upload failed.", "error");
+              Core.safeShowToast((data && data.error) || "Cloud receipt upload failed.", "danger");
               if (input) input.value = "";
               return;
             }
             Core._state.currentReceiptBase64 = data.url;
+            Core._state.currentReceiptPath = data.path || null;
+            Core._state.currentReceiptLocalKey = null;
+            Core._state.currentReceiptLocalMime = null;
             const previewContainer = document.getElementById("receiptPreviewBox");
             const previewImg = document.getElementById("receiptPreviewImg");
             if (previewContainer) {
@@ -455,9 +499,10 @@
           })
           .catch(() => {
             if (seq !== receiptUploadSeq) return;
-            Core._state.currentReceiptBase64 = null;
+            resetDraftReceiptState();
             hidePreviewBox();
-            Core.safeShowToast("Network error while uploading receipt.", "error");
+            Core.safeShowToast("Network error while uploading receipt.", "danger");
+            if (input) input.value = "";
           })
           .finally(() => {
             if (seq !== receiptUploadSeq) return;
@@ -469,7 +514,7 @@
     const reader = new FileReader();
     reader.onerror = function () {
       if (seq !== receiptUploadSeq) return;
-      Core._state.currentReceiptBase64 = null;
+      resetDraftReceiptState();
       hidePreviewBox();
       Core.safeShowToast("Failed to read file.", "warning");
       if (submitBtn) submitBtn.disabled = false;
@@ -478,23 +523,33 @@
     reader.onload = function (evt) {
       if (seq !== receiptUploadSeq) return;
       if (isPdf) {
-        Core._state.currentReceiptBase64 = evt.target.result;
-        const previewContainer = document.getElementById("receiptPreviewBox");
-        const previewImg = document.getElementById("receiptPreviewImg");
-        if (previewContainer) {
-          if (previewImg) {
-            previewImg.src = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='80' height='80' fill='%23ef4444' viewBox='0 0 16 16'><path d='M14 14V4.5L9.5 0H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2zM9.5 1.5l3 3H9.5v-3z'/><text x='3' y='12' fill='white' font-size='3' font-weight='bold'>PDF</text></svg>";
-          }
-          previewContainer.style.display = "block";
-        }
-        if (submitBtn) submitBtn.disabled = false;
+        saveLocalReceiptBlob(evt.target.result)
+          .then((localKey) => {
+            if (seq !== receiptUploadSeq) return;
+            Core._state.currentReceiptBase64 = null;
+            Core._state.currentReceiptPath = null;
+            Core._state.currentReceiptLocalKey = localKey;
+            Core._state.currentReceiptLocalMime = "application/pdf";
+            const previewContainer = document.getElementById("receiptPreviewBox");
+            const previewImg = document.getElementById("receiptPreviewImg");
+            if (previewContainer) {
+              if (previewImg) {
+                previewImg.src = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='80' height='80' fill='%23ef4444' viewBox='0 0 16 16'><path d='M14 14V4.5L9.5 0H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2zM9.5 1.5l3 3H9.5v-3z'/><text x='3' y='12' fill='white' font-size='3' font-weight='bold'>PDF</text></svg>";
+              }
+              previewContainer.style.display = "block";
+            }
+          })
+          .finally(() => {
+            if (seq !== receiptUploadSeq) return;
+            if (submitBtn) submitBtn.disabled = false;
+          });
         return;
       }
 
       const img = new Image();
       img.onerror = function () {
         if (seq !== receiptUploadSeq) return;
-        Core._state.currentReceiptBase64 = null;
+        resetDraftReceiptState();
         hidePreviewBox();
         Core.safeShowToast("Failed to load image file.", "warning");
         if (submitBtn) submitBtn.disabled = false;
@@ -517,15 +572,26 @@
         ctx.fillStyle = "#ffffff";
         ctx.fillRect(0, 0, width, height);
         ctx.drawImage(img, 0, 0, width, height);
-        Core._state.currentReceiptBase64 = canvas.toDataURL("image/jpeg", 0.6);
+        const compressedDataUrl = canvas.toDataURL("image/jpeg", 0.6);
 
-        const previewContainer = document.getElementById("receiptPreviewBox");
-        const previewImg = document.getElementById("receiptPreviewImg");
-        if (previewContainer && previewImg) {
-          previewImg.src = Core._state.currentReceiptBase64;
-          previewContainer.style.display = "block";
-        }
-        if (submitBtn) submitBtn.disabled = false;
+        saveLocalReceiptBlob(compressedDataUrl)
+          .then((localKey) => {
+            if (seq !== receiptUploadSeq) return;
+            Core._state.currentReceiptBase64 = null;
+            Core._state.currentReceiptPath = null;
+            Core._state.currentReceiptLocalKey = localKey;
+            Core._state.currentReceiptLocalMime = "image/jpeg";
+            const previewContainer = document.getElementById("receiptPreviewBox");
+            const previewImg = document.getElementById("receiptPreviewImg");
+            if (previewContainer && previewImg) {
+              previewImg.src = compressedDataUrl;
+              previewContainer.style.display = "block";
+            }
+          })
+          .finally(() => {
+            if (seq !== receiptUploadSeq) return;
+            if (submitBtn) submitBtn.disabled = false;
+          });
       };
       img.src = evt.target.result;
     };
@@ -555,14 +621,108 @@
     }
   }
 
-  function openReceiptPreviewModal(url) {
-    if (!url) return;
+  async function signReceiptPathFromApi(receiptPath) {
+    if (!receiptPath || !window.USE_SUPABASE_BACKEND || !window.PHARMA_API_BASE) return null;
+    const jwt =
+      (typeof sessionStorage !== "undefined" && sessionStorage.getItem("pharma_jwt")) ||
+      (typeof localStorage !== "undefined" && localStorage.getItem("pharma_jwt"));
+    if (!jwt) return null;
+    try {
+      const res = await fetch(
+        `${window.PHARMA_API_BASE}/api/uploads/receipts/sign?path=${encodeURIComponent(receiptPath)}`,
+        { headers: { Authorization: `Bearer ${jwt}` } }
+      );
+      if (!res.ok) return null;
+      const body = await res.json().catch(() => null);
+      return body && body.url ? body.url : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function showReceiptExpiredFallback(receiptPath) {
+    const modal = document.getElementById("receiptPreviewModal");
+    const img = document.getElementById("receiptModalLargeImg");
+    if (!modal || !img || !img.parentNode) return;
+    img.style.display = "none";
+    const iframe = document.getElementById("receiptModalPdfFrame");
+    if (iframe) iframe.style.display = "none";
+    let box = document.getElementById("receiptExpiredFallbackBox");
+    if (!box) {
+      box = document.createElement("div");
+      box.id = "receiptExpiredFallbackBox";
+      box.style.cssText = "padding:24px;text-align:center;";
+      img.parentNode.appendChild(box);
+    }
+    box.innerHTML = "";
+    const msg = document.createElement("p");
+    msg.textContent = Core.t("receiptUnavailableExpired") || "Receipt unavailable, link expired";
+    box.appendChild(msg);
+    if (receiptPath) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn btn-sm btn-primary";
+      btn.textContent = Core.t("btnGetReceiptLink") || "Get link";
+      btn.onclick = async function () {
+        btn.disabled = true;
+        const freshUrl = await signReceiptPathFromApi(receiptPath);
+        btn.disabled = false;
+        if (freshUrl) {
+          box.style.display = "none";
+          openReceiptPreviewModal(freshUrl, receiptPath);
+        } else {
+          Core.safeShowToast(Core.t("receiptUnavailableExpired") || "Receipt unavailable, link expired", "warning");
+        }
+      };
+      box.appendChild(btn);
+    }
+    box.style.display = "block";
+    modal.style.display = "flex";
+    modal.classList.add("active");
+  }
+
+  async function openExpenseReceipt(exp) {
+    if (!exp) return;
+    if (exp.receiptPath) {
+      const signed = await signReceiptPathFromApi(exp.receiptPath);
+      if (signed) {
+        openReceiptPreviewModal(signed, exp.receiptPath);
+        return;
+      }
+      if (exp.receiptUrl) {
+        openReceiptPreviewModal(exp.receiptUrl, exp.receiptPath);
+        return;
+      }
+      showReceiptExpiredFallback(exp.receiptPath);
+      return;
+    }
+    if (exp.receiptLocalKey) {
+      const localData = await loadLocalReceiptBlob(exp.receiptLocalKey);
+      if (localData) {
+        openReceiptPreviewModal(localData, null);
+        return;
+      }
+    }
+    if (exp.receiptUrl) {
+      openReceiptPreviewModal(exp.receiptUrl, null);
+      return;
+    }
+    showReceiptExpiredFallback(null);
+  }
+
+  function openReceiptPreviewModal(url, receiptPath) {
+    if (!url) {
+      if (receiptPath) showReceiptExpiredFallback(receiptPath);
+      return;
+    }
     const trimmedUrl = String(url).trim();
     const isSafeUrl = /^(data:image\/(jpeg|jpg|png|webp);base64,|data:application\/pdf;base64,|https?:\/\/|\/|\.\/)/i.test(trimmedUrl);
     if (!isSafeUrl || /^\s*javascript:/i.test(trimmedUrl)) return;
     const modal = document.getElementById("receiptPreviewModal");
     const img = document.getElementById("receiptModalLargeImg");
     if (!modal) return;
+    const fallbackBox = document.getElementById("receiptExpiredFallbackBox");
+    if (fallbackBox) fallbackBox.style.display = "none";
     revokeActiveReceiptBlobUrl();
 
     const isPdf = trimmedUrl.startsWith("data:application/pdf") || /\.pdf(\?.*)?$/i.test(trimmedUrl);
@@ -632,6 +792,10 @@
       if (iframe) iframe.style.display = "none";
       if (extLink) extLink.style.display = "none";
       if (img) {
+        img.onerror = function () {
+          img.onerror = null;
+          showReceiptExpiredFallback(receiptPath || null);
+        };
         img.src = trimmedUrl;
         img.style.display = "block";
       }
@@ -790,6 +954,10 @@
       }
     }
 
+    const cleanCloudReceiptUrl =
+      Core._state.currentReceiptBase64 && !String(Core._state.currentReceiptBase64).startsWith("data:")
+        ? Core._state.currentReceiptBase64
+        : null;
     const newExpense = {
       id: "exp_" + Date.now() + "_" + Math.random().toString(36).substring(2, 7),
       requesterId: Core._state.currentUser.id,
@@ -799,7 +967,10 @@
       amount: amount,
       date: date,
       notes: notes,
-      receiptUrl: Core._state.currentReceiptBase64 || null,
+      receiptUrl: cleanCloudReceiptUrl,
+      receiptPath: Core._state.currentReceiptPath || null,
+      receiptLocalKey: Core._state.currentReceiptLocalKey || null,
+      receiptLocalMime: Core._state.currentReceiptLocalMime || null,
       status: initialStatus,
       nextApproverId: nextApprover,
       history: [

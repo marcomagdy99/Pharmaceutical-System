@@ -59,7 +59,9 @@ const userTranslations = {
     save: "Save",
     reset_password_title: "Reset Password",
     reset_password_confirm:
-      "Are you sure you want to reset the password for this user? A default password will be emailed to them.",
+      "Are you sure you want to reset the password for this user? A one-time reset link will be emailed to them.",
+    password_required_offline:
+      "Please enter an initial password when creating a user in offline mode.",
     confirm_reset: "Reset",
     deactivate_title: "Deactivate User",
     deactivate_confirm:
@@ -127,6 +129,11 @@ const userMgmt = {
     if (!u || typeof u !== "object") return u;
     const { passwordHash, password, ...safeUser } = u;
     return safeUser;
+  },
+
+  _userLineIds(u) {
+    if (!u) return [];
+    return Array.isArray(u.lineIds) && u.lineIds.length > 0 ? u.lineIds : (u.lineId ? [u.lineId] : []);
   },
 
   get users() {
@@ -776,7 +783,7 @@ if (typeof renderSidebar === "function") {
     return this._esc(mgrRaw.name);
   },
   renderLinesSummary(user) {
-    let userLineIds = user.lineIds || (user.lineId ? [user.lineId] : []);
+    let userLineIds = this._userLineIds(user);
     if ((!userLineIds || userLineIds.length === 0) && typeof window.getUserLines === "function") {
       const role = this._rawRole(user);
       if (role !== "admin" && role !== "hr") {
@@ -860,7 +867,7 @@ if (typeof renderSidebar === "function") {
         }
       });
       if (res.length === 0 && norm === "BU") {
-        let userLineIds = user.lineIds || (user.lineId ? [user.lineId] : []);
+        let userLineIds = this._userLineIds(user);
         if (userLineIds.length > 0) {
           allAreas.forEach((a) => {
             if (userLineIds.includes(a.lineId) && !seenAreaIds.has(a.id)) {
@@ -875,7 +882,7 @@ if (typeof renderSidebar === "function") {
 
     // 5. PM: Areas belonging to assigned lines
     if (norm === "PM") {
-      let userLineIds = user.lineIds || (user.lineId ? [user.lineId] : []);
+      let userLineIds = this._userLineIds(user);
       if (userLineIds.length > 0) {
         return allAreas.filter((a) => userLineIds.includes(a.lineId));
       }
@@ -1458,7 +1465,7 @@ if (typeof renderSidebar === "function") {
     const requiresLineMatch = ["Rep", "DM", "LM", "PM"].includes(normRole);
 
     const getManagerLineIds = (m) => {
-      const ids = new Set(m.lineIds || (m.lineId ? [m.lineId] : []));
+      const ids = new Set(this._userLineIds(m));
       (this.lines || []).forEach((l) => {
         if (l.lineManagerId === m.id) ids.add(l.id);
       });
@@ -1665,7 +1672,7 @@ if (typeof renderSidebar === "function") {
       document.getElementById("uSickLeave").value = 7;
     const dtInput = document.getElementById("uDailyTarget");
     if (dtInput) {
-      const compSettings = (window.store && window.store.companySettings) ? window.store.companySettings.get() : ((window.DEMO_DATA && window.DEMO_DATA.companySettings) || {});
+      const compSettings = ((window.store && window.store.companySettings) ? window.store.companySettings.get() : (window.DEMO_DATA && window.DEMO_DATA.companySettings)) || {};
       dtInput.value = compSettings.defaultDailyVisitsTarget || 8;
     }
     const hireDateInput = document.getElementById("uHireDate");
@@ -1753,7 +1760,7 @@ if (typeof renderSidebar === "function") {
       }
     }
 
-    let userLineIds = user.lineIds || (user.lineId ? [user.lineId] : []);
+    let userLineIds = this._userLineIds(user);
     if ((!userLineIds || userLineIds.length === 0) && typeof window.getUserLines === "function") {
       const role = this._rawRole(user);
       if (role !== "admin" && role !== "hr") {
@@ -1789,7 +1796,7 @@ if (typeof renderSidebar === "function") {
       document.getElementById("uSickLeave").value = lb.sick ?? 7;
     const dtInput = document.getElementById("uDailyTarget");
     if (dtInput) {
-      const compSettings = (window.store && window.store.companySettings) ? window.store.companySettings.get() : ((window.DEMO_DATA && window.DEMO_DATA.companySettings) || {});
+      const compSettings = ((window.store && window.store.companySettings) ? window.store.companySettings.get() : (window.DEMO_DATA && window.DEMO_DATA.companySettings)) || {};
       const fallbackTarget = compSettings.defaultDailyVisitsTarget || 8;
       dtInput.value = user.dailyTarget != null ? user.dailyTarget : fallbackTarget;
     }
@@ -1898,8 +1905,12 @@ if (typeof renderSidebar === "function") {
     const isApiPwdMode = Boolean(window.USE_SUPABASE_BACKEND && window.PHARMA_API_BASE);
     let passwordHash = (!isApiPwdMode && rawExistingUser) ? rawExistingUser.passwordHash : null;
     if (!isApiPwdMode) {
-      if (enteredPwd) passwordHash = await window.hashPassword(enteredPwd);
-      else if (!rawExistingUser) passwordHash = await window.hashPassword("Pharma@2026");
+      if (enteredPwd) {
+        passwordHash = await window.hashPassword(enteredPwd);
+      } else if (!rawExistingUser) {
+        if (typeof showToast === "function") showToast(userTranslations.en.password_required_offline, "warning");
+        return;
+      }
     }
 
     const resolvedUserId = id || (typeof window.genId === "function" ? window.genId("u") : ("u" + Date.now() + "_" + Math.floor(Math.random() * 1000)));
@@ -1911,7 +1922,6 @@ if (typeof renderSidebar === "function") {
         if (typeof showToast === "function") showToast("Internet connection required to create user on server.", "error");
         return;
       }
-      const initialPassword = enteredPwd || "Pharma@2026";
       try {
         const jwt = (typeof sessionStorage !== "undefined" && sessionStorage.getItem("pharma_jwt")) ||
           (typeof localStorage !== "undefined" && localStorage.getItem("pharma_jwt"));
@@ -1919,20 +1929,23 @@ if (typeof renderSidebar === "function") {
           if (typeof showToast === "function") showToast("Session token missing. Please log in again before creating users.", "error");
           return;
         }
+        const createPayload = {
+          id: resolvedUserId,
+          name,
+          nameAr: name,
+          email,
+          role: effectiveBaseRole,
+          title: role,
+          phone: document.getElementById("uPhone") ? document.getElementById("uPhone").value.trim() : "",
+          employeeCode: code
+        };
+        if (enteredPwd) {
+          createPayload.password = enteredPwd;
+        }
         const res = await fetch(`${window.PHARMA_API_BASE}/api/users`, {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
-          body: JSON.stringify({
-            id: resolvedUserId,
-            name,
-            nameAr: name,
-            email,
-            password: initialPassword,
-            role: effectiveBaseRole,
-            title: role,
-            phone: document.getElementById("uPhone") ? document.getElementById("uPhone").value.trim() : "",
-            employeeCode: code
-          })
+          body: JSON.stringify(createPayload)
         });
         if (!res.ok && res.status !== 409) {
           const errBody = await res.json().catch(() => ({}));
@@ -1943,6 +1956,18 @@ if (typeof renderSidebar === "function") {
           const createdBody = await res.json().catch(() => null);
           if (createdBody && createdBody.data && createdBody.data.id) {
             syncedBackendUserId = createdBody.data.id;
+          }
+          if (createdBody && createdBody.inviteRequired) {
+            const invRes = await fetch(`${window.PHARMA_API_BASE}/api/users/${encodeURIComponent(syncedBackendUserId)}/invite`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
+              body: JSON.stringify({ email })
+            }).catch(() => null);
+            if (!invRes || !invRes.ok) {
+              if (typeof showToast === "function") {
+                showToast("User created; invite email could not be sent yet (use Reset Password once email is ready).", "warning");
+              }
+            }
           }
         }
       } catch (apiCreateErr) {
@@ -1976,7 +2001,11 @@ if (typeof renderSidebar === "function") {
         return;
       }
     } else if (!id && !rawExistingUser && typeof firebase !== "undefined" && typeof firebase.auth === "function" && navigator.onLine !== false && window.firebaseConfig) {
-      const initialPassword = enteredPwd || "Pharma@2026";
+      if (!enteredPwd) {
+        if (typeof showToast === "function") showToast(userTranslations.en.password_required_offline, "warning");
+        return;
+      }
+      const initialPassword = enteredPwd;
       try {
         const provName = "AdminUserProvisioner";
         const secApp = (firebase.apps && firebase.apps.find((a) => a.name === provName)) || firebase.initializeApp(window.firebaseConfig, provName);
@@ -2524,12 +2553,12 @@ if (typeof renderSidebar === "function") {
       managerId: targetUser.managerId || null,
       dmId: targetUser.dmId || null,
       areaId: targetUser.areaId || null,
-      areaIds: targetUser.areaIds || [],
+      areaIds: Array.isArray(targetUser.areaIds) && targetUser.areaIds.length > 0 ? targetUser.areaIds : (targetUser.areaId ? [targetUser.areaId] : []),
       phone: targetUser.phone || null,
       hireDate: targetUser.hireDate || null,
       leaveBalance: targetUser.leaveBalance || null,
       lineId: targetUser.lineId || null,
-      lineIds: targetUser.lineIds || [],
+      lineIds: this._userLineIds(targetUser),
       productIds: targetUser.productIds || [],
       token: "impersonated_" + Date.now()
     };

@@ -2,7 +2,12 @@ const express = require('express');
 const multer = require('multer');
 const crypto = require('crypto');
 const { supabaseAdmin, storageBucket } = require('../config/supabase');
-const { requireAuth, requireRoles } = require('../middleware/auth');
+const { requireAuth, requireRoles, normalizeRole, getSubordinateIds } = require('../middleware/auth');
+const { validateReceiptSignRequest } = require('../utils/receiptPath');
+
+const RECEIPT_ROLES = ['admin', 'business_unit', 'line_manager', 'district_manager', 'medical_rep', 'product_manager', 'hr'];
+const UPLOAD_URL_TTL_SECONDS = 60 * 60 * 24 * 7;
+const SIGN_URL_TTL_SECONDS = 10 * 60;
 
 const router = express.Router();
 
@@ -41,7 +46,7 @@ const upload = multer({
 router.post(
   '/receipts',
   requireAuth,
-  requireRoles(['admin', 'business_unit', 'line_manager', 'district_manager', 'medical_rep', 'product_manager', 'hr']),
+  requireRoles(RECEIPT_ROLES),
   (req, res) => {
     upload.single('file')(req, res, async (err) => {
       if (err) {
@@ -82,7 +87,7 @@ router.post(
 
         const { data: signedData, error: signedErr } = await supabaseAdmin.storage
           .from(storageBucket)
-          .createSignedUrl(objectPath, 60 * 60 * 24 * 7); // 7-day signed URL
+          .createSignedUrl(objectPath, UPLOAD_URL_TTL_SECONDS); // 7-day signed URL
 
         if (signedErr || !signedData || !signedData.signedUrl) {
           return res.status(500).json({ error: 'File uploaded but failed to generate signed URL.' });
@@ -91,7 +96,8 @@ router.post(
         return res.status(201).json({
           ok: true,
           path: objectPath,
-          url: signedData.signedUrl
+          url: signedData.signedUrl,
+          expiresAt: new Date(Date.now() + UPLOAD_URL_TTL_SECONDS * 1000).toISOString()
         });
       } catch (uploadEx) {
         console.error('[Uploads] Exception:', uploadEx);
@@ -100,5 +106,27 @@ router.post(
     });
   }
 );
+
+router.get('/receipts/sign', requireAuth, requireRoles(RECEIPT_ROLES), async (req, res) => {
+  try {
+    const path = typeof req.query.path === 'string' ? req.query.path : '';
+    const role = normalizeRole(req.user.role);
+    const needsSubs = role !== 'admin' && role !== 'hr' && role !== 'medical_rep';
+    const subIds = needsSubs ? await getSubordinateIds(req.user.id) : [];
+    const check = validateReceiptSignRequest(path, { id: req.user.id, role }, subIds);
+    if (!check.ok) return res.status(check.status).json({ error: check.error });
+    if (!supabaseAdmin) {
+      return res.status(503).json({ error: 'Supabase Storage is not configured on the server.' });
+    }
+    const { data, error } = await supabaseAdmin.storage.from(storageBucket).createSignedUrl(path, SIGN_URL_TTL_SECONDS);
+    if (error || !data || !data.signedUrl) {
+      return res.status(404).json({ error: 'Receipt not found.' });
+    }
+    return res.json({ url: data.signedUrl, expiresAt: new Date(Date.now() + SIGN_URL_TTL_SECONDS * 1000).toISOString() });
+  } catch (err) {
+    console.error('[Uploads] Sign error:', err);
+    return res.status(500).json({ error: 'Failed to sign receipt URL.' });
+  }
+});
 
 module.exports = router;

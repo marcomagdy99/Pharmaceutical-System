@@ -712,9 +712,9 @@ function loadUserProfile() {
     const isUserAdmin = typeof window.isAdmin === "function" ? window.isAdmin(user) : (user && String(user.role).toLowerCase() === "admin");
     if (isUserAdmin) {
       adminCompanyCard.style.display = "block";
-      const currentSettings = (window.store && window.store.companySettings)
+      const currentSettings = ((window.store && window.store.companySettings)
         ? window.store.companySettings.get()
-        : { requireGpsValidation: true, gpsMaxDistanceMeters: 200, minPmVisitsPerDay: 4 };
+        : { requireGpsValidation: true, gpsMaxDistanceMeters: 200, minPmVisitsPerDay: 4 }) || {};
 
       const toggleInput = document.getElementById("toggleGpsValidation");
       const radiusInput = document.getElementById("gpsMaxRadiusInput");
@@ -766,9 +766,9 @@ function loadUserProfile() {
     const isUserAdmin = typeof window.isAdmin === "function" ? window.isAdmin(user) : (user && String(user.role).toLowerCase() === "admin");
     if (isUserAdmin) {
       adminBrandingCard.style.display = "block";
-      const currentSettings = (window.store && window.store.companySettings)
+      const currentSettings = ((window.store && window.store.companySettings)
         ? window.store.companySettings.get()
-        : {};
+        : {}) || {};
       const branding = currentSettings.branding || {
         logoUrl: "images/pharma-icon-192.png",
         taglineEn: "Empowering Medical Representatives",
@@ -824,7 +824,7 @@ function loadUserProfile() {
 function loadApprovalWorkflows() {
   const workflows = (window.WorkflowEngine && typeof window.WorkflowEngine.getWorkflows === "function")
     ? window.WorkflowEngine.getWorkflows()
-    : ((window.store && window.store.companySettings && window.store.companySettings.get().approvalWorkflows) || {});
+    : ((window.store && window.store.companySettings && (window.store.companySettings.get() || {}).approvalWorkflows) || {});
 
   const comm = workflows.commercialServices || {};
   const mkt = workflows.marketingServices || {};
@@ -1094,9 +1094,9 @@ function handleSaveCompanySettings(e) {
   const visitBacklogLimitDays = backlogSelect ? Math.max(0, parseInt(backlogSelect.value, 10) || 0) : 2;
   const plannedVisitExpiryDays = expirySelect ? Math.max(1, parseInt(expirySelect.value, 10) || 7) : 7;
 
-  const rawPrev = (window.store && window.store.companySettings)
+  const rawPrev = ((window.store && window.store.companySettings)
     ? window.store.companySettings.get()
-    : (window.DEMO_DATA && window.DEMO_DATA.companySettings) || {};
+    : (window.DEMO_DATA && window.DEMO_DATA.companySettings)) || {};
   const prevSettings = JSON.parse(JSON.stringify(rawPrev));
 
   if (window.store && window.store.companySettings) {
@@ -1500,9 +1500,9 @@ function renderSystemManagementCard() {
   const launchSectionEl = document.getElementById("goLiveLaunchSection");
   if (!bannerEl) return;
 
-  const currentSettings = (window.store && window.store.companySettings)
+  const currentSettings = ((window.store && window.store.companySettings)
     ? window.store.companySettings.get()
-    : ((window.DEMO_DATA && window.DEMO_DATA.companySettings) || {});
+    : (window.DEMO_DATA && window.DEMO_DATA.companySettings)) || {};
 
   const isLaunched = Boolean(currentSettings.isProductionLaunched);
   const launchDate = currentSettings.productionLaunchDate
@@ -1768,9 +1768,9 @@ window.handleDatabaseRestore = function (event) {
 
 window.openGoLiveModal = function () {
   if (!requireAdminProfileAction()) return;
-  const currentSettings = (window.store && window.store.companySettings && typeof window.store.companySettings.get === "function")
+  const currentSettings = ((window.store && window.store.companySettings && typeof window.store.companySettings.get === "function")
     ? window.store.companySettings.get()
-    : ((window.DEMO_DATA && window.DEMO_DATA.companySettings) || {});
+    : (window.DEMO_DATA && window.DEMO_DATA.companySettings)) || {};
   if (currentSettings.isProductionLaunched) {
     if (typeof showToast === "function") showToast("System is already in Active Production mode.", "warning");
     return;
@@ -1824,9 +1824,9 @@ window.selectGoLiveOption = function (optionValue) {
 
 window.confirmAndExecuteGoLive = async function () {
   if (!requireAdminProfileAction()) return;
-  const preCheckSettings = (window.store && window.store.companySettings && typeof window.store.companySettings.get === "function")
+  const preCheckSettings = ((window.store && window.store.companySettings && typeof window.store.companySettings.get === "function")
     ? window.store.companySettings.get()
-    : ((window.DEMO_DATA && window.DEMO_DATA.companySettings) || {});
+    : (window.DEMO_DATA && window.DEMO_DATA.companySettings)) || {};
   if (preCheckSettings.isProductionLaunched) {
     if (typeof showToast === "function") showToast("Go-Live blocked: Production is already active and locked.", "error");
     return;
@@ -1966,9 +1966,9 @@ window.confirmAndExecuteGoLive = async function () {
     }
 
     // 3. Mark production launch in company settings
-    const currentSettings = (window.store && window.store.companySettings && typeof window.store.companySettings.get === "function")
+    const currentSettings = ((window.store && window.store.companySettings && typeof window.store.companySettings.get === "function")
       ? window.store.companySettings.get()
-      : ((window.DEMO_DATA && window.DEMO_DATA.companySettings) || {});
+      : (window.DEMO_DATA && window.DEMO_DATA.companySettings)) || {};
 
     currentSettings.isProductionLaunched = true;
     currentSettings.productionLaunchDate = new Date().toISOString();

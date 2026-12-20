@@ -811,77 +811,77 @@ window.refreshActiveReportIfVisible = function () {
   switch (activeTab) {
     case 'sales': {
       const res = document.getElementById('salesResultsContainer');
-      if (res && res.style.display !== 'none') {
+      if (res && res.style.display === 'block') {
         if (typeof window.renderSalesReport === 'function') window.renderSalesReport();
       }
       break;
     }
     case 'achievements': {
       const res = document.getElementById('achievementsResultsContainer');
-      if (res && res.style.display !== 'none') {
+      if (res && res.style.display === 'block') {
         if (typeof window.renderAchievementsReport === 'function') window.renderAchievementsReport();
       }
       break;
     }
     case 'timeline': {
       const res = document.getElementById('timelineResultsContainer');
-      if (res && res.style.display !== 'none') {
+      if (res && res.style.display === 'block') {
         if (typeof window.renderDailyTimeline === 'function') window.renderDailyTimeline();
       }
       break;
     }
     case 'coverage': {
       const res = document.getElementById('coverageResultsContainer');
-      if (res && res.style.display !== 'none') {
+      if (res && res.style.display === 'block') {
         if (typeof window.renderCoverageReport === 'function') window.renderCoverageReport();
       }
       break;
     }
     case 'doctors': {
       const res = document.getElementById('doctorsResultsContainer');
-      if (res && res.style.display !== 'none') {
+      if (res && res.style.display === 'block') {
         if (typeof window.renderDoctorsReport === 'function') window.renderDoctorsReport();
       }
       break;
     }
     case 'hospitals': {
       const res = document.getElementById('hospitalsResultsContainer');
-      if (res && res.style.display !== 'none') {
+      if (res && res.style.display === 'block') {
         if (typeof window.renderHospitalsReport === 'function') window.renderHospitalsReport();
       }
       break;
     }
     case 'pharmacies': {
       const res = document.getElementById('pharmaciesResultsContainer');
-      if (res && res.style.display !== 'none') {
+      if (res && res.style.display === 'block') {
         if (typeof window.renderPharmaciesReport === 'function') window.renderPharmaciesReport();
       }
       break;
     }
     case 'missing-days': {
       const res = document.getElementById('missingDaysResultsContainer');
-      if (res && res.style.display !== 'none') {
+      if (res && res.style.display === 'block') {
         if (typeof window.renderMissingDaysReport === 'function') window.renderMissingDaysReport();
       }
       break;
     }
     case 'gps-tracing': {
       const res = document.getElementById('gpsTracingResultsContainer');
-      if (res && res.style.display !== 'none') {
+      if (res && res.style.display === 'block') {
         if (typeof window.renderGpsTracingReport === 'function') window.renderGpsTracingReport();
       }
       break;
     }
     case 'accounts-costing': {
       const res = document.getElementById('accountsCostingResultsContainer');
-      if (res && res.style.display !== 'none') {
+      if (res && res.style.display === 'block') {
         if (typeof window.renderAccountsCostingReport === 'function') window.renderAccountsCostingReport();
       }
       break;
     }
     case 'sops': {
       const res = document.getElementById('sopsResultsContainer');
-      if (res && res.style.display !== 'none') {
+      if (res && res.style.display === 'block') {
         if (typeof window.renderSopsReport === 'function') window.renderSopsReport();
       }
       break;
@@ -910,11 +910,16 @@ function isInactiveReportUser(u) {
   return st === 'inactive' || st === 'disabled' || st === 'suspended' || u.isActive === false;
 }
 
+function _srUserLineIds(u) {
+  if (!u) return [];
+  return Array.isArray(u.lineIds) && u.lineIds.length > 0 ? u.lineIds : (u.lineId ? [u.lineId] : []);
+}
+
 function isUserInLine(userObj, targetLineId) {
   if (targetLineId === '') return false;
   if (!targetLineId || targetLineId === 'all') return true;
   if (!userObj) return false;
-  const uLines = window.getUserLines ? window.getUserLines(userObj.id).map(l => l.id) : (userObj.lineIds || (userObj.lineId ? [userObj.lineId] : []));
+  const uLines = window.getUserLines ? window.getUserLines(userObj.id).map(l => l.id) : _srUserLineIds(userObj);
   return uLines.includes(targetLineId);
 }
 
@@ -922,7 +927,7 @@ function isUserInAnyLine(userObj, allowedLineIdsSet) {
   if (!userObj || !allowedLineIdsSet || allowedLineIdsSet.size === 0) return false;
   const uLines = window.getUserLines
     ? window.getUserLines(userObj.id).map((l) => l.id)
-    : (userObj.lineIds || (userObj.lineId ? [userObj.lineId] : []));
+    : _srUserLineIds(userObj);
   return uLines.some((lid) => allowedLineIdsSet.has(lid));
 }
 
@@ -930,7 +935,7 @@ function getEffectiveLineIdsForUser(userObj) {
   if (!userObj) return new Set();
   const lines = window.getUserLines ? window.getUserLines(userObj.id) : [];
   if (lines && lines.length > 0) return new Set(lines.map((l) => l.id));
-  const fallback = userObj.lineIds || (userObj.lineId ? [userObj.lineId] : []);
+  const fallback = _srUserLineIds(userObj);
   return new Set(fallback);
 }
 
@@ -1332,7 +1337,7 @@ function populateTabRepOptions(tabKey, user, lineId) {
 }
 
 function populateTabHierarchyFilters(tabKey, user, selectedLineId) {
-  const lineId = selectedLineId || window.selectedReportLineId || document.getElementById('reportLineFilter')?.value || 'all';
+  const lineId = selectedLineId !== undefined && selectedLineId !== null ? selectedLineId : (window.selectedReportLineId !== undefined && window.selectedReportLineId !== null ? window.selectedReportLineId : (document.getElementById('reportLineFilter')?.value ?? 'all'));
   try { populateTabLmOptions(tabKey, user, lineId); } catch (e) { console.warn('[LM Option Warning] ' + tabKey + ':', e); }
   try { populateTabDmOptions(tabKey, user, lineId); } catch (e) { console.warn('[DM Option Warning] ' + tabKey + ':', e); }
   try { populateTabRepOptions(tabKey, user, lineId); } catch (e) { console.warn('[Rep Option Warning] ' + tabKey + ':', e); }
@@ -1340,7 +1345,7 @@ function populateTabHierarchyFilters(tabKey, user, selectedLineId) {
 window.populateTabHierarchyFilters = populateTabHierarchyFilters;
 
 function populateUnifiedReportEmployeeFilters(user, selectedLineId) {
-  const lineId = selectedLineId || window.selectedReportLineId || document.getElementById('reportLineFilter')?.value || 'all';
+  const lineId = selectedLineId !== undefined && selectedLineId !== null ? selectedLineId : (window.selectedReportLineId !== undefined && window.selectedReportLineId !== null ? window.selectedReportLineId : (document.getElementById('reportLineFilter')?.value ?? 'all'));
   const effectiveUser = user || (typeof checkAuth === 'function' ? checkAuth() : null);
 
   Object.keys(REPORT_TAB_CONFIGS).forEach(tabKey => {
@@ -1376,7 +1381,7 @@ window.populateSalesAndAchRepFilters = populateUnifiedReportEmployeeFilters;
 
 window.onReportLmChange = function (tabKey) {
   const user = typeof checkAuth === 'function' ? checkAuth() : null;
-  const lineId = window.selectedReportLineId || document.getElementById('reportLineFilter')?.value || 'all';
+  const lineId = window.selectedReportLineId !== undefined && window.selectedReportLineId !== null ? window.selectedReportLineId : (document.getElementById('reportLineFilter')?.value ?? 'all');
   populateTabDmOptions(tabKey, user, lineId);
   populateTabRepOptions(tabKey, user, lineId);
 
@@ -1401,7 +1406,7 @@ window.onReportLmChange = function (tabKey) {
 
 window.onReportDmChange = function (tabKey) {
   const user = typeof checkAuth === 'function' ? checkAuth() : null;
-  const lineId = window.selectedReportLineId || document.getElementById('reportLineFilter')?.value || 'all';
+  const lineId = window.selectedReportLineId !== undefined && window.selectedReportLineId !== null ? window.selectedReportLineId : (document.getElementById('reportLineFilter')?.value ?? 'all');
   populateTabRepOptions(tabKey, user, lineId);
 
   if (tabKey === 'sales' && typeof window.populatePharmSalesAreas === 'function') {
@@ -1449,7 +1454,7 @@ window.onPharmacyDmChange = function () { window.onReportDmChange('pharmacies');
 window.getReportHierarchyFilterScope = function (tabKey) {
   const cfg = REPORT_TAB_CONFIGS[tabKey];
   const user = (typeof checkAuth === 'function' ? checkAuth() : null);
-  const lineId = window.selectedReportLineId || document.getElementById('reportLineFilter')?.value || 'all';
+  const lineId = window.selectedReportLineId !== undefined && window.selectedReportLineId !== null ? window.selectedReportLineId : (document.getElementById('reportLineFilter')?.value ?? 'all');
 
   const lmSelect = cfg ? document.getElementById(cfg.lmId) : null;
   const dmSelect = cfg ? document.getElementById(cfg.dmId) : null;
@@ -1742,7 +1747,7 @@ function updateModalDMs(lmSelectId, dmSelectId, repSelectId, selectedDmId = null
   allUsers.forEach((u) => {
     const r = window.normalizeRole ? window.normalizeRole(u.role) : (u.role || '').toLowerCase();
     if (r === 'line_manager' && currentLineId) {
-      const uLines = typeof window.getUserLines === 'function' ? window.getUserLines(u.id).map((l) => l.id) : (u.lineIds || (u.lineId ? [u.lineId] : []));
+      const uLines = typeof window.getUserLines === 'function' ? window.getUserLines(u.id).map((l) => l.id) : _srUserLineIds(u);
       if (uLines.includes(currentLineId)) lineLmIds.add(u.id);
     }
   });
@@ -1753,7 +1758,7 @@ function updateModalDMs(lmSelectId, dmSelectId, repSelectId, selectedDmId = null
     if (!isDm) return false;
     if (lineLmIds.size > 0 && lineLmIds.has(u.managerId)) return true;
     if (currentLineId) {
-      const dmLines = typeof window.getUserLines === 'function' ? window.getUserLines(u.id).map((l) => l.id) : (u.lineIds || (u.lineId ? [u.lineId] : []));
+      const dmLines = typeof window.getUserLines === 'function' ? window.getUserLines(u.id).map((l) => l.id) : _srUserLineIds(u);
       return dmLines.includes(currentLineId);
     }
     return lineLmIds.size === 0;

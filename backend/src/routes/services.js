@@ -1,8 +1,13 @@
+// Not called by the web client. The client writes app_state.master_data through js/firebase-sync.js,
+// and the guards for that path are in backend/src/routes/state.js. Keep these rules in sync with
+// state.js, or delete this file as part of the migration.
+
 const express = require('express');
 const crypto = require('crypto');
 const { pool, query, writeAuditLog } = require('../config/db');
 const { requireAuth, requireRoles, getSubordinateIds } = require('../middleware/auth');
 const { getCompanyPolicies, resolveInitialWorkflowState } = require('../utils/policyEngine');
+const { deriveSharedServiceStatus } = require('../utils/sharedServiceStatus');
 
 const router = express.Router();
 
@@ -232,7 +237,37 @@ router.put('/:id/decision', requireAuth, async (req, res) => {
         }
       }
       if (srv.is_shared) {
-        await client.query(`UPDATE service_shares SET status = 'rejected' WHERE service_id = $1`, [srv.id]);
+        const shRes = await client.query(`SELECT * FROM service_shares WHERE service_id = $1 FOR UPDATE`, [srv.id]);
+        const rejectedIds = [];
+        for (const sh of shRes.rows) {
+          const st = String(sh.status || '').toLowerCase();
+          const isPending = st === 'pending' || st.startsWith('pending_');
+          if (!isPending) continue;
+          const matchesActorScope =
+            role === 'admin' ||
+            (role === 'business_unit' && st === 'pending_bu' && userLines.includes(sh.line_id)) ||
+            (role === 'product_manager' && st === 'pending_pm' && userLines.includes(sh.line_id) && String(srv.department || '').toLowerCase() === 'marketing') ||
+            (role === 'district_manager' && st === 'pending_dm' && (sh.dm_id === req.user.id || subIds.includes(sh.rep_id))) ||
+            (role === 'line_manager' && st === 'pending_lm' && (sh.lm_id === req.user.id || subIds.includes(sh.rep_id)));
+          if (matchesActorScope) {
+            rejectedIds.push(sh.id);
+            sh.status = 'rejected';
+          }
+        }
+        if (rejectedIds.length === 0) {
+          await client.query('ROLLBACK');
+          return res.status(403).json({ error: 'No pending shares matched your authorization scope.' });
+        }
+        await client.query(`UPDATE service_shares SET status = 'rejected' WHERE id = ANY($1::text[])`, [rejectedIds]);
+        const nextParentStatus = deriveSharedServiceStatus(shRes.rows);
+        const upd = await client.query(`UPDATE services SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING *`, [nextParentStatus, srv.id]);
+        await client.query('COMMIT');
+        await writeAuditLog({
+          actorId: req.user.id, actorEmail: req.user.email, actorRole: role,
+          action: 'SERVICE_REJECTED', targetType: 'service', targetId: srv.id,
+          metadata: { shared: true, shareIds: rejectedIds, finalStatus: nextParentStatus }, ipAddress: req.ip
+        });
+        return res.json({ data: upd.rows[0] });
       }
       const upd = await client.query(`UPDATE services SET status = 'rejected', updated_at = NOW() WHERE id = $1 RETURNING *`, [srv.id]);
       await client.query('COMMIT');
@@ -279,10 +314,10 @@ router.put('/:id/decision', requireAuth, async (req, res) => {
         return res.status(403).json({ error: 'No pending shares matched your authorization scope.' });
       }
 
-      const allApproved = shRes.rows.every((sh) => sh.status === 'approved');
+      const nextParentStatus = deriveSharedServiceStatus(shRes.rows);
       const upd = await client.query(
         `UPDATE services SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING *`,
-        [allApproved ? 'approved' : srv.status, srv.id]
+        [nextParentStatus, srv.id]
       );
       await client.query('COMMIT');
       await writeAuditLog({

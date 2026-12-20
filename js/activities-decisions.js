@@ -69,7 +69,7 @@
         const isUserBU = normRole === Core.ROLES.BU || normRole === "bu" || normRole === "business_unit";
         const isUserPM = normRole === Core.ROLES.PM || normRole === "pm" || normRole === "product_manager";
         const userLines = (isUserBU || isUserPM)
-          ? (Core.getUserAssignedLines ? Core.getUserAssignedLines(user).map((l) => l.id) : (user.lineIds || (user.lineId ? [user.lineId] : [])))
+          ? (Core.getUserAssignedLines ? Core.getUserAssignedLines(user).map((l) => l.id) : (Array.isArray(user.lineIds) && user.lineIds.length > 0 ? user.lineIds : (user.lineId ? [user.lineId] : [])))
           : [];
         const isSelfRequester = item.requesterId === user.id;
         const myShares = item.shares.filter(
@@ -190,11 +190,19 @@
         return;
       }
       if (decision === "reject") {
-        window.store.accountLocationRequests.reject(requestId, Core._state.currentUser, comment);
+        const rejectedLoc = window.store.accountLocationRequests.reject(requestId, Core._state.currentUser, comment);
+        if (!rejectedLoc) {
+          Core.safeShowToast("Action denied or failed to reject location request.", "danger");
+          return;
+        }
         Core.safeShowToast("Location request rejected.", "info");
       } else {
         const updatedLoc = window.store.accountLocationRequests.approve(requestId, Core._state.currentUser);
-        if (updatedLoc && updatedLoc.status && updatedLoc.status !== "approved") {
+        if (!updatedLoc) {
+          Core.safeShowToast("Action denied or failed to approve location request.", "danger");
+          return;
+        }
+        if (updatedLoc.status && updatedLoc.status !== "approved") {
           const nextSt = String(updatedLoc.status).replace("pending_", "").toUpperCase();
           Core.safeShowToast(`Stage approved! Location request forwarded to ${nextSt} review.`, "success");
         } else {
@@ -215,7 +223,11 @@
         closeDecisionModal();
         return;
       }
-      Core.StoreAdapter.deleteActivity(userId, curDateStr, period);
+      const deleted = Core.StoreAdapter.deleteActivity(userId, curDateStr, period);
+      if (!deleted) {
+        Core.safeShowToast(Core.t("deleteFailed") || "Failed to delete activity. Please try again.", "danger");
+        return;
+      }
       if (window.ActivitiesDaily && typeof window.ActivitiesDaily.closeActivityModal === "function") {
         window.ActivitiesDaily.closeActivityModal();
       }
@@ -418,7 +430,7 @@
         const userId = Core._state.currentUser.id;
         const userLines = Core.getUserAssignedLines
           ? Core.getUserAssignedLines(Core._state.currentUser).map((l) => l.id)
-          : (Core._state.currentUser.lineIds || (Core._state.currentUser.lineId ? [Core._state.currentUser.lineId] : []));
+          : (Array.isArray(Core._state.currentUser.lineIds) && Core._state.currentUser.lineIds.length > 0 ? Core._state.currentUser.lineIds : (Core._state.currentUser.lineId ? [Core._state.currentUser.lineId] : []));
 
         const isAdminActor = Core.isAdminRole ? Core.isAdminRole(userRole) : userRole === Core.ROLES.ADMIN;
         const isSelfRequester = srv.requesterId === userId;
@@ -445,21 +457,33 @@
             return;
           }
 
-          srv.status = Core.REQUEST_STATUS.REJECTED;
-          srv.nextApproverId = null;
+          const rejectedShareIds = [];
+          const rejectedShareReps = new Set();
+          (srv.shares || []).forEach((sh, shIdx) => {
+            if (!shareMatcherForRole(sh)) return;
+            sh.rejectedBy = userId;
+            sh.rejectedByName = actorName;
+            if (sh.status && sh.status !== Core.REQUEST_STATUS.REJECTED) {
+              sh.previousStatus = sh.status;
+            }
+            sh.status = Core.REQUEST_STATUS.REJECTED;
+            sh.nextApproverId = null;
+            rejectedShareIds.push(sh.id != null ? String(sh.id) : `share_${shIdx}`);
+            if (sh.repId) rejectedShareReps.add(sh.repId);
+          });
+
+          const nextParentStatus = Core.deriveSharedServiceStatus
+            ? Core.deriveSharedServiceStatus(srv.shares)
+            : Core.REQUEST_STATUS.REJECTED;
+          srv.status = nextParentStatus;
+          srv.nextApproverId = Core.deriveSharedServiceNextApprover
+            ? Core.deriveSharedServiceNextApprover(srv.shares, nextParentStatus)
+            : null;
           srv.rejectedBy = userId;
           srv.rejectedByName = actorName;
           srv.rejectedByRole = Core._state.currentUser.role;
           srv.rejectedAt = new Date().toISOString();
           srv.rejectionComment = comment || "";
-          (srv.shares || []).forEach((sh) => {
-            if (shareMatcherForRole(sh)) {
-              sh.rejectedBy = userId;
-              sh.rejectedByName = actorName;
-            }
-            sh.status = Core.REQUEST_STATUS.REJECTED;
-            sh.nextApproverId = null;
-          });
 
           if (!srv.history) srv.history = [];
           srv.history.push({
@@ -469,6 +493,7 @@
             byName: actorName,
             role: Core._state.currentUser.role,
             comment: comment || "",
+            shareIds: rejectedShareIds,
           });
           const updatedRejectedSrv = Core.StoreAdapter.updateService(srv);
           if (!updatedRejectedSrv) {
@@ -484,7 +509,7 @@
               userId: srv.requesterId,
               type: "service_rejected",
               title: "Shared Service Request Rejected",
-              message: `Shared service request (${srv.title}) was rejected by ${actorName}.${comment ? " Reason: " + comment : ""}`,
+              message: `Shared service request (${srv.title}) had share(s) rejected by ${actorName}.${comment ? " Reason: " + comment : ""}`,
               link: "activities.html",
               icon: "❌",
               badgeClass: "bg-danger",
@@ -492,11 +517,11 @@
               action: "rejected",
             });
           }
-          (srv.shares || []).forEach((sh) => {
-            if (sh.repId && sh.repId !== userId && !notifiedRejectUsers.has(sh.repId)) {
-              notifiedRejectUsers.add(sh.repId);
+          rejectedShareReps.forEach((repUid) => {
+            if (repUid && repUid !== userId && !notifiedRejectUsers.has(repUid)) {
+              notifiedRejectUsers.add(repUid);
               Core.dispatchWorkflowNotification({
-                userId: sh.repId,
+                userId: repUid,
                 type: "service_rejected",
                 title: "Shared Service Request Rejected",
                 message: `Shared service request (${srv.title}) was rejected by ${actorName}.${comment ? " Reason: " + comment : ""}`,
@@ -517,7 +542,7 @@
             if (mgr && Core.getNormalizedRole(mgr) === Core.ROLES.BU) return mgr.id;
             const buByLine = Core.getAllUsers().find((u) => {
               const r = getRole(u);
-              const uLines = Core.getUserAssignedLines ? Core.getUserAssignedLines(u).map((l) => l.id) : (u.lineIds || (u.lineId ? [u.lineId] : []));
+              const uLines = Core.getUserAssignedLines ? Core.getUserAssignedLines(u).map((l) => l.id) : (Array.isArray(u.lineIds) && u.lineIds.length > 0 ? u.lineIds : (u.lineId ? [u.lineId] : []));
               return r === Core.ROLES.BU && (!lineIdForBu || uLines.includes(lineIdForBu));
             });
             return buByLine ? buByLine.id : null;
@@ -591,14 +616,16 @@
             return;
           }
 
-          const allApproved = Array.isArray(srv.shares) && srv.shares.length > 0 && srv.shares.every((sh) => sh.status === Core.REQUEST_STATUS.APPROVED);
-          if (allApproved) {
-            srv.status = Core.REQUEST_STATUS.APPROVED;
-            srv.nextApproverId = null;
-          } else {
-            srv.status = Core.REQUEST_STATUS.PENDING_SHARED;
-            srv.nextApproverId = null;
-          }
+          const derivedParentStatus = Core.deriveSharedServiceStatus
+            ? Core.deriveSharedServiceStatus(srv.shares)
+            : (Array.isArray(srv.shares) && srv.shares.length > 0 && srv.shares.every((sh) => sh.status === Core.REQUEST_STATUS.APPROVED)
+                ? Core.REQUEST_STATUS.APPROVED
+                : Core.REQUEST_STATUS.PENDING_SHARED);
+          const allApproved = derivedParentStatus === Core.REQUEST_STATUS.APPROVED;
+          srv.status = derivedParentStatus;
+          srv.nextApproverId = Core.deriveSharedServiceNextApprover
+            ? Core.deriveSharedServiceNextApprover(srv.shares, derivedParentStatus)
+            : null;
 
           if (!srv.history) srv.history = [];
           srv.history.push({
@@ -726,7 +753,7 @@
             } else if (srv.status === Core.REQUEST_STATUS.PENDING_PM) {
               const buUser = Core.getAllUsers().find((u) => {
                 const r = getRole(u);
-                const uLines = Core.getUserAssignedLines ? Core.getUserAssignedLines(u).map((l) => l.id) : (u.lineIds || (u.lineId ? [u.lineId] : []));
+                const uLines = Core.getUserAssignedLines ? Core.getUserAssignedLines(u).map((l) => l.id) : (Array.isArray(u.lineIds) && u.lineIds.length > 0 ? u.lineIds : (u.lineId ? [u.lineId] : []));
                 return r === Core.ROLES.BU && (!srv.lineId || uLines.includes(srv.lineId));
               }) || null;
               if (buUser) {
@@ -752,7 +779,7 @@
               } else {
                 const buUser = Core.getAllUsers().find((u) => {
                   const r = getRole(u);
-                  const uLines = Core.getUserAssignedLines ? Core.getUserAssignedLines(u).map((l) => l.id) : (u.lineIds || (u.lineId ? [u.lineId] : []));
+                  const uLines = Core.getUserAssignedLines ? Core.getUserAssignedLines(u).map((l) => l.id) : (Array.isArray(u.lineIds) && u.lineIds.length > 0 ? u.lineIds : (u.lineId ? [u.lineId] : []));
                   return r === Core.ROLES.BU && (!srv.lineId || uLines.includes(srv.lineId));
                 }) || null;
                 if (buUser) {
@@ -770,7 +797,7 @@
               if (!buUser || Core.getNormalizedRole(buUser) !== Core.ROLES.BU) {
                 buUser = Core.getAllUsers().find((u) => {
                   const r = getRole(u);
-                  const uLines = Core.getUserAssignedLines ? Core.getUserAssignedLines(u).map((l) => l.id) : (u.lineIds || (u.lineId ? [u.lineId] : []));
+                  const uLines = Core.getUserAssignedLines ? Core.getUserAssignedLines(u).map((l) => l.id) : (Array.isArray(u.lineIds) && u.lineIds.length > 0 ? u.lineIds : (u.lineId ? [u.lineId] : []));
                   return r === Core.ROLES.BU && (!srv.lineId || uLines.includes(srv.lineId));
                 }) || null;
               }
@@ -863,6 +890,14 @@
     Core.safeShowToast(Core.t("successAction") || "Action completed successfully.", "success");
   }
 
+  let fallbackReceiptBlobUrl = null;
+  function revokeFallbackReceiptBlobUrl() {
+    if (fallbackReceiptBlobUrl) {
+      try { URL.revokeObjectURL(fallbackReceiptBlobUrl); } catch (_e) {}
+      fallbackReceiptBlobUrl = null;
+    }
+  }
+
   function openReceiptPreviewModal(url) {
     if (!url) return;
     const trimmedUrl = String(url).trim();
@@ -874,23 +909,52 @@
     const modal = document.getElementById("receiptPreviewModal");
     const img = document.getElementById("receiptModalLargeImg");
     if (!modal) return;
+    revokeFallbackReceiptBlobUrl();
     const isPdf = trimmedUrl.startsWith("data:application/pdf") || /\.pdf(\?.*)?$/i.test(trimmedUrl);
     let iframe = document.getElementById("receiptModalPdfFrame");
     let extLink = document.getElementById("receiptModalPdfExternalLink");
     if (isPdf) {
       if (img) img.style.display = "none";
-      if (!iframe) {
-        iframe = document.createElement("iframe");
-        iframe.id = "receiptModalPdfFrame";
-        iframe.style.width = "100%";
-        iframe.style.height = "75vh";
-        iframe.style.border = "none";
-        iframe.style.borderRadius = "8px";
-        if (img && img.parentNode) img.parentNode.appendChild(iframe);
+      const isTrustedPdfIframeSrc = (() => {
+        if (/^data:application\/pdf;base64,/i.test(trimmedUrl)) return true;
+        try {
+          const parsed = new URL(trimmedUrl, window.location.href);
+          if (parsed.origin === window.location.origin) return true;
+          if (window.PHARMA_API_BASE) {
+            try { if (parsed.origin === new URL(window.PHARMA_API_BASE).origin) return true; } catch (_e) {}
+          }
+          if (parsed.protocol === "https:" && /\.supabase\.co$/i.test(parsed.hostname)) return true;
+        } catch (_e) {}
+        return false;
+      })();
+      if (isTrustedPdfIframeSrc) {
+        if (!iframe) {
+          iframe = document.createElement("iframe");
+          iframe.id = "receiptModalPdfFrame";
+          iframe.style.width = "100%";
+          iframe.style.height = "75vh";
+          iframe.style.border = "none";
+          iframe.style.borderRadius = "8px";
+          if (img && img.parentNode) img.parentNode.appendChild(iframe);
+        }
+        iframe.removeAttribute("sandbox");
+        let resolvedSrc = trimmedUrl;
+        if (/^data:application\/pdf;base64,/i.test(trimmedUrl)) {
+          try {
+            const b64 = trimmedUrl.slice(trimmedUrl.indexOf(",") + 1);
+            const bin = atob(b64);
+            const bytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            fallbackReceiptBlobUrl = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+            resolvedSrc = fallbackReceiptBlobUrl;
+          } catch (_e) {}
+        }
+        iframe.src = resolvedSrc;
+        iframe.style.display = "block";
+      } else if (iframe) {
+        iframe.src = "about:blank";
+        iframe.style.display = "none";
       }
-      iframe.removeAttribute("sandbox");
-      iframe.src = trimmedUrl;
-      iframe.style.display = "block";
       if (/^https?:\/\//i.test(trimmedUrl) && img && img.parentNode) {
         if (!extLink) {
           extLink = document.createElement("a");
@@ -928,6 +992,7 @@
       modal.style.display = "none";
       modal.classList.remove("active");
     }
+    revokeFallbackReceiptBlobUrl();
     const iframe = document.getElementById("receiptModalPdfFrame");
     if (iframe) iframe.src = "about:blank";
     const img = document.getElementById("receiptModalLargeImg");

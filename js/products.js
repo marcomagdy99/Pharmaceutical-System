@@ -3,6 +3,12 @@
  * @description Product Lines & Products directory management (CRUD + transfer between lines) using Central Store.
  */
 
+function _prodUserLineIds(u) {
+  if (!u) return [];
+  if (Array.isArray(u.lineIds) && u.lineIds.length > 0) return u.lineIds;
+  return u.lineId ? [u.lineId] : [];
+}
+
 function isLineManagerUser(u) {
   if (!u) return false;
   const r = window.normalizeRole ? window.normalizeRole(u.role) : String(u.role || "").toLowerCase();
@@ -26,7 +32,7 @@ function canManageLineOrProduct(lineId) {
     const resolved = window.getUserLines(user.id) || [];
     if (resolved.some((l) => l && l.id === lineId)) return true;
   }
-  const userLines = user.lineIds || (user.lineId ? [user.lineId] : []);
+  const userLines = _prodUserLineIds(user);
   return userLines.includes(lineId);
 }
 
@@ -599,7 +605,7 @@ function saveLine() {
     const allUsers = window.store.users.getAll().slice();
     allUsers.forEach((u) => {
       if (!isLineManagerUser(u)) return;
-      const prevLineIds = Array.isArray(u.lineIds) ? u.lineIds.slice() : (u.lineId ? [u.lineId] : []);
+      const prevLineIds = _prodUserLineIds(u).slice();
       let nextLineIds = prevLineIds.slice();
       let nextLineId = u.lineId || null;
       let userChanged = false;
@@ -707,7 +713,7 @@ function saveProduct() {
   if (isPM && !isAdmin) {
     const userLines = typeof window.getUserLines === "function"
       ? window.getUserLines(user.id).map((l) => l.id)
-      : (user.lineIds || (user.lineId ? [user.lineId] : []));
+      : _prodUserLineIds(user);
     if (!targetLineId || !userLines.includes(targetLineId)) {
       if (typeof showToast === "function") showToast("Permission Denied: You can only manage your line.", "error");
       return;
@@ -826,7 +832,7 @@ function openCampaignFocusModal(lineId) {
   if (isPM && !isAdmin) {
     const userLines = typeof window.getUserLines === "function"
       ? window.getUserLines(user.id).map((l) => l.id)
-      : (user.lineIds || (user.lineId ? [user.lineId] : []));
+      : _prodUserLineIds(user);
     if (!userLines.includes(lineId)) {
       if (typeof showToast === "function") showToast("Permission Denied: You can only configure your assigned line.", "error");
       return;
@@ -867,7 +873,7 @@ function saveCampaignFocus() {
   if (isPM && !isAdmin) {
     const userLines = typeof window.getUserLines === "function"
       ? window.getUserLines(user.id).map((l) => l.id)
-      : (user.lineIds || (user.lineId ? [user.lineId] : []));
+      : _prodUserLineIds(user);
     if (!lineId || !userLines.includes(lineId)) {
       if (typeof showToast === "function") showToast("Permission Denied: You can only configure your assigned line.", "error");
       return;

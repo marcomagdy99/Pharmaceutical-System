@@ -233,9 +233,23 @@ function getDynamicCalendarEvents() {
   // 3. Synchronize logged daily activities from localStorage (Per-User Isolation)
   try {
     const allUsers = getAllCalendarUsers();
-    const userList = [...allUsers];
-    if (currentCalendarUser && currentCalendarUser.id && !userList.some((u) => u && u.id === currentCalendarUser.id)) {
-      userList.push(currentCalendarUser);
+    let userList = [];
+    const curRoleNorm = currentCalendarUser ? getNormalizedRole(currentCalendarUser.role) : "";
+    if (currentCalendarUser && currentCalendarUser.id && (isCalendarRep(currentCalendarUser) || curRoleNorm === "product_manager")) {
+      userList = [currentCalendarUser];
+    } else if (window.currentCalendarTargetId && window.currentCalendarTargetId !== "all") {
+      const targetId = String(window.currentCalendarTargetId);
+      const targetSubs = typeof window.getAllSubordinates === "function" ? (window.getAllSubordinates(targetId) || []) : [];
+      const scopedIdSet = new Set([targetId, ...targetSubs.map((s) => String(s.id))]);
+      userList = allUsers.filter((u) => u && scopedIdSet.has(String(u.id)));
+      if (!userList.some((u) => String(u.id) === targetId)) {
+        userList.push({ id: targetId });
+      }
+    } else {
+      userList = [...allUsers];
+      if (currentCalendarUser && currentCalendarUser.id && !userList.some((u) => u && u.id === currentCalendarUser.id)) {
+        userList.push(currentCalendarUser);
+      }
     }
 
     userList.forEach((u) => {
@@ -1106,9 +1120,12 @@ function renderOrgTreeNodes(searchTerm = "") {
       if (r === "admin" || r === "hr") return false;
       const uMgrId = u.managerId || u.dmId;
       if (r === "medical_rep" || r === "rep") {
-        // Show orphan reps (no manager or deleted manager) at root so they aren't hidden in Admin tree
+        // Show orphan reps or reps reporting directly to Admin/HR at root so they aren't hidden in Admin tree
         if (!uMgrId) return true;
-        return !allUsers.some((m) => m && m.id === uMgrId);
+        const mgr = allUsers.find((m) => m && m.id === uMgrId);
+        if (!mgr) return true;
+        const mr = getNormalizedRole(mgr.role);
+        return mr === "admin" || mr === "hr";
       }
       if (r === "business_unit" || r === "bu" || r === "general_manager" || r === "gm") {
         if (!uMgrId) return true;
@@ -1284,7 +1301,7 @@ window.onCalendarLineChange = function (selectedLineId) {
     }
   }
   renderCalendar();
-  if (document.getElementById("orgTreeModal")?.style.display !== "none") {
+  if (document.getElementById("orgTreeModal")?.style.display === "flex") {
     renderOrgTreeNodes(document.getElementById("orgTreeSearchInput")?.value || "");
   }
 };
@@ -1336,10 +1353,11 @@ function setupCalendar() {
   const user = getCalendarAuthUser();
   if (!user) return;
 
-  if (isCalendarRep(user)) {
+  const isPmUser = getNormalizedRole(user.role) === "product_manager";
+  if (isCalendarRep(user) || isPmUser) {
     window.currentCalendarTargetId = user.id;
     window.currentCalendarTargetName = user.name || user.nameAr || user.id;
-    window.currentCalendarTargetRole = "Rep";
+    window.currentCalendarTargetRole = isPmUser ? "PM" : "Rep";
   }
   populateCalendarLineFilter(user);
   setupManagerFilter(user);
@@ -1376,8 +1394,8 @@ function setupCalendar() {
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
-      closeDayDetail();
-      closeOrgTreeModal();
+      if (document.getElementById("dayDetailPanel")?.classList.contains("active")) closeDayDetail();
+      if (document.getElementById("orgTreeModal")?.style.display === "flex") closeOrgTreeModal();
     }
   });
 
@@ -1387,7 +1405,7 @@ function setupCalendar() {
     populateCalendarLineFilter(freshUser);
     setupManagerFilter(freshUser);
     renderCalendar();
-    if (document.getElementById("orgTreeModal")?.style.display !== "none") {
+    if (document.getElementById("orgTreeModal")?.style.display === "flex") {
       renderOrgTreeNodes(
         document.getElementById("orgTreeSearchInput")?.value || "",
       );
@@ -1400,7 +1418,7 @@ function setupCalendar() {
     populateCalendarLineFilter(freshUser);
     setupManagerFilter(freshUser);
     renderCalendar();
-    if (document.getElementById("orgTreeModal")?.style.display !== "none") {
+    if (document.getElementById("orgTreeModal")?.style.display === "flex") {
       renderOrgTreeNodes(
         document.getElementById("orgTreeSearchInput")?.value || "",
       );

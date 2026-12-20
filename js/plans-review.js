@@ -251,7 +251,7 @@ function getRepDirectDm(rep, allUsers) {
 
 function isRepDmActive(rep, allUsers) {
   const dm = getRepDirectDm(rep, allUsers);
-  if (!dm) return false;
+  if (!dm || dm.isActive === false) return false;
   const status = (dm.status || "Active").toLowerCase();
   return status === "active";
 }
@@ -1240,9 +1240,10 @@ const plansReview = {
       if (v.repId === repId && (v.status === "pending_approval" || v.status === "pending")) {
         if (repObj && !canUserApproveForRep(currentUser, repObj, allUsers, v)) return;
         if (effLineId && effLineId !== "all" && v.lineId && v.lineId !== effLineId) return;
-        advancePlanVisitStep(v, currentUser);
-        if (v.date) approvedDates.add(v.date);
-        modifiedVisits.push(v);
+        if (advancePlanVisitStep(v, currentUser)) {
+          if (v.date) approvedDates.add(v.date);
+          modifiedVisits.push(v);
+        }
       }
     });
 
@@ -1326,9 +1327,10 @@ const plansReview = {
       }
       const rep = scopedReps.find((r) => r.id === v.repId);
       if (rep && canUserApproveForRep(currentUser, rep, allUsers, v) && (v.status === "pending_approval" || v.status === "pending")) {
-        advancePlanVisitStep(v, currentUser);
-        repCounts[v.repId] = (repCounts[v.repId] || 0) + 1;
-        modifiedVisits.push(v);
+        if (advancePlanVisitStep(v, currentUser)) {
+          repCounts[v.repId] = (repCounts[v.repId] || 0) + 1;
+          modifiedVisits.push(v);
+        }
       }
     });
 

@@ -3,6 +3,7 @@ const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const { query, writeAuditLog } = require('../config/db');
 const { requireAuth, requireRoles, normalizeRole, getSubordinateIds } = require('../middleware/auth');
+const { resolveInitialPassword, generateRandomInitialPassword } = require('../utils/userInvite');
 
 const router = express.Router();
 
@@ -48,12 +49,13 @@ router.post('/', requireAuth, requireRoles(['admin', 'hr']), async (req, res) =>
     const employeeCode = String(req.body?.employeeCode || req.body?.code || '').trim().toUpperCase();
     const role = normalizeRole(req.body?.role || 'medical_rep');
     const rawSuppliedPwd = req.body?.password !== undefined && req.body?.password !== null ? String(req.body.password) : '';
-    const password = rawSuppliedPwd || crypto.randomBytes(12).toString('base64url');
+    const pwdDecision = resolveInitialPassword({ password: rawSuppliedPwd });
+    const password = pwdDecision.generated ? generateRandomInitialPassword() : rawSuppliedPwd;
 
     if (!name || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !VALID_ROLES.has(role)) {
       return res.status(400).json({ error: 'Valid name, email, and role are required.' });
     }
-    if (rawSuppliedPwd && (rawSuppliedPwd.length < 6 || Buffer.byteLength(rawSuppliedPwd, 'utf8') > 72)) {
+    if (!pwdDecision.generated && (rawSuppliedPwd.length < 6 || Buffer.byteLength(rawSuppliedPwd, 'utf8') > 72)) {
       return res.status(400).json({ error: 'Password must be between 6 and 72 bytes.' });
     }
     const rawDaily = req.body?.dailyTarget !== undefined ? Number(req.body.dailyTarget) : 8;
@@ -95,7 +97,11 @@ router.post('/', requireAuth, requireRoles(['admin', 'hr']), async (req, res) =>
       ipAddress: req.ip
     });
 
-    return res.status(201).json({ data: inserted.rows[0] });
+    const responseBody = { data: inserted.rows[0] };
+    if (pwdDecision.generated) {
+      responseBody.inviteRequired = true;
+    }
+    return res.status(201).json(responseBody);
   } catch (err) {
     if (err.code === '23505') {
       return res.status(409).json({ error: 'Email or employee code already exists.' });
@@ -214,6 +220,102 @@ router.patch('/:id/status', requireAuth, requireRoles(['admin', 'hr']), async (r
   }
 });
 
+async function issueOneTimePasswordTokenEmail(targetUser, actorId, subject, introLine) {
+  const rawToken = crypto.randomBytes(32).toString('hex');
+  const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+
+  await query(
+    `INSERT INTO password_reset_tokens (user_id, token_hash, created_by, expires_at)
+     VALUES ($1, $2, $3, NOW() + INTERVAL '30 minutes')`,
+    [targetUser.id, tokenHash, actorId]
+  );
+
+  let emailOk = false;
+  try {
+    const r = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        from: process.env.EMAIL_FROM || 'PharmaCare <noreply@pharmacare.app>',
+        to: [targetUser.email],
+        subject,
+        text: `Hello ${targetUser.name},\n\n${introLine}\n${rawToken}`
+      })
+    });
+    emailOk = Boolean(r && r.ok);
+  } catch (sendErr) {
+    emailOk = false;
+  }
+
+  if (!emailOk) {
+    await query(
+      `DELETE FROM password_reset_tokens WHERE user_id = $1 AND token_hash = $2`,
+      [targetUser.id, tokenHash]
+    ).catch(() => {});
+    return { ok: false };
+  }
+
+  await query(`UPDATE users SET must_change_password = TRUE, updated_at = NOW() WHERE id = $1`, [targetUser.id]);
+  return { ok: true };
+}
+
+router.post('/:id/invite', requireAuth, requireRoles(['admin', 'hr']), async (req, res) => {
+  try {
+    const targetId = String(req.params.id || '').trim();
+    const targetEmail = String(req.body?.email || '').trim().toLowerCase();
+    let uRes = await query(`SELECT id, email, name, role FROM users WHERE id = $1 AND deleted_at IS NULL LIMIT 1`, [targetId]);
+    if (!uRes.rows[0] && targetEmail) {
+      uRes = await query(`SELECT id, email, name, role FROM users WHERE LOWER(email) = $1 AND deleted_at IS NULL LIMIT 1`, [targetEmail]);
+    }
+    const targetUser = uRes.rows[0];
+    if (!targetUser) return res.status(404).json({ error: 'User not found.' });
+
+    if (normalizeRole(req.user.role) === 'hr' && normalizeRole(targetUser.role) === 'admin') {
+      return res.status(403).json({ error: 'Only Administrators can invite Administrator accounts.' });
+    }
+
+    if (!process.env.RESEND_API_KEY || !targetUser.email) {
+      return res.status(503).json({
+        error: !targetUser.email
+          ? 'Target user has no email address configured.'
+          : 'Invite email delivery is not configured on the server.'
+      });
+    }
+
+    const dispatched = await issueOneTimePasswordTokenEmail(
+      targetUser,
+      req.user.id,
+      'PharmaCare Account Invite',
+      'Welcome to PharmaCare. Use this one-time link token within 30 minutes to set your password:'
+    );
+    if (!dispatched.ok) {
+      return res.status(502).json({ error: 'Failed to dispatch invite email.' });
+    }
+
+    await writeAuditLog({
+      actorId: req.user.id,
+      actorEmail: req.user.email,
+      actorRole: req.user.role,
+      action: 'USER_INVITE_ISSUED',
+      targetType: 'user',
+      targetId: targetUser.id,
+      metadata: { emailDispatched: true },
+      ipAddress: req.ip
+    });
+
+    return res.json({
+      ok: true,
+      message: 'One-time invite link sent to user email.'
+    });
+  } catch (err) {
+    console.error('[Users] Invite error:', err);
+    return res.status(500).json({ error: 'Failed to issue user invite.' });
+  }
+});
+
 router.post('/:id/reset-password', requireAuth, requireRoles(['admin']), async (req, res) => {
   try {
     const targetId = req.params.id;
@@ -233,32 +335,15 @@ router.post('/:id/reset-password', requireAuth, requireRoles(['admin']), async (
       });
     }
 
-    const rawToken = crypto.randomBytes(32).toString('hex');
-    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
-
-    const r = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        from: process.env.EMAIL_FROM || 'PharmaCare <noreply@pharmacare.app>',
-        to: [targetUser.email],
-        subject: 'PharmaCare Password Reset',
-        text: `Hello ${targetUser.name},\n\nUse this one-time reset token within 30 minutes to set a new password:\n${rawToken}`
-      })
-    });
-    if (!r.ok) {
+    const dispatched = await issueOneTimePasswordTokenEmail(
+      targetUser,
+      req.user.id,
+      'PharmaCare Password Reset',
+      'Use this one-time reset token within 30 minutes to set a new password:'
+    );
+    if (!dispatched.ok) {
       return res.status(502).json({ error: 'Failed to dispatch password reset email.' });
     }
-
-    await query(
-      `INSERT INTO password_reset_tokens (user_id, token_hash, created_by, expires_at)
-       VALUES ($1, $2, $3, NOW() + INTERVAL '30 minutes')`,
-      [targetUser.id, tokenHash, req.user.id]
-    );
-    await query(`UPDATE users SET must_change_password = TRUE, updated_at = NOW() WHERE id = $1`, [targetUser.id]);
 
     await writeAuditLog({
       actorId: req.user.id,
