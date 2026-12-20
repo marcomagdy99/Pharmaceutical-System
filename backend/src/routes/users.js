@@ -3,7 +3,8 @@ const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const { query, writeAuditLog } = require('../config/db');
 const { requireAuth, requireRoles, normalizeRole, getSubordinateIds } = require('../middleware/auth');
-const { resolveInitialPassword, generateRandomInitialPassword } = require('../utils/userInvite');
+const { resolveInitialPassword, generateRandomInitialPassword, isStrongPassword } = require('../utils/userInvite');
+const { canAdministerUser } = require('../utils/userAdmin');
 
 const router = express.Router();
 
@@ -55,13 +56,13 @@ router.post('/', requireAuth, requireRoles(['admin', 'hr']), async (req, res) =>
     if (!name || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !VALID_ROLES.has(role)) {
       return res.status(400).json({ error: 'Valid name, email, and role are required.' });
     }
-    if (!pwdDecision.generated && (rawSuppliedPwd.length < 6 || Buffer.byteLength(rawSuppliedPwd, 'utf8') > 72)) {
-      return res.status(400).json({ error: 'Password must be between 6 and 72 bytes.' });
+    if (!pwdDecision.generated && !isStrongPassword(rawSuppliedPwd)) {
+      return res.status(400).json({ error: 'Password must be 8-72 bytes and include letters and numbers.' });
     }
     const rawDaily = req.body?.dailyTarget !== undefined ? Number(req.body.dailyTarget) : 8;
     const dailyTarget = Number.isFinite(rawDaily) && rawDaily >= 1 && rawDaily <= 100 ? Math.round(rawDaily) : 8;
-    if (req.user.role === 'hr' && role === 'admin') {
-      return res.status(403).json({ error: 'Only Administrators can create Admin accounts.' });
+    if (!canAdministerUser(req.user.role, role)) {
+      return res.status(403).json({ error: `Access Denied: Your role cannot create ${role} accounts.` });
     }
 
     const id = req.body?.id || `u_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
@@ -118,8 +119,8 @@ router.put('/:id/password', requireAuth, requireRoles(['admin', 'hr']), async (r
     const newPassword = String(req.body?.password || '');
     const mustChange = req.body?.mustChangePassword !== false;
 
-    if (!newPassword || newPassword.length < 6 || Buffer.byteLength(newPassword, 'utf8') > 72) {
-      return res.status(400).json({ error: 'Password must be between 6 and 72 bytes.' });
+    if (!isStrongPassword(newPassword)) {
+      return res.status(400).json({ error: 'Password must be 8-72 bytes and include letters and numbers.' });
     }
 
     let uRes = await query(
@@ -136,14 +137,14 @@ router.put('/:id/password', requireAuth, requireRoles(['admin', 'hr']), async (r
     const targetUser = uRes.rows[0];
     if (!targetUser) return res.status(404).json({ error: 'User not found.' });
 
-    if (req.user.role === 'hr' && normalizeRole(targetUser.role) === 'admin') {
-      return res.status(403).json({ error: 'Only Administrators can change Administrator passwords.' });
+    if (!canAdministerUser(req.user.role, targetUser.role)) {
+      return res.status(403).json({ error: `Access Denied: Your role cannot change passwords for ${normalizeRole(targetUser.role)} accounts.` });
     }
 
     const passwordHash = await bcrypt.hash(newPassword, 12);
     await query(
       `UPDATE users
-       SET password_hash = $1, must_change_password = $2, updated_at = NOW()
+       SET password_hash = $1, must_change_password = $2, token_version = COALESCE(token_version, 0) + 1, updated_at = NOW()
        WHERE id = $3`,
       [passwordHash, mustChange, targetUser.id]
     );
@@ -155,7 +156,7 @@ router.put('/:id/password', requireAuth, requireRoles(['admin', 'hr']), async (r
       action: 'USER_PASSWORD_UPDATED',
       targetType: 'user',
       targetId: targetUser.id,
-      metadata: { email: targetUser.email, mustChangePassword: mustChange },
+      metadata: { email: targetUser.email, targetRole: normalizeRole(targetUser.role), mustChangePassword: mustChange },
       ipAddress: req.ip
     });
 
@@ -193,8 +194,8 @@ router.patch('/:id/status', requireAuth, requireRoles(['admin', 'hr']), async (r
     if (String(targetUser.id) === String(req.user.id) && nextStatus === 'Inactive') {
       return res.status(400).json({ error: 'You cannot deactivate your own active account.' });
     }
-    if (req.user.role === 'hr' && normalizeRole(targetUser.role) === 'admin') {
-      return res.status(403).json({ error: 'Only Administrators can change Administrator account status.' });
+    if (!canAdministerUser(req.user.role, targetUser.role)) {
+      return res.status(403).json({ error: `Access Denied: Your role cannot change account status for ${normalizeRole(targetUser.role)} accounts.` });
     }
 
     await query(
@@ -273,8 +274,8 @@ router.post('/:id/invite', requireAuth, requireRoles(['admin', 'hr']), async (re
     const targetUser = uRes.rows[0];
     if (!targetUser) return res.status(404).json({ error: 'User not found.' });
 
-    if (normalizeRole(req.user.role) === 'hr' && normalizeRole(targetUser.role) === 'admin') {
-      return res.status(403).json({ error: 'Only Administrators can invite Administrator accounts.' });
+    if (!canAdministerUser(req.user.role, targetUser.role)) {
+      return res.status(403).json({ error: `Access Denied: Your role cannot invite ${normalizeRole(targetUser.role)} accounts.` });
     }
 
     if (!process.env.RESEND_API_KEY || !targetUser.email) {
@@ -302,7 +303,7 @@ router.post('/:id/invite', requireAuth, requireRoles(['admin', 'hr']), async (re
       action: 'USER_INVITE_ISSUED',
       targetType: 'user',
       targetId: targetUser.id,
-      metadata: { emailDispatched: true },
+      metadata: { emailDispatched: true, targetRole: normalizeRole(targetUser.role) },
       ipAddress: req.ip
     });
 
@@ -320,12 +321,15 @@ router.post('/:id/reset-password', requireAuth, requireRoles(['admin']), async (
   try {
     const targetId = req.params.id;
     const targetEmail = String(req.body?.email || '').trim().toLowerCase();
-    let uRes = await query(`SELECT id, email, name FROM users WHERE id = $1 AND deleted_at IS NULL LIMIT 1`, [targetId]);
+    let uRes = await query(`SELECT id, email, name, role FROM users WHERE id = $1 AND deleted_at IS NULL LIMIT 1`, [targetId]);
     if (!uRes.rows[0] && targetEmail) {
-      uRes = await query(`SELECT id, email, name FROM users WHERE LOWER(email) = $1 AND deleted_at IS NULL LIMIT 1`, [targetEmail]);
+      uRes = await query(`SELECT id, email, name, role FROM users WHERE LOWER(email) = $1 AND deleted_at IS NULL LIMIT 1`, [targetEmail]);
     }
     const targetUser = uRes.rows[0];
     if (!targetUser) return res.status(404).json({ error: 'User not found.' });
+    if (!canAdministerUser(req.user.role, targetUser.role)) {
+      return res.status(403).json({ error: `Access Denied: Your role cannot reset password for ${normalizeRole(targetUser.role)} accounts.` });
+    }
 
     if (!process.env.RESEND_API_KEY || !targetUser.email) {
       return res.status(503).json({

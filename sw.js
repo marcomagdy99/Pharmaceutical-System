@@ -3,7 +3,8 @@
  * @description Service Worker for PharmaCare PWA offline caching and reliable field performance.
  */
 
-const CACHE_VERSION = 'v2.0.2';
+// Keep in sync with js/version.js (window.PHARMA_VERSION)
+const CACHE_VERSION = 'v2.0.3';
 const CACHE_NAME = `pharmacare-${CACHE_VERSION}`;
 const ASSETS_TO_CACHE = [
   './',
@@ -48,6 +49,7 @@ const ASSETS_TO_CACHE = [
   './js/firebase-config.js',
   './js/firebase-sync.js',
   './js/workflow-engine.js',
+  './js/version.js',
   './js/cache-bust.js',
   './js/auth-service.js',
   './js/chat-service.js',

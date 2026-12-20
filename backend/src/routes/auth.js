@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const rateLimit = require('express-rate-limit');
 const { pool, query, writeAuditLog } = require('../config/db');
 const { normalizeRole, sanitizeUser, requireAuth, requireRoles } = require('../middleware/auth');
+const { isStrongPassword } = require('../utils/userInvite');
 
 const DUMMY_BCRYPT_HASH = '$2a$12$CwTycUXWue0Thq9StjUM0uJ8u8Y6uX0q4L8M3jI3b5J6yF9b6qG3m';
 
@@ -69,7 +70,7 @@ router.post('/login', loginLimiter, async (req, res) => {
 
     const canonicalRole = normalizeRole(user.role);
     const token = jwt.sign(
-      { sub: user.id, email: user.email, role: canonicalRole },
+      { sub: user.id, email: user.email, role: canonicalRole, tv: Number(user.token_version || 0) },
       secret,
       { expiresIn: process.env.JWT_EXPIRES_IN || '24h' }
     );
@@ -104,7 +105,7 @@ router.put('/password', requireAuth, async (req, res) => {
     const currentPassword = String(req.body?.currentPassword || '');
     const newPassword = String(req.body?.newPassword || '');
 
-    if (!currentPassword || newPassword.length < 8 || Buffer.byteLength(newPassword, 'utf8') > 72 || !/[a-zA-Z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
+    if (!currentPassword || !isStrongPassword(newPassword)) {
       return res.status(400).json({
         error: 'New password must be 8-72 bytes and include letters and numbers.'
       });
@@ -129,7 +130,7 @@ router.put('/password', requireAuth, async (req, res) => {
 
     const newHash = await bcrypt.hash(newPassword, 12);
     await query(
-      `UPDATE users SET password_hash = $1, must_change_password = FALSE, updated_at = NOW() WHERE id = $2`,
+      `UPDATE users SET password_hash = $1, must_change_password = FALSE, token_version = COALESCE(token_version, 0) + 1, updated_at = NOW() WHERE id = $2`,
       [newHash, req.user.id]
     );
 
@@ -156,7 +157,7 @@ router.post('/confirm-reset', async (req, res) => {
     const rawToken = String(req.body?.token || '').trim();
     const newPassword = String(req.body?.newPassword || '');
 
-    if (!rawToken || newPassword.length < 8 || Buffer.byteLength(newPassword, 'utf8') > 72 || !/[a-zA-Z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
+    if (!rawToken || !isStrongPassword(newPassword)) {
       return res.status(400).json({ error: 'Valid token and strong password (8-72 bytes, letters & numbers) are required.' });
     }
 
@@ -182,7 +183,7 @@ router.post('/confirm-reset', async (req, res) => {
     }
 
     const newHash = await bcrypt.hash(newPassword, 12);
-    await client.query(`UPDATE users SET password_hash = $1, must_change_password = FALSE, updated_at = NOW() WHERE id = $2`, [newHash, tokRow.user_id]);
+    await client.query(`UPDATE users SET password_hash = $1, must_change_password = FALSE, token_version = COALESCE(token_version, 0) + 1, updated_at = NOW() WHERE id = $2`, [newHash, tokRow.user_id]);
     await client.query(`UPDATE password_reset_tokens SET used_at = NOW() WHERE id = $1`, [tokRow.id]);
     await client.query('COMMIT');
 
@@ -286,7 +287,7 @@ router.post('/impersonate', requireAuth, requireRoles(['admin']), async (req, re
       return res.status(403).json({ error: 'Cannot impersonate another Administrator account.' });
     }
     const token = jwt.sign(
-      { sub: target.id, email: target.email, role: canonicalRole, impersonatedBy: req.user.id },
+      { sub: target.id, email: target.email, role: canonicalRole, tv: Number(target.token_version || 0), impersonatedBy: req.user.id },
       secret,
       { expiresIn: '2h' }
     );

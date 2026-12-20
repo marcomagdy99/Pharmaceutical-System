@@ -302,6 +302,11 @@ async function saveSalesRows(rows, mode, updatedBy, options = {}) {
     : `srv_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const plan = salesWritePlan(mode, { isFinal, batchId, rowCount: rowList.length });
 
+  if (plan.useStaging) {
+    // Prune abandoned staging rows older than 1 day on every staged write
+    await query(`DELETE FROM distributor_sales_staging WHERE created_at < NOW() - INTERVAL '1 day'`);
+  }
+
   if (plan.useStaging && rowList.length > 0) {
     await insertSalesRowsChunk(rowList, { stagingBatchId: batchId });
   }
@@ -368,6 +373,20 @@ async function saveSalesRows(rows, mode, updatedBy, options = {}) {
   return { updatedAt: up.rows[0].updated_at, rowCount, inserted: stats.inserted, skipped: stats.skipped };
 }
 
+const DEFAULT_SALES_READ_LIMIT = 20000;
+const MAX_SALES_READ_LIMIT = 50000;
+
+function clampSalesReadLimit(rawLimit) {
+  if (rawLimit === undefined || rawLimit === null || rawLimit === '') {
+    return DEFAULT_SALES_READ_LIMIT;
+  }
+  const n = Number(rawLimit);
+  if (!Number.isFinite(n) || n <= 0) {
+    return DEFAULT_SALES_READ_LIMIT;
+  }
+  return Math.min(Math.floor(n), MAX_SALES_READ_LIMIT);
+}
+
 async function getFilteredSalesRows(filters = {}) {
   await ensureSalesRecordsTable();
   const where = [];
@@ -398,12 +417,10 @@ async function getFilteredSalesRows(filters = {}) {
   if (where.length > 0) {
     sql += ` WHERE ${where.join(' AND ')}`;
   }
-  if (Number.isFinite(filters.limit) && filters.limit > 0) {
-    const safeLimit = Math.min(Math.floor(filters.limit), 50000);
-    const safeOffset = Number.isFinite(filters.offset) && filters.offset > 0 ? Math.floor(filters.offset) : 0;
-    params.push(safeLimit, safeOffset);
-    sql += ` ORDER BY sales_month, id LIMIT $${params.length - 1} OFFSET $${params.length}`;
-  }
+  const safeLimit = clampSalesReadLimit(filters.limit);
+  const safeOffset = Number.isFinite(filters.offset) && filters.offset > 0 ? Math.floor(filters.offset) : 0;
+  params.push(safeLimit, safeOffset);
+  sql += ` ORDER BY sales_month, id LIMIT $${params.length - 1} OFFSET $${params.length}`;
   const res = await query(sql, params);
   return res.rows.map(sqlRowToFrontendObj);
 }
@@ -456,6 +473,9 @@ module.exports = {
   insertSalesRowsChunk,
   saveSalesRows,
   getFilteredSalesRows,
+  clampSalesReadLimit,
+  DEFAULT_SALES_READ_LIMIT,
+  MAX_SALES_READ_LIMIT,
   getAllSalesRows,
   getSalesSummaryRows,
   sqlRowToFrontendObj

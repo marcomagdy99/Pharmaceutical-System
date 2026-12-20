@@ -3,32 +3,33 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 
-console.log('=== Fix 17: Unwired Normalized Workflow Routes Boundary Tests ===');
+console.log('=== Fix 14 (M4): Dead Write Routes Deleted & Unmounted Tests ===');
 
-const jsDir = path.resolve(__dirname, '../js');
+const repoRoot = path.resolve(__dirname, '..');
+const jsDir = path.join(repoRoot, 'js');
 const forbiddenEndpoints = ['/api/expenses', '/api/services', '/api/leaves'];
 
 for (const file of fs.readdirSync(jsDir)) {
   if (!file.endsWith('.js')) continue;
-  const fullPath = path.join(jsDir, file);
-  const src = fs.readFileSync(fullPath, 'utf8');
+  const src = fs.readFileSync(path.join(jsDir, file), 'utf8');
   for (const endpoint of forbiddenEndpoints) {
-    assert.strictEqual(
-      src.includes(endpoint),
-      false,
-      `Front-end file js/${file} must not call unwired endpoint ${endpoint} without a full state-blob migration`
-    );
+    assert.strictEqual(src.includes(endpoint), false, `js/${file} must not call ${endpoint}`);
   }
 }
 
-const routesDir = path.resolve(__dirname, '../backend/src/routes');
+const routesDir = path.join(repoRoot, 'backend/src/routes');
 assert.ok(fs.existsSync(path.join(routesDir, 'README.md')), 'backend/src/routes/README.md must exist');
-for (const routeFile of ['expenses.js', 'services.js', 'leaves.js']) {
-  const header = fs.readFileSync(path.join(routesDir, routeFile), 'utf8').slice(0, 400);
-  assert.ok(
-    header.includes('Not called by the web client.'),
-    `backend/src/routes/${routeFile} must carry the dead-write-path header notice`
+for (const deadFile of ['expenses.js', 'services.js', 'leaves.js']) {
+  assert.strictEqual(
+    fs.existsSync(path.join(routesDir, deadFile)),
+    false,
+    `Dead route file backend/src/routes/${deadFile} must be deleted`
   );
+}
+
+const apiIndexSrc = fs.readFileSync(path.join(repoRoot, 'backend/api/index.js'), 'utf8');
+for (const mount of ['/api/leaves', '/api/expenses', '/api/services']) {
+  assert.strictEqual(apiIndexSrc.includes(mount), false, `backend/api/index.js must not mount ${mount}`);
 }
 
 console.log('test_no_dead_route_calls.js PASSED');

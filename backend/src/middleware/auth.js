@@ -35,7 +35,7 @@ async function requireAuth(req, res, next) {
     const result = await query(
       `SELECT id, name, name_ar, email, employee_code, role, title, manager_id,
               line_id, line_ids, area_id, area_ids, product_ids, phone, hire_date,
-              daily_target, leave_balance, status, must_change_password
+              daily_target, leave_balance, status, must_change_password, token_version
        FROM users
        WHERE id = $1 AND deleted_at IS NULL
        LIMIT 1`,
@@ -44,6 +44,10 @@ async function requireAuth(req, res, next) {
     const user = result.rows[0];
     if (!user) {
       return res.status(401).json({ error: 'User account not found.' });
+    }
+    const expectedTv = Number(user.token_version ?? 0);
+    if (typeof decoded.tv !== 'number' || decoded.tv !== expectedTv) {
+      return res.status(401).json({ error: 'Session expired. Please sign in again.' });
     }
     const status = String(user.status || 'Active').toLowerCase();
     if (status === 'inactive' || status === 'suspended' || status === 'disabled') {

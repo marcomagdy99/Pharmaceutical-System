@@ -2939,7 +2939,7 @@ Object.assign(leavesApp, {
     const currentYearStr = String(((window.getSystemDate && window.getSystemDate()) || new Date()).getFullYear());
     let used = { annual: 0, casual: 0, sick: 0 };
     leavesList.forEach((l) => {
-      if (l.userId === user.id && l.status === "approved") {
+      if (l.userId === user.id && String(l.status || "").toLowerCase() === "approved") {
         const leaveYear = l.startDate ? String(l.startDate).slice(0, 4) : "";
         if (leaveYear && leaveYear !== currentYearStr) return;
         const d = parseFloat(l.days) || 1;

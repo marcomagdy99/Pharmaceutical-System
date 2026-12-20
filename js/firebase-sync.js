@@ -15,6 +15,10 @@
   let pushDebounceTimer = null;
   let lastCloudTimestamp = 0;
   let masterConflictLatched = false;
+  function setMasterConflictLatched(val) {
+    masterConflictLatched = Boolean(val);
+    if (typeof window !== "undefined") window.__masterConflictLatched = masterConflictLatched;
+  }
 
   function setMasterUpdatedAtIso(isoStr) {
     if (!isoStr || typeof isoStr !== "string") return;
@@ -411,6 +415,7 @@
 
     const executePush = async () => {
       if (masterConflictLatched) return;
+      if (window.__masterPushDirty && !immediate) return;
       if (isLocalPushInProgress) {
         pushQueuedWhileBusy = true;
         return;
@@ -449,17 +454,46 @@
               }
             } catch (_) {}
           }
-          const putBody = { payload: cleanMasterData };
-          if (baseUpdatedAt) putBody.baseUpdatedAt = baseUpdatedAt;
-          const res = await apiFetch("/api/state/master", {
-            method: "PUT",
-            body: JSON.stringify(putBody)
-          });
+          const sendMasterPut = async (attemptBaseUpdatedAt) => {
+            const putBody = { payload: cleanMasterData };
+            if (attemptBaseUpdatedAt) putBody.baseUpdatedAt = attemptBaseUpdatedAt;
+            return apiFetch("/api/state/master", {
+              method: "PUT",
+              body: JSON.stringify(putBody)
+            });
+          };
+
+          let retriedConflict = false;
+          let res = await sendMasterPut(baseUpdatedAt);
+          if (res.status === 409 && !retriedConflict) {
+            retriedConflict = true;
+            setMasterConflictLatched(false);
+            try {
+              const refreshRes = await apiFetch("/api/state/master");
+              if (refreshRes && refreshRes.ok) {
+                const refreshJson = await refreshRes.json().catch(() => null);
+                if (refreshJson && refreshJson.updatedAt) {
+                  setMasterUpdatedAtIso(refreshJson.updatedAt);
+                  baseUpdatedAt = refreshJson.updatedAt;
+                  res = await sendMasterPut(baseUpdatedAt);
+                }
+              }
+            } catch (_) {}
+          }
+
           if (res.status === 409) {
-            masterConflictLatched = true;
+            setMasterConflictLatched(true);
+            window.__masterPushDirty = true;
             pushQueuedWhileBusy = false;
             updateSyncStatusUI("conflict");
-            showMasterSyncBanner("Someone else saved a change. Reload to see the latest version.", true);
+            if (window.PharmaIDB && typeof window.PharmaIDB.set === "function") {
+              try {
+                await window.PharmaIDB.set("pharma_pending_master", { payload: cleanMasterData, at: Date.now() });
+              } catch (_) {}
+            }
+            const conflictMsg = "Someone else saved a change. Reload to see the latest version.";
+            window.__saveFailed = { at: Date.now(), message: conflictMsg, status: 409 };
+            showMasterSyncBanner(conflictMsg, true);
             return;
           }
           if (res.status === 428) {
@@ -471,7 +505,12 @@
                 return;
               }
             } catch (_) {}
-            throw new Error("HTTP 428 (baseUpdatedAt required)");
+            const msg428 = "HTTP 428 (baseUpdatedAt required)";
+            window.__masterPushDirty = true;
+            window.__saveFailed = { at: Date.now(), message: msg428, status: 428 };
+            if (typeof window.showSaveFailureBanner === "function") window.showSaveFailureBanner(msg428);
+            updateSyncStatusUI("error");
+            return;
           }
           if (res.status === 400) {
             const errJson = await res.json().catch(() => ({}));
@@ -479,12 +518,38 @@
               masterConflictLatched = true;
               pushQueuedWhileBusy = false;
               updateSyncStatusUI("error");
-              showMasterSyncBanner(`Save rejected: incomplete client payload (missing: ${errJson.missing.join(", ")}).`, true);
+              const msgMissing = `Save rejected: incomplete client payload (missing: ${errJson.missing.join(", ")}).`;
+              window.__saveFailed = { at: Date.now(), message: msgMissing, status: 400 };
+              showMasterSyncBanner(msgMissing, true);
               return;
             }
-            throw new Error(`HTTP 400`);
+            const msg400 = (errJson && errJson.error) ? String(errJson.error) : "HTTP 400";
+            window.__masterPushDirty = true;
+            window.__saveFailed = { at: Date.now(), message: msg400, status: 400 };
+            if (typeof window.showSaveFailureBanner === "function") window.showSaveFailureBanner(msg400);
+            updateSyncStatusUI("error");
+            return;
           }
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          if (!res.ok) {
+            const errJson = await res.json().catch(() => ({}));
+            const errMsg = (errJson && errJson.error) ? String(errJson.error) : `HTTP ${res.status}`;
+            window.__masterPushDirty = true;
+            window.__saveFailed = { at: Date.now(), message: errMsg, status: res.status };
+            if (typeof window.showSaveFailureBanner === "function") {
+              window.showSaveFailureBanner(errMsg);
+            }
+            updateSyncStatusUI("error");
+            return;
+          }
+          setMasterConflictLatched(false);
+          window.__masterPushDirty = false;
+          window.__saveFailed = null;
+          if (typeof window.clearSaveFailureBanner === "function") {
+            window.clearSaveFailureBanner();
+          }
+          if (window.PharmaIDB && typeof window.PharmaIDB.set === "function") {
+            try { await window.PharmaIDB.set("pharma_pending_master", null); } catch (_) {}
+          }
           try {
             const j = await res.json();
             if (j && j.updatedAt) {
@@ -511,6 +576,7 @@
 
       } catch (err) {
         console.error("[FirebaseSync] Error syncing to Firestore:", err);
+        window.__masterPushDirty = true;
         updateSyncStatusUI("error");
       } finally {
         setTimeout(() => {
@@ -691,9 +757,16 @@
 
     const executeSalesPush = async () => {
       const candidateSales = (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.distributorSales)) ? window.DEMO_DATA.distributorSales : [];
-      if (salesViewIsSummary || getSalesSyncModeForPage() === "summary" || candidateSales.some(isSyntheticSalesRow)) {
-        console.warn("[FirebaseSync] Refusing to push a summary payload as the ledger");
-        window.__salesPushBlocked = { at: Date.now(), reason: "summary" };
+      if (candidateSales.length === 0) {
+        window.__salesPushBlocked = { at: Date.now(), reason: "empty" };
+        if (typeof window.showSaveFailureBanner === "function") {
+          window.showSaveFailureBanner("No sales rows to save; the ledger was left unchanged.");
+        }
+        return;
+      }
+      if (salesViewIsSummary || getSalesSyncModeForPage() === "summary" || candidateSales.some(isSyntheticSalesRow) || window.__salesTruncated === true) {
+        console.warn("[FirebaseSync] Refusing to push a summary or truncated payload as the ledger");
+        window.__salesPushBlocked = { at: Date.now(), reason: window.__salesTruncated ? "truncated" : "summary" };
         return;
       }
       if (isLocalSalesPushInProgress) {
@@ -715,7 +788,14 @@
               method: "PUT",
               body: JSON.stringify({ mode: "replace", isFinal: true, batchId, payload: sales })
             });
-            if (!res.ok) throw new Error(`HTTP ${res.status} (batch ${batchId})`);
+            if (!res.ok) {
+              const errJson = await res.json().catch(() => ({}));
+              const errMsg = (errJson && (errJson.error || errJson.reason)) ? String(errJson.error || errJson.reason) : `HTTP ${res.status} (batch ${batchId})`;
+              window.__saveFailed = { at: Date.now(), message: errMsg, status: res.status };
+              if (typeof window.showSaveFailureBanner === "function") window.showSaveFailureBanner(errMsg);
+              updateSyncStatusUI("error");
+              return;
+            }
             try {
               const j = await res.json();
               if (j && j.updatedAt) serverUpdatedAt = Date.parse(j.updatedAt);
@@ -748,7 +828,15 @@
               }
               if (!res || !res.ok) {
                 console.error(`[FirebaseSync] Sales batch ${batchId} failed on chunk ${chunkNum}/${totalChunks}`);
-                throw (lastErr || new Error(`Chunk ${chunkNum}/${totalChunks} failed (batch ${batchId})`));
+                let chunkMsg = lastErr ? lastErr.message : `Chunk ${chunkNum}/${totalChunks} failed (batch ${batchId})`;
+                if (res && typeof res.json === "function") {
+                  const errJson = await res.json().catch(() => ({}));
+                  if (errJson && (errJson.error || errJson.reason)) chunkMsg = String(errJson.error || errJson.reason);
+                }
+                window.__saveFailed = { at: Date.now(), message: chunkMsg, status: res ? res.status : 0 };
+                if (typeof window.showSaveFailureBanner === "function") window.showSaveFailureBanner(chunkMsg);
+                updateSyncStatusUI("error");
+                return;
               }
               console.log(`[FirebaseSync] Pushed sales chunk ${chunkNum}/${totalChunks} (${chunk.length} rows, batch ${batchId})`);
               if (isFinal) {
@@ -1171,6 +1259,14 @@
           } else if (Array.isArray(sJson && sJson.payload)) {
             if (!window.DEMO_DATA) window.DEMO_DATA = {};
             const incoming = sJson.payload;
+            const isTruncated = Boolean(sJson.truncated === true);
+            window.__salesTruncated = isTruncated;
+            if (isTruncated && salesSyncMode === "full") {
+              if (!window.__salesTruncatedBannerShown && typeof window.showSaveFailureBanner === "function") {
+                window.__salesTruncatedBannerShown = true;
+                window.showSaveFailureBanner("Only the first 20,000 sales rows loaded; open Distributors to narrow by month.");
+              }
+            }
             const current = Array.isArray(window.DEMO_DATA.distributorSales) ? window.DEMO_DATA.distributorSales : [];
             const incomingTs = sJson.updatedAt ? Date.parse(sJson.updatedAt) || Date.now() : Date.now();
             const isDifferent =
@@ -1179,7 +1275,7 @@
               (incoming.length > 0 && current.length > 0 && incoming[0].id !== current[0].id);
             if (isDifferent) {
               window.DEMO_DATA.distributorSales = incoming;
-              if (salesSyncMode === "full") {
+              if (salesSyncMode === "full" && !isTruncated) {
                 if (incoming.length <= 5000) {
                   try { localStorage.setItem("pharma_sales_data", JSON.stringify(incoming)); } catch (e) {}
                 }

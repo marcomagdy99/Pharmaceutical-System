@@ -100,4 +100,18 @@ assert.strictEqual(admRes.line_2.totalBudget, 75000);
 // 6. Absent salesBudgets -> base
 assert.deepStrictEqual(mergeBudgetWrites(base, undefined, { id: 'bu_1' }, 'business_unit', new Set(['line_1'])), base);
 
+// 7. Fix 7 (H3): Admin overlay keeps omitted lines intact & rejects negative/non-numeric values
+const admPartial = {
+  line_2: { totalBudget: 85000, lmAllocations: { lm_other: 40000 }, dmAllocations: {}, repAllocations: {} }
+};
+const admOverlay = mergeBudgetWrites(base, admPartial, { id: 'adm_1' }, 'admin', new Set());
+assert.deepStrictEqual(admOverlay.line_1, base.line_1, 'Admin payload containing only line_2 must keep line_1 intact');
+assert.strictEqual(admOverlay.line_2.totalBudget, 85000);
+
+const admNeg = mergeBudgetWrites(base, { line_1: { totalBudget: -5 } }, { id: 'adm_1' }, 'admin', new Set());
+assert.strictEqual(admNeg.line_1.totalBudget, 100000, 'Admin negative totalBudget must keep stored value');
+
+const admNonNum = mergeBudgetWrites(base, { line_1: { totalBudget: 'not-a-number' } }, { id: 'adm_1' }, 'admin', new Set());
+assert.strictEqual(admNonNum.line_1.totalBudget, 100000, 'Admin non-numeric totalBudget must keep stored value');
+
 console.log('PASS: test_budget_guards');

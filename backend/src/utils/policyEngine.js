@@ -50,10 +50,39 @@ async function getCompanyPolicies() {
   };
 }
 
+function toFiniteCoord(val) {
+  if (val === null || val === undefined || val === '') return null;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : null;
+}
+
+function resolveVisitGps({ visit = {}, targetPoint = null, policies = {} } = {}) {
+  const deviceLat = toFiniteCoord(visit.deviceLat);
+  const deviceLng = toFiniteCoord(visit.deviceLng);
+  const targetLat = targetPoint ? toFiniteCoord(targetPoint.lat) : null;
+  const targetLng = targetPoint ? toFiniteCoord(targetPoint.lng) : null;
+  const maxDist = Number(policies.gpsMaxDistanceMeters) > 0 ? Number(policies.gpsMaxDistanceMeters) : 200;
+
+  if (deviceLat !== null && deviceLng !== null && targetLat !== null && targetLng !== null) {
+    const distanceMeters = haversineMeters(deviceLat, deviceLng, targetLat, targetLng);
+    const gpsStatus = distanceMeters <= maxDist ? 'verified' : 'out_of_range';
+    return { gpsStatus, distanceMeters, deviceLat, deviceLng, targetLat, targetLng };
+  }
+
+  return {
+    gpsStatus: 'unverified',
+    distanceMeters: null,
+    deviceLat,
+    deviceLng,
+    targetLat,
+    targetLng
+  };
+}
+
 /**
  * Validates visit date grace period and computes authoritative server-side GPS distance/status.
  */
-function validateVisitAgainstPolicies(visit, userRole, policies) {
+function validateVisitAgainstPolicies(visit, userRole, policies, targetPoint = null) {
   const status = String(visit.status || 'planned').toLowerCase();
   const isCompleted = status === 'completed';
 
@@ -82,62 +111,56 @@ function validateVisitAgainstPolicies(visit, userRole, policies) {
     }
   }
 
-  // 2. Authoritative Server-Side GPS Geofence Verification
-  let gpsStatus = visit.gpsStatus || 'unverified';
-  let distanceMeters = visit.distanceMeters ?? null;
-
-  const dLat = visit.deviceLat != null ? Number(visit.deviceLat) : null;
-  const dLng = visit.deviceLng != null ? Number(visit.deviceLng) : null;
-  const tLat = visit.targetLat != null ? Number(visit.targetLat) : null;
-  const tLng = visit.targetLng != null ? Number(visit.targetLng) : null;
-
-  if (Number.isFinite(dLat) && Number.isFinite(dLng) && Number.isFinite(tLat) && Number.isFinite(tLng)) {
-    distanceMeters = haversineMeters(dLat, dLng, tLat, tLng);
-    gpsStatus = distanceMeters <= policies.gpsMaxDistanceMeters ? 'verified' : 'out_of_range';
-  } else if (isCompleted && policies.requireGpsValidation) {
-    gpsStatus = 'unverified';
-  }
-
-  return { ok: true, gpsStatus, distanceMeters };
+  // 2. Authoritative Server-Side GPS Geofence Verification (ignores client gpsStatus & target coords)
+  const gps = resolveVisitGps({ visit, targetPoint, policies });
+  return { ok: true, ...gps };
 }
 
 /**
  * Resolves initial workflow status & approvals map dynamically from companySettings.approvalWorkflows.
  */
 function resolveInitialWorkflowState(moduleKey, requesterRole, amountOrCost, policies) {
-  const wfRoot = policies.approvalWorkflows || {};
+  const wfRoot = (policies && policies.approvalWorkflows) || {};
   const cfg = wfRoot[moduleKey] || {};
-  const smartSkip = cfg.smartSkip !== false;
+  const smartSkip = (cfg.smartSkip !== undefined ? cfg.smartSkip : cfg.autoSkipSubmitterRole) !== false;
+  const needDm = cfg.requireDM !== undefined ? cfg.requireDM : cfg.requireDm;
+  const needLm = cfg.requireLM !== undefined ? cfg.requireLM : cfg.requireLm;
+  const needBu = cfg.requireBU !== undefined ? cfg.requireBU : cfg.requireBu;
+  const needPm = cfg.requirePM !== undefined ? cfg.requirePM : cfg.requirePm;
+  const needHr = cfg.requireHR !== undefined ? cfg.requireHR : cfg.requireHr;
+  const buRule = cfg.buRule !== undefined ? cfg.buRule : cfg.buThresholdMode;
+  const buThresholdRaw = cfg.buThreshold !== undefined ? cfg.buThreshold : cfg.buThresholdAmount;
+  const buThresholdEnabled = cfg.buThresholdEnabled !== undefined ? cfg.buThresholdEnabled : cfg.requireBuThreshold;
   const role = normalizeRole(requesterRole || 'medical_rep');
   const amount = Number(amountOrCost || 0);
 
   // Build ordered role chain
   let chain = [];
   if (moduleKey === 'leaves') {
-    if (cfg.requireDM !== false) chain.push('dm');
-    if (cfg.requireLM !== false) chain.push('lm');
-    if (cfg.requireBU) chain.push('bu');
-    chain.push('hr');
+    if (needDm !== false) chain.push('dm');
+    if (needLm !== false) chain.push('lm');
+    if (needBu === true) chain.push('bu');
+    if (needHr !== false) chain.push('hr');
   } else if (moduleKey === 'expenses') {
-    if (cfg.requireDM !== false) chain.push('dm');
-    if (cfg.requireLM !== false) chain.push('lm');
-    const buThreshold = Number(cfg.buThreshold || 0);
-    if (cfg.requireBU || (cfg.buThresholdEnabled && amount > buThreshold)) chain.push('bu');
-    chain.push('hr');
+    if (needDm !== false) chain.push('dm');
+    if (needLm !== false) chain.push('lm');
+    const buThreshold = Number(buThresholdRaw || 0);
+    if (needBu === true || (buThresholdEnabled && amount >= buThreshold)) chain.push('bu');
+    if (needHr !== false) chain.push('hr');
   } else if (moduleKey === 'marketingServices') {
-    if (cfg.requirePM !== false) chain.push('pm');
-    if (cfg.requireDM) chain.push('dm');
-    if (cfg.requireLM !== false) chain.push('lm');
-    const buThreshold = Number(cfg.buThreshold || 0);
-    if (cfg.buRule === 'always' || !cfg.buRule || (cfg.buRule === 'threshold' && amount > buThreshold)) {
+    if (needPm !== false) chain.push('pm');
+    if (needDm === true) chain.push('dm');
+    if (needLm === true) chain.push('lm');
+    const buThreshold = Number(buThresholdRaw !== undefined ? buThresholdRaw : 10000);
+    if (needBu !== false && (buRule === 'all' || buRule === 'always' || !buRule || (buRule === 'threshold' && amount >= buThreshold))) {
       chain.push('bu');
     }
   } else {
     // commercialServices (default)
-    if (cfg.requireDM !== false) chain.push('dm');
-    if (cfg.requireLM !== false) chain.push('lm');
-    const buThreshold = Number(cfg.buThreshold || 0);
-    if (cfg.buRule === 'always' || !cfg.buRule || (cfg.buRule === 'threshold' && amount > buThreshold)) {
+    if (needDm !== false) chain.push('dm');
+    if (needLm !== false) chain.push('lm');
+    const buThreshold = Number(buThresholdRaw !== undefined ? buThresholdRaw : 5000);
+    if (needBu !== false && (buRule === 'all' || buRule === 'always' || !buRule || (buRule === 'threshold' && amount >= buThreshold))) {
       chain.push('bu');
     }
   }
@@ -163,6 +186,7 @@ function resolveInitialWorkflowState(moduleKey, requesterRole, amountOrCost, pol
 
 module.exports = {
   haversineMeters,
+  resolveVisitGps,
   getCompanyPolicies,
   validateVisitAgainstPolicies,
   resolveInitialWorkflowState

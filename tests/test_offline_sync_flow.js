@@ -107,39 +107,51 @@ window.DEMO_DATA = {
 
 let cloudPushed = false;
 let cloudPayload = null;
+let visitSyncedViaApi = false;
 window.pushLocalToCloud = (immediate) => {
   cloudPushed = true;
   cloudPayload = JSON.parse(JSON.stringify(window.DEMO_DATA));
+};
+window.syncVisitToCloud = async (action, v) => {
+  visitSyncedViaApi = true;
+  cloudPayload = { visits: [Object.assign({}, v, { syncedToCloud: true })] };
+  return true;
 };
 window.notifyActiveViews = () => {};
 
 // Load sync logic from firebase-sync.js
 const syncCode = fs.readFileSync('js/firebase-sync.js', 'utf8');
-const syncPendingStart = syncCode.indexOf('function syncPendingOfflineVisits()');
+let syncPendingStart = syncCode.indexOf('async function syncPendingOfflineVisits()');
+if (syncPendingStart < 0) syncPendingStart = syncCode.indexOf('function syncPendingOfflineVisits()');
 const syncPendingEnd = syncCode.indexOf('// Hook into global scope', syncPendingStart);
 eval(syncCode.slice(syncPendingStart, syncPendingEnd));
 
 assert.strictEqual(typeof syncPendingOfflineVisits, 'function', 'syncPendingOfflineVisits must exist');
 
-// Simulate returning online (reconnection)
-navigator.onLine = true;
-syncPendingOfflineVisits();
+(async () => {
+  // Simulate returning online (reconnection)
+  navigator.onLine = true;
+  await syncPendingOfflineVisits();
 
-assert.strictEqual(mockVisit.syncedToCloud, true, 'Visit must be marked as syncedToCloud = true');
-assert(mockVisit.syncedAt, 'Visit must have syncedAt timestamp');
-assert.strictEqual(cloudPushed, true, 'pushLocalToCloud must be dispatched');
-assert.strictEqual(cloudPayload.visits[0].syncedToCloud, true, 'Cloud payload must contain synced visit');
-console.log('✓ syncPendingOfflineVisits transitioned record to cloud with syncedAt: ' + mockVisit.syncedAt);
+  assert.strictEqual(mockVisit.syncedToCloud, true, 'Visit must be marked as syncedToCloud = true');
+  assert(mockVisit.syncedAt, 'Visit must have syncedAt timestamp');
+  assert.strictEqual(visitSyncedViaApi || cloudPushed, true, 'Offline visit must be dispatched to cloud sync');
+  assert.strictEqual(cloudPayload.visits[0].syncedToCloud, true, 'Cloud payload must contain synced visit');
+  console.log('✓ syncPendingOfflineVisits transitioned record to cloud with syncedAt: ' + mockVisit.syncedAt);
 
-// 5. Test Synced Badge
-const syncedBadge = renderOfflineBadge(mockVisit);
-assert(syncedBadge.includes('badge-offline-synced'), 'Must have badge-offline-synced class');
-assert(syncedBadge.includes('Offline Synced'), 'Must display "Offline Synced" text');
-console.log('✓ Badge renders correctly after sync: [ ' + syncedBadge.replace(/<[^>]+>/g, '').trim() + ' ]');
+  // 5. Test Synced Badge
+  const syncedBadge = renderOfflineBadge(mockVisit);
+  assert(syncedBadge.includes('badge-offline-synced'), 'Must have badge-offline-synced class');
+  assert(syncedBadge.includes('Offline Synced'), 'Must display "Offline Synced" text');
+  console.log('✓ Badge renders correctly after sync: [ ' + syncedBadge.replace(/<[^>]+>/g, '').trim() + ' ]');
 
-// 6. Test Toast Feedback
-const onlineToast = toastMessages.find(t => t.msg.includes('Back Online'));
-assert(onlineToast, 'User must receive toast notifying successful cloud sync');
-console.log('✓ Auto-sync user notification shown: "' + onlineToast.msg + '"');
+  // 6. Test Toast Feedback
+  const onlineToast = toastMessages.find(t => t.msg.includes('Back Online'));
+  assert(onlineToast, 'User must receive toast notifying successful cloud sync');
+  console.log('✓ Auto-sync user notification shown: "' + onlineToast.msg + '"');
 
-console.log('\n=== ALL OFFLINE MODE & AUTO-SYNC TESTS PASSED (100%) ===');
+  console.log('\n=== ALL OFFLINE MODE & AUTO-SYNC TESTS PASSED (100%) ===');
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

@@ -1190,6 +1190,10 @@ function showSaveFailureBanner(message) {
   retryBtn.style.cssText =
     "background:#fff;color:#991b1b;border:none;border-radius:4px;padding:4px 12px;font-weight:700;cursor:pointer;";
   retryBtn.onclick = function () {
+    if (window.__masterPushDirty && typeof window.pushLocalToCloud === "function") {
+      window.pushLocalToCloud(true);
+      return;
+    }
     try {
       saveDataToStorage();
     } catch (_) {}

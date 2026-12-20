@@ -4,6 +4,15 @@ const assert = require("assert");
 global.window = global;
 global.document = {
   documentElement: { getAttribute: () => "en", setAttribute: () => {} },
+  body: { appendChild: () => {} },
+  head: { appendChild: () => {} },
+  createElement: (tag) => ({
+    tagName: String(tag || "").toUpperCase(),
+    style: {},
+    setAttribute: () => {},
+    appendChild: () => {},
+    remove: () => {}
+  }),
   getElementById: () => null,
   querySelector: () => null,
   querySelectorAll: () => [],

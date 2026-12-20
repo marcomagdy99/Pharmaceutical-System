@@ -95,40 +95,44 @@ assert.strictEqual(clean.includes('about:blank#blocked:'), true);
 console.log(" Layer 2 PASSED: Enterprise Sanitizer & EscapeHtml neutralize all XSS vectors.");
 
 // ----------------------------------------------------------------------------
-// TEST 3: Tamper-Proof Auth Guard & Session Signatures
+// TEST 3: Auth Guard & Server-Authoritative Session Merge (No Client _sig)
 // ----------------------------------------------------------------------------
-console.log("Testing Layer 3: Tamper-Proof Auth Guard & Session Integrity...");
-const { checkAuth, computeSessionSignature } = sandbox.window;
+console.log("Testing Layer 3: Auth Guard & Server-Authoritative Session Integrity...");
+const { checkAuth } = sandbox.window;
 
-// Subtest 3A: Legitimate user session with valid signature
-const realRep = { id: 'u1790626000001', employeeCode: 'REP-001', role: 'medical_rep', name: 'Marco Magdy' };
-const validSig = computeSessionSignature(realRep);
-sandbox.localStorage.setItem('pharmaUser', JSON.stringify({ ...realRep, _sig: validSig }));
+// Load auth-service.js into sandbox to verify mergeServerSession
+const authServiceCode = fs.readFileSync('js/auth-service.js', 'utf8');
+vm.runInContext(authServiceCode, sandbox);
+assert.strictEqual(typeof sandbox.window.AuthService.mergeServerSession, 'function');
+
+// Subtest 3A: Legitimate user session works without any client _sig
+const realRep = { id: 'u1790626000001', employeeCode: 'REP-001', role: 'medical_rep', name: 'Marco Magdy', status: 'active' };
+sandbox.DEMO_DATA.users = [realRep];
+sandbox.localStorage.setItem('pharmaUser', JSON.stringify(realRep));
 
 const authenticatedUser = checkAuth();
 assert.strictEqual(authenticatedUser.id, 'u1790626000001');
 assert.strictEqual(authenticatedUser.role, 'medical_rep');
-assert.strictEqual(authenticatedUser._sig, validSig);
-console.log(" Subtest 3A PASSED: Legitimate signed user is authenticated correctly.");
+console.log(" Subtest 3A PASSED: Legitimate user is authenticated without client _sig.");
 
-// Subtest 3B: Privilege Escalation Attack (Rep tries to set role to admin in localStorage)
-sandbox.localStorage.setItem('pharmaUser', JSON.stringify({
+// Subtest 3B: Tampered cached role is overridden by mergeServerSession & checkAuth
+const tamperedCached = { id: 'u1790626000001', employeeCode: 'REP-001', role: 'admin', name: 'Marco Magdy' };
+const merged = sandbox.window.AuthService.mergeServerSession(tamperedCached, {
   id: 'u1790626000001',
-  employeeCode: 'REP-001',
-  role: 'admin', // FORGED ELEVATION!
-  _sig: validSig
-}));
+  role: 'medical_rep',
+  status: 'active'
+});
+assert.strictEqual(merged.role, 'medical_rep', "FAIL: mergeServerSession must override tampered cached role with server role!");
 
+sandbox.localStorage.setItem('pharmaUser', JSON.stringify(tamperedCached));
 const escalatedUser = checkAuth();
-// System MUST revert forged role back to legitimate registered role ('medical_rep')
 assert.strictEqual(escalatedUser.role, 'medical_rep', "FAIL: Forged admin role was not revoked!");
-console.log(" Subtest 3B PASSED: Privilege escalation attempt blocked and revoked to registered role.");
+console.log(" Subtest 3B PASSED: Privilege escalation attempt blocked by server session merge and checkAuth.");
 
 // Subtest 3C: Impersonation Attack with Unknown ID
 sandbox.localStorage.setItem('pharmaUser', JSON.stringify({
   id: 'hacker_super_admin',
-  role: 'admin',
-  _sig: 'forged_fake_signature'
+  role: 'admin'
 }));
 
 const hackerUser = checkAuth();

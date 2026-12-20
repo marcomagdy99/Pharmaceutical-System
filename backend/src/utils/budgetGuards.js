@@ -88,14 +88,18 @@ function mergeBudgetWrites(baseBudgets, incomingBudgets, actor, role, actorLineS
 
   if (normRole === 'admin') {
     const adminOut = {};
-    const allLineIds = new Set([...Object.keys(cleanBase), ...Object.keys(incomingBudgets)]);
-    for (const lid of allLineIds) {
-      const hasInc = Object.prototype.hasOwnProperty.call(incomingBudgets, lid);
-      if (!hasInc) continue;
-      const incLine = incomingBudgets[lid];
-      const baseLine = cleanBase[lid] || normalizeBaseLine({});
+    for (const [lid, baseLine] of Object.entries(cleanBase)) {
+      adminOut[lid] = {
+        totalBudget: baseLine.totalBudget,
+        lmAllocations: { ...baseLine.lmAllocations },
+        dmAllocations: { ...baseLine.dmAllocations },
+        repAllocations: { ...baseLine.repAllocations }
+      };
+    }
+    for (const [lidRaw, incLine] of Object.entries(incomingBudgets)) {
+      const lid = String(lidRaw);
+      const baseLine = adminOut[lid] || normalizeBaseLine({});
       if (!incLine || typeof incLine !== 'object' || Array.isArray(incLine)) {
-        if (cleanBase[lid]) adminOut[lid] = baseLine;
         continue;
       }
       adminOut[lid] = {

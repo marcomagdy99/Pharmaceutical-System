@@ -9,9 +9,6 @@ const authRoutes = require('../src/routes/auth');
 const usersRoutes = require('../src/routes/users');
 const visitsRoutes = require('../src/routes/visits');
 const uploadsRoutes = require('../src/routes/uploads');
-const leavesRoutes = require('../src/routes/leaves');
-const expensesRoutes = require('../src/routes/expenses');
-const servicesRoutes = require('../src/routes/services');
 const reportsRoutes = require('../src/routes/reports');
 const stateRoutes = require('../src/routes/state');
 
@@ -77,9 +74,6 @@ app.use('/api/auth', authRoutes);
 app.use('/api/users', usersRoutes);
 app.use('/api/visits', visitsRoutes);
 app.use('/api/uploads', uploadsRoutes);
-app.use('/api/leaves', leavesRoutes);
-app.use('/api/expenses', expensesRoutes);
-app.use('/api/services', servicesRoutes);
 app.use('/api/reports', reportsRoutes);
 app.use('/api/state', stateRoutes);
 

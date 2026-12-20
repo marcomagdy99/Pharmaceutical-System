@@ -24,16 +24,19 @@ function assertSalesPayload(rows) {
     if (/^sum_\d+$/.test(idStr)) {
       return { ok: false, reason: `Synthetic summary aggregate row "${idStr}" cannot be written to sales ledger.` };
     }
-    const monthStr = r.month !== undefined && r.month !== null ? String(r.month).trim() : '';
+    const hasMonth = r.month !== undefined && r.month !== null && String(r.month).trim() !== '';
+    const monthStr = hasMonth
+      ? String(r.month).trim()
+      : (r.date !== undefined && r.date !== null ? String(r.date).trim().slice(0, 7) : '');
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monthStr)) {
-      return { ok: false, reason: `Row "${idStr}" has invalid month "${monthStr}" (expected YYYY-MM).` };
+      return { ok: false, reason: `Row ${i} ("${idStr}") has invalid month "${monthStr}" (expected YYYY-MM).` };
     }
     const rawVal = r.value;
     const valNum = (rawVal === '' || rawVal === null || rawVal === undefined || typeof rawVal === 'boolean')
       ? NaN
       : Number(rawVal);
     if (!Number.isFinite(valNum)) {
-      return { ok: false, reason: `Row "${idStr}" has non-finite value.` };
+      return { ok: false, reason: `Row ${i} ("${idStr}") has non-finite value.` };
     }
   }
   return { ok: true };
@@ -108,9 +111,33 @@ function filterSalesRowsForActor(rows, actor, role, subordinateIds, lineIds) {
   return { kept, dropped };
 }
 
+function assertReplaceAllowed(rows, options = {}) {
+  const mode = options && options.mode ? String(options.mode).toLowerCase().trim() : 'replace';
+  if (mode !== 'replace') {
+    return { ok: true };
+  }
+  const list = Array.isArray(rows) ? rows : [];
+  if (list.length > 0) {
+    return { ok: true };
+  }
+  const allowEmpty = Boolean(options && options.allowEmpty === true);
+  const hasRole = Boolean(options && options.role !== undefined && options.role !== null && String(options.role).trim() !== '');
+  const isAdmin = !hasRole || String(options.role).toLowerCase().trim() === 'admin';
+  if (allowEmpty && isAdmin) {
+    return { ok: true };
+  }
+  return {
+    ok: false,
+    status: 409,
+    code: 'EMPTY_REPLACE_BLOCKED',
+    reason: 'Refusing empty replace on distributor sales ledger; pass allowEmpty: true as admin to clear.'
+  };
+}
+
 module.exports = {
   isSyntheticSalesRow,
   assertSalesPayload,
+  assertReplaceAllowed,
   authorizeSalesWriteMode,
   filterSalesRowsForActor
 };

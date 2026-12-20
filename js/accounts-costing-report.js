@@ -708,9 +708,7 @@
     let reps = scope.allowedReps;
     const dmVal = document.getElementById("accountsCostingDmSelect")?.value;
 
-    if (lineVal === "") {
-      accountRows = [];
-    } else if (lineVal && lineVal !== "all") {
+    if (lineVal && lineVal !== "all") {
       reps = reps.filter((r) => {
         const uLines = typeof window.getUserLines === "function" ? window.getUserLines(r.id).map((l) => l.id) : (r.lineIds || (r.lineId ? [r.lineId] : []));
         return uLines.includes(lineVal);
@@ -767,9 +765,7 @@
     const dmVal = document.getElementById("accountsCostingDmSelect")?.value;
     const repVal = document.getElementById("accountsCostingRepSelect")?.value;
 
-    if (lineVal === "") {
-      accountRows = [];
-    } else if (lineVal && lineVal !== "all") {
+    if (lineVal && lineVal !== "all") {
       areas = areas.filter((a) => a.lineId === lineVal);
     }
     if (repVal && repVal !== "all") {

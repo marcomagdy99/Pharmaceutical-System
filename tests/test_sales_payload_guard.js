@@ -32,4 +32,18 @@ assert.deepStrictEqual(
   { ok: true }
 );
 
+// 6. Fix 21 (M11): Row with only `date: '2026-12-05'` (no `month`) passes
+assert.deepStrictEqual(
+  assertSalesPayload([{ id: 'dsale_179000_3', date: '2026-12-05', value: 120 }]),
+  { ok: true }
+);
+
+// 7. Fix 21 (M11): Row with invalid month includes its 0-based row index in reason
+const rIndexed = assertSalesPayload([
+  { id: 'dsale_ok', month: '2026-12', value: 10 },
+  { id: 'dsale_bad', month: '2026-13', value: 20 }
+]);
+assert.strictEqual(rIndexed.ok, false);
+assert.ok(rIndexed.reason && rIndexed.reason.includes('Row 1'), `Expected Row 1 in reason, got: ${rIndexed.reason}`);
+
 console.log('PASS: test_sales_payload_guard');

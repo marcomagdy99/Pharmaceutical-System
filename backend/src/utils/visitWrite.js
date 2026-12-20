@@ -16,6 +16,21 @@ function summarizeVisitWrite(insertedRow, existingRow) {
   };
 }
 
+function visitUpsertOutcome(rowCount) {
+  if (Number(rowCount) === 0) {
+    return {
+      ok: false,
+      status: 409,
+      body: {
+        error: 'Visit belongs to another rep; not updated.',
+        code: 'VISIT_REP_MISMATCH'
+      }
+    };
+  }
+  return { ok: true, status: 200 };
+}
+
 module.exports = {
-  summarizeVisitWrite
+  summarizeVisitWrite,
+  visitUpsertOutcome
 };

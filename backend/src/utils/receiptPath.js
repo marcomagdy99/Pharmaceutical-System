@@ -1,6 +1,6 @@
 'use strict';
 
-const RECEIPT_PATH_RE = /^receipts\/([A-Za-z0-9_-]+)\/[A-Za-z0-9_.-]+$/;
+const RECEIPT_PATH_RE = /^receipts\/([A-Za-z0-9._:-]+)\/[A-Za-z0-9_.-]+$/;
 
 function isSafeReceiptPathShape(path) {
   if (typeof path !== 'string') return false;

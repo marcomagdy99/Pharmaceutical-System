@@ -7,12 +7,15 @@
 (function () {
   "use strict";
 
-  var FALLBACK_SW_VERSION = "v2.0.1";
+  var FALLBACK_SW_VERSION = "v2.0.2";
   var VERSION_STORAGE_KEY = "pharmacare_sw_cleared_version";
   var isClearing = false;
 
   function detectExpectedVersion() {
     try {
+      if (typeof window !== "undefined" && window.PHARMA_VERSION) {
+        return String(window.PHARMA_VERSION);
+      }
       var scriptEl = typeof document !== "undefined" ? document.currentScript : null;
       if (!scriptEl && typeof document !== "undefined" && typeof document.querySelector === "function") {
         scriptEl = document.querySelector('script[src*="cache-bust.js"]');
@@ -102,7 +105,7 @@
     if ("caches" in window && window.caches && typeof window.caches.keys === "function") {
       window.caches.keys().then(function (names) {
         var obsoleteNames = (Array.isArray(names) ? names : []).filter(function (n) {
-          return n !== expectedCacheName;
+          return typeof n === "string" && n.indexOf("pharmacare-") === 0 && n !== expectedCacheName;
         });
         return Promise.all(
           obsoleteNames.map(function (n) {

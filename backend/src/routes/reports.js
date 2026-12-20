@@ -2,6 +2,7 @@ const express = require('express');
 const { query } = require('../config/db');
 const { requireAuth, getSubordinateIds, normalizeRole } = require('../middleware/auth');
 const { ensureSalesRecordsTable, getSalesMeta, getSalesSummaryRows, sqlRowToFrontendObj } = require('../utils/salesStore');
+const { resolveActorLineIds } = require('../utils/actorLines');
 
 const router = express.Router();
 
@@ -27,8 +28,8 @@ router.get('/sales-summary', requireAuth, async (req, res) => {
     } else if (role === 'medical_rep') {
       payload = payload.filter((r) => r.repId === req.user.id);
     } else if (role === 'product_manager') {
-      const userLines = Array.isArray(req.user.line_ids) ? req.user.line_ids : (req.user.line_id ? [req.user.line_id] : []);
-      const lineSet = new Set(userLines);
+      const curMaster = await query(`SELECT payload FROM app_state WHERE key = 'master_data' LIMIT 1`);
+      const lineSet = resolveActorLineIds(req.user, curMaster.rows[0]?.payload || null);
       payload = payload.filter((r) => r.lineId && lineSet.has(r.lineId));
     } else if (['general_manager', 'business_unit', 'line_manager', 'district_manager'].includes(role)) {
       const subIds = await getSubordinateIds(req.user.id);
@@ -80,6 +81,9 @@ router.post('/pharmacy-sales', requireAuth, async (req, res) => {
     if (monthKeys.length === 0) {
       return res.json({ totalRows: 0, totalQuantity: 0, totalValue: 0, uniquePharmacies: 0, page: 1, pageSize, totalPages: 1, rows: [] });
     }
+    if (monthKeys.length > 24) {
+      return res.status(400).json({ error: 'A maximum of 24 months can be queried at once.' });
+    }
 
     await ensureSalesRecordsTable();
     const sqlWhere = [`sales_month = ANY($1::text[])`, `product_id IS NOT NULL`, `zeroed_by_bulk = FALSE`];
@@ -96,6 +100,10 @@ router.post('/pharmacy-sales', requireAuth, async (req, res) => {
       const mapped = legacyMap[selectedDistributor] || selectedDistributor;
       sqlParams.push([selectedDistributor, mapped]);
       sqlWhere.push(`distributor_id = ANY($${sqlParams.length}::text[])`);
+    }
+    if (selectedProduct !== 'all') {
+      sqlParams.push(selectedProduct);
+      sqlWhere.push(`product_id = $${sqlParams.length}`);
     }
 
     const [masterRes, salesRes] = await Promise.all([
@@ -149,9 +157,9 @@ router.post('/pharmacy-sales', requireAuth, async (req, res) => {
 
     let allowedLineIds = null;
     if (!isAdmin) {
-      const uLineIds = Array.isArray(actor.line_ids) ? actor.line_ids : (actor.line_id ? [actor.line_id] : []);
-      if (uLineIds.length > 0 && ['business_unit', 'line_manager', 'district_manager', 'medical_rep', 'product_manager'].includes(role)) {
-        allowedLineIds = new Set(uLineIds.map(String));
+      const resolvedLines = resolveActorLineIds(actor, master);
+      if (resolvedLines.size > 0 && ['business_unit', 'line_manager', 'district_manager', 'medical_rep', 'product_manager'].includes(role)) {
+        allowedLineIds = resolvedLines;
       }
     }
 
@@ -361,142 +369,5 @@ router.post('/pharmacy-sales', requireAuth, async (req, res) => {
   }
 });
 
-/**
- * GET /api/reports/achievements
- * Uses territory_history (SCD Type 2) to attribute historical sales to the rep who held the territory that month.
- */
-router.get('/achievements', requireAuth, async (req, res) => {
-  try {
-    const role = req.user.role;
-    if (role === 'hr') {
-      return res.status(403).json({ error: 'Access Denied: HR cannot access commercial sales reports.' });
-    }
-
-    const lineId = req.query.lineId && req.query.lineId !== 'all' ? String(req.query.lineId) : null;
-    const yearPrefix = req.query.year ? `${String(req.query.year).slice(0, 4)}%` : '%';
-
-    let allowedRepIds = null;
-    let allowedLineIds = null;
-
-    if (role === 'admin') {
-      allowedRepIds = null;
-    } else if (role === 'general_manager' || role === 'business_unit' || role === 'line_manager' || role === 'district_manager') {
-      const subIds = await getSubordinateIds(req.user.id);
-      allowedRepIds = [req.user.id, ...subIds];
-    } else if (role === 'product_manager') {
-      allowedLineIds = Array.isArray(req.user.line_ids) ? req.user.line_ids : (req.user.line_id ? [req.user.line_id] : []);
-      if (allowedLineIds.length === 0) return res.json({ data: [] });
-    } else if (role === 'medical_rep') {
-      allowedRepIds = [req.user.id];
-    } else {
-      return res.status(403).json({ error: 'Access Denied.' });
-    }
-
-    const sql = `
-      SELECT
-        s.area_id,
-        COALESCE(t.name, 'Unassigned Territory') AS area_name,
-        COALESCE(th.rep_id, s.rep_id, t.rep_id) AS effective_rep_id,
-        s.line_id,
-        s.sales_month,
-        SUM(s.quantity) AS actual_units,
-        SUM(s.value) AS actual_value,
-        0::numeric AS target_value
-      FROM distributor_sales_records s
-      LEFT JOIN territories t ON t.id = s.area_id
-      LEFT JOIN territory_history th
-        ON th.area_id = s.area_id
-       AND s.sales_month ~ '^\d{4}-\d{2}$'
-       AND (s.sales_month || '-01')::date >= th.start_date
-       AND (th.end_date IS NULL OR (s.sales_month || '-01')::date <= th.end_date)
-      WHERE s.sales_month LIKE $1
-        AND ($2::text IS NULL OR s.line_id = $2)
-        AND ($3::text[] IS NULL OR COALESCE(th.rep_id, s.rep_id, t.rep_id) = ANY($3::text[]))
-        AND ($4::text[] IS NULL OR s.line_id = ANY($4::text[]))
-      GROUP BY s.area_id, t.name, COALESCE(th.rep_id, s.rep_id, t.rep_id), s.line_id, s.sales_month
-      ORDER BY s.sales_month ASC, area_name ASC
-    `;
-
-    const r = await query(sql, [yearPrefix, lineId, allowedRepIds, allowedLineIds]);
-    return res.json({ data: r.rows });
-  } catch (err) {
-    console.error('[Reports] Achievements error:', err);
-    return res.status(500).json({ error: 'Failed to generate achievements report.' });
-  }
-});
-
-/**
- * GET /api/reports/costing
- * Strictly denies HR per BACKEND_MIGRATION_ROADMAP.md Section 9.
- */
-router.get('/costing', requireAuth, async (req, res) => {
-  try {
-    const role = req.user.role;
-    if (role === 'hr' || !['admin', 'general_manager', 'business_unit', 'line_manager', 'district_manager', 'medical_rep', 'product_manager'].includes(role)) {
-      return res.status(403).json({ error: 'Access Denied: Financial costing reports are restricted.' });
-    }
-
-    let allowedRequesterIds = null;
-    let allowedLineIds = null;
-
-    if (role === 'admin') {
-      allowedRequesterIds = null;
-    } else if (role === 'product_manager') {
-      allowedLineIds = Array.isArray(req.user.line_ids) ? req.user.line_ids : (req.user.line_id ? [req.user.line_id] : []);
-      if (allowedLineIds.length === 0) return res.json({ data: [] });
-    } else if (role === 'medical_rep') {
-      allowedRequesterIds = [req.user.id];
-    } else {
-      const subIds = await getSubordinateIds(req.user.id);
-      allowedRequesterIds = [req.user.id, ...subIds];
-    }
-
-    const r = await query(
-      `WITH costing_rows AS (
-         SELECT
-           s.target_id,
-           s.target_name,
-           s.category,
-           s.line_id,
-           s.cost AS effective_cost
-         FROM services s
-         WHERE s.is_shared = FALSE
-           AND s.status = 'approved'
-           AND ($1::text[] IS NULL OR s.requester_id = ANY($1::text[]))
-           AND ($2::text[] IS NULL OR s.line_id = ANY($2::text[]))
-         UNION ALL
-         SELECT
-           s.target_id,
-           s.target_name,
-           s.category,
-           sh.line_id,
-           sh.share_amount AS effective_cost
-         FROM services s
-         INNER JOIN service_shares sh ON sh.service_id = s.id
-         WHERE s.is_shared = TRUE
-           AND s.status <> 'rejected'
-           AND s.status <> 'cancelled'
-           AND sh.status = 'approved'
-           AND ($1::text[] IS NULL OR sh.rep_id = ANY($1::text[]) OR s.requester_id = ANY($1::text[]))
-           AND ($2::text[] IS NULL OR sh.line_id = ANY($2::text[]))
-       )
-       SELECT
-         target_id,
-         target_name,
-         category,
-         line_id,
-         COUNT(*) AS tx_count,
-         ROUND(SUM(effective_cost)::numeric, 2) AS total_cost
-       FROM costing_rows
-       GROUP BY target_id, target_name, category, line_id
-       ORDER BY total_cost DESC`,
-      [allowedRequesterIds, allowedLineIds]
-    );
-    return res.json({ data: r.rows });
-  } catch (err) {
-    console.error('[Reports] Costing error:', err);
-    return res.status(500).json({ error: 'Failed to generate costing report.' });
-  }
-});
 
 module.exports = router;

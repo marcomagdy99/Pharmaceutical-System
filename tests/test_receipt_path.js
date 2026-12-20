@@ -30,4 +30,11 @@ const otherDenied = validateReceiptSignRequest('receipts/u999/abc.jpg', { id: 'u
 assert.strictEqual(otherDenied.ok, false);
 assert.strictEqual(otherDenied.status, 403);
 
+// 6. Fix 27 (L5): Accepts owner ids containing `.` and `:` while still blocking `.` / `..` segments
+const dottedOk = validateReceiptSignRequest('receipts/auth0:user.123/179000_doc.pdf', { id: 'auth0:user.123', role: 'medical_rep' }, []);
+assert.strictEqual(dottedOk.ok, true);
+assert.strictEqual(dottedOk.ownerId, 'auth0:user.123');
+assert.strictEqual(validateReceiptSignRequest('receipts/./a.jpg', { id: '.', role: 'admin' }, []).ok, false);
+assert.strictEqual(validateReceiptSignRequest('receipts/../a.jpg', { id: '..', role: 'admin' }, []).ok, false);
+
 console.log('test_receipt_path.js PASSED');

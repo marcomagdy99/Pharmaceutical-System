@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('assert');
-const { assertStepAllowed } = require('../backend/src/utils/workflowSteps');
+const { assertStepAllowed, deriveEffectiveLeavePrevStatus } = require('../backend/src/utils/workflowSteps');
 
 console.log('=== Fix 9: Workflow Approval Step Guard Tests ===');
 
@@ -68,6 +68,23 @@ assert.strictEqual(
   assertStepAllowed('leaves', 'pending', 'pending', 'district_manager', { id: 'u_dm' }, { ownerId: 'u_rep', prevItem: pendingDmLeave }).allowed,
   true,
   'DM can advance leave at DM stage'
+);
+
+// 8. Fix 26 (L4): deriveEffectiveLeavePrevStatus derives exact stage for rep cancel guard
+assert.strictEqual(deriveEffectiveLeavePrevStatus(pendingDmLeave, 'pending'), 'pending_dm');
+assert.strictEqual(
+  deriveEffectiveLeavePrevStatus({
+    status: 'pending',
+    approvals: { dm: { status: 'approved' }, lm: { status: 'pending' }, hr: { status: 'pending' } }
+  }, 'pending'),
+  'pending_lm'
+);
+assert.strictEqual(
+  deriveEffectiveLeavePrevStatus({
+    status: 'approved',
+    approvals: { dm: { status: 'approved' }, lm: { status: 'approved' }, hr: { status: 'approved' } }
+  }, 'approved'),
+  'approved'
 );
 
 console.log('test_workflow_steps.js PASSED');

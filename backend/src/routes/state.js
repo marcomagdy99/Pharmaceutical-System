@@ -2,15 +2,18 @@ const express = require('express');
 const { pool, query } = require('../config/db');
 const { requireAuth, requireRoles, normalizeRole, getSubordinateIds } = require('../middleware/auth');
 const { getCompanyPolicies, validateVisitAgainstPolicies } = require('../utils/policyEngine');
-const { getSalesMeta, saveSalesRows, getFilteredSalesRows } = require('../utils/salesStore');
-const { assertSalesPayload, authorizeSalesWriteMode, filterSalesRowsForActor } = require('../utils/salesPayload');
+const { getSalesMeta, saveSalesRows, getFilteredSalesRows, clampSalesReadLimit } = require('../utils/salesStore');
+const { assertSalesPayload, assertReplaceAllowed, authorizeSalesWriteMode, filterSalesRowsForActor } = require('../utils/salesPayload');
 const { mergeBudgetWrites } = require('../utils/budgetGuards');
 const { assertCompleteMasterPayload, checkPrecondition } = require('../utils/masterPayload');
 const { didShareDecisionChange, restoreLockedMoneyFields } = require('../utils/moneyLock');
 const { scopeMasterPayload, mergeScopedMasterPayload } = require('../utils/masterScope');
 const { canReadChannel, canPostChannel } = require('../utils/chatAccess');
-const { assertStepAllowed } = require('../utils/workflowSteps');
+const { assertStepAllowed, deriveEffectiveLeavePrevStatus } = require('../utils/workflowSteps');
 const { mapLeafRow, mapExpenseRow, mapServiceRow } = require('../utils/seedMappers');
+const { VALID_ROLES, JSONB_FIELDS, diffUserAuthRows } = require('../utils/userAuthSync');
+const { resolveActorLineIds } = require('../utils/actorLines');
+const { visitUpsertOutcome } = require('../utils/visitWrite');
 
 const router = express.Router();
 
@@ -96,30 +99,7 @@ function sanitizeXssStringsDeep(val, keyName = '') {
 }
 
 function getActorLineSet(actor, payload) {
-  const set = new Set();
-  if (actor && actor.line_id) set.add(String(actor.line_id));
-  if (actor && Array.isArray(actor.line_ids)) {
-    actor.line_ids.forEach((lid) => { if (lid) set.add(String(lid)); });
-  }
-  const actorId = actor && actor.id != null ? String(actor.id) : '';
-  if (actorId && payload && typeof payload === 'object') {
-    if (Array.isArray(payload.areas)) {
-      payload.areas.forEach((a) => {
-        if (!a || !a.lineId) return;
-        if (String(a.repId || '') === actorId || String(a.dmId || '') === actorId || String(a.lmId || '') === actorId || String(a.buId || '') === actorId) {
-          set.add(String(a.lineId));
-        }
-      });
-    }
-    if (Array.isArray(payload.productLines)) {
-      payload.productLines.forEach((pl) => {
-        if (pl && pl.id && String(pl.lineManagerId || '') === actorId) {
-          set.add(String(pl.id));
-        }
-      });
-    }
-  }
-  return set;
+  return resolveActorLineIds(actor, payload);
 }
 
 function scopeMasterPayloadForRead(payload, actor, subSet, actorLineSet) {
@@ -239,7 +219,7 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
 
     // 2. Medical Reps cannot modify approval states/transitions of existing items (except cancelling own pending item)
     if (actorRole === 'medical_rep') {
-      const effectivePrev = wfKey === 'leaves' && prevStatus === 'pending' ? 'pending' : prevStatus;
+      const effectivePrev = wfKey === 'leaves' ? deriveEffectiveLeavePrevStatus(prev, prevStatus) : prevStatus;
       const isOwnCancel = reqOwnerId === String(actor.id) && (nextStatus === 'cancelled' || nextStatus === 'canceled') && effectivePrev.startsWith('pending');
       if (!isOwnCancel) {
         return { blocked: true, error: `Access Denied: Medical Reps cannot modify workflow decisions on ${wfKey}.` };
@@ -280,6 +260,9 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
         const pshStatus = String(psh.status || '').toLowerCase();
         const nshStatus = String(nsh.status || '').toLowerCase();
         if (pshStatus === nshStatus) continue;
+        if (String(psh.repId || '') === String(actor.id) && ['approved', 'accepted'].includes(nshStatus)) {
+          return { blocked: true, error: 'Security Policy Violation: Self-approval of a share assigned to you is prohibited.' };
+        }
         const shareOwnerId = String(psh.repId || reqOwnerId || '');
         const shareHasVacantDm = Boolean(prev.vacantDm) || hasVacantDmForUser(shareOwnerId, existingUsers);
         const stepCheck = assertStepAllowed('services', pshStatus, nshStatus, actorRole, actor, {
@@ -334,6 +317,16 @@ async function enforceMasterWriteGuards(incomingPayload, existingPayload, actor)
     }
   }
 
+  // Protect and sanitize salesBudgets for every role (including admin overlay + amount validation)
+  next.salesBudgets = mergeBudgetWrites(
+    base.salesBudgets,
+    next.salesBudgets,
+    actor,
+    actorRole,
+    actorLineSet,
+    subSet
+  );
+
   if (actorRole !== 'admin') {
     if (base.companySettings !== undefined) next.companySettings = base.companySettings;
     if (base.productLines !== undefined) next.productLines = base.productLines;
@@ -349,16 +342,6 @@ async function enforceMasterWriteGuards(incomingPayload, existingPayload, actor)
       if (base.publicHolidays !== undefined) next.publicHolidays = base.publicHolidays;
       if (base.areas !== undefined) next.areas = base.areas;
     }
-
-    // Protect salesBudgets per line and per reporting tier
-    next.salesBudgets = mergeBudgetWrites(
-      base.salesBudgets,
-      next.salesBudgets,
-      actor,
-      actorRole,
-      actorLineSet,
-      subSet
-    );
 
     const existingUsers = Array.isArray(base.users) ? base.users : [];
     const existingUserMap = new Map(existingUsers.filter((u) => u && u.id).map((u) => [String(u.id), u]));
@@ -615,6 +598,18 @@ router.put('/master', requireAuth, async (req, res) => {
       }
       payload = guardResult.payload;
 
+      const userAuthDiffs = diffUserAuthRows(
+        existingPayload && Array.isArray(existingPayload.users) ? existingPayload.users : [],
+        payload && Array.isArray(payload.users) ? payload.users : [],
+        actorRole
+      );
+      for (const diff of userAuthDiffs) {
+        if (diff.fields.role !== undefined && !VALID_ROLES.has(diff.fields.role)) {
+          await client.query('ROLLBACK');
+          return res.status(400).json({ error: `Invalid user role "${diff.fields.role}" for user ${diff.id}.` });
+        }
+      }
+
       const updatedBy = req.user.email || req.user.id || 'system';
       const up = await client.query(
         `INSERT INTO app_state (key, payload, updated_at, updated_by)
@@ -624,6 +619,27 @@ router.put('/master', requireAuth, async (req, res) => {
         [JSON.stringify(payload), updatedBy]
       );
       savedUpdatedAt = up.rows[0].updated_at;
+
+      if (userAuthDiffs.length > 0) {
+        for (const diff of userAuthDiffs) {
+          const cols = Object.keys(diff.fields);
+          if (cols.length === 0) continue;
+          const setClauses = [];
+          const params = [];
+          cols.forEach((col) => {
+            const isJsonb = JSONB_FIELDS.has(col);
+            params.push(isJsonb ? JSON.stringify(diff.fields[col]) : diff.fields[col]);
+            setClauses.push(`${col} = $${params.length}${isJsonb ? '::jsonb' : ''}`);
+          });
+          params.push(diff.id);
+          await client.query(
+            `UPDATE users SET ${setClauses.join(', ')}, updated_at = NOW() WHERE id = $${params.length} AND deleted_at IS NULL`,
+            params
+          );
+        }
+        console.info(`[State] users table synced: ${userAuthDiffs.length} rows (${userAuthDiffs.map((d) => d.id).join(', ')})`);
+      }
+
       await client.query('COMMIT');
     } catch (txErr) {
       await client.query('ROLLBACK').catch(() => {});
@@ -659,7 +675,8 @@ router.get('/distributor-sales', requireAuth, requireRoles(['admin', 'business_u
     const role = normalizeRole(req.user.role);
     if (role !== 'admin') {
       if (role === 'product_manager') {
-        filters.lineIds = Array.from(getActorLineSet(req.user));
+        const curMaster = await query(`SELECT payload FROM app_state WHERE key = 'master_data' LIMIT 1`);
+        filters.lineIds = Array.from(resolveActorLineIds(req.user, curMaster.rows[0]?.payload || null));
       } else {
         const subIds = await getSubordinateIds(req.user.id);
         filters.teamIds = Array.from(new Set([String(req.user.id), ...subIds.map(String)]));
@@ -670,16 +687,18 @@ router.get('/distributor-sales', requireAuth, requireRoles(['admin', 'business_u
       filters.month = monthFilter;
     }
     const offset = Math.max(0, parseInt(req.query?.offset, 10) || 0);
-    const limit = parseInt(req.query?.limit, 10);
-    if (Number.isFinite(limit) && limit > 0) {
-      filters.limit = Math.min(limit, 50000);
-      filters.offset = offset;
-    }
+    const appliedLimit = clampSalesReadLimit(req.query?.limit);
+    filters.limit = appliedLimit;
+    filters.offset = offset;
     const payload = await getFilteredSalesRows(filters);
-    return res.json({
+    const responseBody = {
       payload,
       updatedAt: meta.updatedAt
-    });
+    };
+    if (payload.length >= appliedLimit) {
+      responseBody.truncated = true;
+    }
+    return res.json(responseBody);
   } catch (err) {
     console.error('[State] GET /distributor-sales error:', err);
     return res.status(500).json({ error: 'Failed to load distributor sales.' });
@@ -713,6 +732,19 @@ router.put('/distributor-sales', requireAuth, requireRoles(['admin', 'business_u
     const validation = assertSalesPayload(payload);
     if (!validation.ok) {
       return res.status(400).json({ error: 'Sales payload rejected', reason: validation.reason });
+    }
+    if (mode === 'replace') {
+      const replaceCheck = assertReplaceAllowed(payload, {
+        mode,
+        allowEmpty: Boolean(req.body && req.body.allowEmpty === true),
+        role: actorRole
+      });
+      if (!replaceCheck.ok) {
+        return res.status(replaceCheck.status || 409).json({
+          error: replaceCheck.reason,
+          code: replaceCheck.code || 'EMPTY_REPLACE_BLOCKED'
+        });
+      }
     }
 
     const updatedBy = req.user.email || req.user.id || 'system';
@@ -750,6 +782,44 @@ router.put('/distributor-sales', requireAuth, requireRoles(['admin', 'business_u
   }
 });
 
+async function lookupServerTargetPoint(targetId, targetType) {
+  if (!targetId) return null;
+  const id = String(targetId);
+  const type = String(targetType || 'doctor').toLowerCase();
+  const tableOrder =
+    type === 'pharmacy'
+      ? ['pharmacies', 'doctors', 'hospitals']
+      : type === 'hospital'
+        ? ['hospitals', 'doctors', 'pharmacies']
+        : ['doctors', 'pharmacies', 'hospitals'];
+
+  for (const tbl of tableOrder) {
+    try {
+      const r = await query(`SELECT lat, lng FROM ${tbl} WHERE id = $1 LIMIT 1`, [id]);
+      const row = r.rows && r.rows[0];
+      if (row && row.lat != null && row.lng != null) {
+        return { lat: Number(row.lat), lng: Number(row.lng) };
+      }
+    } catch (_) {}
+  }
+
+  try {
+    const mRes = await query(`SELECT payload FROM app_state WHERE key = 'master_data' LIMIT 1`);
+    const master = mRes.rows && mRes.rows[0] && mRes.rows[0].payload;
+    if (master && typeof master === 'object') {
+      for (const coll of tableOrder) {
+        const list = Array.isArray(master[coll]) ? master[coll] : [];
+        const match = list.find((item) => item && String(item.id) === id);
+        if (match && match.lat != null && match.lng != null) {
+          return { lat: Number(match.lat), lng: Number(match.lng) };
+        }
+      }
+    }
+  } catch (_) {}
+
+  return null;
+}
+
 router.post('/visits', requireAuth, requireRoles(['admin', 'business_unit', 'line_manager', 'product_manager', 'district_manager', 'medical_rep']), async (req, res) => {
   try {
     const v = req.body || {};
@@ -764,14 +834,17 @@ router.post('/visits', requireAuth, requireRoles(['admin', 'business_unit', 'lin
         return res.status(403).json({ error: 'Access Denied: Cannot record visit outside your reporting hierarchy.' });
       }
     }
-    const policies = await getCompanyPolicies();
-    const policyCheck = validateVisitAgainstPolicies(v, req.user.role, policies);
+    const [policies, targetPoint] = await Promise.all([
+      getCompanyPolicies(),
+      lookupServerTargetPoint(v.doctorId, v.targetType)
+    ]);
+    const policyCheck = validateVisitAgainstPolicies(v, req.user.role, policies, targetPoint);
     if (!policyCheck.ok) {
       return res.status(policyCheck.statusCode || 422).json({ error: policyCheck.error });
     }
     const upsertSql = actorRole === 'admin'
-      ? `INSERT INTO visits (id, rep_id, doctor_id, target_type, doctor_name, line_id, area_id, visit_date, visit_time, period, visit_type, status, gps_status, products, product_ids, comment, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::date, CURRENT_DATE), $9, $10, $11, $12, $13, $14::jsonb, $15::jsonb, $16, NOW())
+      ? `INSERT INTO visits (id, rep_id, doctor_id, target_type, doctor_name, line_id, area_id, visit_date, visit_time, period, visit_type, status, gps_status, device_lat, device_lng, target_lat, target_lng, distance_meters, products, product_ids, comment, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::date, CURRENT_DATE), $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19::jsonb, $20::jsonb, $21, NOW())
          ON CONFLICT (id) DO UPDATE SET
            doctor_id = EXCLUDED.doctor_id,
            doctor_name = EXCLUDED.doctor_name,
@@ -781,12 +854,17 @@ router.post('/visits', requireAuth, requireRoles(['admin', 'business_unit', 'lin
            visit_type = EXCLUDED.visit_type,
            status = EXCLUDED.status,
            gps_status = EXCLUDED.gps_status,
+           device_lat = EXCLUDED.device_lat,
+           device_lng = EXCLUDED.device_lng,
+           target_lat = EXCLUDED.target_lat,
+           target_lng = EXCLUDED.target_lng,
+           distance_meters = EXCLUDED.distance_meters,
            products = EXCLUDED.products,
            product_ids = EXCLUDED.product_ids,
            comment = EXCLUDED.comment,
            updated_at = NOW()`
-      : `INSERT INTO visits (id, rep_id, doctor_id, target_type, doctor_name, line_id, area_id, visit_date, visit_time, period, visit_type, status, gps_status, products, product_ids, comment, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::date, CURRENT_DATE), $9, $10, $11, $12, $13, $14::jsonb, $15::jsonb, $16, NOW())
+      : `INSERT INTO visits (id, rep_id, doctor_id, target_type, doctor_name, line_id, area_id, visit_date, visit_time, period, visit_type, status, gps_status, device_lat, device_lng, target_lat, target_lng, distance_meters, products, product_ids, comment, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::date, CURRENT_DATE), $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19::jsonb, $20::jsonb, $21, NOW())
          ON CONFLICT (id) DO UPDATE SET
            doctor_id = EXCLUDED.doctor_id,
            doctor_name = EXCLUDED.doctor_name,
@@ -796,12 +874,17 @@ router.post('/visits', requireAuth, requireRoles(['admin', 'business_unit', 'lin
            visit_type = EXCLUDED.visit_type,
            status = EXCLUDED.status,
            gps_status = EXCLUDED.gps_status,
+           device_lat = EXCLUDED.device_lat,
+           device_lng = EXCLUDED.device_lng,
+           target_lat = EXCLUDED.target_lat,
+           target_lng = EXCLUDED.target_lng,
+           distance_meters = EXCLUDED.distance_meters,
            products = EXCLUDED.products,
            product_ids = EXCLUDED.product_ids,
            comment = EXCLUDED.comment,
            updated_at = NOW()
          WHERE visits.rep_id = EXCLUDED.rep_id`;
-    await query(upsertSql, [
+    const upsertRes = await query(upsertSql, [
         String(v.id),
         repId,
         v.doctorId || null,
@@ -815,11 +898,22 @@ router.post('/visits', requireAuth, requireRoles(['admin', 'business_unit', 'lin
         v.visitType || 'single',
         v.status || 'planned',
         policyCheck.gpsStatus,
+        policyCheck.deviceLat,
+        policyCheck.deviceLng,
+        policyCheck.targetLat,
+        policyCheck.targetLng,
+        policyCheck.distanceMeters,
         JSON.stringify(v.products || []),
         JSON.stringify(v.productIds || []),
         v.comment || null
       ]
     );
+    if (actorRole !== 'admin') {
+      const outcome = visitUpsertOutcome(upsertRes && typeof upsertRes.rowCount === 'number' ? upsertRes.rowCount : 1);
+      if (!outcome.ok) {
+        return res.status(outcome.status).json(outcome.body);
+      }
+    }
     return res.json({ ok: true, id: String(v.id) });
   } catch (err) {
     console.error('[State] POST /visits error:', err);

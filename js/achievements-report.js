@@ -386,9 +386,7 @@ function populateAchAreas(filterUser) {
   }
 
   // Strict line isolation: filter areas by selected line if a line is active
-  if (selectedLineId === '') {
-    allowedRepIds = [];
-  } else if (selectedLineId !== 'all') {
+  if (selectedLineId && selectedLineId !== 'all') {
     areasToDisplay = areasToDisplay.filter((a) => a.lineId === selectedLineId);
   }
 
@@ -808,9 +806,7 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
     ? getPharmSalesAllowedLineIds(curUser)
     : null;
 
-  if (selectedLineId === '') {
-    allowedRepIds = [];
-  } else if (selectedLineId !== 'all') {
+  if (selectedLineId && selectedLineId !== 'all') {
     targets = targets.filter((t) => {
       const prod = productsMap.get(t.productId);
       return prod && prod.lineId === selectedLineId;

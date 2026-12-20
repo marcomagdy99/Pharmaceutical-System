@@ -2,7 +2,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const { summarizeVisitWrite } = require('../backend/src/utils/visitWrite');
+const { summarizeVisitWrite, visitUpsertOutcome } = require('../backend/src/utils/visitWrite');
 
 console.log('=== Fix 16: Visit Duplicate Summary & Reset Token Ordering Tests ===');
 
@@ -43,5 +43,12 @@ assert.ok(
   visitsRouteSrc.includes('WHERE rep_id = $1 OR double_with_user_id = $1'),
   'medical_rep GET /visits must include OR double_with_user_id = $1'
 );
+
+// 5. Fix 11 (M1): visitUpsertOutcome returns 409 when non-admin upsert matched 0 rows
+const mismatch = visitUpsertOutcome(0);
+assert.strictEqual(mismatch.ok, false);
+assert.strictEqual(mismatch.status, 409);
+assert.strictEqual(mismatch.body.code, 'VISIT_REP_MISMATCH');
+assert.strictEqual(visitUpsertOutcome(1).ok, true);
 
 console.log('test_visit_write.js PASSED');

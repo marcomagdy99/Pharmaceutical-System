@@ -1698,18 +1698,42 @@ window.handleDatabaseRestore = function (event) {
         }
       }
 
-      // Reset any table keys absent from older backups and enforce array/object types AFTER merge
       const allArrayTables = arrayTables.concat(["bulkWeights", "pharmacyOverrides", "targets", "dailyActivities", "requestExpenses", "expenses", "requestServices", "services", "distributors", "specialties", "notifications", "workflowNotifications", "sales", "accountLocationRequests", "importBatches", "quizzes", "quizScores", "publicHolidays", "announcements", "territoryHistory"]);
-      const mergedMaster = Object.assign({}, restoredMaster);
+      const presentArrayTables = allArrayTables.filter((tbl) => Array.isArray(restoredMaster[tbl]));
+      const missingArrayTables = allArrayTables.filter((tbl) => !Array.isArray(restoredMaster[tbl]));
+      if (presentArrayTables.length < 4) {
+        throw new Error(`Backup file is too incomplete (${presentArrayTables.length} tables present; minimum 4 required). Missing: ${missingArrayTables.slice(0, 8).join(", ")}.`);
+      }
+
+      const replaceSummary = presentArrayTables.map((tbl) => `${tbl} (${restoredMaster[tbl].length})`).join(", ");
+      const confirmPrompt = `The following tables will be replaced:\n${replaceSummary}\n\nTables absent from the backup (${missingArrayTables.length}) will keep their current data. Continue?`;
+      if (typeof window !== "undefined" && typeof window.confirm === "function") {
+        if (!window.confirm(confirmPrompt)) {
+          return;
+        }
+      }
+
+      // Preserve existing tables absent from partial/older backups instead of zeroing them
+      const currentDemo = (window.DEMO_DATA && typeof window.DEMO_DATA === "object") ? window.DEMO_DATA : {};
+      const mergedMaster = Object.assign({}, currentDemo, restoredMaster);
+      const keptTables = [];
       allArrayTables.forEach((tbl) => {
-        mergedMaster[tbl] = Array.isArray(restoredMaster[tbl]) ? restoredMaster[tbl] : [];
+        if (Array.isArray(restoredMaster[tbl])) {
+          mergedMaster[tbl] = restoredMaster[tbl];
+        } else {
+          keptTables.push(tbl);
+          mergedMaster[tbl] = Array.isArray(currentDemo[tbl]) ? currentDemo[tbl] : [];
+        }
       });
-      if (!mergedMaster.activities || typeof mergedMaster.activities !== "object" || Array.isArray(mergedMaster.activities)) mergedMaster.activities = {};
-      if (!mergedMaster._activitiesByUser || typeof mergedMaster._activitiesByUser !== "object" || Array.isArray(mergedMaster._activitiesByUser)) mergedMaster._activitiesByUser = {};
-      if (!mergedMaster.dmAccompaniments || typeof mergedMaster.dmAccompaniments !== "object" || Array.isArray(mergedMaster.dmAccompaniments)) mergedMaster.dmAccompaniments = {};
-      if (!mergedMaster.salesBudgets || typeof mergedMaster.salesBudgets !== "object" || Array.isArray(mergedMaster.salesBudgets)) mergedMaster.salesBudgets = {};
+      if (!mergedMaster.activities || typeof mergedMaster.activities !== "object" || Array.isArray(mergedMaster.activities)) mergedMaster.activities = (currentDemo.activities && typeof currentDemo.activities === "object" && !Array.isArray(currentDemo.activities)) ? currentDemo.activities : {};
+      if (!mergedMaster._activitiesByUser || typeof mergedMaster._activitiesByUser !== "object" || Array.isArray(mergedMaster._activitiesByUser)) mergedMaster._activitiesByUser = (currentDemo._activitiesByUser && typeof currentDemo._activitiesByUser === "object" && !Array.isArray(currentDemo._activitiesByUser)) ? currentDemo._activitiesByUser : {};
+      if (!mergedMaster.dmAccompaniments || typeof mergedMaster.dmAccompaniments !== "object" || Array.isArray(mergedMaster.dmAccompaniments)) mergedMaster.dmAccompaniments = (currentDemo.dmAccompaniments && typeof currentDemo.dmAccompaniments === "object" && !Array.isArray(currentDemo.dmAccompaniments)) ? currentDemo.dmAccompaniments : {};
+      if (!mergedMaster.salesBudgets || typeof mergedMaster.salesBudgets !== "object" || Array.isArray(mergedMaster.salesBudgets)) mergedMaster.salesBudgets = (currentDemo.salesBudgets && typeof currentDemo.salesBudgets === "object" && !Array.isArray(currentDemo.salesBudgets)) ? currentDemo.salesBudgets : {};
+      window.__lastRestoreKeptTables = keptTables;
       window.DEMO_DATA = mergedMaster;
-      window.DEMO_DATA.distributorSales = restoredSales;
+      window.DEMO_DATA.distributorSales = restoredSales.length > 0 || Array.isArray(parsed.salesData)
+        ? restoredSales
+        : (Array.isArray(currentDemo.distributorSales) ? currentDemo.distributorSales : []);
 
       // Update local storage & IndexedDB before reload
       if (typeof window.saveDataToStorage === "function") window.saveDataToStorage();

@@ -39,9 +39,9 @@ function makeRes() {
   console.log('=== Backend Security & Policy Regression Tests ===');
 
   // 1. requireAuth enforces must_change_password on non-password endpoints
-  const tok = jwt.sign({ sub: 'u1', role: 'medical_rep' }, process.env.JWT_SECRET, { algorithm: 'HS256' });
+  const tok = jwt.sign({ sub: 'u1', role: 'medical_rep', tv: 0 }, process.env.JWT_SECRET, { algorithm: 'HS256' });
   mockQueryImpl = async () => ({
-    rows: [{ id: 'u1', email: 'rep@test.com', role: 'Medical Rep', status: 'Active', must_change_password: true }]
+    rows: [{ id: 'u1', email: 'rep@test.com', role: 'Medical Rep', status: 'Active', must_change_password: true, token_version: 0 }]
   });
 
   const reqBlocked = { headers: { authorization: `Bearer ${tok}` }, originalUrl: '/api/visits' };
