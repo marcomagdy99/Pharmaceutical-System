@@ -1,6 +1,9 @@
 backend/
 tests/
 scratch/
+scripts/
+approval-test-suite.html
+costing-test-suite.html
 *.md
 .firebase/
 .git/
