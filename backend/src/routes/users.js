@@ -59,6 +59,13 @@ router.post('/', requireAuth, requireRoles(['admin', 'hr']), async (req, res) =>
     if (!pwdDecision.generated && !isStrongPassword(rawSuppliedPwd)) {
       return res.status(400).json({ error: 'Password must be 8-72 bytes and include letters and numbers.' });
     }
+    // Without a mail key the invite and reset routes both answer 503, so a generated
+    // password would leave an account nobody can sign in to.
+    if (pwdDecision.generated && !process.env.RESEND_API_KEY) {
+      return res.status(400).json({
+        error: 'Email delivery is not configured on this server. Supply a password when creating the account.'
+      });
+    }
     const rawDaily = req.body?.dailyTarget !== undefined ? Number(req.body.dailyTarget) : 8;
     const dailyTarget = Number.isFinite(rawDaily) && rawDaily >= 1 && rawDaily <= 100 ? Math.round(rawDaily) : 8;
     if (!canAdministerUser(req.user.role, role)) {
