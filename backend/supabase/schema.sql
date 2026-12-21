@@ -44,6 +44,8 @@ CREATE TABLE IF NOT EXISTS users (
   status TEXT NOT NULL DEFAULT 'Active' CHECK (status IN ('Active', 'Inactive', 'Suspended')),
   must_change_password BOOLEAN NOT NULL DEFAULT FALSE,
   token_version INTEGER NOT NULL DEFAULT 0,
+  lang TEXT DEFAULT 'en',
+  photo_url TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   deleted_at TIMESTAMPTZ

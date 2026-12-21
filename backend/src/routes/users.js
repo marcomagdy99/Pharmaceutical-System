@@ -371,4 +371,187 @@ router.post('/:id/reset-password', requireAuth, requireRoles(['admin']), async (
   }
 });
 
+async function syncUserIntoMaster(userRow, updatedBy) {
+  if (!userRow || !userRow.id) return;
+  try {
+    const mRes = await query(`SELECT payload FROM app_state WHERE key = 'master_data' LIMIT 1`);
+    if (mRes.rows.length === 0) return;
+    const payload = mRes.rows[0].payload && typeof mRes.rows[0].payload === 'object' ? mRes.rows[0].payload : {};
+    if (!Array.isArray(payload.users)) return;
+    const idx = payload.users.findIndex((u) => u && String(u.id) === String(userRow.id));
+    if (idx < 0) return;
+    const merged = { ...payload.users[idx] };
+    if (userRow.name !== undefined) merged.name = userRow.name;
+    if (userRow.phone !== undefined) merged.phone = userRow.phone;
+    if (userRow.role !== undefined) merged.role = userRow.role;
+    if (userRow.status !== undefined) merged.status = userRow.status;
+    if (userRow.title !== undefined) merged.title = userRow.title;
+    if (userRow.manager_id !== undefined) merged.managerId = userRow.manager_id;
+    if (userRow.line_id !== undefined) merged.lineId = userRow.line_id;
+    if (Array.isArray(userRow.line_ids)) merged.lineIds = userRow.line_ids;
+    if (userRow.area_id !== undefined) merged.areaId = userRow.area_id;
+    if (Array.isArray(userRow.area_ids)) merged.areaIds = userRow.area_ids;
+    if (Array.isArray(userRow.product_ids)) merged.productIds = userRow.product_ids;
+    if (userRow.lang !== undefined) merged.lang = userRow.lang;
+    if (userRow.photo_url !== undefined) merged.photoURL = userRow.photo_url;
+    payload.users[idx] = merged;
+    await query(
+      `UPDATE app_state SET payload = $1::jsonb, updated_at = NOW(), updated_by = $2 WHERE key = 'master_data'`,
+      [JSON.stringify(payload), updatedBy]
+    );
+  } catch (err) {
+    console.warn('[Users] Failed to dual-write user to master_data:', err && err.message ? err.message : err);
+  }
+}
+
+router.patch('/me', requireAuth, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const setClauses = [];
+    const params = [];
+
+    if (typeof body.name === 'string' && body.name.trim()) {
+      params.push(body.name.trim());
+      setClauses.push(`name = $${params.length}`);
+    }
+    if (body.phone !== undefined) {
+      params.push(body.phone === null ? null : String(body.phone).trim());
+      setClauses.push(`phone = $${params.length}`);
+    }
+    if (body.lang === 'en' || body.lang === 'ar') {
+      params.push(body.lang);
+      setClauses.push(`lang = $${params.length}`);
+    }
+    if (body.photoURL !== undefined || body.photo_url !== undefined) {
+      const rawPhoto = body.photoURL !== undefined ? body.photoURL : body.photo_url;
+      params.push(rawPhoto === null ? null : String(rawPhoto).trim());
+      setClauses.push(`photo_url = $${params.length}`);
+    }
+
+    if (setClauses.length === 0) {
+      return res.status(400).json({ error: 'No editable profile fields provided.' });
+    }
+    params.push(String(req.user.id));
+    const upd = await query(
+      `UPDATE users SET ${setClauses.join(', ')}, updated_at = NOW()
+       WHERE id = $${params.length} AND deleted_at IS NULL
+       RETURNING ${SAFE_USER_COLUMNS}, lang, photo_url`,
+      params
+    );
+    if (upd.rows.length === 0) {
+      return res.status(404).json({ error: 'User not found.' });
+    }
+    const updatedUser = upd.rows[0];
+    await syncUserIntoMaster(updatedUser, req.user.email || req.user.id || 'self');
+    return res.json({ ok: true, user: updatedUser });
+  } catch (err) {
+    console.error('[Users] PATCH /me error:', err);
+    return res.status(500).json({ error: 'Failed to update profile.' });
+  }
+});
+
+router.patch('/:id', requireAuth, async (req, res) => {
+  try {
+    const targetId = String(req.params.id || '').trim();
+    const actorRole = normalizeRole(req.user.role);
+    const isAdmin = actorRole === 'admin';
+    const isHr = actorRole === 'hr';
+    if (!isAdmin && !isHr) {
+      return res.status(403).json({ error: 'Access Denied: Insufficient role permissions.' });
+    }
+
+    const curRes = await query(`SELECT ${SAFE_USER_COLUMNS} FROM users WHERE id = $1 AND deleted_at IS NULL LIMIT 1`, [targetId]);
+    if (curRes.rows.length === 0) {
+      return res.status(404).json({ error: 'User not found.' });
+    }
+    const target = curRes.rows[0];
+    const targetRole = normalizeRole(target.role);
+    const canManageFull = isAdmin || (isHr && canAdministerUser('hr', targetRole));
+
+    const body = req.body || {};
+    const setClauses = [];
+    const params = [];
+
+    const pushField = (col, val, cast = '') => {
+      params.push(val);
+      setClauses.push(`${col} = $${params.length}${cast}`);
+    };
+
+    if (typeof body.name === 'string' && body.name.trim()) pushField('name', body.name.trim());
+    if (body.phone !== undefined) pushField('phone', body.phone === null ? null : String(body.phone).trim());
+
+    if (canManageFull) {
+      if (body.title !== undefined) pushField('title', body.title === null ? null : String(body.title).trim());
+      if (body.status !== undefined) {
+        const nextStatus = String(body.status).trim();
+        if (!['Active', 'Inactive', 'Suspended'].includes(nextStatus)) {
+          return res.status(400).json({ error: 'Invalid status value.' });
+        }
+        if (String(targetId) === String(req.user.id) && nextStatus !== 'Active') {
+          return res.status(400).json({ error: 'You cannot deactivate your own account.' });
+        }
+        pushField('status', nextStatus);
+      }
+      if (body.managerId !== undefined || body.manager_id !== undefined) {
+        const mgr = body.managerId !== undefined ? body.managerId : body.manager_id;
+        pushField('manager_id', mgr ? String(mgr) : null);
+      }
+      if (body.lineId !== undefined || body.line_id !== undefined) {
+        const lid = body.lineId !== undefined ? body.lineId : body.line_id;
+        pushField('line_id', lid ? String(lid) : null);
+      }
+      if (Array.isArray(body.lineIds || body.line_ids)) {
+        pushField('line_ids', JSON.stringify(body.lineIds || body.line_ids), '::jsonb');
+      }
+      if (body.areaId !== undefined || body.area_id !== undefined) {
+        const aid = body.areaId !== undefined ? body.areaId : body.area_id;
+        pushField('area_id', aid ? String(aid) : null);
+      }
+      if (Array.isArray(body.areaIds || body.area_ids)) {
+        pushField('area_ids', JSON.stringify(body.areaIds || body.area_ids), '::jsonb');
+      }
+      if (Array.isArray(body.productIds || body.product_ids)) {
+        pushField('product_ids', JSON.stringify(body.productIds || body.product_ids), '::jsonb');
+      }
+      if (isAdmin && body.role !== undefined) {
+        const nextRole = normalizeRole(body.role);
+        if (!VALID_ROLES.has(nextRole)) {
+          return res.status(400).json({ error: 'Invalid role value.' });
+        }
+        pushField('role', nextRole);
+      }
+    } else if (
+      body.role !== undefined ||
+      body.status !== undefined ||
+      body.managerId !== undefined ||
+      body.manager_id !== undefined ||
+      body.lineId !== undefined ||
+      body.lineIds !== undefined ||
+      body.areaId !== undefined ||
+      body.areaIds !== undefined
+    ) {
+      return res.status(403).json({
+        error: `Access Denied: HR cannot modify authorization fields on ${targetRole} accounts.`
+      });
+    }
+
+    if (setClauses.length === 0) {
+      return res.status(400).json({ error: 'No permitted fields provided for update.' });
+    }
+    params.push(targetId);
+    const upd = await query(
+      `UPDATE users SET ${setClauses.join(', ')}, updated_at = NOW()
+       WHERE id = $${params.length} AND deleted_at IS NULL
+       RETURNING ${SAFE_USER_COLUMNS}`,
+      params
+    );
+    const updatedUser = upd.rows[0];
+    await syncUserIntoMaster(updatedUser, req.user.email || req.user.id || 'system');
+    return res.json({ ok: true, user: updatedUser });
+  } catch (err) {
+    console.error('[Users] PATCH /:id error:', err);
+    return res.status(500).json({ error: 'Failed to update user.' });
+  }
+});
+
 module.exports = router;
