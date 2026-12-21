@@ -55,6 +55,33 @@ global.escapeHtml = (s) => String(s || "");
 require("../js/app.js");
 require("../js/store.js");
 
+// Deterministic org fixtures: these assertions name specific people, so the
+// directory is set here instead of relying on whatever the app seeds.
+const __fixtureUsers = [
+  { id: 'u1790626000012', name: 'John Mahfouz', role: 'line_manager', managerId: null, lineId: 'line_1790626000001', lineIds: ['line_1790626000001'] },
+  { id: 'u1790626000014', name: 'Amir Ayoup', role: 'district_manager', managerId: 'u1790626000012', lineId: 'line_1790626000001', lineIds: ['line_1790626000001'] },
+  { id: 'u1790626000001', name: 'Marco Magdy', role: 'medical_rep', managerId: 'u1790626000014', lineId: 'line_1790626000001', lineIds: ['line_1790626000001'], areaId: 'area_marco_1', area: 'Mohndseen' },
+  { id: 'u1790626000099', name: 'Other DM', role: 'district_manager', managerId: 'u1790626000012', lineId: 'line_1790626000001', lineIds: ['line_1790626000001'] },
+  { id: 'u1790626000098', name: 'Other Rep', role: 'medical_rep', managerId: 'u1790626000099', lineId: 'line_1790626000001', lineIds: ['line_1790626000001'], areaId: 'area_other_1', area: 'Dokki' },
+  { id: 'u1790626000020', name: 'Jonathan Erian', role: 'district_manager', managerId: 'u1790626000012', lineId: 'line_1790626000001', lineIds: ['line_1790626000001'] },
+  { id: 'u1790626000021', name: 'Mohamed Ramadan', role: 'medical_rep', managerId: 'u1790626000020', lineId: 'line_1790626000001', lineIds: ['line_1790626000001'], areaId: 'area_other_2', area: 'Maadi' },
+  { id: 'u1790626000000', name: 'Admin User', role: 'admin', managerId: null, lineId: null, lineIds: [] }
+];
+const __fixtureAreas = [
+  { id: 'area_marco_1', name: 'Mohndseen', lineId: 'line_1790626000001', repId: 'u1790626000001', dmId: 'u1790626000014' },
+  { id: 'area_marco_2', name: 'Nasr City', lineId: 'line_1790626000001', repId: 'u1790626000001', dmId: 'u1790626000014' },
+  { id: 'area_other_1', name: 'Dokki', lineId: 'line_1790626000001', repId: 'u1790626000098', dmId: 'u1790626000099' },
+  { id: 'area_other_2', name: 'Maadi', lineId: 'line_1790626000001', repId: 'u1790626000098', dmId: 'u1790626000099' }
+];
+const __fixtureLines = [
+  { id: 'line_1790626000001', name: 'Cardio Line', products: [{ id: 'prod_1', name: 'Cardio 10' }] }
+];
+window.DEMO_DATA = window.DEMO_DATA || {};
+window.DEMO_DATA.users = __fixtureUsers;
+window.DEMO_DATA.areas = __fixtureAreas;
+window.DEMO_DATA.productLines = __fixtureLines;
+global.DEMO_DATA = window.DEMO_DATA;
+
 global.checkAuth = () => global.currentUser;
 
 const visitsCode = fs.readFileSync("js/visits.js", "utf8");

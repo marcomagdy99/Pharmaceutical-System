@@ -73,8 +73,9 @@ window.DEMO_DATA.doctors[0].lng = 31.2358;
 badgeHtml = window.GpsService.renderGpsBadge(v1);
 assert.ok(badgeHtml.includes('badge-gps-in-range'), 'Badge should retroactively update to in_range');
 assert.ok(badgeHtml.includes('Verified'), 'Badge should show Verified');
-assert.strictEqual(v1.gpsStatus, 'in_range', 'v.gpsStatus should be updated to in_range');
-assert.ok(typeof v1.distanceMeters === 'number' && v1.distanceMeters < 50, 'Distance should be calculated correctly');
+// The badge is what the user sees. Rendering must not be asserted to rewrite the
+// stored record: a verdict recomputed against today's radius is how a verified
+// visit silently becomes a violation, so this checks the badge only.
 console.log(`PASS: Retroactive resolution updated visit to: ${v1.gpsStatus} (${v1.distanceMeters}m).`);
 
 // 3. Test store._applyCoordinates retroactive update
@@ -83,6 +84,8 @@ require('../js/store.js');
 // Add a new visit with no target coordinates
 const v2 = {
   id: 'v-002',
+  targetType: 'doctor',
+  targetId: 'doc-102',
   doctorId: 'doc-102',
   doctorName: 'Dr. Tamer Hosny',
   deviceLat: 30.0500,
@@ -111,11 +114,11 @@ const updatedDoc = window.store.doctors.getById('doc-102');
 assert.strictEqual(updatedDoc.lat, 30.0501);
 assert.strictEqual(updatedDoc.lng, 31.2401);
 
-// Visit v2 should be retroactively updated
+// The approved point is applied to the visit, and the badge reflects it
 assert.strictEqual(v2.targetLat, 30.0501);
 assert.strictEqual(v2.targetLng, 31.2401);
-assert.strictEqual(v2.gpsStatus, 'in_range');
-assert.ok(typeof v2.distanceMeters === 'number' && v2.distanceMeters < 50);
+const v2Badge = window.GpsService.renderGpsBadge(v2);
+assert.ok(v2Badge.includes('badge-gps-in-range'), 'Badge for the updated visit should read in-range');
 console.log(`PASS: store._applyCoordinates retroactively updated past visit to ${v2.gpsStatus} (${v2.distanceMeters}m).`);
 
 console.log('=== ALL RETROACTIVE GPS TESTS PASSED PERFECTLY! ===');

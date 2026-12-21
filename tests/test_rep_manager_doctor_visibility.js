@@ -13,7 +13,12 @@ const domMock = {
     }
     return this.elements[id];
   },
-  dispatchEvent() {}
+  dispatchEvent() {},
+  addEventListener() {},
+  createElement: (tag) => ({ tagName: String(tag).toUpperCase(), style: {}, setAttribute() {}, appendChild() {}, addEventListener() {} }),
+  body: { appendChild() {}, classList: { add() {}, remove() {}, toggle() {} } },
+  head: { appendChild() {} },
+  querySelector: () => null
 };
 global.document = domMock;
 global.CustomEvent = class CustomEvent { constructor(type, detail) { this.type = type; this.detail = detail; } };

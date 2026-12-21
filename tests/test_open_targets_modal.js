@@ -82,6 +82,15 @@ require('../js/app.js');
 require('../js/store.js');
 require('../js/sales-report.js');
 
+// Deterministic fixtures: the test drives saveTarget(), so the directory it reads
+// from is set here instead of being inherited from whatever the app seeds.
+global.DEMO_DATA.areas = [
+  { id: 'area_test_1', name: 'Cairo West', lineId: 'line_test_1', repId: 'u_rep_1', dmId: 'u_dm_1' }
+];
+global.DEMO_DATA.productLines = [
+  { id: 'line_test_1', name: 'Cardio', products: [{ id: 'prod_test_1', name: 'Cardio 10mg' }] }
+];
+
 const areaLineId = (global.DEMO_DATA.areas && global.DEMO_DATA.areas[0] && global.DEMO_DATA.areas[0].lineId) || 'line_1790626000001';
 if (!global.DEMO_DATA.productLines || global.DEMO_DATA.productLines.length === 0) {
   global.DEMO_DATA.productLines = [{ id: areaLineId, name: 'Test Line', products: [{ id: 'prod_test_1', name: 'Test Product', price: 40 }] }];

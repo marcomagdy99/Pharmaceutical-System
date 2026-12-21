@@ -14,6 +14,7 @@ global.document = {
           remove() {},
           contains() { return false; }
         },
+        dataset: {},
         addEventListener() {},
         querySelector() { return null; },
         focus() {}
