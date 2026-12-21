@@ -23,6 +23,27 @@ var svgPill = (typeof window !== 'undefined' && window.svgPill) || '<svg class="
  * proceed with them and point back to distributors.html instead of
  * silently hiding them and leaving the admin wondering where they went.
  */
+/**
+ * Pulls every page of pharmacy sales. The server clamps pageSize to 250, so
+ * asking for 50,000 in one request returned a fraction of the file with no sign
+ * that anything was missing.
+ */
+async function fetchAllPharmSalesPages(fetchPage) {
+  const PAGE_SIZE = 250;
+  const MAX_PAGES = 200;
+  const collected = [];
+  let total = null;
+  for (let page = 1; page <= MAX_PAGES; page += 1) {
+    const data = await fetchPage(page);
+    if (!data) break;
+    const pageRows = Array.isArray(data.rows) ? data.rows : [];
+    collected.push(...pageRows);
+    if (typeof data.totalRows === 'number') total = data.totalRows;
+    if (pageRows.length < PAGE_SIZE) break;
+  }
+  return { rows: collected, total: total, truncated: typeof total === 'number' && collected.length < total };
+}
+
 function populateUploadControls() {
   const distSelect = document.getElementById('uploadDistributorSelect');
   const monthSelect = document.getElementById('uploadMonthSelect');
@@ -1440,10 +1461,7 @@ async function exportSalesReport() {
       const dmVal = document.getElementById('pharmSalesDmSelect')?.value || 'all';
       const repVal = document.getElementById('pharmSalesRepSelect')?.value || 'all';
       const selectedRepExp = repVal !== 'all' ? repVal : (dmVal !== 'all' ? dmVal : (lmVal !== 'all' ? lmVal : 'all'));
-      const res = await fetch(`${window.PHARMA_API_BASE}/api/reports/pharmacy-sales`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({
+            const exportBody = {
           monthKeys: yearValExp ? selMonthsExp.map((m) => `${yearValExp}-${m}`) : [],
           selectedProduct: document.getElementById('pharmSalesProductSelect')?.value || 'all',
           selectedDistributor: document.getElementById('pharmSalesDistributorSelect')?.value || 'all',
@@ -1454,13 +1472,18 @@ async function exportSalesReport() {
           searchQuery: (document.getElementById('pharmSalesSearchInput')?.value || '').trim(),
           viewMode: document.getElementById('pharmSalesViewMode')?.value || 'detailed',
           sortBy: document.getElementById('pharmSalesSortSelect')?.value || 'date_desc',
-          page: 1,
-          pageSize: 50000
-        })
+      };
+      const pageResult = await fetchAllPharmSalesPages(async (page) => {
+        const res = await fetch(`${window.PHARMA_API_BASE}/api/reports/pharmacy-sales`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify(Object.assign({}, exportBody, { page: page, pageSize: 250 }))
+        });
+        return res.ok ? res.json() : null;
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data.rows)) rows = data.rows;
+      rows = pageResult.rows;
+      if (pageResult.truncated && typeof showToast === 'function') {
+        showToast(`Export holds ${pageResult.rows.length} of ${pageResult.total} rows. Narrow the filters for the rest.`, 'warning');
       }
     } catch (e) {}
   }
