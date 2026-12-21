@@ -235,7 +235,10 @@ CREATE TABLE IF NOT EXISTS leaves (
   end_date DATE NOT NULL,
   reason TEXT,
   attachment_url TEXT,
-  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN (
+    'draft', 'pending', 'pending_dm', 'pending_lm', 'pending_bu', 'pending_pm',
+    'pending_hr', 'pending_admin', 'approved', 'rejected', 'cancelled'
+  )),
   approvals JSONB NOT NULL DEFAULT '{}'::jsonb,
   rejection_reason TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
