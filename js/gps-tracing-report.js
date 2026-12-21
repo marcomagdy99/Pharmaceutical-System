@@ -568,7 +568,10 @@
     }
 
     // Enrich each visit with account coordinates and geofence distance if not stored
-    visits.forEach((v) => {
+    // Work on copies: this report decides a verdict for display and must never
+    // write it back into the stored visit.
+    visits = visits.map((visit) => {
+      const v = { ...visit };
       // Find matching target account
       const findUniqueByName = (list, name) => {
         if (!name) return null;
@@ -613,6 +616,7 @@
           v.gpsStatus = "in_range";
         }
       }
+      return v;
     });
 
     // 3. Filter by GPS Status if specified
