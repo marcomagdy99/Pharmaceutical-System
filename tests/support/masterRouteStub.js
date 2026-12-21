@@ -36,7 +36,7 @@ function findHandler(router, method, routePath) {
  * options.query(sql, params) -> { rows, rowCount }
  * options.clientQuery(sql, params) -> { rows, rowCount }
  */
-function loadStateRoute(options = {}) {
+function loadRoute(routeModule, options = {}) {
   clearBackendCache();
   const dbPath = require.resolve('../../backend/src/config/db');
   const auditLogs = [];
@@ -61,8 +61,12 @@ function loadStateRoute(options = {}) {
       writeAuditLog: async (entry) => { auditLogs.push(entry); }
     }
   };
-  const router = require('../../backend/src/routes/state');
+  const router = require(`../../backend/src/routes/${routeModule}`);
   return { router, queryCalls, clientCalls, auditLogs };
+}
+
+function loadStateRoute(options = {}) {
+  return loadRoute('state', options);
 }
 
 function callRoute(router, method, routePath, { user, body = {}, params = {}, query = {} }) {
@@ -72,4 +76,4 @@ function callRoute(router, method, routePath, { user, body = {}, params = {}, qu
   return Promise.resolve(handler(req, res)).then(() => captured);
 }
 
-module.exports = { loadStateRoute, callRoute, clearBackendCache, findHandler, makeRes };
+module.exports = { loadRoute, loadStateRoute, callRoute, clearBackendCache, findHandler, makeRes };
