@@ -261,6 +261,33 @@
           this.syncAreasFromStore();
         }
         autoSave("users", idx >= 0 ? "update" : "create", savedUser);
+        if (idx >= 0 && window.EntityApi && typeof window.EntityApi.isEnabled === "function" && window.EntityApi.isEnabled()) {
+          const cur = (window.currentUser && window.currentUser.id) ? String(window.currentUser.id) : "";
+          const isSelf = Boolean(cur && String(savedUser.id) === cur);
+          const apiCall = isSelf
+            ? window.EntityApi.updateMe({
+                name: savedUser.name,
+                phone: savedUser.phone,
+                lang: savedUser.lang,
+                photoURL: savedUser.photoURL
+              })
+            : window.EntityApi.updateUser(savedUser.id, {
+                name: savedUser.name,
+                phone: savedUser.phone,
+                title: savedUser.title,
+                status: savedUser.status,
+                role: savedUser.role,
+                managerId: savedUser.managerId,
+                lineId: savedUser.lineId,
+                lineIds: savedUser.lineIds,
+                areaId: savedUser.areaId,
+                areaIds: savedUser.areaIds,
+                productIds: savedUser.productIds
+              });
+          Promise.resolve(apiCall).catch((err) => {
+            console.warn("[EntityApi] Failed to mirror user save:", err && err.message ? err.message : err);
+          });
+        }
         return savedUser;
       },
       /**
@@ -3468,6 +3495,13 @@
           );
         } catch (e) {}
         autoSave("companySettings", "update", current);
+        if (window.EntityApi && typeof window.EntityApi.isEnabled === "function" && window.EntityApi.isEnabled()) {
+          Promise.resolve(window.EntityApi.getSettings())
+            .then((meta) => window.EntityApi.saveSettings(current, meta && meta.version))
+            .catch((err) => {
+              console.warn("[EntityApi] Failed to mirror companySettings update:", err && err.message ? err.message : err);
+            });
+        }
         return current;
       },
     },
