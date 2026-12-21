@@ -987,8 +987,9 @@ function populateTabLmOptions(tabKey, user, lineId) {
     const myDm = allUsers.find(u => u.id === repDmId);
     const myLm = myDm ? allUsers.find(u => u.id === myDm.managerId) : null;
     const opt = document.createElement('option');
-    opt.value = myLm ? myLm.id : (myDm ? myDm.id : '');
-    opt.textContent = myLm ? `${myLm.name} (${myLm.employeeCode || 'LM'})` : (myDm ? `${myDm.name} (DM)` : 'Line Manager');
+    // A DM is not a line manager: leave the field empty rather than name one.
+    opt.value = myLm ? myLm.id : '';
+    opt.textContent = myLm ? `${myLm.name} (${myLm.employeeCode || 'LM'})` : 'No line manager';
     opt.selected = true;
     lmSelect.appendChild(opt);
     lmSelect.value = opt.value;
@@ -1034,7 +1035,8 @@ function populateTabLmOptions(tabKey, user, lineId) {
     availableLms = availableLms.filter(lm => subIds.has(lm.id) || lm.managerId === effectiveUser.id);
   } else if (isPM) {
     const pmLineIds = getEffectiveLineIdsForUser(effectiveUser);
-    availableLms = availableLms.filter(lm => isUserInAnyLine(lm, pmLineIds));
+    // No lines means no scope, not every line manager in the company
+    availableLms = pmLineIds.length === 0 ? [] : availableLms.filter(lm => isUserInAnyLine(lm, pmLineIds));
   }
 
   // If a specific line has only 1 LM: lock/select that LM
@@ -1141,7 +1143,8 @@ function populateTabDmOptions(tabKey, user, lineId) {
     }
   } else if (isPM) {
     const pmLineIds = getEffectiveLineIdsForUser(effectiveUser);
-    availableDms = availableDms.filter(dm => isUserInAnyLine(dm, pmLineIds));
+    // No lines means no scope, not every DM in the company
+    availableDms = pmLineIds.length === 0 ? [] : availableDms.filter(dm => isUserInAnyLine(dm, pmLineIds));
     if (selectedLmId && selectedLmId !== 'all') {
       availableDms = availableDms.filter(dm => dm.managerId === selectedLmId);
     }
