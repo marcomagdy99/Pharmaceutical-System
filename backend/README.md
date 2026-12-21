@@ -42,18 +42,26 @@ FIREBASE_API_KEY=... FIREBASE_ADMIN_EMAIL=admin@pharmacare.com FIREBASE_ADMIN_PA
 - `POST /api/auth/impersonate` — Admin-only 2-hour impersonation token with `ADMIN_IMPERSONATE` audit logging.
 - `POST /api/auth/confirm-reset` — Completes one-time token password reset.
 - `GET/POST /api/users` — User directory and provisioning (`admin`/`hr`; omits shared default passwords and flags `{ inviteRequired: true }` when no password is supplied).
+- `PATCH /api/users/me` — Authenticated self-service profile update (`name`, `phone`, `lang`, `photoURL` only; dual-writes to `master_data.users`).
+- `PATCH /api/users/:id` — Role-scoped user update guarded by `canAdministerUser` (admin: all fields; HR: full on `medical_rep`/`district_manager` excluding `role`, `name`/`phone` only on other roles; dual-writes to `master_data.users`).
 - `POST /api/users/:id/invite` — Stores a 30-minute one-time token first and emails an account invite via Resend (`admin`/`hr`; rolls back token on send failure).
 - `PUT  /api/users/:id/password` — Admin/HR password update with `must_change_password = TRUE` (HR blocked from modifying Admin accounts).
 - `PATCH /api/users/:id/status` — Immediate `Active` / `Inactive` toggle enforced on subsequent `requireAuth` checks.
 - `POST /api/users/:id/reset-password` — Admin-only one-time reset token email (token persisted before email dispatch and deleted on send failure).
 - `GET/PUT /api/state/master` — Role-scoped state snapshot with required `baseUpdatedAt` optimistic concurrency (`409` on conflict, `428` when omitted by non-admins), complete-key validation (`400`), per-tier `salesBudgets` merge guards (overlay for admins too), money-field lock after first decision, share self-approval block, tier-to-step workflow validation, and transactional identity sync to `users` (`src/utils/userAuthSync.js`).
 - `GET/PUT /api/state/distributor-sales` — Indexed `distributor_sales_records` ledger with synthetic summary row rejection (`sum_*`), empty-replace protection (`409 EMPTY_REPLACE_BLOCKED` unless `allowEmpty: true` as admin), staging-table atomic replacement (`distributor_sales_staging`), hierarchy-scoped `append` (`ON CONFLICT DO NOTHING`), and `LIMIT safeLimit + 1` pagination (`getFilteredSalesRowsPage`, default `20,000`, max `50,000`) with exact `truncated: true`.
+- `GET /api/state/audit` — Admin-only read-only reconciliation comparing `app_state.master_data` against normalized tables (`src/utils/masterReconcile.js`).
+- `GET /api/sales`, `POST /api/sales/batch`, `DELETE /api/sales/batch/:batchId` — Cursor-paginated sales read (`(sales_month, id)`), idempotent batch insert, and admin batch delete (client helper `js/sales-api.js`, gated behind `window.PHARMA_SALES_API`, default `false`).
+- `GET/POST /api/expenses`, `PATCH /api/expenses/:id`, `POST /api/expenses/:id/decision` — Per-row expenses API with `expectedStatus` optimistic concurrency (`409 STATUS_CONFLICT`), `assertStepAllowed`, `restoreLockedMoneyFields`, and dual-write to `master_data.expenses` (client helper `js/claims-api.js`, gated behind `window.PHARMA_CLAIMS_API`, default `false`).
+- `GET/POST /api/services`, `POST /api/services/:id/decision`, `POST /api/services/:id/shares/:shareId/decision` — Per-row services & shared-service shares API with `expectedStatus` (`409 STATUS_CONFLICT`), self-approval blocking inside `assertStepAllowed`, and dual-write to `master_data.services`.
+- `GET/PUT /api/settings` — Company settings with integer `version` optimistic concurrency (`409 VERSION_CONFLICT`, admin-only `PUT`) and dual-write to `master_data.companySettings`.
+- `GET /api/reference/:entity` — Allowlisted read-only reference directory (`productLines`, `areas`, `doctors`, `hospitals`, `pharmacies`).
 - `POST/DELETE /api/state/visits` and `GET/POST /api/visits` — Field visit persistence (server-side target-coordinate GPS verification ignoring client `gpsStatus`, joint visits via `double_with_user_id`, `200 { duplicate: true }` on conflict, and `409 VISIT_REP_MISMATCH` when a non-admin upsert matches no row).
 - `GET/POST /api/state/chat` and `POST /api/state/chat/read` — Server-enforced channel membership for `direct_*`, `group_announcements`, `group_line_*`, and `group_district_*`.
 - `POST /api/uploads/receipts` and `GET /api/uploads/receipts/sign` — Magic-byte validated receipt upload and on-demand 10-minute URL re-signing from `receiptPath`.
-- `GET /api/reports/sales-summary` and `POST /api/reports/pharmacy-sales` — Role-scoped reporting endpoints (HR blocked from commercial sales). `/pharmacy-sales` caps `monthKeys` at `24` (`400` beyond), pushes `product_id`, `line_id`, `area_id`, and plain `rep_id` predicates into SQL, and enforces `LIMIT 50000` with `truncated: true`. (`GET /api/reports/achievements` and `GET /api/reports/costing` were removed.)
+- `GET /api/reports/sales-summary`, `GET /api/reports/sales-aggregates`, and `POST /api/reports/pharmacy-sales` — Role-scoped reporting endpoints (HR blocked from commercial sales). `/sales-aggregates` groups in SQL by `month|product|rep|area|line` (max `24` months). `/pharmacy-sales` caps `monthKeys` at `24` (`400` beyond), pushes `product_id`, `line_id`, `area_id`, and plain `rep_id` predicates into SQL, and enforces `LIMIT 50000` with `truncated: true`. (`GET /api/reports/achievements` and `GET /api/reports/costing` were removed.)
 
-> See `src/routes/README.md` for details on the live state write path. Legacy unused route files (`expenses.js`, `services.js`, `leaves.js`) have been unmounted and removed.
+> See `src/routes/README.md` for details on the live state write path. Legacy `leaves.js` remains unmounted and deleted; `expenses.js` and `services.js` are the Phase 2 guarded dual-write routes.
 
 ## Security & Resource Protections (`v2.0.3`)
 

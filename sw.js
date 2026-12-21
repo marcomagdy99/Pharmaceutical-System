@@ -50,6 +50,7 @@ const ASSETS_TO_CACHE = [
   './js/firebase-sync.js',
   './js/sales-api.js',
   './js/claims-api.js',
+  './js/entity-api.js',
   './js/workflow-engine.js',
   './js/version.js',
   './js/cache-bust.js',
