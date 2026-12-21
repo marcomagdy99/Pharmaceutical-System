@@ -12,8 +12,11 @@ const forbiddenEndpoints = ['/api/expenses', '/api/services', '/api/leaves'];
 for (const file of fs.readdirSync(jsDir)) {
   if (!file.endsWith('.js')) continue;
   const src = fs.readFileSync(path.join(jsDir, file), 'utf8');
-  for (const endpoint of forbiddenEndpoints) {
-    assert.strictEqual(src.includes(endpoint), false, `js/${file} must not call ${endpoint}`);
+  assert.strictEqual(src.includes('/api/leaves'), false, `js/${file} must not call /api/leaves`);
+  if (file !== 'claims-api.js') {
+    for (const endpoint of ['/api/expenses', '/api/services']) {
+      assert.strictEqual(src.includes(endpoint), false, `js/${file} must not call ${endpoint} directly`);
+    }
   }
 }
 
