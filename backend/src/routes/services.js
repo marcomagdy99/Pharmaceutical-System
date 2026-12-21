@@ -1,0 +1,313 @@
+'use strict';
+const express = require('express');
+const crypto = require('crypto');
+const { pool, query } = require('../config/db');
+const { requireAuth, normalizeRole, getSubordinateIds } = require('../middleware/auth');
+const { getCompanyPolicies, resolveInitialWorkflowState } = require('../utils/policyEngine');
+const { assertStepAllowed } = require('../utils/workflowSteps');
+const { resolveActorLineIds } = require('../utils/actorLines');
+const { mapServiceRow } = require('../utils/seedMappers');
+
+const router = express.Router();
+
+function genId(prefix) {
+  return `${prefix}${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+}
+
+async function syncServiceIntoMaster(client, mappedService, updatedBy) {
+  const mRes = await client.query(`SELECT payload FROM app_state WHERE key = 'master_data' FOR UPDATE`);
+  if (mRes.rows.length === 0) return;
+  const payload = mRes.rows[0].payload && typeof mRes.rows[0].payload === 'object' ? mRes.rows[0].payload : {};
+  const list = Array.isArray(payload.services) ? payload.services.slice() : [];
+  const idx = list.findIndex((s) => s && String(s.id) === String(mappedService.id));
+  if (idx >= 0) list[idx] = { ...list[idx], ...mappedService };
+  else list.unshift(mappedService);
+  payload.services = list;
+  await client.query(
+    `UPDATE app_state SET payload = $1::jsonb, updated_at = NOW(), updated_by = $2 WHERE key = 'master_data'`,
+    [JSON.stringify(payload), updatedBy]
+  );
+}
+
+router.get('/', requireAuth, async (req, res) => {
+  try {
+    const role = normalizeRole(req.user.role);
+    const where = [];
+    const params = [];
+
+    if (req.query && req.query.status) {
+      params.push(String(req.query.status).trim().toLowerCase());
+      where.push(`s.status = $${params.length}`);
+    }
+
+    if (role === 'hr') {
+      params.push(String(req.user.id));
+      where.push(`s.requester_id = $${params.length}`);
+    } else if (role === 'product_manager') {
+      const mRes = await query(`SELECT payload FROM app_state WHERE key = 'master_data' LIMIT 1`);
+      const master = (mRes.rows[0] && mRes.rows[0].payload) || {};
+      const lines = Array.from(resolveActorLineIds(req.user, master));
+      params.push(String(req.user.id));
+      if (lines.length > 0) {
+        params.push(lines);
+        where.push(`(s.requester_id = $${params.length - 1} OR (LOWER(s.department) = 'marketing' AND s.line_id = ANY($${params.length}::text[])))`);
+      } else {
+        where.push(`s.requester_id = $${params.length}`);
+      }
+    } else if (role !== 'admin') {
+      const subIds = await getSubordinateIds(req.user.id);
+      const teamIds = Array.from(new Set([String(req.user.id), ...subIds.map(String)]));
+      params.push(teamIds);
+      where.push(`s.requester_id = ANY($${params.length}::text[])`);
+    }
+
+    const rawLimit = Number(req.query && req.query.limit);
+    const safeLimit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 200) : 100;
+    const safeOffset = Math.max(0, parseInt(req.query && req.query.offset, 10) || 0);
+    params.push(safeLimit, safeOffset);
+
+    const whereSql = where.length > 0 ? ` WHERE ${where.join(' AND ')}` : '';
+    const dbRes = await query(
+      `SELECT s.*, COALESCE(json_agg(ss.*) FILTER (WHERE ss.id IS NOT NULL), '[]'::json) AS shares
+       FROM services s
+       LEFT JOIN service_shares ss ON ss.service_id = s.id
+       ${whereSql}
+       GROUP BY s.id
+       ORDER BY s.created_at DESC
+       LIMIT $${params.length - 1} OFFSET $${params.length}`,
+      params
+    );
+    return res.json({ rows: dbRes.rows.map(mapServiceRow) });
+  } catch (err) {
+    console.error('[Services] GET /api/services error:', err);
+    return res.status(500).json({ error: 'Failed to load services.' });
+  }
+});
+
+router.post('/', requireAuth, async (req, res) => {
+  const client = await pool.connect();
+  try {
+    const body = req.body || {};
+    const cost = Number(body.cost ?? body.amount);
+    if (!Number.isFinite(cost) || cost <= 0) {
+      return res.status(400).json({ error: 'Service cost must be a positive number.' });
+    }
+    const category = String(body.category || '').trim();
+    const title = String(body.title || category || 'Service Request').trim();
+    if (!category) {
+      return res.status(400).json({ error: 'Service category is required.' });
+    }
+    const department = String(body.department || 'sales').toLowerCase() === 'marketing' ? 'marketing' : 'sales';
+    const moduleKey = department === 'marketing' ? 'marketingServices' : 'commercialServices';
+    const serviceDate = body.date && /^\d{4}-\d{2}-\d{2}/.test(String(body.date))
+      ? String(body.date).slice(0, 10)
+      : new Date().toISOString().slice(0, 10);
+
+    const policies = await getCompanyPolicies().catch(() => ({}));
+    const wf = resolveInitialWorkflowState(moduleKey, req.user.role, cost, policies);
+    const id = body.id ? String(body.id).trim() : genId('srv_');
+    const updatedBy = req.user.email || req.user.id || 'system';
+    const shares = Array.isArray(body.shares) ? body.shares : [];
+
+    await client.query('BEGIN');
+    const ins = await client.query(
+      `INSERT INTO services (
+         id, requester_id, department, line_id, area_id, target_type, target_id, target_name,
+         category, title, cost, service_date, is_shared, status, next_approver_id, notes
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+       RETURNING *`,
+      [
+        id,
+        String(req.user.id),
+        department,
+        body.lineId ? String(body.lineId) : (req.user.line_id || null),
+        body.areaId ? String(body.areaId) : (req.user.area_id || null),
+        body.targetType ? String(body.targetType) : null,
+        body.targetId ? String(body.targetId) : null,
+        body.targetName ? String(body.targetName) : null,
+        category,
+        title,
+        Math.round(cost * 100) / 100,
+        serviceDate,
+        shares.length > 0,
+        wf.initialStatus,
+        null,
+        body.notes ? String(body.notes) : null
+      ]
+    );
+    for (let i = 0; i < shares.length; i++) {
+      const sh = shares[i];
+      if (!sh || !sh.lineId) continue;
+      const pct = Number(sh.percentage ?? sh.sharePercent ?? 0);
+      const amt = Math.round(((cost * pct) / 100) * 100) / 100;
+      await client.query(
+        `INSERT INTO service_shares (
+           id, service_id, line_id, area_id, rep_id, dm_id, lm_id,
+           share_percent, share_amount, status, next_approver_id, approved_by
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb)`,
+        [
+          String(sh.id || `${id}_sh_${i}`),
+          id,
+          String(sh.lineId),
+          sh.areaId ? String(sh.areaId) : null,
+          sh.repId ? String(sh.repId) : null,
+          sh.dmId ? String(sh.dmId) : null,
+          sh.lmId ? String(sh.lmId) : null,
+          pct,
+          amt,
+          String(sh.status || wf.initialStatus).toLowerCase(),
+          null,
+          JSON.stringify([])
+        ]
+      );
+    }
+    const mapped = mapServiceRow({ ...ins.rows[0], shares });
+    mapped.approvals = wf.approvals;
+    await syncServiceIntoMaster(client, mapped, updatedBy);
+    await client.query('COMMIT');
+    return res.status(201).json({ ok: true, service: mapped });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (err && err.code === '23505') {
+      return res.status(409).json({ error: 'Service with this id already exists.' });
+    }
+    console.error('[Services] POST /api/services error:', err);
+    return res.status(500).json({ error: 'Failed to create service.' });
+  } finally {
+    client.release();
+  }
+});
+
+router.post('/:id/decision', requireAuth, async (req, res) => {
+  const client = await pool.connect();
+  try {
+    const id = String(req.params.id || '').trim();
+    const role = normalizeRole(req.user.role);
+    const body = req.body || {};
+    const decision = String(body.decision || '').trim().toLowerCase();
+    const expectedStatus = body.expectedStatus !== undefined ? String(body.expectedStatus).trim().toLowerCase() : null;
+    const updatedBy = req.user.email || req.user.id || 'system';
+
+    if (!decision) {
+      return res.status(400).json({ error: 'decision is required.' });
+    }
+
+    await client.query('BEGIN');
+    const curRes = await client.query(`SELECT * FROM services WHERE id = $1 FOR UPDATE`, [id]);
+    if (curRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Service not found.' });
+    }
+    const prev = mapServiceRow(curRes.rows[0]);
+    const prevStatus = String(prev.status || '').toLowerCase();
+
+    if (expectedStatus && prevStatus !== expectedStatus) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({
+        error: `Status conflict: expected ${expectedStatus}, found ${prevStatus}.`,
+        code: 'STATUS_CONFLICT',
+        currentStatus: prevStatus
+      });
+    }
+
+    const stepCheck = assertStepAllowed('services', prevStatus, decision, role, req.user, {
+      ownerId: prev.requesterId,
+      prevItem: prev
+    });
+    if (!stepCheck.allowed) {
+      await client.query('ROLLBACK');
+      return res.status(stepCheck.status || 403).json({ error: stepCheck.error });
+    }
+
+    const upd = await client.query(
+      `UPDATE services SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING *`,
+      [decision, id]
+    );
+    const mapped = mapServiceRow(upd.rows[0]);
+    await syncServiceIntoMaster(client, mapped, updatedBy);
+    await client.query('COMMIT');
+    return res.json({ ok: true, service: mapped });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('[Services] POST /api/services/:id/decision error:', err);
+    return res.status(500).json({ error: 'Failed to record service decision.' });
+  } finally {
+    client.release();
+  }
+});
+
+router.post('/:id/shares/:shareId/decision', requireAuth, async (req, res) => {
+  const client = await pool.connect();
+  try {
+    const id = String(req.params.id || '').trim();
+    const shareId = String(req.params.shareId || '').trim();
+    const role = normalizeRole(req.user.role);
+    const body = req.body || {};
+    const decision = String(body.decision || '').trim().toLowerCase();
+    const expectedStatus = body.expectedStatus !== undefined ? String(body.expectedStatus).trim().toLowerCase() : null;
+    const updatedBy = req.user.email || req.user.id || 'system';
+
+    if (!decision) {
+      return res.status(400).json({ error: 'decision is required.' });
+    }
+
+    await client.query('BEGIN');
+    const shRes = await client.query(
+      `SELECT * FROM service_shares WHERE service_id = $1 AND id = $2 FOR UPDATE`,
+      [id, shareId]
+    );
+    if (shRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Service share not found.' });
+    }
+    const share = shRes.rows[0];
+    const prevStatus = String(share.status || '').toLowerCase();
+
+    if (expectedStatus && prevStatus !== expectedStatus) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({
+        error: `Status conflict: expected ${expectedStatus}, found ${prevStatus}.`,
+        code: 'STATUS_CONFLICT',
+        currentStatus: prevStatus
+      });
+    }
+
+    const stepCheck = assertStepAllowed('services', prevStatus, decision, role, req.user, {
+      ownerId: share.rep_id || ''
+    });
+    if (!stepCheck.allowed) {
+      await client.query('ROLLBACK');
+      return res.status(stepCheck.status || 403).json({ error: stepCheck.error });
+    }
+
+    const approvedBy = Array.isArray(share.approved_by) ? share.approved_by.slice() : [];
+    approvedBy.push({ by: req.user.id, role, decision, at: new Date().toISOString() });
+
+    const upd = await client.query(
+      `UPDATE service_shares SET status = $1, approved_by = $2::jsonb WHERE id = $3 AND service_id = $4 RETURNING *`,
+      [decision, JSON.stringify(approvedBy), shareId, id]
+    );
+
+    const svcRes = await client.query(
+      `SELECT s.*, COALESCE(json_agg(ss.*) FILTER (WHERE ss.id IS NOT NULL), '[]'::json) AS shares
+       FROM services s
+       LEFT JOIN service_shares ss ON ss.service_id = s.id
+       WHERE s.id = $1
+       GROUP BY s.id`,
+      [id]
+    );
+    if (svcRes.rows.length > 0) {
+      await syncServiceIntoMaster(client, mapServiceRow(svcRes.rows[0]), updatedBy);
+    }
+    await client.query('COMMIT');
+    return res.json({ ok: true, share: upd.rows[0] });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('[Services] POST /api/services/:id/shares/:shareId/decision error:', err);
+    return res.status(500).json({ error: 'Failed to record service share decision.' });
+  } finally {
+    client.release();
+  }
+});
+
+module.exports = router;

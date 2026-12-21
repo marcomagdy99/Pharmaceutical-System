@@ -117,6 +117,11 @@ function assertStepAllowed(wfKey, prevStatus, nextStatus, actorRole, actor, opti
     return isPending && isOwner ? { allowed: true } : deny();
   }
 
+  // 2. Self-approval/self-rejection is prohibited for non-admins
+  if (ownerId && actorId && ownerId === actorId) {
+    return deny();
+  }
+
   // 3. Cannot transition out of terminal states
   if (!prev || (!prev.startsWith('pending_') && prev !== 'pending')) {
     return deny();

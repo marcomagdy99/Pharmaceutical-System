@@ -1,0 +1,229 @@
+'use strict';
+const express = require('express');
+const crypto = require('crypto');
+const { pool, query } = require('../config/db');
+const { requireAuth, normalizeRole, getSubordinateIds } = require('../middleware/auth');
+const { getCompanyPolicies, resolveInitialWorkflowState } = require('../utils/policyEngine');
+const { assertStepAllowed } = require('../utils/workflowSteps');
+const { restoreLockedMoneyFields } = require('../utils/moneyLock');
+const { resolveActorLineIds } = require('../utils/actorLines');
+const { mapExpenseRow } = require('../utils/seedMappers');
+
+const router = express.Router();
+
+function genId(prefix) {
+  return `${prefix}${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+}
+
+async function syncExpenseIntoMaster(client, mappedExpense, updatedBy) {
+  const mRes = await client.query(`SELECT payload FROM app_state WHERE key = 'master_data' FOR UPDATE`);
+  if (mRes.rows.length === 0) return;
+  const payload = mRes.rows[0].payload && typeof mRes.rows[0].payload === 'object' ? mRes.rows[0].payload : {};
+  const list = Array.isArray(payload.expenses) ? payload.expenses.slice() : [];
+  const idx = list.findIndex((e) => e && String(e.id) === String(mappedExpense.id));
+  if (idx >= 0) list[idx] = { ...list[idx], ...mappedExpense };
+  else list.unshift(mappedExpense);
+  payload.expenses = list;
+  await client.query(
+    `UPDATE app_state SET payload = $1::jsonb, updated_at = NOW(), updated_by = $2 WHERE key = 'master_data'`,
+    [JSON.stringify(payload), updatedBy]
+  );
+}
+
+router.get('/', requireAuth, async (req, res) => {
+  try {
+    const role = normalizeRole(req.user.role);
+    const where = [];
+    const params = [];
+
+    if (req.query && req.query.status) {
+      params.push(String(req.query.status).trim().toLowerCase());
+      where.push(`status = $${params.length}`);
+    }
+
+    if (role !== 'admin' && role !== 'hr') {
+      const subIds = await getSubordinateIds(req.user.id);
+      const teamIds = Array.from(new Set([String(req.user.id), ...subIds.map(String)]));
+      params.push(teamIds);
+      where.push(`requester_id = ANY($${params.length}::text[])`);
+    }
+
+    const rawLimit = Number(req.query && req.query.limit);
+    const safeLimit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 200) : 100;
+    const safeOffset = Math.max(0, parseInt(req.query && req.query.offset, 10) || 0);
+    params.push(safeLimit, safeOffset);
+
+    const whereSql = where.length > 0 ? ` WHERE ${where.join(' AND ')}` : '';
+    const dbRes = await query(
+      `SELECT * FROM expenses${whereSql} ORDER BY created_at DESC LIMIT $${params.length - 1} OFFSET $${params.length}`,
+      params
+    );
+    return res.json({ rows: dbRes.rows.map(mapExpenseRow) });
+  } catch (err) {
+    console.error('[Expenses] GET /api/expenses error:', err);
+    return res.status(500).json({ error: 'Failed to load expenses.' });
+  }
+});
+
+router.post('/', requireAuth, async (req, res) => {
+  const client = await pool.connect();
+  try {
+    const body = req.body || {};
+    const amount = Number(body.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return res.status(400).json({ error: 'Expense amount must be a positive number.' });
+    }
+    const category = String(body.category || '').trim();
+    if (!category) {
+      return res.status(400).json({ error: 'Expense category is required.' });
+    }
+    const expenseDate = body.date && /^\d{4}-\d{2}-\d{2}/.test(String(body.date))
+      ? String(body.date).slice(0, 10)
+      : new Date().toISOString().slice(0, 10);
+
+    const policies = await getCompanyPolicies().catch(() => ({}));
+    const wf = resolveInitialWorkflowState('expenses', req.user.role, amount, policies);
+    const id = body.id ? String(body.id).trim() : genId('exp_');
+    const updatedBy = req.user.email || req.user.id || 'system';
+
+    await client.query('BEGIN');
+    const ins = await client.query(
+      `INSERT INTO expenses (
+         id, requester_id, line_id, area_id, category, amount, expense_date,
+         status, next_approver_id, receipt_url, notes
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+       RETURNING *`,
+      [
+        id,
+        String(req.user.id),
+        body.lineId ? String(body.lineId) : (req.user.line_id || null),
+        body.areaId ? String(body.areaId) : (req.user.area_id || null),
+        category,
+        Math.round(amount * 100) / 100,
+        expenseDate,
+        wf.initialStatus,
+        null,
+        body.receiptPath || body.receiptUrl || null,
+        body.notes ? String(body.notes) : null
+      ]
+    );
+    const mapped = mapExpenseRow(ins.rows[0]);
+    mapped.approvals = wf.approvals;
+    await syncExpenseIntoMaster(client, mapped, updatedBy);
+    await client.query('COMMIT');
+    return res.status(201).json({ ok: true, expense: mapped });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (err && err.code === '23505') {
+      return res.status(409).json({ error: 'Expense with this id already exists.' });
+    }
+    console.error('[Expenses] POST /api/expenses error:', err);
+    return res.status(500).json({ error: 'Failed to create expense.' });
+  } finally {
+    client.release();
+  }
+});
+
+router.patch('/:id', requireAuth, async (req, res) => {
+  const client = await pool.connect();
+  try {
+    const id = String(req.params.id || '').trim();
+    const role = normalizeRole(req.user.role);
+    const updatedBy = req.user.email || req.user.id || 'system';
+    const body = req.body || {};
+
+    await client.query('BEGIN');
+    const curRes = await client.query(`SELECT * FROM expenses WHERE id = $1 FOR UPDATE`, [id]);
+    if (curRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Expense not found.' });
+    }
+    const prev = mapExpenseRow(curRes.rows[0]);
+    if (role !== 'admin' && String(prev.requesterId) !== String(req.user.id)) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ error: 'Access Denied: only the owner can edit this expense.' });
+    }
+    const candidate = { ...prev };
+    if (body.amount !== undefined) candidate.amount = Number(body.amount);
+    if (body.category !== undefined) candidate.category = String(body.category);
+    if (body.notes !== undefined) candidate.notes = String(body.notes);
+    restoreLockedMoneyFields(prev, candidate, role, req.user.id);
+
+    const upd = await client.query(
+      `UPDATE expenses SET amount = $1, category = $2, notes = $3, updated_at = NOW() WHERE id = $4 RETURNING *`,
+      [candidate.amount, candidate.category, candidate.notes || null, id]
+    );
+    const mapped = mapExpenseRow(upd.rows[0]);
+    await syncExpenseIntoMaster(client, mapped, updatedBy);
+    await client.query('COMMIT');
+    return res.json({ ok: true, expense: mapped });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('[Expenses] PATCH /api/expenses/:id error:', err);
+    return res.status(500).json({ error: 'Failed to update expense.' });
+  } finally {
+    client.release();
+  }
+});
+
+router.post('/:id/decision', requireAuth, async (req, res) => {
+  const client = await pool.connect();
+  try {
+    const id = String(req.params.id || '').trim();
+    const role = normalizeRole(req.user.role);
+    const body = req.body || {};
+    const decision = String(body.decision || '').trim().toLowerCase();
+    const expectedStatus = body.expectedStatus !== undefined ? String(body.expectedStatus).trim().toLowerCase() : null;
+    const comment = body.comment ? String(body.comment) : null;
+    const updatedBy = req.user.email || req.user.id || 'system';
+
+    if (!decision) {
+      return res.status(400).json({ error: 'decision is required.' });
+    }
+
+    await client.query('BEGIN');
+    const curRes = await client.query(`SELECT * FROM expenses WHERE id = $1 FOR UPDATE`, [id]);
+    if (curRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Expense not found.' });
+    }
+    const prev = mapExpenseRow(curRes.rows[0]);
+    const prevStatus = String(prev.status || '').toLowerCase();
+
+    if (expectedStatus && prevStatus !== expectedStatus) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({
+        error: `Status conflict: expected ${expectedStatus}, found ${prevStatus}.`,
+        code: 'STATUS_CONFLICT',
+        currentStatus: prevStatus
+      });
+    }
+
+    const stepCheck = assertStepAllowed('expenses', prevStatus, decision, role, req.user, {
+      ownerId: prev.requesterId,
+      prevItem: prev
+    });
+    if (!stepCheck.allowed) {
+      await client.query('ROLLBACK');
+      return res.status(stepCheck.status || 403).json({ error: stepCheck.error });
+    }
+
+    const rejReason = decision === 'rejected' ? comment : prev.rejectionReason;
+    const upd = await client.query(
+      `UPDATE expenses SET status = $1, rejection_reason = $2, updated_at = NOW() WHERE id = $3 RETURNING *`,
+      [decision, rejReason || null, id]
+    );
+    const mapped = mapExpenseRow(upd.rows[0]);
+    await syncExpenseIntoMaster(client, mapped, updatedBy);
+    await client.query('COMMIT');
+    return res.json({ ok: true, expense: mapped });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('[Expenses] POST /api/expenses/:id/decision error:', err);
+    return res.status(500).json({ error: 'Failed to record expense decision.' });
+  } finally {
+    client.release();
+  }
+});
+
+module.exports = router;

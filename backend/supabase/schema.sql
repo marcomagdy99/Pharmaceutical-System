@@ -167,7 +167,8 @@ CREATE TABLE IF NOT EXISTS expenses (
   amount NUMERIC(12,2) NOT NULL CHECK (amount > 0),
   expense_date DATE NOT NULL,
   status TEXT NOT NULL DEFAULT 'pending_dm' CHECK (status IN (
-    'pending_dm', 'pending_lm', 'pending_bu', 'pending_hr', 'approved', 'disbursed', 'rejected', 'cancelled'
+    'draft', 'pending', 'pending_dm', 'pending_lm', 'pending_bu', 'pending_pm',
+    'pending_hr', 'pending_admin', 'approved', 'disbursed', 'rejected', 'cancelled'
   )),
   next_approver_id TEXT REFERENCES users(id) ON DELETE SET NULL,
   receipt_url TEXT,
@@ -195,7 +196,8 @@ CREATE TABLE IF NOT EXISTS services (
   service_date DATE NOT NULL,
   is_shared BOOLEAN NOT NULL DEFAULT FALSE,
   status TEXT NOT NULL DEFAULT 'pending_dm' CHECK (status IN (
-    'pending_dm', 'pending_lm', 'pending_bu', 'pending_pm', 'pending_admin', 'approved', 'rejected', 'cancelled'
+    'draft', 'pending', 'pending_dm', 'pending_lm', 'pending_bu', 'pending_pm',
+    'pending_hr', 'pending_admin', 'pending_shared', 'approved', 'rejected', 'cancelled'
   )),
   next_approver_id TEXT REFERENCES users(id) ON DELETE SET NULL,
   notes TEXT,

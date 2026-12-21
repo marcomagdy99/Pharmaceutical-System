@@ -19,16 +19,21 @@ for (const file of fs.readdirSync(jsDir)) {
 
 const routesDir = path.join(repoRoot, 'backend/src/routes');
 assert.ok(fs.existsSync(path.join(routesDir, 'README.md')), 'backend/src/routes/README.md must exist');
-for (const deadFile of ['expenses.js', 'services.js', 'leaves.js']) {
+for (const deadFile of ['leaves.js']) {
   assert.strictEqual(
     fs.existsSync(path.join(routesDir, deadFile)),
     false,
     `Dead route file backend/src/routes/${deadFile} must be deleted`
   );
 }
+for (const livePhase2 of ['expenses.js', 'services.js']) {
+  const src = fs.readFileSync(path.join(routesDir, livePhase2), 'utf8');
+  assert.ok(src.includes('assertStepAllowed') && src.includes('STATUS_CONFLICT'),
+    `Phase 2 route ${livePhase2} must enforce assertStepAllowed and expectedStatus conflict checks`);
+}
 
 const apiIndexSrc = fs.readFileSync(path.join(repoRoot, 'backend/api/index.js'), 'utf8');
-for (const mount of ['/api/leaves', '/api/expenses', '/api/services']) {
+for (const mount of ['/api/leaves']) {
   assert.strictEqual(apiIndexSrc.includes(mount), false, `backend/api/index.js must not mount ${mount}`);
 }
 

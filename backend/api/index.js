@@ -12,6 +12,8 @@ const uploadsRoutes = require('../src/routes/uploads');
 const reportsRoutes = require('../src/routes/reports');
 const stateRoutes = require('../src/routes/state');
 const salesRoutes = require('../src/routes/sales');
+const expensesRoutes = require('../src/routes/expenses');
+const servicesRoutes = require('../src/routes/services');
 
 const app = express();
 
@@ -78,6 +80,8 @@ app.use('/api/uploads', uploadsRoutes);
 app.use('/api/reports', reportsRoutes);
 app.use('/api/state', stateRoutes);
 app.use('/api/sales', salesRoutes);
+app.use('/api/expenses', expensesRoutes);
+app.use('/api/services', servicesRoutes);
 
 app.use((_req, res) => {
   res.status(404).json({ error: 'Endpoint not found.' });
