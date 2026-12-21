@@ -806,25 +806,32 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
     ? getPharmSalesAllowedLineIds(curUser)
     : null;
 
+  // Sales rows whose product is not in the catalogue cannot be placed on a line.
+  // They used to vanish silently; count them so the screen can say how many.
+  let unknownProductRowCount = 0;
+  const keepKnownProduct = (s) => {
+    const prod = productsMap.get(s.productId);
+    if (!prod) {
+      unknownProductRowCount += 1;
+      return false;
+    }
+    return true;
+  };
+
   if (selectedLineId && selectedLineId !== 'all') {
     targets = targets.filter((t) => {
       const prod = productsMap.get(t.productId);
       return prod && prod.lineId === selectedLineId;
     });
-    salesRows = salesRows.filter((s) => {
-      const prod = productsMap.get(s.productId);
-      return prod && prod.lineId === selectedLineId;
-    });
+    salesRows = salesRows.filter((s) => keepKnownProduct(s) && productsMap.get(s.productId).lineId === selectedLineId);
   } else if (curAllowedLineIds !== null) {
     targets = targets.filter((t) => {
       const prod = productsMap.get(t.productId);
       return prod && curAllowedLineIds.includes(prod.lineId);
     });
-    salesRows = salesRows.filter((s) => {
-      const prod = productsMap.get(s.productId);
-      return prod && curAllowedLineIds.includes(prod.lineId);
-    });
+    salesRows = salesRows.filter((s) => keepKnownProduct(s) && curAllowedLineIds.includes(productsMap.get(s.productId).lineId));
   }
+  window.__achUnknownProductRows = unknownProductRowCount;
 
   // 4. Map Targets & Sales into cellMap keyed by (areaId + '||' + repPart + '||' + productId)
   const areaNameToAreasMap = new Map();
@@ -1147,6 +1154,8 @@ function computeGrandProductTotals(groups) {
 }
 
 function renderAchievementsReport() {
+  // Say how many sales rows were left out because their product is unknown
+  window.__achUnknownProductRows = 0;
   const prompt = document.getElementById('achievementsPromptContainer');
   const results = document.getElementById('achievementsResultsContainer');
   if (prompt) prompt.style.display = 'none';
@@ -1544,6 +1553,15 @@ function exportAchievementsReport() {
 window.populateAchFilters = populateAchFilters;
 window.populateAchievementsFilters = populateAchFilters;
 window.renderAchievementsReport = renderAchievementsReport;
+
+// Report any sales rows that could not be attributed to a product
+window.reportAchUnknownProductRows = function reportAchUnknownProductRows() {
+  const dropped = Number(window.__achUnknownProductRows) || 0;
+  if (dropped > 0 && typeof showToast === 'function') {
+    showToast(`${dropped} sales row(s) were excluded: their product is not in the catalogue.`, 'warning');
+  }
+  return dropped;
+};
 window.exportAchievementsReport = exportAchievementsReport;
 
 if (typeof document !== 'undefined') {
