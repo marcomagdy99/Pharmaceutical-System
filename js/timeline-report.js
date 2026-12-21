@@ -11,6 +11,20 @@ var svgInsertion = (typeof window !== 'undefined' && window.svgInsertion) || '<s
 
 // Section 8: Tab 2 - Daily Visits & Logged Activities Timeline
 // ============================================================================
+/**
+ * Plan badge for a timeline row. Executing a planned visit does not make it
+ * "actual without plan"; only a visit with no plan behind it is.
+ */
+function getTimelinePlanBadge(v) {
+  const visit = v || {};
+  const fromPlan = Boolean(visit.planId) || visit.source === 'plan';
+  const executed = String(visit.status || '').toLowerCase() === 'completed';
+  if (fromPlan) {
+    return executed ? { label: 'Planned & Executed', cls: 'planned' } : { label: 'Planned', cls: 'planned' };
+  }
+  return { label: 'Actual without Plan', cls: 'actual' };
+}
+
 function renderDailyTimeline() {
   const _now = (window.getSystemDate && window.getSystemDate()) || new Date();
   const _pad = (n) => String(n).padStart(2, '0');
@@ -410,12 +424,10 @@ function renderDailyTimeline() {
     if (isActivity) {
       badgeClass = 'activity';
       badgeLabel = 'Logged Activity';
-    } else if (isActual) {
-      badgeClass = 'actual';
-      badgeLabel = 'Actual without Plan';
     } else {
-      badgeClass = 'planned';
-      badgeLabel = 'Planned & Executed';
+      const badge = getTimelinePlanBadge(v);
+      badgeClass = badge.cls;
+      badgeLabel = badge.label;
     }
 
     const esc = typeof window.escapeHtml === 'function' ? window.escapeHtml : (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
