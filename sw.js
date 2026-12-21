@@ -107,14 +107,20 @@ const ASSETS_TO_CACHE = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then(async (cache) => {
-      // Use resilient per-asset caching so individual CDN timeouts do not abort whole installation
-      await Promise.allSettled(
+      // Cache every asset, then fail the install if any of them could not be stored:
+      // installing with an empty cache is what makes the app useless offline.
+      const results = await Promise.allSettled(
         ASSETS_TO_CACHE.map((url) =>
           cache.add(url).catch((err) => {
-            console.warn(`PharmaCare SW: Non-critical pre-cache skipped for ${url}:`, err);
+            console.warn(`PharmaCare SW: Pre-cache failed for ${url}:`, err);
+            throw err;
           })
         )
       );
+      const failed = results.filter((r) => r.status === 'rejected').length;
+      if (failed > 0) {
+        throw new Error(`PharmaCare SW: ${failed} asset(s) could not be cached; install aborted.`);
+      }
     }).then(() => self.skipWaiting())
   );
 });
@@ -162,9 +168,16 @@ self.addEventListener('fetch', (event) => {
         // Network failed (offline) -> serve from cache
         return caches.match(event.request, { ignoreSearch: true }).then((cachedResponse) => {
           if (cachedResponse) return cachedResponse;
-          // Fallback to index.html for page navigation if offline
+          // Only the app shell falls back to index.html: answering every offline page
+          // with the dashboard shell hid the fact that the page itself was not cached.
           if (event.request.headers.get('accept')?.includes('text/html')) {
-            return caches.match('./index.html', { ignoreSearch: true });
+            if (parsedUrl.pathname === '/' || parsedUrl.pathname.endsWith('/index.html')) {
+              return caches.match('./index.html', { ignoreSearch: true });
+            }
+            return new Response('This page is not available offline.', {
+              status: 503,
+              headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+            });
           }
         });
       })
