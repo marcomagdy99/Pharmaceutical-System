@@ -5,7 +5,7 @@ const { pool, query } = require('../config/db');
 const { requireAuth, normalizeRole, getSubordinateIds } = require('../middleware/auth');
 const { getCompanyPolicies, resolveInitialWorkflowState } = require('../utils/policyEngine');
 const { assertStepAllowed } = require('../utils/workflowSteps');
-const { resolveActorLineIds } = require('../utils/actorLines');
+const { resolveActorLineIds, isOutsideActorScope } = require('../utils/actorLines');
 const { mapServiceRow } = require('../utils/seedMappers');
 
 const router = express.Router();
@@ -103,11 +103,26 @@ router.post('/', requireAuth, async (req, res) => {
       ? String(body.date).slice(0, 10)
       : new Date().toISOString().slice(0, 10);
 
+    const requestedLineId = body.lineId ? String(body.lineId) : (req.user.line_id || null);
+    const requestedAreaId = body.areaId ? String(body.areaId) : (req.user.area_id || null);
+    const shares = Array.isArray(body.shares) ? body.shares : [];
+    if (requestedLineId || requestedAreaId || shares.length > 0) {
+      const masterRes = await query(`SELECT payload FROM app_state WHERE key = 'master_data' LIMIT 1`);
+      const masterPayload = masterRes.rows[0] ? masterRes.rows[0].payload : null;
+      if (isOutsideActorScope(req.user, masterPayload, { lineId: requestedLineId, areaId: requestedAreaId })) {
+        return res.status(403).json({ error: 'Access Denied: service line or area is outside your own.' });
+      }
+      // A share moves cost onto another line's budget, so the line has to be the actor's too
+      const foreignShare = shares.find((sh) => sh && sh.lineId && isOutsideActorScope(req.user, masterPayload, { lineId: sh.lineId }));
+      if (foreignShare) {
+        return res.status(403).json({ error: 'Access Denied: a share on this request is outside your product lines.' });
+      }
+    }
+
     const policies = await getCompanyPolicies().catch(() => ({}));
     const wf = resolveInitialWorkflowState(moduleKey, req.user.role, cost, policies);
     const id = body.id ? String(body.id).trim() : genId('srv_');
     const updatedBy = req.user.email || req.user.id || 'system';
-    const shares = Array.isArray(body.shares) ? body.shares : [];
 
     await client.query('BEGIN');
     const ins = await client.query(
@@ -120,8 +135,8 @@ router.post('/', requireAuth, async (req, res) => {
         id,
         String(req.user.id),
         department,
-        body.lineId ? String(body.lineId) : (req.user.line_id || null),
-        body.areaId ? String(body.areaId) : (req.user.area_id || null),
+        requestedLineId,
+        requestedAreaId,
         body.targetType ? String(body.targetType) : null,
         body.targetId ? String(body.targetId) : null,
         body.targetName ? String(body.targetName) : null,

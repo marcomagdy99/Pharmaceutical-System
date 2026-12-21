@@ -6,7 +6,7 @@ const { requireAuth, normalizeRole, getSubordinateIds } = require('../middleware
 const { getCompanyPolicies, resolveInitialWorkflowState } = require('../utils/policyEngine');
 const { assertStepAllowed } = require('../utils/workflowSteps');
 const { restoreLockedMoneyFields } = require('../utils/moneyLock');
-const { resolveActorLineIds } = require('../utils/actorLines');
+const { resolveActorLineIds, isOutsideActorScope } = require('../utils/actorLines');
 const { mapExpenseRow } = require('../utils/seedMappers');
 
 const router = express.Router();
@@ -81,6 +81,16 @@ router.post('/', requireAuth, async (req, res) => {
       ? String(body.date).slice(0, 10)
       : new Date().toISOString().slice(0, 10);
 
+    const requestedLineId = body.lineId ? String(body.lineId) : (req.user.line_id || null);
+    const requestedAreaId = body.areaId ? String(body.areaId) : (req.user.area_id || null);
+    if (requestedLineId || requestedAreaId) {
+      const masterRes = await query(`SELECT payload FROM app_state WHERE key = 'master_data' LIMIT 1`);
+      const masterPayload = masterRes.rows[0] ? masterRes.rows[0].payload : null;
+      if (isOutsideActorScope(req.user, masterPayload, { lineId: requestedLineId, areaId: requestedAreaId })) {
+        return res.status(403).json({ error: 'Access Denied: expense line or area is outside your own.' });
+      }
+    }
+
     const policies = await getCompanyPolicies().catch(() => ({}));
     const wf = resolveInitialWorkflowState('expenses', req.user.role, amount, policies);
     const id = body.id ? String(body.id).trim() : genId('exp_');
@@ -96,8 +106,8 @@ router.post('/', requireAuth, async (req, res) => {
       [
         id,
         String(req.user.id),
-        body.lineId ? String(body.lineId) : (req.user.line_id || null),
-        body.areaId ? String(body.areaId) : (req.user.area_id || null),
+        requestedLineId,
+        requestedAreaId,
         category,
         Math.round(amount * 100) / 100,
         expenseDate,
