@@ -8,6 +8,7 @@ const { mergeBudgetWrites } = require('../utils/budgetGuards');
 const { assertCompleteMasterPayload, checkPrecondition } = require('../utils/masterPayload');
 const { didShareDecisionChange, restoreLockedMoneyFields } = require('../utils/moneyLock');
 const { scopeMasterPayload, mergeScopedMasterPayload } = require('../utils/masterScope');
+const { guardCatalogWrites } = require('../utils/masterCatalog');
 const { canReadChannel, canPostChannel } = require('../utils/chatAccess');
 const { assertStepAllowed, deriveEffectiveLeavePrevStatus } = require('../utils/workflowSteps');
 const { mapLeafRow, mapExpenseRow, mapServiceRow } = require('../utils/seedMappers');
@@ -328,6 +329,19 @@ async function enforceMasterWriteGuards(incomingPayload, existingPayload, actor)
     actorLineSet,
     subSet
   );
+
+  // Catalogs (doctors, accounts, announcements...) are written by privileged roles
+  // only: every client sends the whole payload, so an unguarded array in the body
+  // let a rep rewrite or wipe records they could merely read.
+  guardCatalogWrites(next, base, actor, actorRole, { subordinateIds: subSet, lineIds: actorLineSet });
+
+  // Visits are written only through the visit endpoints, which run the GPS and
+  // grace-period policy and set the server clock. A visits array in a non-admin
+  // master body would let a rep mark their own visits verified.
+  if (actorRole !== 'admin') {
+    if (Array.isArray(base.visits)) next.visits = base.visits;
+    else delete next.visits;
+  }
 
   if (actorRole !== 'admin') {
     if (base.companySettings !== undefined) next.companySettings = base.companySettings;
