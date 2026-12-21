@@ -91,6 +91,12 @@ router.post(
       const allowedStatus = ['planned', 'completed', 'missed', 'pending_approval', 'cancelled'];
       const status = allowedStatus.includes(body.status) ? body.status : 'planned';
 
+      // A malformed date used to reach Postgres and come back as a 500
+      const visitDate = body.date ? String(body.date).trim() : null;
+      if (visitDate && (!/^\d{4}-\d{2}-\d{2}$/.test(visitDate) || !Number.isFinite(Date.parse(visitDate)))) {
+        return res.status(400).json({ error: 'date must be a valid YYYY-MM-DD.' });
+      }
+
       const policies = await getCompanyPolicies();
       const policyCheck = validateVisitAgainstPolicies({ ...body, status }, req.user.role, policies);
       if (!policyCheck.ok) {
@@ -116,7 +122,7 @@ router.post(
          RETURNING *`,
         [
           visitId, idempotencyKey, repId, body.doctorId || null, body.targetType || 'doctor', body.doctorName || null,
-          body.lineId || null, body.areaId || null, body.date || null, body.time || null, body.period || null, body.visitType || 'single',
+          body.lineId || null, body.areaId || null, visitDate, body.time || null, body.period || null, body.visitType || 'single',
           body.doubleWithUserId || null, status, policyCheck.gpsStatus, body.deviceLat ?? null, body.deviceLng ?? null,
           body.targetLat ?? null, body.targetLng ?? null, policyCheck.distanceMeters,
           JSON.stringify(body.products || []), JSON.stringify(body.productIds || []),
