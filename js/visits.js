@@ -819,12 +819,27 @@ document.addEventListener("pharma:store:changed", (e) => {
   }
 });
 
+/**
+ * Plan status for a visit: a visit that came from a plan and was executed is
+ * "Planned & Executed", not "Actual without Plan".
+ */
+function getPlanStatusLabel(v) {
+  const visit = v || {};
+  const fromPlan = Boolean(visit.planId) || visit.source === "plan";
+  const executed = String(visit.status || "").toLowerCase() === "completed";
+  if (fromPlan) return executed ? "Planned & Executed" : "Planned";
+  return "Actual without Plan";
+}
+
 let currentEditVisitId = null;
 const _padZ = (n) => String(n).padStart(2, "0");
-const todayStr = (window.getSystemTodayStr && window.getSystemTodayStr()) || (() => {
+// Computed on every call: a page left open overnight used to keep yesterday's date
+// and stamp new visits with it.
+function getTodayStr() {
+  if (typeof window.getSystemTodayStr === "function") return window.getSystemTodayStr();
   const _nowDate = (window.getSystemDate && window.getSystemDate()) || new Date();
   return `${_nowDate.getFullYear()}-${_padZ(_nowDate.getMonth() + 1)}-${_padZ(_nowDate.getDate())}`;
-})();
+}
 
 function getTwoDaysAgoStr() {
   if (typeof window.getVisitBacklogMinDateStr === "function") {
@@ -864,7 +879,7 @@ document.addEventListener("DOMContentLoaded", () => {
     ? paramDate
     : (savedTimelineDate && /^\d{4}-\d{2}-\d{2}$/.test(savedTimelineDate))
       ? savedTimelineDate
-      : todayStr;
+      : getTodayStr();
 
   const dateInput = document.getElementById("visitDate");
   if (dateInput) dateInput.value = effectiveDate;
@@ -1794,7 +1809,7 @@ function isSameDayVisit(v) {
   const realToday = _getLocalDateStr(now);
   const currentSysDate =
     (typeof window.getSystemTodayStr === "function" && window.getSystemTodayStr()) ||
-    (typeof todayStr !== "undefined" && todayStr ? todayStr : realToday);
+    (getTodayStr() || realToday);
 
   let visitEntryDate = v.entryDate || "";
   if (!visitEntryDate && v.createdAt) {
@@ -1871,9 +1886,9 @@ function renderVisitsTimeline(triggeredByShow = false) {
 
   const datePicker = document.getElementById("timelineDatePicker");
   if (datePicker && !datePicker.value) {
-    datePicker.value = typeof todayStr !== "undefined" && todayStr ? todayStr : "";
+    datePicker.value = getTodayStr();
   }
-  const selectedDate = (datePicker && datePicker.value) ? datePicker.value : (typeof todayStr !== "undefined" ? todayStr : "");
+  const selectedDate = (datePicker && datePicker.value) ? datePicker.value : getTodayStr();
 
   if (!triggeredByShow && !hasLoadedTimelineOnce) {
     if (summaryBar) summaryBar.innerHTML = "";
@@ -3790,7 +3805,7 @@ function saveVisit() {
 
 function _saveVisitInner(lang, resetSaveBtn) {
 
-  const todayStrNow = (window.getSystemTodayStr && window.getSystemTodayStr()) || todayStr;
+  const todayStrNow = getTodayStr();
   const timeInput = document.getElementById("visitTime");
   const visitTime = timeInput && timeInput.value ? timeInput.value : "11:00";
   const dateInput = document.getElementById("visitDate");
@@ -4472,7 +4487,7 @@ function exportVisitsToCSV() {
     const insDate = v.insertionDate || (v.createdAt ? String(v.createdAt).slice(0, 10) : v.date) || "";
     const insTime = v.insertionTime || (v.createdAt ? new Date(v.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) : (v.time || "10:00")) || "";
     const prods = (window.getVisitDisplayProducts ? window.getVisitDisplayProducts(v) : (v.products || [])).join("; ");
-    const planStatusLabel = (v.source === "actual" || v.isActual) ? "Actual without Plan" : "From Plan";
+    const planStatusLabel = getPlanStatusLabel(v);
     const gpsStatusLabel = v.gpsStatus || "none";
     const devMeters = v.distanceMeters != null ? Math.round(v.distanceMeters) : "";
     const repDisplay = v.repName || userNameMapCsv.get(v.repId) || v.repId || "";
