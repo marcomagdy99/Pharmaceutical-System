@@ -454,7 +454,15 @@ async function buildInitialMasterFromTables() {
     query(`SELECT id, settings FROM company_settings WHERE id = 'default' LIMIT 1`)
   ]);
 
+  // The snapshot becomes the truth on first read, so say which collections were cut off
+  const seedLimits = { visits: 500, leaves: 200, expenses: 200, services: 200 };
+  const seedTruncated = Object.keys(seedLimits).filter((key) => {
+    const rows = { visits: visitsRes, leaves: leavesRes, expenses: expRes, services: svcRes }[key].rows;
+    return Array.isArray(rows) && rows.length >= seedLimits[key];
+  });
+
   return {
+    _seedTruncated: seedTruncated,
     users: usersRes.rows.map((u) => ({
       id: u.id,
       name: u.name,
