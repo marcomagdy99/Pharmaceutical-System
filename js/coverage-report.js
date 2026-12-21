@@ -605,7 +605,9 @@ function buildCoverageDataset() {
       _visitsCount: matchingVisits.length,
       _actualVisitsCount: matchingVisits.length,
       _hasDirectActual: matchingVisits.some((v) => Boolean(v.isActual) || String(v.source || '').toLowerCase() === 'actual'),
-      _targetFreq: Math.max(1, Math.round((quarterlyRate / 90) * diffDays)),
+      // A one-day range cannot require a full visit per doctor: scale the call
+      // frequency to the range instead of clamping the expectation up to 1.
+      _targetFreq: Math.round(((quarterlyRate / 90) * diffDays) * 100) / 100,
     };
   });
 
