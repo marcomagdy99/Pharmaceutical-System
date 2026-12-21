@@ -4207,9 +4207,13 @@ function checkAuth() {
     // Authority Binding: Lookup against genuine company database (DEMO_DATA or store.users)
     const registeredUsers = getRegisteredUsers();
 
-    // If user store has not loaded yet, do NOT treat session as verified or elevate privileges
+    // If user store has not loaded yet, do NOT treat session as verified or elevate
+    // privileges: grant no role until the directory confirms one.
     if (registeredUsers.length === 0) {
       parsed._unverified = true;
+      parsed.role = "";
+      parsed.title = "";
+      parsed.titleCode = "";
       return parsed;
     }
 
