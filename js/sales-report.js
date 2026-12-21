@@ -809,7 +809,12 @@ function renderPharmSalesRowsToDom(pageRows, totalRows, totalQuantity, totalValu
 
     pageRows.forEach((row) => {
       const value = parseFloat(row.value) || 0;
-      const qty = parseFloat(row.quantity) || 0;
+      // A file imported without a quantity column has no quantity. That is not the
+      // same as zero units, so keep it null and render it blank.
+      const qtyRaw = row.quantity;
+      const qty = (qtyRaw === null || qtyRaw === undefined || qtyRaw === '')
+        ? null
+        : (parseFloat(qtyRaw) || 0);
       const rep = row.repId ? userMap.get(row.repId) : null;
       const area = row.areaId ? areaMap.get(row.areaId) : null;
       const resolvedDistId = (row.distributorId && legacyDistMap[row.distributorId]) ? legacyDistMap[row.distributorId] : row.distributorId;
@@ -845,7 +850,7 @@ function renderPharmSalesRowsToDom(pageRows, totalRows, totalQuantity, totalValu
         <td style="white-space: nowrap;">${window.escapeHtml(distName)}</td>
         <td style="white-space: nowrap;">${window.escapeHtml(areaLabel)}</td>
         <td style="white-space: nowrap;">${window.escapeHtml(repLabel)}</td>
-        <td style="font-weight: 600;">${(Math.round(qty * 100) / 100).toLocaleString(undefined, { maximumFractionDigits: 2 })}</td>
+        <td style="font-weight: 600;">${qty === null ? '' : (Math.round(qty * 100) / 100).toLocaleString(undefined, { maximumFractionDigits: 2 })}</td>
         <td style="font-weight: 700; color: var(--primary);">${(Math.round(value * 100) / 100).toLocaleString(undefined, { maximumFractionDigits: 2 })}</td>
         <td>${typeBadge}</td>
       `;
@@ -1515,7 +1520,10 @@ async function exportSalesReport() {
     const areaLabel = area ? area.name : (r.areaRaw || '');
     const repLabel = rep ? rep.name : '';
     const sysProdName = (r.productId && prodNameMap.get(r.productId)) || r.product || '';
-    const qty = parseFloat(r.quantity) || 0;
+    const qtyRaw = r.quantity;
+    const qty = (qtyRaw === null || qtyRaw === undefined || qtyRaw === '')
+      ? ''
+      : (parseFloat(qtyRaw) || 0);
     const value = parseFloat(r.value) || 0;
     const typeLabel = r.isGroupedRow
       ? `Grouped (${Number(r.txCount) || 0})`
