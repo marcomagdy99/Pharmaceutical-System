@@ -879,7 +879,9 @@ function getSafeSystemDate() {
       const rawMissing = repTargetFd > 0 ? (repTargetFd - (actualFd + nonFd + vacationDays)) : 0;
       const missing = Math.round(rawMissing * 10) / 10;
 
-      sumTotalMissing = Math.round((sumTotalMissing + Math.max(0, missing)) * 10) / 10;
+      // The table shows the signed value (negative rows read as Over), so the KPI
+      // must add the same number or the two disagree.
+      sumTotalMissing = Math.round((sumTotalMissing + missing) * 10) / 10;
       sumActualFd += actualFd;
 
       const sMonthShort = startDate.toLocaleString("en", { month: "short" });
