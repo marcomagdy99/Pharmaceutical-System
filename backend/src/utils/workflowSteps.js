@@ -107,6 +107,10 @@ function assertStepAllowed(wfKey, prevStatus, nextStatus, actorRole, actor, opti
   }
 
   if (role === 'admin') {
+    // The master write path blocks self-approval for every role, admin included
+    if (ownerId && actorId && ownerId === actorId) {
+      return deny();
+    }
     return { allowed: true };
   }
 
