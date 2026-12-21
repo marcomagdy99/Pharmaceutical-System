@@ -113,6 +113,15 @@ function validateVisitAgainstPolicies(visit, userRole, policies, targetPoint = n
 
   // 2. Authoritative Server-Side GPS Geofence Verification (ignores client gpsStatus & target coords)
   const gps = resolveVisitGps({ visit, targetPoint, policies });
+
+  // 3. requireGpsValidation is a company policy, so the API enforces it; the client cannot be the boundary
+  if (isCompleted && policies.requireGpsValidation && gps.gpsStatus === 'unverified') {
+    return {
+      ok: false,
+      statusCode: 422,
+      error: 'Policy Violation: GPS validation is required for completed visits, and no device coordinates were received.'
+    };
+  }
   return { ok: true, ...gps };
 }
 
