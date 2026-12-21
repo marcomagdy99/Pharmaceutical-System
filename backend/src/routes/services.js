@@ -73,7 +73,7 @@ router.get('/', requireAuth, async (req, res) => {
        LEFT JOIN service_shares ss ON ss.service_id = s.id
        ${whereSql}
        GROUP BY s.id
-       ORDER BY s.created_at DESC
+       ORDER BY s.created_at DESC, s.id DESC
        LIMIT $${params.length - 1} OFFSET $${params.length}`,
       params
     );

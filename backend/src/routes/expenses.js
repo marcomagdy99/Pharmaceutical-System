@@ -55,7 +55,7 @@ router.get('/', requireAuth, async (req, res) => {
 
     const whereSql = where.length > 0 ? ` WHERE ${where.join(' AND ')}` : '';
     const dbRes = await query(
-      `SELECT * FROM expenses${whereSql} ORDER BY created_at DESC LIMIT $${params.length - 1} OFFSET $${params.length}`,
+      `SELECT * FROM expenses${whereSql} ORDER BY created_at DESC, id DESC LIMIT $${params.length - 1} OFFSET $${params.length}`,
       params
     );
     return res.json({ rows: dbRes.rows.map(mapExpenseRow) });
