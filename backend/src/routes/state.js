@@ -678,10 +678,15 @@ router.put('/master', requireAuth, async (req, res) => {
     }
 
     if (actorRole === 'admin' && payload && payload.companySettings && typeof payload.companySettings === 'object') {
+      // Bump the version too: PUT /api/settings compares against it, so a master
+      // write that left it alone let a stale settings save overwrite a newer one.
       await query(
-        `INSERT INTO company_settings (id, settings, updated_at)
-         VALUES ('default', $1::jsonb, NOW())
-         ON CONFLICT (id) DO UPDATE SET settings = EXCLUDED.settings, updated_at = NOW()`,
+        `INSERT INTO company_settings (id, settings, version, updated_at)
+         VALUES ('default', $1::jsonb, 1, NOW())
+         ON CONFLICT (id) DO UPDATE SET
+           settings = EXCLUDED.settings,
+           version = COALESCE(company_settings.version, 1) + 1,
+           updated_at = NOW()`,
         [JSON.stringify(payload.companySettings)]
       ).catch(() => {});
     }
