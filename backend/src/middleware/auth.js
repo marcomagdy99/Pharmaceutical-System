@@ -105,7 +105,7 @@ async function getSubordinateIds(managerId) {
   const res = await query(
     `WITH RECURSIVE tree AS (
        SELECT id FROM users WHERE manager_id = $1 AND deleted_at IS NULL
-       UNION ALL
+       UNION
        SELECT u.id FROM users u
        INNER JOIN tree t ON u.manager_id = t.id
        WHERE u.deleted_at IS NULL
