@@ -2336,12 +2336,26 @@ function confirmImportDoctors() {
     const existingDocs = (window.store && window.store.doctors ? window.store.doctors.getAll() : (window.DEMO_DATA && window.DEMO_DATA.doctors)) || [];
     const normName = String(item.name || '').trim().toLowerCase();
     const normPhone = String(item.phone || '').trim();
-    if (existingDocs.some((d) => String(d.name || '').trim().toLowerCase() === normName && ((item.repId && d.repId === item.repId) || (normPhone && String(d.phone || '').trim() === normPhone)))) {
+    // A row with neither a rep nor a phone can only be matched by name; without
+    // that fallback every re-import of the same file added the row again.
+    if (existingDocs.some((d) => {
+      if (String(d.name || '').trim().toLowerCase() !== normName) return false;
+      if (item.repId && d.repId === item.repId) return true;
+      if (normPhone && String(d.phone || '').trim() === normPhone) return true;
+      if (!item.repId && !normPhone) return true;
+      return false;
+    })) {
       return;
     }
 
     const repAreas = item.repId ? allAreas.filter((a) => a.repId === item.repId) : [];
-    const defaultArea = repAreas.length > 0 ? repAreas[0] : null;
+    // Use the area named on the row when it matches one of the rep's areas; only
+    // fall back to the rep's area when it is unambiguous, never to "the first one".
+    const rowAreaName = String(item.area || item.areaName || item.brick || '').trim().toLowerCase();
+    const rowArea = rowAreaName
+      ? repAreas.find((a) => String(a.name || '').trim().toLowerCase() === rowAreaName || String(a.code || '').trim().toLowerCase() === rowAreaName)
+      : null;
+    const defaultArea = rowArea || (repAreas.length === 1 ? repAreas[0] : null);
     const { dmId, lmId, lineId } = resolveImportHierarchyBindings(item.repId, defaultArea, allUsers, allLines);
 
     const doctorObj = {
@@ -2605,9 +2619,12 @@ function confirmImportPharmacies() {
   existingPharms.forEach((p) => {
     const n = String(p.name || '').trim().toLowerCase();
     if (!n) return;
-    if (p.repId) seenPharmKeys.add(`rep:${n}::${p.repId}`);
     const a = String(p.address || '').trim().toLowerCase();
+    if (p.repId) seenPharmKeys.add(`rep:${n}::${p.repId}`);
     if (a) seenPharmKeys.add(`addr:${n}::${a}`);
+    // A row with neither a rep nor an address has nothing else to match on, so
+    // the name alone has to catch it or every re-import adds it again.
+    if (!p.repId && !a) seenPharmKeys.add(`name:${n}`);
   });
   let importedCount = 0;
   pendingPharmaciesImport.forEach((item, index) => {
@@ -2615,14 +2632,22 @@ function confirmImportPharmacies() {
     const normAddr = String(item.address || '').trim().toLowerCase();
     const repKey = item.repId ? `rep:${normName}::${item.repId}` : null;
     const addrKey = normAddr ? `addr:${normName}::${normAddr}` : null;
-    if ((repKey && seenPharmKeys.has(repKey)) || (addrKey && seenPharmKeys.has(addrKey))) {
+    const nameKey = (!item.repId && !normAddr) ? `name:${normName}` : null;
+    if ((repKey && seenPharmKeys.has(repKey)) || (addrKey && seenPharmKeys.has(addrKey)) || (nameKey && seenPharmKeys.has(nameKey))) {
       return;
     }
     if (repKey) seenPharmKeys.add(repKey);
     if (addrKey) seenPharmKeys.add(addrKey);
+    if (nameKey) seenPharmKeys.add(nameKey);
     importedCount++;
     const repAreas = item.repId ? allAreas.filter((a) => a.repId === item.repId) : [];
-    const defaultArea = repAreas.length > 0 ? repAreas[0] : null;
+    // Same rule as the doctor import: the row's own area when it names one of the
+    // rep's areas, then the rep's area only when there is just one to choose from.
+    const rowAreaName = String(item.area || item.areaName || item.brick || '').trim().toLowerCase();
+    const rowArea = rowAreaName
+      ? repAreas.find((a) => String(a.name || '').trim().toLowerCase() === rowAreaName || String(a.code || '').trim().toLowerCase() === rowAreaName)
+      : null;
+    const defaultArea = rowArea || (repAreas.length === 1 ? repAreas[0] : null);
     const { dmId, lmId, lineId } = resolveImportHierarchyBindings(item.repId, defaultArea, allUsers, allLines);
 
     const pharmacyObj = {
