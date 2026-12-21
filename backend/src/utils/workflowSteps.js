@@ -117,7 +117,8 @@ function assertStepAllowed(wfKey, prevStatus, nextStatus, actorRole, actor, opti
   // 1. Cancellation: requester only while pending
   if (next === 'cancelled' || next === 'canceled') {
     const isPending = prev === 'pending' || prev.startsWith('pending_');
-    const isOwner = !ownerId || (actorId && actorId === ownerId);
+    // An unknown owner is not the same as "anyone owns it"
+    const isOwner = Boolean(ownerId && actorId && actorId === ownerId);
     return isPending && isOwner ? { allowed: true } : deny();
   }
 

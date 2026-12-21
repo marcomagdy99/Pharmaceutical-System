@@ -287,8 +287,15 @@ router.post('/:id/shares/:shareId/decision', requireAuth, async (req, res) => {
       });
     }
 
+    // A share written without a rep has no owner, and an ownerless record cannot be
+    // cancelled safely, so fall back to the service requester.
+    let shareOwnerId = share.rep_id ? String(share.rep_id) : '';
+    if (!shareOwnerId) {
+      const svcRes = await client.query(`SELECT requester_id FROM services WHERE id = $1 LIMIT 1`, [id]);
+      shareOwnerId = svcRes.rows[0] ? String(svcRes.rows[0].requester_id || '') : '';
+    }
     const stepCheck = assertStepAllowed('services', prevStatus, decision, role, req.user, {
-      ownerId: share.rep_id || ''
+      ownerId: shareOwnerId
     });
     if (!stepCheck.allowed) {
       await client.query('ROLLBACK');
