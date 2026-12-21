@@ -585,7 +585,13 @@
         return null;
       }
       if (window.store && window.store.expenses) {
-        return window.store.expenses.add(expObj);
+        const saved = window.store.expenses.add(expObj);
+        if (saved && window.ClaimsApi && typeof window.ClaimsApi.isEnabled === "function" && window.ClaimsApi.isEnabled()) {
+          Promise.resolve(window.ClaimsApi.createExpense(saved)).catch((err) => {
+            console.warn("[ClaimsApi] Failed to mirror createExpense:", err && err.message ? err.message : err);
+          });
+        }
+        return saved;
       }
       existingList.unshift(expObj);
       try {
@@ -622,7 +628,13 @@
         return null;
       }
       if (window.store && window.store.expenses) {
-        return window.store.expenses.updateStatus(existing.id, stLower, actor, comment, nextApproverId);
+        const updated = window.store.expenses.updateStatus(existing.id, stLower, actor, comment, nextApproverId);
+        if (updated && window.ClaimsApi && typeof window.ClaimsApi.isEnabled === "function" && window.ClaimsApi.isEnabled()) {
+          Promise.resolve(window.ClaimsApi.decideExpense(existing.id, stLower, existing.status, comment)).catch((err) => {
+            console.warn("[ClaimsApi] Failed to mirror decideExpense:", err && err.message ? err.message : err);
+          });
+        }
+        return updated;
       }
       const nextItem = {
         ...existing,
@@ -695,7 +707,13 @@
         if (srvObj.id && typeof window.store.services.getById === "function" && window.store.services.getById(srvObj.id)) {
           return window.store.services.update(srvObj.id, srvObj);
         }
-        return window.store.services.add(srvObj);
+        const saved = window.store.services.add(srvObj);
+        if (saved && window.ClaimsApi && typeof window.ClaimsApi.isEnabled === "function" && window.ClaimsApi.isEnabled()) {
+          Promise.resolve(window.ClaimsApi.createService(saved)).catch((err) => {
+            console.warn("[ClaimsApi] Failed to mirror createService:", err && err.message ? err.message : err);
+          });
+        }
+        return saved;
       }
       const list = this.getServices();
       const existingIdx = srvObj.id ? list.findIndex((s) => String(s.id) === String(srvObj.id)) : -1;
@@ -735,7 +753,13 @@
         return null;
       }
       if (window.store && window.store.services) {
-        return window.store.services.updateStatus(existing.id, stLower, actor, comment, nextApproverId);
+        const updated = window.store.services.updateStatus(existing.id, stLower, actor, comment, nextApproverId);
+        if (updated && window.ClaimsApi && typeof window.ClaimsApi.isEnabled === "function" && window.ClaimsApi.isEnabled()) {
+          Promise.resolve(window.ClaimsApi.decideService(existing.id, stLower, existing.status)).catch((err) => {
+            console.warn("[ClaimsApi] Failed to mirror decideService:", err && err.message ? err.message : err);
+          });
+        }
+        return updated;
       }
       const nextItem = {
         ...existing,

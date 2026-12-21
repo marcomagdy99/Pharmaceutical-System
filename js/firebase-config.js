@@ -15,3 +15,5 @@ window.IS_DEMO_MODE = IS_DEMO_MODE;
 window.PHARMA_API_BASE = "https://pharmacare-backend-iota.vercel.app";
 window.USE_SUPABASE_BACKEND = true;
 window.PHARMA_ENTITY_API = true;
+window.PHARMA_SALES_API = true;
+window.PHARMA_CLAIMS_API = true;
