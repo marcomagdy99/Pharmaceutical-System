@@ -395,7 +395,7 @@ function getSafeSystemDate() {
     const companyDefaultDaily = Number.isFinite(rawCompanyDaily) ? rawCompanyDaily : 8.0;
 
     const allLeaves = (window.store && window.store.leaves ? window.store.leaves.getAll() : (window.DEMO_DATA && window.DEMO_DATA.leaves) || []);
-    const allVisits = (window.store && window.store.visits ? window.store.visits.getAll() : (window.DEMO_DATA && window.DEMO_DATA.visits) || (window.visitsData || []));
+    const allVisits = (window.store && window.store.visits ? window.store.visits.getAll() : window.getVisits() || (window.visitsData || []));
     const allServices = (window.store && window.store.services && typeof window.store.services.getAll === 'function')
       ? window.store.services.getAll()
       : (Array.isArray(window.DEMO_DATA?.services) ? window.DEMO_DATA.services : []);

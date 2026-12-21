@@ -716,7 +716,7 @@ function getSafeSystemDate() {
     }
 
     // Pull visits, leaves, activities and pre-index by repId for O(R+V+L) performance
-    const allVisits = (window.store && window.store.visits ? window.store.visits.getAll() : (window.DEMO_DATA && window.DEMO_DATA.visits) || []);
+    const allVisits = (window.store && window.store.visits ? window.store.visits.getAll() : window.getVisits() || []);
     const allLeaves = (window.store && window.store.leaves ? window.store.leaves.getAll() : (window.DEMO_DATA && window.DEMO_DATA.leaves) || []);
     const visitsByRepId = new Map();
     allVisits.forEach((v) => {

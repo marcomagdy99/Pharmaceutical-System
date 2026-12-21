@@ -484,7 +484,7 @@
     const maxRadius = (Number.isFinite(rawMaxRadius) && rawMaxRadius > 0) ? rawMaxRadius : 200;
 
     // Retrieve all completed or actual visits for target date (excluding pharmacies: pharmacies have NO GPS requirement)
-    const allVisits = (window.store && window.store.visits ? window.store.visits.getAll() : (window.DEMO_DATA && window.DEMO_DATA.visits) || []);
+    const allVisits = (window.store && window.store.visits ? window.store.visits.getAll() : window.getVisits() || []);
     
     let visits = allVisits.filter((v) => {
       const vStat = String(v.status || "").toLowerCase();

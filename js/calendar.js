@@ -155,7 +155,7 @@ function getDynamicCalendarEvents() {
   const visits =
     (window.store && window.store.visits && typeof window.store.visits.getAll === "function"
       ? window.store.visits.getAll()
-      : window.DEMO_DATA && window.DEMO_DATA.visits) || [];
+      : window.getVisits()) || [];
 
   visits.forEach((v) => {
     if (!v) return;

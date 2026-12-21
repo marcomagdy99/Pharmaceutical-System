@@ -139,7 +139,7 @@ function syncReportsData() {
 
     // 2. Sync Visits from visits module or store.visits (only completed or actual visits)
     const sourceVisits = (window.store && window.store.visits ? window.store.visits.getAll() : null) ||
-                         (window.DEMO_DATA && window.DEMO_DATA.visits) || [];
+                         window.getVisits() || [];
     const nextVisits = [];
     if (Array.isArray(sourceVisits) && sourceVisits.length > 0) {
       const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users)) || [];
@@ -2743,4 +2743,4 @@ function downloadExcelOrCsv(filename, sheetName, dataRows, headers) {
     return window.ExportService.downloadExcelOrCsv(filename, sheetName, dataRows, headers);
   }
 }
-window.downloadExcelOrCsv = downloadExcelOrCsv;
+window.downloadExcelOrCsv = downloadExcelOrCsv;
