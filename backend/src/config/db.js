@@ -23,11 +23,21 @@ const defaultPoolMax = process.env.VERCEL ? 1 : 2;
 const poolMax = Number(process.env.PG_POOL_MAX) || defaultPoolMax;
 const statementTimeoutMs = Number(process.env.PG_STATEMENT_TIMEOUT_MS) || 15000;
 
+// TLS is verified unless the deployment opts out: PG_SSL_CA pins the project CA,
+// PG_SSL_NO_VERIFY=true keeps the old accept-any-certificate behaviour.
+function resolveSsl() {
+  if (isLocal) return false;
+  if (process.env.PG_SSL_CA) return { ca: process.env.PG_SSL_CA, rejectUnauthorized: true };
+  if (String(process.env.PG_SSL_NO_VERIFY || '').toLowerCase() === 'true') {
+    console.warn('[DB] PG_SSL_NO_VERIFY is set: the database server certificate is not verified.');
+    return { rejectUnauthorized: false };
+  }
+  return { rejectUnauthorized: true };
+}
+
 const pool = new Pool({
   connectionString,
-  ssl: isLocal
-    ? false
-    : (process.env.PG_SSL_CA ? { ca: process.env.PG_SSL_CA, rejectUnauthorized: true } : { rejectUnauthorized: false }),
+  ssl: resolveSsl(),
   max: poolMax,
   idleTimeoutMillis: 10000,
   connectionTimeoutMillis: 10000,
