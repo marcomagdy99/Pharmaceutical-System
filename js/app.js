@@ -1995,6 +1995,82 @@ async function hashPassword(str) {
 window.hashPassword = hashPassword;
 
 /**
+ * How many of a leave's days fall inside a date range.
+ * A leave that sits wholly inside the range keeps the day count it was approved with.
+ * Only a leave that crosses the boundary - one that starts in December and ends in
+ * January, say - is measured day by day, so each year is charged its own share
+ * instead of the whole leave landing in the year it started in.
+ * The rest-day rules mirror resolveLeaveDays in leaves.js, which is not loaded on
+ * every page that reads a leave balance.
+ */
+function getLeaveDaysInRange(leave, fromStr, toStr) {
+  if (!leave) return 0;
+  const start = String(leave.startDate || leave.endDate || "").slice(0, 10);
+  const end = String(leave.endDate || leave.startDate || "").slice(0, 10);
+  const from = String(fromStr || "").slice(0, 10);
+  const to = String(toStr || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) return 0;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return 0;
+  const recorded = parseFloat(leave.days);
+  const approvedDays = Number.isFinite(recorded) && recorded > 0 ? recorded : null;
+  if (start >= from && end <= to) return approvedDays !== null ? approvedDays : 1;
+  const spanStart = start > from ? start : from;
+  const spanEnd = end < to ? end : to;
+  if (spanStart > spanEnd) return 0;
+  const counted = countLeaveWorkingDays(spanStart, spanEnd);
+  return approvedDays !== null ? Math.min(counted, approvedDays) : counted;
+}
+
+function countLeaveWorkingDays(startStr, endStr) {
+  const companySettings = (window.store && window.store.companySettings)
+    ? window.store.companySettings.get()
+    : (window.DEMO_DATA && window.DEMO_DATA.companySettings) || {};
+  const secDay = companySettings.secondaryWeekendDay || (companySettings.isThursdayWeekend ? "thursday" : "none");
+  const secMode = companySettings.secondaryWeekendMode || "full_day";
+  let publicHolidays = (window.store && window.store.publicHolidays && typeof window.store.publicHolidays.getAll === "function")
+    ? window.store.publicHolidays.getAll()
+    : (window.DEMO_DATA && window.DEMO_DATA.publicHolidays) || [];
+  if (!Array.isArray(publicHolidays)) publicHolidays = [];
+
+  const cur = new Date(startStr + "T00:00:00");
+  const endD = new Date(endStr + "T00:00:00");
+  if (isNaN(cur.getTime()) || isNaN(endD.getTime())) return 0;
+
+  let count = 0;
+  let guard = 0;
+  while (cur <= endD && guard < 366) {
+    guard++;
+    const dateStr = `${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, "0")}-${String(cur.getDate()).padStart(2, "0")}`;
+    const dayOfWeek = cur.getDay(); // 0: Sun, 1: Mon, ..., 4: Thu, 5: Fri, 6: Sat
+    const isSecondary = (secDay === "saturday" && dayOfWeek === 6) || (secDay === "thursday" && dayOfWeek === 4);
+    const holidayMatch = publicHolidays.find((h) => (typeof h === "string" ? h : h && h.date) === dateStr);
+    if (holidayMatch) {
+      if (typeof holidayMatch === "object" && holidayMatch.duration === "half") count += 0.5;
+    } else if (dayOfWeek === 5) {
+      // Friday rest day
+    } else if (isSecondary) {
+      if (secMode !== "full_day") count += 0.5;
+    } else {
+      count += 1;
+    }
+    cur.setDate(cur.getDate() + 1);
+  }
+  return count;
+}
+
+/**
+ * Days of a leave that belong to a given year, or null when the record carries no
+ * usable dates and so cannot be placed in any year.
+ */
+function getLeaveDaysInYear(leave, year) {
+  const yearStr = String(year || "");
+  if (!/^\d{4}$/.test(yearStr) || !leave) return null;
+  const start = String(leave.startDate || leave.endDate || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) return null;
+  return getLeaveDaysInRange(leave, `${yearStr}-01-01`, `${yearStr}-12-31`);
+}
+
+/**
  * Dynamically computes employee rollover balance from previous year based on companySettings.
  * @param {string} userId - Employee ID.
  * @param {number} [targetYear] - Target year to compute rollover for.
@@ -2041,9 +2117,10 @@ function getEmployeeLeaveRollover(userId, targetYear) {
 
   let prevYearUsed = 0;
   allLeaves.forEach((l) => {
-    if (l.userId === userId && l.status === "approved" && l.type === "annual" && l.startDate && l.startDate.startsWith(prevYearStr)) {
-      const parsedDays = parseFloat(l.days);
-      prevYearUsed += Number.isFinite(parsedDays) ? parsedDays : 1;
+    if (l.userId === userId && l.status === "approved" && l.type === "annual" && l.startDate) {
+      // Only the days that actually fall in the previous year are charged to it
+      const daysInPrevYear = getLeaveDaysInYear(l, prevYearStr);
+      if (daysInPrevYear) prevYearUsed += daysInPrevYear;
     }
   });
 
@@ -2061,14 +2138,14 @@ function getEmployeeLeaveRollover(userId, targetYear) {
   let gracePeriodApprovedTaken = 0;
   let postGraceApprovedTaken = 0;
   allLeaves.forEach((l) => {
-    if (l.userId === userId && l.status === "approved" && l.type === "annual" && l.startDate && l.startDate.startsWith(currentYearStr)) {
-      const parsedDays = parseFloat(l.days);
-      const days = Number.isFinite(parsedDays) ? parsedDays : 1;
-      if (l.startDate <= expiryDate) {
-        gracePeriodApprovedTaken += days;
-      } else {
-        postGraceApprovedTaken += days;
-      }
+    if (l.userId === userId && l.status === "approved" && l.type === "annual" && l.startDate) {
+      const daysThisYear = getLeaveDaysInYear(l, currentYearStr);
+      if (!daysThisYear) return;
+      // Classify the days, not the leave: one that crosses the expiry date has days
+      // on both sides of it
+      const daysInGrace = Math.min(getLeaveDaysInRange(l, `${currentYearStr}-01-01`, expiryDate), daysThisYear);
+      gracePeriodApprovedTaken += daysInGrace;
+      postGraceApprovedTaken += Math.max(0, daysThisYear - daysInGrace);
     }
   });
 
@@ -2093,6 +2170,8 @@ function getEmployeeLeaveRollover(userId, targetYear) {
   };
 }
 window.getEmployeeLeaveRollover = getEmployeeLeaveRollover;
+window.getLeaveDaysInRange = getLeaveDaysInRange;
+window.getLeaveDaysInYear = getLeaveDaysInYear;
 
 /**
  * Resolves the District Manager ID assigned to an area directly or via its representative.

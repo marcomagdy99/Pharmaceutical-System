@@ -545,9 +545,10 @@ function setupEventListeners() {
 
       latestLeaves.forEach((l) => {
         if (l.userId === currentUser.id && l.status !== "rejected" && l.status !== "cancelled") {
-          const leaveYear = l.startDate ? String(l.startDate).slice(0, 4) : "";
-          if (leaveYear && leaveYear !== currentYearStr) return;
-          const d = parseFloat(l.days) || 1;
+          // A leave that straddles New Year is charged to each year for its own days
+          const daysThisYear = getLeaveDaysInYear(l, currentYearStr);
+          const d = daysThisYear === null ? (parseFloat(l.days) || 1) : daysThisYear;
+          if (!d) return;
           const isMatch =
             (balKey === "annual" && l.type === "annual") ||
             (balKey === "sick" && l.type === "sick") ||
@@ -948,6 +949,45 @@ function resolveLeaveDays(start, end) {
   return res.isValid ? res.totalDays : 0;
 }
 
+/**
+ * How many of a leave's days fall inside a date range. A leave that sits wholly
+ * inside the range keeps the day count it was approved with; only a leave that
+ * crosses the boundary is measured day by day, so a leave that starts in December
+ * and ends in January is charged to each year for its own days instead of landing
+ * wholly in the year it started in.
+ */
+function getLeaveDaysInRange(leave, fromStr, toStr) {
+  if (typeof window.getLeaveDaysInRange === "function") return window.getLeaveDaysInRange(leave, fromStr, toStr);
+  if (!leave) return 0;
+  const start = String(leave.startDate || leave.endDate || "").slice(0, 10);
+  const end = String(leave.endDate || leave.startDate || "").slice(0, 10);
+  const from = String(fromStr || "").slice(0, 10);
+  const to = String(toStr || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) return 0;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return 0;
+  const recorded = parseFloat(leave.days);
+  const approvedDays = Number.isFinite(recorded) && recorded > 0 ? recorded : null;
+  if (start >= from && end <= to) return approvedDays !== null ? approvedDays : Math.max(1, resolveLeaveDays(start, end));
+  const spanStart = start > from ? start : from;
+  const spanEnd = end < to ? end : to;
+  if (spanStart > spanEnd) return 0;
+  const counted = resolveLeaveDays(spanStart, spanEnd);
+  return approvedDays !== null ? Math.min(counted, approvedDays) : counted;
+}
+
+/**
+ * Days of a leave that belong to a given year, or null when the record carries no
+ * usable dates and so cannot be placed in any year.
+ */
+function getLeaveDaysInYear(leave, year) {
+  if (typeof window.getLeaveDaysInYear === "function") return window.getLeaveDaysInYear(leave, year);
+  const yearStr = String(year || "");
+  if (!/^\d{4}$/.test(yearStr) || !leave) return null;
+  const start = String(leave.startDate || leave.endDate || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) return null;
+  return getLeaveDaysInRange(leave, `${yearStr}-01-01`, `${yearStr}-12-31`);
+}
+
 function updateUIForUser() {
   const roleDisplay = document.getElementById("currentUserRoleBadge");
   const nameDisplay = document.getElementById("currentUserNameDisplay");
@@ -1053,9 +1093,10 @@ function getEmployeeLeaveRollover(userId, targetYear) {
 
   let prevYearUsed = 0;
   allLeaves.forEach((l) => {
-    if (l.userId === userId && l.status === "approved" && l.type === "annual" && l.startDate && l.startDate.startsWith(prevYearStr)) {
-      const pd = parseFloat(l.days);
-      prevYearUsed += Number.isFinite(pd) ? pd : 1;
+    if (l.userId === userId && l.status === "approved" && l.type === "annual" && l.startDate) {
+      // Only the days that actually fall in the previous year are charged to it
+      const daysInPrevYear = getLeaveDaysInYear(l, prevYearStr);
+      if (daysInPrevYear) prevYearUsed += daysInPrevYear;
     }
   });
 
@@ -1073,13 +1114,14 @@ function getEmployeeLeaveRollover(userId, targetYear) {
   let gracePeriodApprovedTaken = 0;
   let postGraceApprovedTaken = 0;
   allLeaves.forEach((l) => {
-    if (l.userId === userId && l.status === "approved" && l.type === "annual" && l.startDate && l.startDate.startsWith(currentYearStr)) {
-      const days = parseFloat(l.days) || 1;
-      if (l.startDate <= expiryDate) {
-        gracePeriodApprovedTaken += days;
-      } else {
-        postGraceApprovedTaken += days;
-      }
+    if (l.userId === userId && l.status === "approved" && l.type === "annual" && l.startDate) {
+      const daysThisYear = getLeaveDaysInYear(l, currentYearStr);
+      if (!daysThisYear) return;
+      // Classify the days, not the leave: one that crosses the expiry date has days
+      // on both sides of it
+      const daysInGrace = Math.min(getLeaveDaysInRange(l, `${currentYearStr}-01-01`, expiryDate), daysThisYear);
+      gracePeriodApprovedTaken += daysInGrace;
+      postGraceApprovedTaken += Math.max(0, daysThisYear - daysInGrace);
     }
   });
 
@@ -1142,9 +1184,10 @@ function calculateBalances() {
 
   allLeaves.forEach((l) => {
     if (l.userId === currentUser.id) {
-      const leaveYear = l.startDate ? String(l.startDate).slice(0, 4) : "";
-      if (leaveYear && leaveYear !== currentYearStr) return;
-      const d = parseFloat(l.days) || 1;
+      // A leave that straddles New Year is charged to each year for its own days
+      const daysThisYear = getLeaveDaysInYear(l, currentYearStr);
+      const d = daysThisYear === null ? (parseFloat(l.days) || 1) : daysThisYear;
+      if (!d) return;
       if (l.status === "approved") {
         if (l.type === "annual") {
           used.annual += d;
@@ -2940,9 +2983,10 @@ Object.assign(leavesApp, {
     let used = { annual: 0, casual: 0, sick: 0 };
     leavesList.forEach((l) => {
       if (l.userId === user.id && String(l.status || "").toLowerCase() === "approved") {
-        const leaveYear = l.startDate ? String(l.startDate).slice(0, 4) : "";
-        if (leaveYear && leaveYear !== currentYearStr) return;
-        const d = parseFloat(l.days) || 1;
+        // A leave that straddles New Year is charged to each year for its own days
+        const daysThisYear = getLeaveDaysInYear(l, currentYearStr);
+        const d = daysThisYear === null ? (parseFloat(l.days) || 1) : daysThisYear;
+        if (!d) return;
         if (l.type === "annual") used.annual += d;
         else if (l.type === "casual" || l.type === "emergency") used.casual += d;
         else if (l.type === "sick") used.sick += d;
