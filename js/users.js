@@ -1947,7 +1947,16 @@ if (typeof renderSidebar === "function") {
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
           body: JSON.stringify(createPayload)
         });
-        if (!res.ok && res.status !== 409) {
+        if (res.status === 409) {
+          // The server already has this email or employee code. Carrying on writes a
+          // directory record with no account behind it: assignable, never able to log in.
+          const errBody = await res.json().catch(() => ({}));
+          if (typeof showToast === "function") {
+            showToast(errBody.error || "A user with this email or employee code already exists.", "error");
+          }
+          return;
+        }
+        if (!res.ok) {
           const errBody = await res.json().catch(() => ({}));
           if (typeof showToast === "function") showToast(errBody.error || "Failed to create backend user.", "error");
           return;
