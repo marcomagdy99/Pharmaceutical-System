@@ -882,6 +882,13 @@ function getSafeSystemDate() {
 
     if (kpiWorkingDays) kpiWorkingDays.textContent = periodInfo.totalPeriodWorkingDays;
     if (kpiNetDays) kpiNetDays.textContent = repRows.length === 1 ? repRows[0].netWorkingDays : avgNetDays;
+    // Beside two sums this number is an average, so its label has to say so
+    const netDaysLabelEl = kpiNetDays && kpiNetDays.parentElement
+      ? kpiNetDays.parentElement.querySelector('.sops-kpi-label')
+      : null;
+    if (netDaysLabelEl) {
+      netDaysLabelEl.textContent = repRows.length === 1 ? 'Net Working Days' : 'Avg Net Days / Rep';
+    }
     if (kpiTarget) kpiTarget.textContent = Math.round(totalTarget);
     if (kpiActual) kpiActual.textContent = totalActual;
     if (kpiSopsPct) kpiSopsPct.textContent = overallPct;
