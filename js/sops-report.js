@@ -242,7 +242,108 @@ function getSafeSystemDate() {
   /**
    * Compute official statutory working days in a single month
    */
-  function computeMonthWorkingDays(year, monthInt) {
+  /**
+ * Which half of a half-day off is the half that is off: 'morning' or 'afternoon'.
+ * A holiday record can say so itself (part / halfDayPart), the company settings can
+ * say so once for all of them (halfDayPart), and the second weekend day keeps using
+ * its existing mode ('pm_only' is the afternoon off). Everything else follows the
+ * app's existing half-day convention, which is the PM half ("Day Off PM").
+ */
+function getSopsHalfDayOffPart(settings, holiday, isSecondaryDay) {
+  const cfg = settings || {};
+  const normalize = (value) => {
+    const v = String(value || '').trim().toLowerCase();
+    if (v === 'morning' || v === 'am' || v === 'first') return 'morning';
+    if (v === 'afternoon' || v === 'pm' || v === 'second') return 'afternoon';
+    return '';
+  };
+  if (holiday && typeof holiday === 'object') {
+    const fromHoliday = normalize(holiday.part || holiday.halfDayPart || holiday.half);
+    if (fromHoliday) return fromHoliday;
+  }
+  if (isSecondaryDay) {
+    const mode = String(cfg.secondaryWeekendMode || '').trim().toLowerCase();
+    if (mode === 'pm_only') return 'afternoon';
+    if (mode === 'am_only') return 'morning';
+  }
+  const fromSettings = normalize(cfg.halfDayPart || cfg.halfDayOffPart);
+  if (fromSettings) return fromSettings;
+  return 'afternoon';
+}
+
+/**
+ * What part of a date is not a working day:
+ *   'all'       - a full rest day: no visit on it counts
+ *   'morning'   - a half day off, the morning half
+ *   'afternoon' - a half day off, the afternoon half
+ *   null        - a normal working day
+ * The target side (computeMonthWorkingDays) subtracts a full day for 'all' and half a
+ * day for either half, which is what a half-day holiday costs either way.
+ */
+function getSopsDayOffPart(dateStr, settings, publicHolidays) {
+  const cfg = settings || {};
+  const raw = String(dateStr || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return null;
+  const holidays = Array.isArray(publicHolidays) ? publicHolidays : [];
+  const holiday = holidays.find((h) => (typeof h === 'string' ? h : h && h.date) === raw);
+  const dow = new Date(raw + 'T00:00:00').getDay();
+  const secDay = cfg.secondaryWeekendDay || (cfg.isThursdayWeekend ? 'thursday' : 'none');
+  const secMode = String(cfg.secondaryWeekendMode || 'full_day').trim().toLowerCase();
+  const isSecondary = (secDay === 'saturday' && dow === 6) || (secDay === 'thursday' && dow === 4);
+
+  // A full rest day takes the whole day whatever else is set on it
+  if (dow === 5) return 'all';
+  if (isSecondary && secMode === 'full_day') return 'all';
+
+  const isHalfHoliday = holiday && typeof holiday === 'object'
+    && String(holiday.duration || '').trim().toLowerCase() === 'half';
+  if (holiday && !isHalfHoliday) return 'all';
+  if (isHalfHoliday) return getSopsHalfDayOffPart(cfg, holiday, isSecondary);
+  if (isSecondary) return getSopsHalfDayOffPart(cfg, null, true);
+  return null;
+}
+
+/**
+ * Which half of the day a visit falls in, from its own time. Returns null when the
+ * visit carries no time at all, so an undated visit is never thrown away for a
+ * half day it cannot be placed in.
+ */
+function getSopsVisitHalf(visit) {
+  if (!visit) return null;
+  const rawTime = String(visit.time || visit.insertionTime || '').trim();
+  let hour = null;
+  const hm = rawTime.match(/^(\d{1,2}):(\d{2})/);
+  if (hm) {
+    hour = Number(hm[1]);
+    const suffix = rawTime.match(/(am|pm)\b/i);
+    if (suffix) {
+      const isPm = suffix[1].toLowerCase() === 'pm';
+      if (hour === 12) hour = isPm ? 12 : 0;
+      else if (isPm) hour += 12;
+    }
+  } else if (visit.createdAt) {
+    const created = new Date(visit.createdAt);
+    if (!isNaN(created.getTime())) hour = created.getHours();
+  }
+  if (hour === null || isNaN(hour)) return null;
+  return hour < 12 ? 'morning' : 'afternoon';
+}
+
+/**
+ * A visit counts towards SOPs unless it falls on a full rest day, or in the half of
+ * the day a half-day holiday takes off.
+ */
+function isSopsVisitCounted(visit, settings, publicHolidays) {
+  const dateStr = String((visit && (visit.date || visit.visitDate)) || '').slice(0, 10);
+  const offPart = getSopsDayOffPart(dateStr, settings, publicHolidays);
+  if (!offPart) return true;
+  if (offPart === 'all') return false;
+  const visitHalf = getSopsVisitHalf(visit);
+  if (!visitHalf) return true;
+  return visitHalf !== offPart;
+}
+
+function computeMonthWorkingDays(year, monthInt) {
     const daysInMonth = new Date(year, monthInt, 0).getDate();
     const companySettings = ((window.store && window.store.companySettings)
       ? window.store.companySettings.get()
@@ -648,7 +749,18 @@ function getSafeSystemDate() {
       });
 
       // Actual Executed Visits across all selected months
-      const repVisits = visitsByRep.get(rep.id) || [];
+      // A visit on a rest day does not count, and on a half-day holiday only the
+      // visits outside the half that is off do
+      const sopsSettings = ((window.store && window.store.companySettings)
+        ? window.store.companySettings.get()
+        : (window.DEMO_DATA && window.DEMO_DATA.companySettings)) || {};
+      let sopsHolidays = (window.store && window.store.publicHolidays)
+        ? window.store.publicHolidays.getAll()
+        : (window.DEMO_DATA && window.DEMO_DATA.publicHolidays) || [];
+      if (!Array.isArray(sopsHolidays)) sopsHolidays = [];
+      const repVisits = (visitsByRep.get(rep.id) || []).filter(
+        (v) => isSopsVisitCounted(v, sopsSettings, sopsHolidays)
+      );
 
       const actualVisits = repVisits.length;
       const distinctReportDays = new Set(repVisits.map((v) => String(v.date || v.visitDate || "").slice(0, 10)).filter(Boolean)).size;
@@ -877,7 +989,8 @@ function getSafeSystemDate() {
     const totalActual = repRows.reduce((acc, cur) => acc + cur.actualVisits, 0);
     const totalReportDays = repRows.reduce((acc, cur) => acc + cur.dailyReportDays, 0);
     const avgNetDays = Math.round((repRows.reduce((acc, cur) => acc + cur.netWorkingDays, 0) / repRows.length) * 10) / 10;
-    const overallPct = totalTarget > 0 ? ((totalActual / totalTarget) * 100).toFixed(1) + '%' : '0%';
+    // No target is not 0% achievement: say there is nothing to compare against
+    const overallPct = totalTarget > 0 ? ((totalActual / totalTarget) * 100).toFixed(1) + '%' : '—';
     const overallVelocity = totalReportDays > 0 ? (totalActual / totalReportDays).toFixed(2) : '0.0';
 
     if (kpiWorkingDays) kpiWorkingDays.textContent = periodInfo.totalPeriodWorkingDays;
