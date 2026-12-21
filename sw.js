@@ -48,6 +48,7 @@ const ASSETS_TO_CACHE = [
   './css/chat.css',
   './js/firebase-config.js',
   './js/firebase-sync.js',
+  './js/sales-api.js',
   './js/workflow-engine.js',
   './js/version.js',
   './js/cache-bust.js',

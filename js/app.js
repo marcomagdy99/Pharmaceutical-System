@@ -1298,6 +1298,10 @@ function saveSalesDataToStorage() {
   if (syncMode === "summary" || (Array.isArray(sales) && sales.some(isSyntheticSalesRowLocal))) {
     return;
   }
+  if (window.PHARMA_SALES_API === true) {
+    // When Phase 1 SalesApi flag is active, sales writes go through POST /api/sales/batch.
+    return;
+  }
   if (sales.length <= 5000) {
     try {
       localStorage.setItem("pharma_sales_data", JSON.stringify(sales));

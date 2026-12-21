@@ -91,4 +91,35 @@ router.post('/batch', requireAuth, requireRoles(['admin', 'business_unit', 'line
   }
 });
 
+router.delete('/batch/:batchId', requireAuth, requireRoles(['admin']), async (req, res) => {
+  try {
+    const batchId = req.params && typeof req.params.batchId === 'string' ? req.params.batchId.trim() : '';
+    if (!BATCH_ID_RE.test(batchId)) {
+      return res.status(400).json({ error: 'Invalid batchId (8-64 alphanumeric, _ or - chars).' });
+    }
+    const delRes = await query(`DELETE FROM distributor_sales_records WHERE batch_id = $1`, [batchId]);
+    const deleted = delRes.rowCount || 0;
+    const cntRes = await query(`SELECT COUNT(*)::int AS cnt FROM distributor_sales_records`);
+    const rowCount = cntRes.rows[0] ? Number(cntRes.rows[0].cnt || 0) : 0;
+    const updatedBy = req.user.email || req.user.id || 'system';
+    const up = await query(
+      `INSERT INTO app_state (key, payload, updated_at, updated_by)
+       VALUES ('distributor_sales_meta', $1::jsonb, NOW(), $2)
+       ON CONFLICT (key) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW(), updated_by = EXCLUDED.updated_by
+       RETURNING updated_at`,
+      [JSON.stringify({ rowCount }), updatedBy]
+    );
+    return res.json({
+      ok: true,
+      batchId,
+      deleted,
+      rowCount,
+      updatedAt: up.rows[0] ? up.rows[0].updated_at : null
+    });
+  } catch (err) {
+    console.error('[Sales] DELETE /api/sales/batch/:batchId error:', err);
+    return res.status(500).json({ error: 'Failed to delete sales batch.' });
+  }
+});
+
 module.exports = router;

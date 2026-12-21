@@ -2912,6 +2912,15 @@ function handleExcelUpload(e) {
         if (window.store && window.store.distributorSales) {
           window.store.distributorSales.addBatch(imported);
         }
+        if (window.SalesApi && typeof window.SalesApi.isEnabled === "function" && window.SalesApi.isEnabled()) {
+          const allAfterMatch = (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.distributorSales))
+            ? window.DEMO_DATA.distributorSales.filter((r) => r && r.batchId === batchId)
+            : imported;
+          const CHUNK_SIZE = 1500;
+          for (let i = 0; i < allAfterMatch.length; i += CHUNK_SIZE) {
+            await window.SalesApi.postBatch(batchId, allAfterMatch.slice(i, i + CHUNK_SIZE));
+          }
+        }
         if (window.store && window.store.importBatches) {
           const uploadNow = (typeof window.getSystemDate === "function" ? window.getSystemDate() : new Date());
           window.store.importBatches.save({
@@ -2929,11 +2938,17 @@ function handleExcelUpload(e) {
           window.store &&
           window.store.distributorSales
         ) {
+          if (window.SalesApi && typeof window.SalesApi.isEnabled === "function" && window.SalesApi.isEnabled()) {
+            await window.SalesApi.deleteBatch(existingBatch.id);
+          }
           window.store.distributorSales.deleteByBatch(existingBatch.id);
           window.store.importBatches.delete(existingBatch.id);
         }
       } catch (saveErr) {
         try {
+          if (window.SalesApi && typeof window.SalesApi.isEnabled === "function" && window.SalesApi.isEnabled()) {
+            await window.SalesApi.deleteBatch(batchId).catch(() => {});
+          }
           if (window.store && window.store.distributorSales) {
             window.store.distributorSales.deleteByBatch(batchId);
           }
