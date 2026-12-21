@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node api/index.js",
     "dev": "node --watch api/index.js",
-    "migrate:firestore": "node scripts/migrate-from-firestore.js"
+    "migrate:firestore": "node scripts/migrate-from-firestore.js",
+    "test": "node ../tests/run_all.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.4",

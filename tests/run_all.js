@@ -6,8 +6,11 @@ const { spawnSync } = require('child_process');
 const testsDir = __dirname;
 const repoRoot = path.resolve(testsDir, '..');
 
+const filter = String(process.env.TEST_FILTER || '').trim();
+
 const files = fs.readdirSync(testsDir)
   .filter((f) => /^test_.*\.js$/.test(f))
+  .filter((f) => (filter ? f.includes(filter) : true))
   .sort();
 
 let passed = 0;
