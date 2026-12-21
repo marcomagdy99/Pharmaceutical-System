@@ -1,5 +1,5 @@
 const express = require('express');
-const { pool, query } = require('../config/db');
+const { pool, query, writeAuditLog } = require('../config/db');
 const { requireAuth, requireRoles, normalizeRole, getSubordinateIds } = require('../middleware/auth');
 const { getCompanyPolicies, validateVisitAgainstPolicies } = require('../utils/policyEngine');
 const { getSalesMeta, saveSalesRows, getFilteredSalesRows, getFilteredSalesRowsPage, clampSalesReadLimit } = require('../utils/salesStore');
@@ -967,6 +967,17 @@ router.delete('/visits/:id', requireAuth, requireRoles(['admin', 'business_unit'
     } else {
       await query(`DELETE FROM visits WHERE id = $1 AND rep_id = $2`, [id, req.user.id]);
     }
+    // A deleted visit changes coverage and missed-call reports retroactively, so it leaves a trace
+    await writeAuditLog({
+      actorId: req.user.id,
+      actorEmail: req.user.email,
+      actorRole: role,
+      action: 'VISIT_DELETED',
+      targetType: 'visit',
+      targetId: id,
+      metadata: {},
+      ipAddress: req.ip
+    });
     return res.json({ ok: true, id });
   } catch (err) {
     console.error('[State] DELETE /visits/:id error:', err);
@@ -1096,14 +1107,20 @@ router.get('/chat', requireAuth, async (req, res) => {
       .filter((cid) => cid && canReadChannel(cid, req.user, chatCtx));
 
     const escUid = userId.replace(/[\\%_]/g, '\\$&');
+    // Newest 200 per channel: one global cap let a busy group channel push a user's
+    // direct messages out of the window entirely.
     const rowsRes = await query(
       `SELECT id, conversation_id, sender_id, sender_name, sender_role, text, timestamp, status, read_by, shared_card
-       FROM chat_messages
-       WHERE conversation_id = ANY($1::text[])
-          OR conversation_id LIKE $2 ESCAPE '\\'
-          OR conversation_id LIKE $3 ESCAPE '\\'
-       ORDER BY timestamp DESC
-       LIMIT 2000`,
+       FROM (
+         SELECT id, conversation_id, sender_id, sender_name, sender_role, text, timestamp, status, read_by, shared_card,
+                ROW_NUMBER() OVER (PARTITION BY conversation_id ORDER BY timestamp DESC) AS rn
+         FROM chat_messages
+         WHERE conversation_id = ANY($1::text[])
+            OR conversation_id LIKE $2 ESCAPE '\\'
+            OR conversation_id LIKE $3 ESCAPE '\\'
+       ) recent
+       WHERE rn <= 200
+       ORDER BY timestamp DESC`,
       [allowedGroupIds, `direct_${escUid}_%`, `direct_%_${escUid}`]
     );
     const visibleRows = rowsRes.rows.filter((r) => canReadChannel(r.conversation_id, req.user, chatCtx));
