@@ -9,8 +9,9 @@ Standalone backend service for PharmaCare CRM, built on:
 
 ### 1. Database & Storage Setup
 1. Provision a PostgreSQL database and apply `supabase/schema.sql`.
-2. In Supabase **Storage**, create a **Private** bucket named `pharmacare-uploads` (the backend issues short-lived signed URLs).
-3. Copy `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `JWT_SECRET` into `backend/.env`.
+2. For existing databases, run `supabase/migrations/2026-12-21-token-version.sql` before deploying backend functions (`ensureUserAuthColumns()` in `src/utils/schemaEnsure.js` also runs the idempotent `ALTER` once per process).
+3. In Supabase **Storage**, create a **Private** bucket named `pharmacare-uploads` (the backend issues short-lived signed URLs).
+4. Copy `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `JWT_SECRET` into `backend/.env`.
 
 ### 2. Run Locally
 ```bash
@@ -45,20 +46,27 @@ FIREBASE_API_KEY=... FIREBASE_ADMIN_EMAIL=admin@pharmacare.com FIREBASE_ADMIN_PA
 - `PUT  /api/users/:id/password` — Admin/HR password update with `must_change_password = TRUE` (HR blocked from modifying Admin accounts).
 - `PATCH /api/users/:id/status` — Immediate `Active` / `Inactive` toggle enforced on subsequent `requireAuth` checks.
 - `POST /api/users/:id/reset-password` — Admin-only one-time reset token email (token persisted before email dispatch and deleted on send failure).
-- `GET/PUT /api/state/master` — Role-scoped state snapshot with required `baseUpdatedAt` optimistic concurrency (`409` on conflict, `428` when omitted by non-admins), complete-key validation (`400`), per-tier `salesBudgets` merge guards, money-field lock after first decision, and tier-to-step workflow validation.
-- `GET/PUT /api/state/distributor-sales` — Indexed `distributor_sales_records` ledger with synthetic summary row rejection (`sum_*`), staging-table atomic replacement (`distributor_sales_staging`), and hierarchy-scoped `append` (`ON CONFLICT DO NOTHING`).
-- `POST/DELETE /api/state/visits` and `GET/POST /api/visits` — Field visit persistence (including joint visits via `double_with_user_id` and `200 { duplicate: true }` on conflict).
+- `GET/PUT /api/state/master` — Role-scoped state snapshot with required `baseUpdatedAt` optimistic concurrency (`409` on conflict, `428` when omitted by non-admins), complete-key validation (`400`), per-tier `salesBudgets` merge guards (overlay for admins too), money-field lock after first decision, share self-approval block, tier-to-step workflow validation, and transactional identity sync to `users` (`src/utils/userAuthSync.js`).
+- `GET/PUT /api/state/distributor-sales` — Indexed `distributor_sales_records` ledger with synthetic summary row rejection (`sum_*`), empty-replace protection (`409 EMPTY_REPLACE_BLOCKED` unless `allowEmpty: true` as admin), staging-table atomic replacement (`distributor_sales_staging`), hierarchy-scoped `append` (`ON CONFLICT DO NOTHING`), and `LIMIT safeLimit + 1` pagination (`getFilteredSalesRowsPage`, default `20,000`, max `50,000`) with exact `truncated: true`.
+- `POST/DELETE /api/state/visits` and `GET/POST /api/visits` — Field visit persistence (server-side target-coordinate GPS verification ignoring client `gpsStatus`, joint visits via `double_with_user_id`, `200 { duplicate: true }` on conflict, and `409 VISIT_REP_MISMATCH` when a non-admin upsert matches no row).
 - `GET/POST /api/state/chat` and `POST /api/state/chat/read` — Server-enforced channel membership for `direct_*`, `group_announcements`, `group_line_*`, and `group_district_*`.
 - `POST /api/uploads/receipts` and `GET /api/uploads/receipts/sign` — Magic-byte validated receipt upload and on-demand 10-minute URL re-signing from `receiptPath`.
-- `GET /api/reports/sales-summary`, `POST /api/reports/pharmacy-sales`, `GET /api/reports/achievements`, `GET /api/reports/costing` — Role-scoped reporting endpoints (HR blocked from commercial sales summaries).
+- `GET /api/reports/sales-summary` and `POST /api/reports/pharmacy-sales` — Role-scoped reporting endpoints (HR blocked from commercial sales). `/pharmacy-sales` caps `monthKeys` at `24` (`400` beyond), pushes `product_id`, `line_id`, `area_id`, and plain `rep_id` predicates into SQL, and enforces `LIMIT 50000` with `truncated: true`. (`GET /api/reports/achievements` and `GET /api/reports/costing` were removed.)
 
-> See `src/routes/README.md` for details on the live state write path versus unwired normalized routes (`expenses.js`, `services.js`, `leaves.js`).
+> See `src/routes/README.md` for details on the live state write path. Legacy unused route files (`expenses.js`, `services.js`, `leaves.js`) have been unmounted and removed.
 
-## Security & Resource Protections (`v2.0.2`)
+## Security & Resource Protections (`v2.0.3`)
 
+- **Session Revocation & Password Policy:**
+  - `users.token_version` (`supabase/migrations/2026-12-21-token-version.sql`) is embedded as `tv` in JWTs, verified on every `requireAuth` call, and incremented on password change/reset (deploying this column signs out pre-existing sessions once).
+  - `src/utils/userInvite.js` enforces 8–72 bytes containing letters and digits for new passwords and resets (existing hashes continue to work for login).
+- **Identity Sync & HR Scope (`src/utils/userAuthSync.js`, `src/utils/userAdmin.js`):**
+  - `canAdministerUser` limits HR account actions and master-write sync to `medical_rep` and `district_manager` (non-managed roles are restricted to `name`/`phone` only, checked against the stored **base** role).
+  - Self-service edits by non-admin/non-HR users sync only `name` and `phone` to the `users` table.
 - **Global Error Handler (`api/index.js`):** Returns generic JSON errors for CORS, malformed JSON, and unexpected exceptions without leaking stack traces or file paths.
 - **Row-Level Security (`supabase/schema.sql`):** `ENABLE ROW LEVEL SECURITY` enabled across all tables to block direct PostgREST/`anon` access.
 - **Aiven Free PostgreSQL Memory Guard (1 GB RAM):**
   - `src/config/db.js`: Caps pool to `max: 1` per serverless instance (`idleTimeoutMillis: 10s`, `statement_timeout: 15s`, `allowExitOnIdle: true`). Note: log in periodically to `console.aiven.io` to keep free-tier services active.
-  - `src/utils/salesStore.js`: Pushes role/month/`LIMIT`/`OFFSET` filters into SQL (`getFilteredSalesRows`), batches writes in 500-row sub-chunks, and swaps full replacements atomically from `distributor_sales_staging` inside a single transaction.
-- **Server-Side Authorization & Concurrency (`src/routes/state.js`):** Locks `salesBudgets` per role/line/tier, locks claim money fields after first workflow decision, scopes `GET /api/state/master` PII and workflow records to the caller's hierarchy while merging out-of-scope records on write, and requires `baseUpdatedAt` preconditions.
+  - `src/utils/salesStore.js`: Pushes role/month/`LIMIT`/`OFFSET` filters into SQL (`getFilteredSalesRowsPage`), batches writes in 500-row sub-chunks, prunes stale `distributor_sales_staging` rows before staged writes, and swaps full replacements atomically inside a single transaction.
+- **Server-Side Authorization & Concurrency (`src/routes/state.js`):** Locks `salesBudgets` per role/line/tier (overlay for admins too), locks claim money fields after first workflow decision, scopes `GET /api/state/master` PII and workflow records to the caller's hierarchy while merging out-of-scope records on write, and requires `baseUpdatedAt` preconditions.
+- **Workflow Settings Audit Note:** `resolveInitialWorkflowState` (`src/utils/policyEngine.js`) honours both `requireDM`/`requireDm` spellings and `buRule: 'all'` with `>=` threshold checks. Audit stored `companySettings.approvalWorkflows` to confirm every effective chain matches company policy.

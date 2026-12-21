@@ -32,7 +32,7 @@ require.cache[dbPath] = {
   filename: dbPath,
   loaded: true,
   exports: {
-    query: async () => ({ rows: mockDbRow ? [mockDbRow] : [] })
+    query: async (sql) => (/ALTER TABLE/i.test(sql) ? { rows: [] } : { rows: mockDbRow ? [mockDbRow] : [] })
   }
 };
 

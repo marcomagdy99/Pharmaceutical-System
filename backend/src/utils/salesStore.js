@@ -387,18 +387,18 @@ function clampSalesReadLimit(rawLimit) {
   return Math.min(Math.floor(n), MAX_SALES_READ_LIMIT);
 }
 
-async function getFilteredSalesRows(filters = {}) {
+async function getFilteredSalesRowsPage(filters = {}) {
   await ensureSalesRecordsTable();
   const where = [];
   const params = [];
 
   if (Array.isArray(filters.lineIds)) {
-    if (filters.lineIds.length === 0) return [];
+    if (filters.lineIds.length === 0) return { rows: [], truncated: false };
     params.push(filters.lineIds.map(String));
     where.push(`line_id = ANY($${params.length}::text[])`);
   }
   if (Array.isArray(filters.teamIds)) {
-    if (filters.teamIds.length === 0) return [];
+    if (filters.teamIds.length === 0) return { rows: [], truncated: false };
     params.push(filters.teamIds.map(String));
     const idx = params.length;
     where.push(`(rep_id = ANY($${idx}::text[]) OR dm_id = ANY($${idx}::text[]) OR lm_id = ANY($${idx}::text[]))`);
@@ -419,10 +419,97 @@ async function getFilteredSalesRows(filters = {}) {
   }
   const safeLimit = clampSalesReadLimit(filters.limit);
   const safeOffset = Number.isFinite(filters.offset) && filters.offset > 0 ? Math.floor(filters.offset) : 0;
-  params.push(safeLimit, safeOffset);
+  params.push(safeLimit + 1, safeOffset);
   sql += ` ORDER BY sales_month, id LIMIT $${params.length - 1} OFFSET $${params.length}`;
   const res = await query(sql, params);
-  return res.rows.map(sqlRowToFrontendObj);
+  const truncated = res.rows.length > safeLimit;
+  const rows = (truncated ? res.rows.slice(0, safeLimit) : res.rows).map(sqlRowToFrontendObj);
+  return { rows, truncated };
+}
+
+async function getFilteredSalesRows(filters = {}) {
+  const { rows } = await getFilteredSalesRowsPage(filters);
+  return rows;
+}
+
+function encodeSalesCursor(month, id) {
+  if (!month && !id) return null;
+  return Buffer.from(JSON.stringify([String(month || ''), String(id || '')]), 'utf8').toString('base64url');
+}
+
+function decodeSalesCursor(rawCursor) {
+  if (!rawCursor || typeof rawCursor !== 'string') return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(rawCursor, 'base64url').toString('utf8'));
+    if (!Array.isArray(parsed) || parsed.length !== 2) return null;
+    if (typeof parsed[0] !== 'string' || typeof parsed[1] !== 'string') return null;
+    return { month: parsed[0], id: parsed[1] };
+  } catch (_) {
+    return null;
+  }
+}
+
+async function getSalesPage(filters = {}) {
+  await ensureSalesRecordsTable();
+  const baseWhere = [];
+  const baseParams = [];
+
+  if (Array.isArray(filters.lineIds)) {
+    if (filters.lineIds.length === 0) return { rows: [], nextCursor: null, totalRows: 0 };
+    baseParams.push(filters.lineIds.map(String));
+    baseWhere.push(`line_id = ANY($${baseParams.length}::text[])`);
+  }
+  if (Array.isArray(filters.teamIds)) {
+    if (filters.teamIds.length === 0) return { rows: [], nextCursor: null, totalRows: 0 };
+    baseParams.push(filters.teamIds.map(String));
+    const idx = baseParams.length;
+    baseWhere.push(`(rep_id = ANY($${idx}::text[]) OR dm_id = ANY($${idx}::text[]) OR lm_id = ANY($${idx}::text[]))`);
+  }
+  if (filters.month) {
+    baseParams.push(String(filters.month).trim());
+    baseWhere.push(`sales_month = $${baseParams.length}`);
+  }
+  if (filters.distributorId) {
+    baseParams.push(String(filters.distributorId).trim());
+    baseWhere.push(`distributor_id = $${baseParams.length}`);
+  }
+  if (filters.lineId) {
+    baseParams.push(String(filters.lineId).trim());
+    baseWhere.push(`line_id = $${baseParams.length}`);
+  }
+
+  const baseWhereSql = baseWhere.length > 0 ? ` WHERE ${baseWhere.join(' AND ')}` : '';
+  const countRes = await query(`SELECT COUNT(*)::int AS cnt FROM distributor_sales_records${baseWhereSql}`, baseParams);
+  const totalRows = countRes.rows[0] ? Number(countRes.rows[0].cnt || 0) : 0;
+
+  const rawLimit = Number(filters.limit);
+  const safeLimit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 500) : 200;
+
+  const pageWhere = baseWhere.slice();
+  const pageParams = baseParams.slice();
+  const decoded = filters.cursor ? decodeSalesCursor(filters.cursor) : null;
+  if (decoded) {
+    pageParams.push(decoded.month, decoded.id);
+    pageWhere.push(`(sales_month, id) > ($${pageParams.length - 1}, $${pageParams.length})`);
+  }
+  pageParams.push(safeLimit + 1);
+  const pageWhereSql = pageWhere.length > 0 ? ` WHERE ${pageWhere.join(' AND ')}` : '';
+  const res = await query(
+    `SELECT id, batch_id, distributor_id, sales_month, tx_date, product_id, product,
+            line_id, area_id, area_raw, rep_id, dm_id, lm_id, pharmacy_code, pharmacy_name,
+            quantity, value, sales_type, bulk_weight, split_percent, split_parent_id, zeroed_by_bulk, extra
+     FROM distributor_sales_records${pageWhereSql}
+     ORDER BY sales_month, id
+     LIMIT $${pageParams.length}`,
+    pageParams
+  );
+
+  const hasMore = res.rows.length > safeLimit;
+  const slice = hasMore ? res.rows.slice(0, safeLimit) : res.rows;
+  const rows = slice.map(sqlRowToFrontendObj);
+  const last = rows.length > 0 ? rows[rows.length - 1] : null;
+  const nextCursor = hasMore && last ? encodeSalesCursor(last.month, last.id) : null;
+  return { rows, nextCursor, totalRows };
 }
 
 async function getAllSalesRows() {
@@ -473,6 +560,10 @@ module.exports = {
   insertSalesRowsChunk,
   saveSalesRows,
   getFilteredSalesRows,
+  getFilteredSalesRowsPage,
+  getSalesPage,
+  encodeSalesCursor,
+  decodeSalesCursor,
   clampSalesReadLimit,
   DEFAULT_SALES_READ_LIMIT,
   MAX_SALES_READ_LIMIT,

@@ -6,6 +6,7 @@ const rateLimit = require('express-rate-limit');
 const { pool, query, writeAuditLog } = require('../config/db');
 const { normalizeRole, sanitizeUser, requireAuth, requireRoles } = require('../middleware/auth');
 const { isStrongPassword } = require('../utils/userInvite');
+const { ensureUserAuthColumns } = require('../utils/schemaEnsure');
 
 const DUMMY_BCRYPT_HASH = '$2a$12$CwTycUXWue0Thq9StjUM0uJ8u8Y6uX0q4L8M3jI3b5J6yF9b6qG3m';
 
@@ -154,6 +155,7 @@ router.put('/password', requireAuth, async (req, res) => {
 router.post('/confirm-reset', async (req, res) => {
   const client = await pool.connect();
   try {
+    await ensureUserAuthColumns();
     const rawToken = String(req.body?.token || '').trim();
     const newPassword = String(req.body?.newPassword || '');
 

@@ -34,6 +34,12 @@ for (const hf of htmlFiles) {
       );
     }
   }
+  const cbIdx = html.indexOf('js/cache-bust.js');
+  if (cbIdx >= 0) {
+    const verIdx = html.indexOf('js/version.js');
+    assert.ok(verIdx >= 0, `${hf} loads js/cache-bust.js without loading js/version.js`);
+    assert.ok(verIdx < cbIdx, `${hf} must load js/version.js before js/cache-bust.js`);
+  }
 }
 
 console.log(`test_version_alignment.js PASSED (aligned at ${expectedVersion})`);

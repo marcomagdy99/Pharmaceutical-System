@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const { query } = require('../config/db');
+const { ensureUserAuthColumns } = require('../utils/schemaEnsure');
 
 const JWT_SECRET = process.env.JWT_SECRET || '';
 
@@ -31,6 +32,7 @@ async function requireAuth(req, res, next) {
   }
   const token = authHeader.slice(7).trim();
   try {
+    await ensureUserAuthColumns();
     const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
     const result = await query(
       `SELECT id, name, name_ar, email, employee_code, role, title, manager_id,

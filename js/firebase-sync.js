@@ -423,6 +423,7 @@
       try {
         if (!hasFirebaseAuthUser()) return;
         isLocalPushInProgress = true;
+        window.__masterPushTransportError = null;
         updateSyncStatusUI("syncing");
 
         const { distributorSales, visits, ...cleanMasterData } = window.DEMO_DATA;
@@ -543,6 +544,7 @@
           }
           setMasterConflictLatched(false);
           window.__masterPushDirty = false;
+          window.__masterPushTransportError = null;
           window.__saveFailed = null;
           if (typeof window.clearSaveFailureBanner === "function") {
             window.clearSaveFailureBanner();
@@ -576,7 +578,10 @@
 
       } catch (err) {
         console.error("[FirebaseSync] Error syncing to Firestore:", err);
-        window.__masterPushDirty = true;
+        window.__masterPushTransportError = { at: Date.now(), message: String((err && err.message) || err) };
+        if (typeof window.showSaveFailureBanner === "function") {
+          window.showSaveFailureBanner("Could not reach the server. Your changes are saved on this device; retry when you are back online.");
+        }
         updateSyncStatusUI("error");
       } finally {
         setTimeout(() => {
@@ -767,6 +772,9 @@
       if (salesViewIsSummary || getSalesSyncModeForPage() === "summary" || candidateSales.some(isSyntheticSalesRow) || window.__salesTruncated === true) {
         console.warn("[FirebaseSync] Refusing to push a summary or truncated payload as the ledger");
         window.__salesPushBlocked = { at: Date.now(), reason: window.__salesTruncated ? "truncated" : "summary" };
+        if (window.__salesTruncated === true && typeof window.showSaveFailureBanner === "function") {
+          window.showSaveFailureBanner("The sales ledger is larger than 50,000 rows and cannot be saved from the browser. Use the import path or narrow the ledger first.");
+        }
         return;
       }
       if (isLocalSalesPushInProgress) {
@@ -865,7 +873,9 @@
           window.PharmaIDB.set("distributor_sales_v1", { payload: sales, updatedAtMs: lastCloudSalesTimestamp });
         }
         console.log(`[FirebaseSync] Pushed ${sales.length} distributor sales records to Cloud Firestore.`);
-        updateSyncStatusUI("synced");
+        if (!window.__masterPushDirty && !window.__masterPushTransportError) {
+          updateSyncStatusUI("synced");
+        }
       } catch (err) {
         console.error("[FirebaseSync] Error syncing sales to Firestore:", err);
         updateSyncStatusUI("error");
@@ -933,7 +943,9 @@
                 try { localStorage.setItem("pharma_sales_data", JSON.stringify(parsed)); } catch (lsErr) {}
               }
               console.log(`[FirebaseSync] Synced ${parsed.length} distributor sales rows from Cloud (was ${localCount}).`);
-              updateSyncStatusUI("synced");
+              if (!window.__masterPushDirty && !window.__masterPushTransportError) {
+                updateSyncStatusUI("synced");
+              }
               notifyDistributorViews();
             }
           }
@@ -1100,7 +1112,9 @@
 
             if (hasNewChanges) {
               console.log("[FirebaseSync] Received realtime updates from Cloud Firestore.");
-              updateSyncStatusUI("synced");
+              if (!window.__masterPushDirty && !window.__masterPushTransportError) {
+                updateSyncStatusUI("synced");
+              }
 
               // Save locally to keep localStorage in sync without triggering an outgoing cloud push
               if (typeof window.saveDataToStorage === "function") {
@@ -1258,17 +1272,43 @@
             }
           } else if (Array.isArray(sJson && sJson.payload)) {
             if (!window.DEMO_DATA) window.DEMO_DATA = {};
-            const incoming = sJson.payload;
-            const isTruncated = Boolean(sJson.truncated === true);
-            window.__salesTruncated = isTruncated;
+            const MAX_CLIENT_SALES_ROWS = 50000;
+            let incoming = sJson.payload.slice();
+            let isTruncated = Boolean(sJson.truncated === true);
+            const incomingTs = sJson.updatedAt ? Date.parse(sJson.updatedAt) || Date.now() : Date.now();
             if (isTruncated && salesSyncMode === "full") {
-              if (!window.__salesTruncatedBannerShown && typeof window.showSaveFailureBanner === "function") {
-                window.__salesTruncatedBannerShown = true;
-                window.showSaveFailureBanner("Only the first 20,000 sales rows loaded; open Distributors to narrow by month.");
+              while (isTruncated && incoming.length < MAX_CLIENT_SALES_ROWS) {
+                const nextRes = await apiFetch(`/api/state/distributor-sales?offset=${incoming.length}`);
+                if (!nextRes || !nextRes.ok) break;
+                const nextJson = await nextRes.json();
+                if (!Array.isArray(nextJson && nextJson.payload) || nextJson.payload.length === 0) {
+                  isTruncated = false;
+                  break;
+                }
+                incoming = incoming.concat(nextJson.payload);
+                isTruncated = Boolean(nextJson.truncated === true);
+              }
+              if (incoming.length >= MAX_CLIENT_SALES_ROWS && isTruncated) {
+                incoming = incoming.slice(0, MAX_CLIENT_SALES_ROWS);
+                window.__salesTruncated = true;
+                if (!window.__salesTruncatedBannerShown && typeof window.showSaveFailureBanner === "function") {
+                  window.__salesTruncatedBannerShown = true;
+                  window.showSaveFailureBanner("The sales ledger is larger than 50,000 rows and cannot be saved from the browser. Use the import path or narrow the ledger first.");
+                }
+              } else {
+                isTruncated = false;
+                window.__salesTruncated = false;
+              }
+            } else {
+              window.__salesTruncated = isTruncated;
+              if (isTruncated && salesSyncMode === "full") {
+                if (!window.__salesTruncatedBannerShown && typeof window.showSaveFailureBanner === "function") {
+                  window.__salesTruncatedBannerShown = true;
+                  window.showSaveFailureBanner("Only the first 20,000 sales rows loaded; open Distributors to narrow by month.");
+                }
               }
             }
             const current = Array.isArray(window.DEMO_DATA.distributorSales) ? window.DEMO_DATA.distributorSales : [];
-            const incomingTs = sJson.updatedAt ? Date.parse(sJson.updatedAt) || Date.now() : Date.now();
             const isDifferent =
               incoming.length !== current.length ||
               incomingTs > lastCloudSalesTimestamp ||
@@ -1296,7 +1336,9 @@
           if (parsed) notifyActiveViews(parsed);
           notifyDistributorViews();
         }
-        updateSyncStatusUI("synced");
+        if (!window.__masterPushDirty && !window.__masterPushTransportError) {
+          updateSyncStatusUI("synced");
+        }
         if (isManual && typeof window.showToast === "function") {
           const count = window.DEMO_DATA && window.DEMO_DATA.users ? window.DEMO_DATA.users.length : 0;
           window.showToast(`Synced successfully! Total users: ${count}`, "success");

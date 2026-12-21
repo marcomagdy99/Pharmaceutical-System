@@ -7,7 +7,7 @@
 (function () {
   "use strict";
 
-  var FALLBACK_SW_VERSION = "v2.0.2";
+  var FALLBACK_SW_VERSION = "v2.0.3";
   var VERSION_STORAGE_KEY = "pharmacare_sw_cleared_version";
   var isClearing = false;
 
@@ -15,6 +15,10 @@
     try {
       if (typeof window !== "undefined" && window.PHARMA_VERSION) {
         return String(window.PHARMA_VERSION);
+      }
+      if (typeof console !== "undefined" && typeof console.error === "function") {
+        var pageName = (typeof location !== "undefined" && location.pathname) ? location.pathname : "unknown page";
+        console.error("[cache-bust] window.PHARMA_VERSION is missing on " + pageName + "; load js/version.js before js/cache-bust.js.");
       }
       var scriptEl = typeof document !== "undefined" ? document.currentScript : null;
       if (!scriptEl && typeof document !== "undefined" && typeof document.querySelector === "function") {

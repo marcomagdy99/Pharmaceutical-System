@@ -1,5 +1,7 @@
 'use strict';
 
+const { canAdministerUser } = require('./userAdmin');
+
 const VALID_ROLES = new Set([
   'admin',
   'hr',
@@ -77,10 +79,15 @@ const SYNCABLE_FIELDS = [
 ];
 
 const JSONB_FIELDS = new Set(['line_ids', 'area_ids', 'product_ids', 'leave_balance']);
+const SELF_EDITABLE_FIELDS = new Set(['name', 'phone']);
+const HR_NON_MANAGED_FIELDS = new Set(['name', 'phone']);
 
-function diffUserAuthRows(baseUsers, nextUsers, actorRole) {
+function diffUserAuthRows(baseUsers, nextUsers, actorRole, actorId) {
   const normActor = normalizeRoleLocal(actorRole);
-  if (normActor !== 'admin' && normActor !== 'hr') {
+  const isAdmin = normActor === 'admin';
+  const isHr = normActor === 'hr';
+  const hasActorId = actorId !== undefined && actorId !== null && String(actorId) !== '';
+  if (!isAdmin && !isHr && !hasActorId) {
     return [];
   }
   if (!Array.isArray(baseUsers) || !Array.isArray(nextUsers)) {
@@ -99,17 +106,34 @@ function diffUserAuthRows(baseUsers, nextUsers, actorRole) {
     const bu = baseMap.get(id);
     if (!bu) continue;
 
-    if (nu.dmId && !nu.managerId) {
+    const prevSnap = normalizeUserSnapshot(bu);
+    const nextSnap = normalizeUserSnapshot(nu);
+    const isSelf = hasActorId && id === String(actorId);
+    const isHrNonManaged = isHr && !canAdministerUser('hr', prevSnap.role);
+
+    if (!isAdmin && !isHr && !isSelf) {
+      continue;
+    }
+
+    if ((isAdmin || (isHr && !isHrNonManaged)) && nu.dmId && !nu.managerId) {
       console.warn(`[State] User ${id} has dmId without managerId; leaving manager_id unchanged.`);
     }
 
-    const prevSnap = normalizeUserSnapshot(bu);
-    const nextSnap = normalizeUserSnapshot(nu);
     const changed = {};
     let hasChanges = false;
 
     for (const col of SYNCABLE_FIELDS) {
-      if (col === 'role' && normActor === 'hr') continue;
+      if (isAdmin) {
+        // Admin may sync every field in SYNCABLE_FIELDS
+      } else if (isHr && !isHrNonManaged) {
+        if (col === 'role') continue;
+      } else if (isHrNonManaged) {
+        if (!HR_NON_MANAGED_FIELDS.has(col)) continue;
+      } else if (isSelf) {
+        if (!SELF_EDITABLE_FIELDS.has(col)) continue;
+      } else {
+        continue;
+      }
       if (col === 'manager_id' && nu.dmId && !nu.managerId) continue;
 
       const prevVal = prevSnap[col];

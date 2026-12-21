@@ -105,7 +105,20 @@ router.post('/pharmacy-sales', requireAuth, async (req, res) => {
       sqlParams.push(selectedProduct);
       sqlWhere.push(`product_id = $${sqlParams.length}`);
     }
+    if (selectedLine !== 'all') {
+      sqlParams.push([selectedLine]);
+      sqlWhere.push(`line_id = ANY($${sqlParams.length}::text[])`);
+    }
+    if (selectedArea !== 'all') {
+      sqlParams.push([selectedArea]);
+      sqlWhere.push(`area_id = ANY($${sqlParams.length}::text[])`);
+    }
+    if (selectedRep && selectedRep !== 'all' && selectedRep !== 'all_dms' && selectedRep !== 'all_reps' && !selectedRep.startsWith('vacant:')) {
+      sqlParams.push([selectedRep]);
+      sqlWhere.push(`rep_id = ANY($${sqlParams.length}::text[])`);
+    }
 
+    const PHARMACY_SALES_LIMIT = 50000;
     const [masterRes, salesRes] = await Promise.all([
       query(`SELECT payload FROM app_state WHERE key = 'master_data' LIMIT 1`),
       query(
@@ -113,10 +126,12 @@ router.post('/pharmacy-sales', requireAuth, async (req, res) => {
                 line_id, area_id, area_raw, rep_id, dm_id, lm_id, pharmacy_code, pharmacy_name,
                 quantity, value, sales_type, bulk_weight, split_percent, split_parent_id, zeroed_by_bulk, extra
          FROM distributor_sales_records
-         WHERE ${sqlWhere.join(' AND ')}`,
+         WHERE ${sqlWhere.join(' AND ')}
+         LIMIT ${PHARMACY_SALES_LIMIT}`,
         sqlParams
       )
     ]);
+    const truncated = salesRes.rows.length >= PHARMACY_SALES_LIMIT;
 
     const master = (masterRes.rows[0] && masterRes.rows[0].payload) || {};
     const allSales = salesRes.rows.map(sqlRowToFrontendObj);
@@ -353,7 +368,7 @@ router.post('/pharmacy-sales', requireAuth, async (req, res) => {
     const startIdx = (page - 1) * pageSize;
     const pageRows = resultRows.slice(startIdx, startIdx + pageSize);
 
-    return res.json({
+    const responseBody = {
       totalRows,
       totalQuantity,
       totalValue,
@@ -362,12 +377,133 @@ router.post('/pharmacy-sales', requireAuth, async (req, res) => {
       pageSize,
       totalPages,
       rows: pageRows
-    });
+    };
+    if (truncated) {
+      responseBody.truncated = true;
+    }
+    return res.json(responseBody);
   } catch (err) {
     console.error('[Reports] POST /pharmacy-sales error:', err);
     return res.status(500).json({ error: 'Failed to load pharmacy sales report.' });
   }
 });
 
+
+/**
+ * GET /api/reports/sales-aggregates
+ * Server-side SQL aggregation over distributor_sales_records so reports can stop
+ * scanning the full client ledger in memory.
+ */
+router.get('/sales-aggregates', requireAuth, async (req, res) => {
+  try {
+    const role = normalizeRole(req.user.role);
+    if (role === 'hr') {
+      return res.status(403).json({ error: 'Access Denied: HR cannot access commercial sales aggregates.' });
+    }
+
+    const GROUP_COLUMNS = {
+      month: { keyExpr: 'sales_month', labelExpr: 'sales_month' },
+      product: { keyExpr: "COALESCE(product_id, '')", labelExpr: "COALESCE(NULLIF(product, ''), product_id, '')" },
+      rep: { keyExpr: "COALESCE(rep_id, '')", labelExpr: "COALESCE(rep_id, '')" },
+      area: { keyExpr: "COALESCE(area_id, '')", labelExpr: "COALESCE(NULLIF(area_raw, ''), area_id, '')" },
+      line: { keyExpr: "COALESCE(line_id, '')", labelExpr: "COALESCE(line_id, '')" }
+    };
+
+    const rawGroupBy = req.query && req.query.groupBy ? String(req.query.groupBy).trim().toLowerCase() : 'month';
+    const groupSpec = GROUP_COLUMNS[rawGroupBy];
+    if (!groupSpec) {
+      return res.status(400).json({ error: 'Invalid groupBy. Allowed: month, product, rep, area, line.' });
+    }
+
+    const rawMonths = req.query && req.query.months ? String(req.query.months).trim() : '';
+    const monthKeys = rawMonths
+      ? rawMonths.split(',').map((m) => m.trim()).filter((m) => /^\d{4}-\d{2}$/.test(m))
+      : [];
+    if (monthKeys.length > 24) {
+      return res.status(400).json({ error: 'A maximum of 24 months can be queried at once.' });
+    }
+
+    await ensureSalesRecordsTable();
+    const where = ['zeroed_by_bulk = FALSE'];
+    const params = [];
+
+    if (monthKeys.length > 0) {
+      params.push(monthKeys);
+      where.push(`sales_month = ANY($${params.length}::text[])`);
+    }
+    const lineFilter = req.query && req.query.line ? String(req.query.line).trim() : '';
+    if (lineFilter && lineFilter !== 'all') {
+      params.push(lineFilter);
+      where.push(`line_id = $${params.length}`);
+    }
+    const distFilter = req.query && req.query.distributor ? String(req.query.distributor).trim() : '';
+    if (distFilter && distFilter !== 'all') {
+      params.push(distFilter);
+      where.push(`distributor_id = $${params.length}`);
+    }
+
+    if (role !== 'admin') {
+      const masterRes = await query(`SELECT payload FROM app_state WHERE key = 'master_data' LIMIT 1`);
+      const master = (masterRes.rows[0] && masterRes.rows[0].payload) || {};
+      const actorLineSet = resolveActorLineIds(req.user, master);
+      if (['business_unit', 'line_manager', 'product_manager'].includes(role)) {
+        const lineIds = Array.from(actorLineSet);
+        if (lineIds.length === 0) {
+          return res.json({ groupBy: rawGroupBy, totalRows: 0, totalQuantity: 0, totalValue: 0, rows: [] });
+        }
+        params.push(lineIds);
+        where.push(`line_id = ANY($${params.length}::text[])`);
+      } else {
+        const subIds = await getSubordinateIds(req.user.id);
+        const teamIds = Array.from(new Set([String(req.user.id), ...subIds.map(String)]));
+        params.push(teamIds);
+        const idx = params.length;
+        where.push(`(rep_id = ANY($${idx}::text[]) OR dm_id = ANY($${idx}::text[]) OR lm_id = ANY($${idx}::text[]))`);
+      }
+    }
+
+    const sql = `
+      SELECT ${groupSpec.keyExpr} AS group_key,
+             ${groupSpec.labelExpr} AS group_label,
+             COUNT(*)::int AS row_count,
+             COALESCE(SUM(quantity), 0)::float8 AS total_quantity,
+             COALESCE(SUM(value), 0)::float8 AS total_value
+      FROM distributor_sales_records
+      WHERE ${where.join(' AND ')}
+      GROUP BY 1, 2
+      ORDER BY total_value DESC, group_key ASC
+    `;
+    const dbRes = await query(sql, params);
+    let totalRows = 0;
+    let totalQuantity = 0;
+    let totalValue = 0;
+    const rows = (dbRes.rows || []).map((r) => {
+      const rc = Number(r.row_count || 0);
+      const tq = Number(r.total_quantity || 0);
+      const tv = Number(r.total_value || 0);
+      totalRows += rc;
+      totalQuantity += tq;
+      totalValue += tv;
+      return {
+        key: r.group_key,
+        label: r.group_label,
+        rowCount: rc,
+        totalQuantity: tq,
+        totalValue: tv
+      };
+    });
+
+    return res.json({
+      groupBy: rawGroupBy,
+      totalRows,
+      totalQuantity,
+      totalValue,
+      rows
+    });
+  } catch (err) {
+    console.error('[Reports] GET /sales-aggregates error:', err);
+    return res.status(500).json({ error: 'Failed to load sales aggregates.' });
+  }
+});
 
 module.exports = router;

@@ -2,7 +2,7 @@ const express = require('express');
 const { pool, query } = require('../config/db');
 const { requireAuth, requireRoles, normalizeRole, getSubordinateIds } = require('../middleware/auth');
 const { getCompanyPolicies, validateVisitAgainstPolicies } = require('../utils/policyEngine');
-const { getSalesMeta, saveSalesRows, getFilteredSalesRows, clampSalesReadLimit } = require('../utils/salesStore');
+const { getSalesMeta, saveSalesRows, getFilteredSalesRows, getFilteredSalesRowsPage, clampSalesReadLimit } = require('../utils/salesStore');
 const { assertSalesPayload, assertReplaceAllowed, authorizeSalesWriteMode, filterSalesRowsForActor } = require('../utils/salesPayload');
 const { mergeBudgetWrites } = require('../utils/budgetGuards');
 const { assertCompleteMasterPayload, checkPrecondition } = require('../utils/masterPayload');
@@ -12,8 +12,10 @@ const { canReadChannel, canPostChannel } = require('../utils/chatAccess');
 const { assertStepAllowed, deriveEffectiveLeavePrevStatus } = require('../utils/workflowSteps');
 const { mapLeafRow, mapExpenseRow, mapServiceRow } = require('../utils/seedMappers');
 const { VALID_ROLES, JSONB_FIELDS, diffUserAuthRows } = require('../utils/userAuthSync');
+const { canAdministerUser } = require('../utils/userAdmin');
 const { resolveActorLineIds } = require('../utils/actorLines');
 const { visitUpsertOutcome } = require('../utils/visitWrite');
+const { diffEntity } = require('../utils/masterReconcile');
 
 const router = express.Router();
 
@@ -362,6 +364,18 @@ async function enforceMasterWriteGuards(incomingPayload, existingPayload, actor)
             return { statusCode: 403, error: 'Access Denied: HR cannot create or promote Administrator accounts.' };
           }
           const { password, ...cleanU } = u;
+          if (prev && !canAdministerUser('hr', prevNorm)) {
+            cleanU.role = prev.role;
+            cleanU.status = prev.status;
+            cleanU.managerId = prev.managerId;
+            if (prev.manager_id !== undefined) cleanU.manager_id = prev.manager_id;
+            if (prev.dmId !== undefined) cleanU.dmId = prev.dmId;
+            cleanU.lineId = prev.lineId;
+            cleanU.lineIds = prev.lineIds;
+            cleanU.areaId = prev.areaId;
+            cleanU.areaIds = prev.areaIds;
+            cleanU.productIds = prev.productIds;
+          }
           sanitized.push(cleanU);
         }
         next.users = sanitized;
@@ -601,7 +615,8 @@ router.put('/master', requireAuth, async (req, res) => {
       const userAuthDiffs = diffUserAuthRows(
         existingPayload && Array.isArray(existingPayload.users) ? existingPayload.users : [],
         payload && Array.isArray(payload.users) ? payload.users : [],
-        actorRole
+        actorRole,
+        req.user.id
       );
       for (const diff of userAuthDiffs) {
         if (diff.fields.role !== undefined && !VALID_ROLES.has(diff.fields.role)) {
@@ -690,12 +705,12 @@ router.get('/distributor-sales', requireAuth, requireRoles(['admin', 'business_u
     const appliedLimit = clampSalesReadLimit(req.query?.limit);
     filters.limit = appliedLimit;
     filters.offset = offset;
-    const payload = await getFilteredSalesRows(filters);
+    const { rows: payload, truncated } = await getFilteredSalesRowsPage(filters);
     const responseBody = {
       payload,
       updatedAt: meta.updatedAt
     };
-    if (payload.length >= appliedLimit) {
+    if (truncated) {
       responseBody.truncated = true;
     }
     return res.json(responseBody);
@@ -1149,6 +1164,164 @@ router.post('/chat/read', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('[State] POST /chat/read error:', err);
     return res.status(500).json({ error: 'Failed to mark chat messages as read.' });
+  }
+});
+
+router.get('/audit', requireAuth, requireRoles(['admin']), async (_req, res) => {
+  try {
+    await ensureAppStateTable();
+    const masterRes = await query(`SELECT payload, updated_at FROM app_state WHERE key = 'master_data' LIMIT 1`);
+    const blob = (masterRes.rows[0] && masterRes.rows[0].payload) || {};
+    const masterUpdatedAt = (masterRes.rows[0] && masterRes.rows[0].updated_at) || null;
+
+    async function safeQuery(sql) {
+      try {
+        const r = await query(sql);
+        return { rows: r.rows || [], error: null };
+      } catch (err) {
+        return { rows: [], error: err && err.message ? err.message : 'Query failed' };
+      }
+    }
+
+    const [
+      usersQ,
+      linesQ,
+      terrQ,
+      docsQ,
+      hospQ,
+      pharmQ,
+      leavesQ,
+      expQ,
+      svcQ,
+      salesCntQ,
+      salesMetaQ
+    ] = await Promise.all([
+      safeQuery(`SELECT id, name, email, role, status, manager_id, line_id FROM users WHERE deleted_at IS NULL`),
+      safeQuery(`SELECT id, name, status, line_manager_id FROM product_lines`),
+      safeQuery(`SELECT id, name, code, line_id, rep_id, dm_id, bu_id FROM territories`),
+      safeQuery(`SELECT id, name, area_id, line_id, rep_id, lat, lng FROM doctors WHERE deleted_at IS NULL`),
+      safeQuery(`SELECT id, name, area_id, line_id, rep_id, lat, lng FROM hospitals WHERE deleted_at IS NULL`),
+      safeQuery(`SELECT id, name, area_id, line_id, rep_id, lat, lng FROM pharmacies WHERE deleted_at IS NULL`),
+      safeQuery(`SELECT * FROM leaves`),
+      safeQuery(`SELECT * FROM expenses`),
+      safeQuery(`SELECT * FROM services`),
+      safeQuery(`SELECT COUNT(*)::int AS cnt FROM distributor_sales_records`),
+      safeQuery(`SELECT payload, updated_at FROM app_state WHERE key = 'distributor_sales_meta' LIMIT 1`)
+    ]);
+
+    const entities = {
+      users: usersQ.error ? { error: usersQ.error } : diffEntity(
+        blob.users,
+        usersQ.rows.map((u) => ({
+          id: u.id,
+          name: u.name,
+          email: u.email,
+          role: u.role,
+          status: u.status,
+          managerId: u.manager_id,
+          lineId: u.line_id
+        })),
+        ['name', 'email', 'role', 'status', 'managerId', 'lineId']
+      ),
+      productLines: linesQ.error ? { error: linesQ.error } : diffEntity(
+        blob.productLines,
+        linesQ.rows.map((p) => ({
+          id: p.id,
+          name: p.name,
+          status: p.status,
+          lineManagerId: p.line_manager_id
+        })),
+        ['name', 'status', 'lineManagerId']
+      ),
+      areas: terrQ.error ? { error: terrQ.error } : diffEntity(
+        blob.areas,
+        terrQ.rows.map((t) => ({
+          id: t.id,
+          name: t.name,
+          code: t.code,
+          lineId: t.line_id,
+          repId: t.rep_id,
+          dmId: t.dm_id,
+          buId: t.bu_id
+        })),
+        ['name', 'code', 'lineId', 'repId', 'dmId', 'buId']
+      ),
+      doctors: docsQ.error ? { error: docsQ.error } : diffEntity(
+        blob.doctors,
+        docsQ.rows.map((d) => ({
+          id: d.id,
+          name: d.name,
+          areaId: d.area_id,
+          lineId: d.line_id,
+          repId: d.rep_id,
+          lat: d.lat,
+          lng: d.lng
+        })),
+        ['name', 'areaId', 'lineId', 'repId', 'lat', 'lng']
+      ),
+      hospitals: hospQ.error ? { error: hospQ.error } : diffEntity(
+        blob.hospitals,
+        hospQ.rows.map((h) => ({
+          id: h.id,
+          name: h.name,
+          areaId: h.area_id,
+          lineId: h.line_id,
+          repId: h.rep_id,
+          lat: h.lat,
+          lng: h.lng
+        })),
+        ['name', 'areaId', 'lineId', 'repId', 'lat', 'lng']
+      ),
+      pharmacies: pharmQ.error ? { error: pharmQ.error } : diffEntity(
+        blob.pharmacies,
+        pharmQ.rows.map((p) => ({
+          id: p.id,
+          name: p.name,
+          areaId: p.area_id,
+          lineId: p.line_id,
+          repId: p.rep_id,
+          lat: p.lat,
+          lng: p.lng
+        })),
+        ['name', 'areaId', 'lineId', 'repId', 'lat', 'lng']
+      ),
+      leaves: leavesQ.error ? { error: leavesQ.error } : diffEntity(
+        blob.leaves,
+        leavesQ.rows.map(mapLeafRow),
+        ['userId', 'status', 'startDate', 'endDate']
+      ),
+      expenses: expQ.error ? { error: expQ.error } : diffEntity(
+        blob.expenses,
+        expQ.rows.map(mapExpenseRow),
+        ['requesterId', 'status', 'amount']
+      ),
+      services: svcQ.error ? { error: svcQ.error } : diffEntity(
+        blob.services,
+        svcQ.rows.map(mapServiceRow),
+        ['requesterId', 'status', 'cost']
+      )
+    };
+
+    const metaRow = salesMetaQ.rows[0] || null;
+    const metaCount = metaRow && metaRow.payload && typeof metaRow.payload.rowCount === 'number'
+      ? metaRow.payload.rowCount
+      : null;
+    const tableSalesCount = salesCntQ.error ? null : (salesCntQ.rows[0] ? salesCntQ.rows[0].cnt : 0);
+
+    return res.json({
+      checkedAt: new Date().toISOString(),
+      masterUpdatedAt,
+      entities,
+      distributorSales: {
+        tableRowCount: tableSalesCount,
+        metaRowCount: metaCount,
+        metaUpdatedAt: metaRow ? metaRow.updated_at : null,
+        error: salesCntQ.error || salesMetaQ.error || null
+      }
+    });
+  } catch (err) {
+    console.error('[State] GET /audit error:', err);
+    return res.status(500).json({ error: 'Failed to run state audit.' });
   }
 });
 
