@@ -1053,6 +1053,11 @@ async function renderSalesReport(keepPage = false) {
           Number(data.uniquePharmacies) || 0,
           Number(data.totalPages) || 1
         );
+        // The server caps the result set; say so instead of showing a total that
+        // quietly covers only part of the period.
+        if (data.truncated && typeof showToast === 'function') {
+          showToast('This result is capped at the server limit. Narrow the filters to see the rest.', 'warning');
+        }
         return;
       }
     } catch (err) {
