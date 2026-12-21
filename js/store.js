@@ -1225,11 +1225,159 @@
     // Section: Visits Module
     // ==========================================
     visits: {
+      // Server-authoritative. GET /api/visits is the source of truth and the API
+      // scopes it to the caller's subtree, so a manager sees their people and a rep
+      // sees their own. window.DEMO_DATA.visits holds only visits this device has
+      // not managed to write yet, so an offline rep still sees their own work.
+      _cache: [],
+      _loaded: false,
+      _loading: null,
+      _offline: false,
+      CACHE_KEY: "pharma_visits_cache",
+      PAGE_SIZE: 500,
+
+      _readCache() {
+        try {
+          const raw = localStorage.getItem(this.CACHE_KEY);
+          const parsed = raw ? JSON.parse(raw) : [];
+          return Array.isArray(parsed) ? parsed : [];
+        } catch (e) {
+          return [];
+        }
+      },
+      _writeCache() {
+        try {
+          localStorage.setItem(this.CACHE_KEY, JSON.stringify(this._cache));
+        } catch (e) {}
+      },
+      getPending() {
+        return Array.isArray(window.DEMO_DATA.visits) ? window.DEMO_DATA.visits : [];
+      },
+      isLoaded() {
+        return this._loaded;
+      },
+      isOffline() {
+        return this._offline;
+      },
+      _authToken() {
+        try {
+          return sessionStorage.getItem("pharma_jwt") || localStorage.getItem("pharma_jwt") || null;
+        } catch (e) {
+          return null;
+        }
+      },
+      /**
+       * Loads the caller's visits from the server, newest first, paging until a
+       * short page. A failed request keeps whatever is already cached: the screens
+       * keep showing the last known set rather than emptying.
+       */
+      async refresh() {
+        if (!window.USE_SUPABASE_BACKEND || !window.PHARMA_API_BASE) return { ok: false, reason: "no-backend" };
+        const token = this._authToken();
+        if (!token) return { ok: false, reason: "no-session" };
+        if (this._loading) return this._loading;
+        this._loading = (async () => {
+          const collected = [];
+          let offset = 0;
+          let truncated = false;
+          try {
+            for (;;) {
+              const res = await fetch(`${window.PHARMA_API_BASE}/api/visits?limit=${this.PAGE_SIZE}&offset=${offset}`, {
+                headers: { Authorization: `Bearer ${token}` }
+              });
+              if (!res.ok) throw new Error(`HTTP ${res.status}`);
+              const body = await res.json().catch(() => null);
+              const page = body && Array.isArray(body.data) ? body.data : [];
+              collected.push(...page);
+              if (page.length < this.PAGE_SIZE) break;
+              offset += this.PAGE_SIZE;
+              if (offset > 20000) {
+                truncated = true;
+                break;
+              }
+            }
+            this._cache = collected.map((row) => this._mapRow(row));
+            this._loaded = true;
+            this._offline = false;
+            this._writeCache();
+            if (typeof window.notifyVisitsViews === "function") window.notifyVisitsViews();
+            return { ok: true, count: this._cache.length, truncated };
+          } catch (err) {
+            this._offline = true;
+            if (this._cache.length === 0) this._cache = this._readCache().map((row) => this._mapRow(row));
+            console.warn("[Store] Visit refresh failed; keeping cached visits:", err && err.message ? err.message : err);
+            return { ok: false, reason: "offline", cached: this._cache.length };
+          } finally {
+            this._loading = null;
+          }
+        })();
+        return this._loading;
+      },
+      _mapRow(row) {
+        if (!row || typeof row !== "object") return row;
+        return {
+          ...row,
+          id: row.id,
+          repId: row.rep_id || row.repId,
+          doctorId: row.doctor_id || row.doctorId,
+          doctorName: row.doctor_name || row.doctorName,
+          targetType: row.target_type || row.targetType || "doctor",
+          lineId: row.line_id || row.lineId,
+          areaId: row.area_id || row.areaId,
+          date: row.visit_date ? String(row.visit_date).slice(0, 10) : row.date,
+          time: row.visit_time || row.time,
+          gpsStatus: row.gps_status || row.gpsStatus,
+          deviceLat: row.device_lat !== undefined ? row.device_lat : row.deviceLat,
+          deviceLng: row.device_lng !== undefined ? row.device_lng : row.deviceLng,
+          distanceMeters: row.distance_meters !== undefined ? row.distance_meters : row.distanceMeters,
+          doubleWithUserId: row.double_with_user_id || row.doubleWithUserId
+        };
+      },
+      /** Server visits plus anything still waiting to be written, newest first. */
       getAll() {
-        return window.DEMO_DATA.visits || [];
+        if (!this._loaded && !this._loading && this._authToken()) {
+          // First read on this device: kick off the load, the screens render what is cached meanwhile
+          this.refresh();
+        }
+        const pending = this.getPending();
+        const pendingIds = new Set(pending.map((v) => String(v && v.id)));
+        const merged = [...pending, ...this._cache.filter((v) => v && !pendingIds.has(String(v.id)))];
+        return merged.slice().sort((a, b) => {
+          const da = String((a && (a.date || a.visit_date)) || "");
+          const db = String((b && (b.date || b.visit_date)) || "");
+          if (da === db) return 0;
+          return da < db ? 1 : -1;
+        });
+      },
+      /** Visits filtered by rep and inclusive date range, from the loaded set. */
+      getScoped({ repId, from, to } = {}) {
+        return this.getAll().filter((v) => {
+          if (!v) return false;
+          if (repId && String(v.repId || v.rep_id || "") !== String(repId)) return false;
+          const day = String(v.date || v.visit_date || "").slice(0, 10);
+          if (from && day && day < String(from)) return false;
+          if (to && day && day > String(to)) return false;
+          return true;
+        });
+      },
+      /** Retries everything still queued on this device. Called when the network returns. */
+      async flush() {
+        const pending = this.getPending();
+        if (pending.length === 0) return { ok: true, flushed: 0 };
+        if (typeof window.syncVisitToCloud !== "function") return { ok: false, reason: "no-sync" };
+        let flushed = 0;
+        const still = [];
+        for (const visit of pending) {
+          const ok = await window.syncVisitToCloud("create", visit).catch(() => false);
+          if (ok) flushed++;
+          else still.push(visit);
+        }
+        window.DEMO_DATA.visits = still;
+        if (flushed > 0) await this.refresh();
+        return { ok: still.length === 0, flushed, remaining: still.length };
       },
       getById(id) {
-        return (window.DEMO_DATA.visits || []).find((v) => v.id === id);
+        return this.getAll().find((v) => String(v.id) === String(id));
       },
       add(visitObj) {
         if (!window.DEMO_DATA.visits) window.DEMO_DATA.visits = [];
@@ -3856,6 +4004,28 @@
   };
 
   window.store = store;
+
+// Read the visits a user may see: server-backed, subtree-scoped by the API.
+// Falls back to whatever this device still holds when the store is not ready.
+window.getVisits = function getVisits() {
+  try {
+    if (window.store && window.store.visits && typeof window.store.visits.getAll === "function") {
+      return window.store.visits.getAll();
+    }
+  } catch (e) {}
+  return Array.isArray(window.DEMO_DATA && window.DEMO_DATA.visits) ? window.DEMO_DATA.visits : [];
+};
+
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("online", function () {
+    try {
+      if (window.store && window.store.visits) {
+        window.store.visits.flush();
+        window.store.visits.refresh();
+      }
+    } catch (e) {}
+  });
+}
   if (store.users && typeof store.users.syncAreasFromStore === "function") {
     store.users.syncAreasFromStore();
   }
