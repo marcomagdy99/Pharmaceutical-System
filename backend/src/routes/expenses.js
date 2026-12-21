@@ -154,7 +154,14 @@ router.patch('/:id', requireAuth, async (req, res) => {
       return res.status(403).json({ error: 'Access Denied: only the owner can edit this expense.' });
     }
     const candidate = { ...prev };
-    if (body.amount !== undefined) candidate.amount = Number(body.amount);
+    if (body.amount !== undefined) {
+      const nextAmount = Number(body.amount);
+      if (!Number.isFinite(nextAmount) || nextAmount <= 0) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ error: 'Expense amount must be a positive number.' });
+      }
+      candidate.amount = nextAmount;
+    }
     if (body.category !== undefined) candidate.category = String(body.category);
     if (body.notes !== undefined) candidate.notes = String(body.notes);
     restoreLockedMoneyFields(prev, candidate, role, req.user.id);
