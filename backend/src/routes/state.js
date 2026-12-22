@@ -364,7 +364,7 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
             return { blocked: true, error: `Invalid transition: cannot approve step "${stepKey}" while deciding "${currentStep}".` };
           }
         }
-        item.status = prevStatus;
+        item.status = resolved.nextStatus;
       } else {
         const decided = assertRequestedStatus(resolved, nextStatus);
         if (!decided.ok) {
@@ -775,13 +775,18 @@ router.put('/master', requireAuth, async (req, res) => {
       }
       payload = guardResult.payload;
       catalogRejected = Array.isArray(guardResult.catalogRejected) ? guardResult.catalogRejected : [];
-      const prevLeaveIds = new Set(
+      const prevLeavesById = new Map(
         (existingPayload && Array.isArray(existingPayload.leaves) ? existingPayload.leaves : [])
           .filter((l) => l && l.id != null)
-          .map((l) => String(l.id))
+          .map((l) => [String(l.id), l])
       );
       serverLeaves = (payload && Array.isArray(payload.leaves) ? payload.leaves : [])
-        .filter((l) => l && l.id != null && !prevLeaveIds.has(String(l.id)));
+        .filter((l) => {
+          if (!l || l.id == null) return false;
+          const prevL = prevLeavesById.get(String(l.id));
+          if (!prevL) return true;
+          return String(prevL.status || '') !== String(l.status || '');
+        });
 
       const userAuthDiffs = diffUserAuthRows(
         existingPayload && Array.isArray(existingPayload.users) ? existingPayload.users : [],

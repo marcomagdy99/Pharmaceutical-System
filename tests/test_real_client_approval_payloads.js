@@ -88,12 +88,12 @@ function clone(v) {
   const lmActor = { id: 'lm-1', role: 'line_manager', email: 'lm@example.test', lineId: 'line-1' };
   const hrActor = { id: 'hr-1', role: 'hr', email: 'hr@example.test', lineId: 'line-1' };
 
-  // 3a. DM approves leave using real js/leaves.js payload (status stays 'pending')
+  // 3a. DM approves leave using real js/leaves.js payload (status advances to 'pending_lm')
   const dmLeave = clone(base);
   dmLeave.leaves[0].approvals.dm = { status: 'approved', approverId: 'dm-1' };
   const dmRes = await enforceMasterWriteGuards(dmLeave, base, dmActor);
   assert.strictEqual(dmRes.ok, true, `DM legacy leave approval must succeed: ${JSON.stringify(dmRes)}`);
-  assert.strictEqual(dmRes.payload.leaves[0].status, 'pending');
+  assert.strictEqual(dmRes.payload.leaves[0].status, 'pending_lm');
 
   // 3b. DM tries to also forge LM approval in the same request -> blocked
   const forgeLeave = clone(base);
@@ -103,15 +103,15 @@ function clone(v) {
   assert.ok(!forgeRes.ok && forgeRes.statusCode >= 400, `DM forging LM approval must be blocked, got ${JSON.stringify(forgeRes)}`);
 
   // 3c. LM approves leave using real js/leaves.js payload (after DM approved)
-  const lmBase = clone(dmLeave);
+  const lmBase = clone(dmRes.payload);
   const lmLeave = clone(lmBase);
   lmLeave.leaves[0].approvals.lm = { status: 'approved', approverId: 'lm-1' };
   const lmRes = await enforceMasterWriteGuards(lmLeave, lmBase, lmActor);
   assert.strictEqual(lmRes.ok, true, `LM legacy leave approval must succeed: ${JSON.stringify(lmRes)}`);
-  assert.strictEqual(lmRes.payload.leaves[0].status, 'pending');
+  assert.strictEqual(lmRes.payload.leaves[0].status, 'pending_hr');
 
   // 3d. HR approves final leave step -> status='approved'
-  const hrBase = clone(lmLeave);
+  const hrBase = clone(lmRes.payload);
   const hrLeave = clone(hrBase);
   hrLeave.leaves[0].approvals.hr = { status: 'approved', approverId: 'hr-1' };
   hrLeave.leaves[0].status = 'approved';
@@ -139,7 +139,7 @@ function clone(v) {
   newLeaveDm.leaves[0].approvals.dm = { status: 'approved', approverId: 'dm-1' };
   const newLeaveDmRes = await enforceMasterWriteGuards(newLeaveDm, newLeaveBase, dmActor);
   assert.strictEqual(newLeaveDmRes.ok, true, `DM approval on status='pending_dm' leave must succeed: ${JSON.stringify(newLeaveDmRes)}`);
-  assert.strictEqual(newLeaveDmRes.payload.leaves[0].status, 'pending_dm');
+  assert.strictEqual(newLeaveDmRes.payload.leaves[0].status, 'pending_lm');
 
   // 3h. Admin submitting their own leave must still run resolveLeaveInitialState and auto-approve
   const adminActor = { id: 'adm-1', role: 'admin', email: 'admin@example.test', lineId: 'line-1' };

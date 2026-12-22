@@ -1512,7 +1512,8 @@ function renderHistory() {
 
     const todayStr = getSysToday();
     const isFuture = l.startDate && l.startDate > todayStr;
-    const canDelete = (l.status === "pending" || (l.status === "approved" && isFuture)) && (l.userId === currentUser.id || isAdminViewer);
+    const stLower = String(l.status || "").toLowerCase();
+    const canDelete = (stLower.startsWith("pending") || (stLower === "approved" && isFuture)) && (l.userId === currentUser.id || isAdminViewer);
 
     const tr = document.createElement("tr");
     tr.innerHTML = `
@@ -1583,7 +1584,8 @@ window.deleteMyLeave = function(leaveId) {
   }
 
   const isFuture = l.startDate && String(l.startDate).slice(0, 10) > todayStr;
-  const canDelete = l.status === "pending" || (l.status === "approved" && isFuture) || isAdmin;
+  const stLower = String(l.status || "").toLowerCase();
+  const canDelete = stLower.startsWith("pending") || (stLower === "approved" && isFuture) || isAdmin;
 
   if (!canDelete) {
     showToast(
@@ -2137,7 +2139,7 @@ function renderHrAllLeaves(forceShow = false) {
   const approvedCount = periodLeaves.filter(
     (l) => l.status === "approved",
   ).length;
-  const pendingCount = periodLeaves.filter((l) => l.status === "pending").length;
+  const pendingCount = periodLeaves.filter((l) => String(l.status || "").toLowerCase().startsWith("pending")).length;
 
   const statTotal = document.getElementById("hrStatTotalRequests");
   const statApproved = document.getElementById("hrStatApprovedRequests");
@@ -2155,6 +2157,8 @@ function renderHrAllLeaves(forceShow = false) {
     if (typeVal !== "all" && l.type !== typeVal) return false;
     if (statusVal === "auto_approved") {
       if (!(l.autoApproval && l.autoApproval.autoApproved)) return false;
+    } else if (statusVal === "pending") {
+      if (!String(l.status || "").toLowerCase().startsWith("pending")) return false;
     } else if (statusVal !== "all" && l.status !== statusVal) {
       return false;
     }
