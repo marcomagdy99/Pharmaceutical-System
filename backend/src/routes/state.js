@@ -156,10 +156,9 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
     if (!item || item.id == null) continue;
     const prev = existingMap.get(String(item.id));
     if (!prev) {
-      if (actorRole === 'admin') continue;
       const newOwnerId = String(item.requesterId || item.userId || item.repId || '');
       const newStatus = String(item.status || '').toLowerCase();
-      if (newOwnerId && newOwnerId !== String(actor.id) && !subSet.has(newOwnerId)) {
+      if (actorRole !== 'admin' && newOwnerId && newOwnerId !== String(actor.id) && !subSet.has(newOwnerId)) {
         return { blocked: true, error: `Access Denied: Cannot submit ${wfKey} item on behalf of another user outside your hierarchy.` };
       }
       // F: a leave's first status is the server's to write, not the browser's. The requester's
@@ -182,6 +181,7 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
         else delete item.adminFallback;
         continue;
       }
+      if (actorRole === 'admin') continue;
       if (['approved', 'disbursed'].includes(newStatus)) {
         const allowBuSelfApprove = wfKey === 'services' && actorRole === 'business_unit';
         if (!allowBuSelfApprove) {

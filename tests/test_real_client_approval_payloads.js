@@ -141,6 +141,27 @@ function clone(v) {
   assert.strictEqual(newLeaveDmRes.ok, true, `DM approval on status='pending_dm' leave must succeed: ${JSON.stringify(newLeaveDmRes)}`);
   assert.strictEqual(newLeaveDmRes.payload.leaves[0].status, 'pending_dm');
 
+  // 3h. Admin submitting their own leave must still run resolveLeaveInitialState and auto-approve
+  const adminActor = { id: 'adm-1', role: 'admin', email: 'admin@example.test', lineId: 'line-1' };
+  const adminBase = clone(base);
+  adminBase.users.push({ id: 'adm-1', role: 'admin', status: 'Active', lineId: 'line-1' });
+  const adminIncoming = clone(adminBase);
+  adminIncoming.leaves.push({
+    id: 'lv-admin-1',
+    userId: 'adm-1',
+    type: 'annual',
+    startDate: '2027-12-28',
+    endDate: '2027-12-28',
+    status: 'pending',
+    approvals: { hr: { status: 'pending' } }
+  });
+  const adminLeaveRes = await enforceMasterWriteGuards(adminIncoming, adminBase, adminActor);
+  assert.strictEqual(adminLeaveRes.ok, true, `Admin leave submit must succeed: ${JSON.stringify(adminLeaveRes)}`);
+  const createdAdminLeave = adminLeaveRes.payload.leaves.find((l) => l.id === 'lv-admin-1');
+  assert.ok(createdAdminLeave, 'Admin leave must exist in payload');
+  assert.strictEqual(createdAdminLeave.status, 'approved', `Admin leave must auto-approve, got ${createdAdminLeave.status}`);
+  assert.ok(createdAdminLeave.autoApproval && createdAdminLeave.autoApproval.autoApproved === true, 'Admin leave must carry autoApproval record');
+
   console.log('PASS: all real-client approval payload checks passed');
 })().catch((err) => {
   console.error('FAIL:', err && err.stack ? err.stack : err);
