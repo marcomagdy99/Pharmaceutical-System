@@ -837,8 +837,16 @@ router.put('/distributor-sales', requireAuth, requireRoles(['admin', 'business_u
   }
 });
 
+/**
+ * Resolves the visit's target. Three outcomes matter and they are not the same:
+ *   { resolved: false }                the id is missing or names nothing we know
+ *   { resolved: true, lat: null, ... } the target exists but carries no coordinates
+ *   { resolved: true, lat, lng }       the target exists and can be geofenced
+ * Folding the first into the second is what let a visit naming a doctor that does
+ * not exist skip GPS validation.
+ */
 async function lookupServerTargetPoint(targetId, targetType) {
-  if (!targetId) return null;
+  if (!targetId) return { resolved: false, lat: null, lng: null };
   const id = String(targetId);
   const type = String(targetType || 'doctor').toLowerCase();
   const tableOrder =
@@ -848,12 +856,15 @@ async function lookupServerTargetPoint(targetId, targetType) {
         ? ['hospitals', 'doctors', 'pharmacies']
         : ['doctors', 'pharmacies', 'hospitals'];
 
+  let exists = false;
   for (const tbl of tableOrder) {
     try {
       const r = await query(`SELECT lat, lng FROM ${tbl} WHERE id = $1 LIMIT 1`, [id]);
       const row = r.rows && r.rows[0];
-      if (row && row.lat != null && row.lng != null) {
-        return { lat: Number(row.lat), lng: Number(row.lng) };
+      if (!row) continue;
+      exists = true;
+      if (row.lat != null && row.lng != null) {
+        return { resolved: true, lat: Number(row.lat), lng: Number(row.lng) };
       }
     } catch (_) {}
   }
@@ -865,14 +876,16 @@ async function lookupServerTargetPoint(targetId, targetType) {
       for (const coll of tableOrder) {
         const list = Array.isArray(master[coll]) ? master[coll] : [];
         const match = list.find((item) => item && String(item.id) === id);
-        if (match && match.lat != null && match.lng != null) {
-          return { lat: Number(match.lat), lng: Number(match.lng) };
+        if (!match) continue;
+        exists = true;
+        if (match.lat != null && match.lng != null) {
+          return { resolved: true, lat: Number(match.lat), lng: Number(match.lng) };
         }
       }
     }
   } catch (_) {}
 
-  return null;
+  return { resolved: exists, lat: null, lng: null };
 }
 
 router.post('/visits', requireAuth, requireRoles(['admin', 'business_unit', 'line_manager', 'product_manager', 'district_manager', 'medical_rep']), async (req, res) => {

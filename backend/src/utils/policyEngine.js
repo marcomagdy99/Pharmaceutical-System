@@ -56,11 +56,31 @@ function toFiniteCoord(val) {
   return Number.isFinite(n) ? n : null;
 }
 
+/**
+ * A target the caller looked up and could not find is not the same as a target with
+ * no coordinates on file: the first cannot be verified at all, the second is the
+ * rep's bad luck. Callers that looked the target up pass { resolved, lat, lng };
+ * callers that did not look pass null, and keep their previous behaviour.
+ */
+function readTargetPoint(targetPoint) {
+  if (!targetPoint || typeof targetPoint !== 'object') {
+    return { checked: false, resolved: null, lat: null, lng: null };
+  }
+  const checked = Object.prototype.hasOwnProperty.call(targetPoint, 'resolved');
+  return {
+    checked,
+    resolved: checked ? Boolean(targetPoint.resolved) : null,
+    lat: toFiniteCoord(targetPoint.lat),
+    lng: toFiniteCoord(targetPoint.lng)
+  };
+}
+
 function resolveVisitGps({ visit = {}, targetPoint = null, policies = {} } = {}) {
   const deviceLat = toFiniteCoord(visit.deviceLat);
   const deviceLng = toFiniteCoord(visit.deviceLng);
-  const targetLat = targetPoint ? toFiniteCoord(targetPoint.lat) : null;
-  const targetLng = targetPoint ? toFiniteCoord(targetPoint.lng) : null;
+  const target = readTargetPoint(targetPoint);
+  const targetLat = target.lat;
+  const targetLng = target.lng;
   const maxDist = Number(policies.gpsMaxDistanceMeters) > 0 ? Number(policies.gpsMaxDistanceMeters) : 200;
 
   if (deviceLat !== null && deviceLng !== null && targetLat !== null && targetLng !== null) {
@@ -127,6 +147,19 @@ function validateVisitAgainstPolicies(visit, userRole, policies, targetPoint = n
 
   // 2. Authoritative Server-Side GPS Geofence Verification (ignores client gpsStatus & target coords)
   const gps = resolveVisitGps({ visit, targetPoint, policies });
+  const target = readTargetPoint(targetPoint);
+
+  // A completed visit whose target the server could not resolve cannot be verified at
+  // all: an unknown, missing or deleted doctor used to be accepted as
+  // no_target_coords, which let the geofence be skipped by naming a target that does
+  // not exist. It is refused, exactly as it was before no_target_coords existed.
+  if (isCompleted && policies.requireGpsValidation && target.checked && !target.resolved) {
+    return {
+      ok: false,
+      statusCode: 422,
+      error: 'Policy Violation: the visit target could not be found, so GPS validation cannot be performed.'
+    };
+  }
 
   // 3. requireGpsValidation is a company policy, so the API enforces it; the client cannot be the boundary.
   // Only a visit with no device fix is refused: an account without coordinates is not the
