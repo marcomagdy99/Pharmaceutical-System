@@ -139,14 +139,59 @@ function resolveTransition({ wfKey, currentStatus, role, intent, actorId, ownerI
   return { ok: true, nextStatus: after || 'approved' };
 }
 
+// The role that owns each chain step, so a vacancy check can ask "is anyone in this role
+// active?" without the caller translating statuses to roles again.
+const STEP_ROLE = Object.freeze({
+  pending: 'district_manager',
+  pending_dm: 'district_manager',
+  pending_lm: 'line_manager',
+  pending_bu: 'business_unit',
+  pending_pm: 'product_manager',
+  pending_hr: 'hr',
+  pending_shared: 'business_unit',
+  pending_admin: 'admin'
+});
+
+/**
+ * C: one vacancy rule for every request type.
+ *
+ * A step whose role has no active user is skipped, so a request does not sit forever in
+ * front of a chair nobody is sitting in. Before this only leaves had any handling, and it
+ * was a different rule from the one expenses used.
+ *
+ * `activeRoles` is the set of roles that currently have at least one active user; the
+ * caller reads it once per request. If every step is vacant the chain is empty and the
+ * request parks on the admin, which is the same fallback an empty chain uses and is never
+ * auto-approved.
+ *
+ * Returns { chain, skipped, adminFallback }.
+ */
+function applyVacancyRule(wfKey, chain, activeRoles) {
+  const steps = Array.isArray(chain) ? chain : (chainFor(wfKey) || []);
+  const active = activeRoles instanceof Set ? activeRoles : new Set(activeRoles || []);
+  const kept = [];
+  const skipped = [];
+  for (const step of steps) {
+    const role = STEP_ROLE[step];
+    if (role && active.has(role)) kept.push(step);
+    else skipped.push(step);
+  }
+  if (kept.length === 0) {
+    return { chain: [], skipped, adminFallback: true, initialStatus: 'pending_admin' };
+  }
+  return { chain: kept, skipped, adminFallback: false, initialStatus: `pending_${kept[0].replace(/^pending_?/, '')}` };
+}
+
 module.exports = {
   TERMINAL_STATUSES,
   STATUS_ROLES,
+  STEP_ROLE,
   WORKFLOW_CHAINS,
   INTENTS,
   normalizeStatus,
   isTerminal,
   chainFor,
   nextChainStatus,
+  applyVacancyRule,
   resolveTransition
 };
