@@ -243,7 +243,7 @@ function getSafeSystemDate() {
    * Compute official statutory working days in a single month
    */
   /**
- * Which half of a half-day off is the half that is off: 'morning' or 'afternoon'.
+ * Which half of a half-day off is the half that is off: 'am' or 'pm'.
  * A holiday record can say so itself (part / halfDayPart), the company settings can
  * say so once for all of them (halfDayPart), and the second weekend day keeps using
  * its existing mode ('pm_only' is the afternoon off). Everything else follows the
@@ -251,10 +251,12 @@ function getSafeSystemDate() {
  */
 function getSopsHalfDayOffPart(settings, holiday, isSecondaryDay) {
   const cfg = settings || {};
+  // am and pm are the stored values; morning and afternoon are accepted on read from
+  // records written before the names were settled, and are never written back.
   const normalize = (value) => {
     const v = String(value || '').trim().toLowerCase();
-    if (v === 'morning' || v === 'am' || v === 'first') return 'morning';
-    if (v === 'afternoon' || v === 'pm' || v === 'second') return 'afternoon';
+    if (v === 'am' || v === 'morning' || v === 'first') return 'am';
+    if (v === 'pm' || v === 'afternoon' || v === 'second') return 'pm';
     return '';
   };
   if (holiday && typeof holiday === 'object') {
@@ -263,19 +265,19 @@ function getSopsHalfDayOffPart(settings, holiday, isSecondaryDay) {
   }
   if (isSecondaryDay) {
     const mode = String(cfg.secondaryWeekendMode || '').trim().toLowerCase();
-    if (mode === 'pm_only') return 'afternoon';
-    if (mode === 'am_only') return 'morning';
+    if (mode === 'pm_only') return 'pm';
+    if (mode === 'am_only') return 'am';
   }
   const fromSettings = normalize(cfg.halfDayPart || cfg.halfDayOffPart);
   if (fromSettings) return fromSettings;
-  return 'afternoon';
+  return 'pm';
 }
 
 /**
  * What part of a date is not a working day:
- *   'all'       - a full rest day: no visit on it counts
- *   'morning'   - a half day off, the morning half
- *   'afternoon' - a half day off, the afternoon half
+ *   'all' - a full rest day: no visit on it counts
+ *   'am'  - a half day off, the morning half
+ *   'pm'  - a half day off, the afternoon half
  *   null        - a normal working day
  * The target side (computeMonthWorkingDays) subtracts a full day for 'all' and half a
  * day for either half, which is what a half-day holiday costs either way.
@@ -326,7 +328,46 @@ function getSopsVisitHalf(visit) {
     if (!isNaN(created.getTime())) hour = created.getHours();
   }
   if (hour === null || isNaN(hour)) return null;
-  return hour < 12 ? 'morning' : 'afternoon';
+  return hour < 12 ? 'am' : 'pm';
+}
+
+/**
+ * Which halves of a date an approved half-day leave closes for a rep. A half-day leave
+ * carries its side as am or pm; two leaves on one date close the whole day.
+ */
+function getSopsLeaveClosedHalves(leaves, dateStr) {
+  const closed = { am: false, pm: false };
+  const raw = String(dateStr || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return closed;
+  (Array.isArray(leaves) ? leaves : []).forEach((l) => {
+    if (!l) return;
+    const start = String(l.startDate || l.endDate || '').slice(0, 10);
+    const end = String(l.endDate || l.startDate || '').slice(0, 10);
+    if (!start || !end || raw < start || raw > end) return;
+    const isHalfDay = l.dayDuration === 'half' || l.durationType === 'half' || l.type === 'half_day' || Number(l.days) === 0.5;
+    if (!isHalfDay) return;
+    const side = (typeof window.getLeaveHalfDaySide === 'function')
+      ? window.getLeaveHalfDaySide(l)
+      : (String(l.halfDaySide || '').toLowerCase() === 'am' ? 'am' : 'pm');
+    if (side === 'am') closed.am = true;
+    else closed.pm = true;
+  });
+  return closed;
+}
+
+/**
+ * Whether a visit was made inside a half of the day that a half-day leave takes off.
+ * Marco's rule: the visit does not count, and only the visits in the working half do.
+ * Two halves on one date close the whole day.
+ */
+function isSopsVisitInsideLeave(visit, leaves) {
+  const dateStr = String((visit && (visit.date || visit.visitDate)) || '').slice(0, 10);
+  const closed = getSopsLeaveClosedHalves(leaves, dateStr);
+  if (!closed.am && !closed.pm) return false;
+  if (closed.am && closed.pm) return true;
+  const visitHalf = getSopsVisitHalf(visit);
+  if (!visitHalf) return false;
+  return closed[visitHalf] === true;
 }
 
 /**
@@ -760,6 +801,7 @@ function computeMonthWorkingDays(year, monthInt) {
       if (!Array.isArray(sopsHolidays)) sopsHolidays = [];
       const repVisits = (visitsByRep.get(rep.id) || []).filter(
         (v) => isSopsVisitCounted(v, sopsSettings, sopsHolidays)
+          && !isSopsVisitInsideLeave(v, userApprovedLeaves)
       );
 
       const actualVisits = repVisits.length;

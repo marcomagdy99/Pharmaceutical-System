@@ -39,14 +39,14 @@ assert.strictEqual(count(morningVisit(saturday), settings({ secondaryWeekendDay:
 assert.strictEqual(count(afternoonVisit(saturday), settings({ secondaryWeekendDay: 'saturday' }), []), false);
 
 // 2. A morning half-day excludes the morning and counts the afternoon
-const morningHalfHoliday = [{ date: monday, duration: 'half', part: 'morning' }];
-assert.strictEqual(sops.getSopsDayOffPart(monday, settings(), morningHalfHoliday), 'morning');
+const morningHalfHoliday = [{ date: monday, duration: 'half', part: 'am' }];
+assert.strictEqual(sops.getSopsDayOffPart(monday, settings(), morningHalfHoliday), 'am');
 assert.strictEqual(count(morningVisit(monday), settings(), morningHalfHoliday), false, 'the morning half is off');
 assert.strictEqual(count(afternoonVisit(monday), settings(), morningHalfHoliday), true, 'the afternoon still counts');
 
 // 3. An afternoon half-day excludes the afternoon and counts the morning
-const afternoonHalfHoliday = [{ date: monday, duration: 'half', part: 'afternoon' }];
-assert.strictEqual(sops.getSopsDayOffPart(monday, settings(), afternoonHalfHoliday), 'afternoon');
+const afternoonHalfHoliday = [{ date: monday, duration: 'half', part: 'pm' }];
+assert.strictEqual(sops.getSopsDayOffPart(monday, settings(), afternoonHalfHoliday), 'pm');
 assert.strictEqual(count(morningVisit(monday), settings(), afternoonHalfHoliday), true, 'the morning still counts');
 assert.strictEqual(count(afternoonVisit(monday), settings(), afternoonHalfHoliday), false, 'the afternoon half is off');
 
@@ -58,16 +58,21 @@ assert.strictEqual(count(undatedVisit(wednesday), settings(), []), true);
 
 // 5. The second weekend half day keeps the app's existing PM-off mode
 const pmOnly = settings({ secondaryWeekendDay: 'thursday', secondaryWeekendMode: 'pm_only' });
-assert.strictEqual(sops.getSopsDayOffPart(thursday, pmOnly, []), 'afternoon');
+assert.strictEqual(sops.getSopsDayOffPart(thursday, pmOnly, []), 'pm');
 assert.strictEqual(count(morningVisit(thursday), pmOnly, []), true, 'morning work on a PM-off day counts');
 assert.strictEqual(count(afternoonVisit(thursday), pmOnly, []), false);
 
-// 6. A generic half-day setting carries the side for every half day
-assert.strictEqual(sops.getSopsDayOffPart(monday, settings({ halfDayPart: 'morning' }), morningHalfHoliday), 'morning',
+// 6. A generic half-day setting carries the side for every half day, and the older
+// morning/afternoon spellings are still read as am/pm without ever being written
+assert.strictEqual(sops.getSopsDayOffPart(monday, settings(), [{ date: monday, duration: 'half', part: 'morning' }]), 'am',
+  'a record still holding morning reads as am');
+assert.strictEqual(sops.getSopsDayOffPart(monday, settings({ halfDayPart: 'afternoon' }), [{ date: monday, duration: 'half' }]), 'pm',
+  'a setting still holding afternoon reads as pm');
+assert.strictEqual(sops.getSopsDayOffPart(monday, settings({ halfDayPart: 'am' }), morningHalfHoliday), 'am',
   'the holiday record wins over the company default');
-assert.strictEqual(sops.getSopsDayOffPart(monday, settings({ halfDayPart: 'morning' }), [{ date: monday, duration: 'half' }]), 'morning',
+assert.strictEqual(sops.getSopsDayOffPart(monday, settings({ halfDayPart: 'am' }), [{ date: monday, duration: 'half' }]), 'am',
   'a half holiday with no side of its own takes the company setting');
-assert.strictEqual(sops.getSopsDayOffPart(monday, settings(), [{ date: monday, duration: 'half' }]), 'afternoon',
+assert.strictEqual(sops.getSopsDayOffPart(monday, settings(), [{ date: monday, duration: 'half' }]), 'pm',
   'with nothing configured, the half day is the PM half, as everywhere else in the app');
 
 // 7. An undated visit is not discarded for a half day it cannot be placed in
