@@ -1354,7 +1354,9 @@
           deviceLat: row.device_lat !== undefined ? row.device_lat : row.deviceLat,
           deviceLng: row.device_lng !== undefined ? row.device_lng : row.deviceLng,
           distanceMeters: row.distance_meters !== undefined ? row.distance_meters : row.distanceMeters,
-          doubleWithUserId: row.double_with_user_id || row.doubleWithUserId
+          doubleWithUserId: row.double_with_user_id || row.doubleWithUserId,
+          planId: row.plan_id || row.planId || null,
+          source: row.source || null
         };
       },
       /** Server visits plus anything still waiting to be written, newest first. */

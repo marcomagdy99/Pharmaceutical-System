@@ -110,13 +110,13 @@ router.post(
            line_id, area_id, visit_date, visit_time, period, visit_type,
            double_with_user_id, status, gps_status, device_lat, device_lng,
            target_lat, target_lng, distance_meters, products, product_ids,
-           giveaway_samples, comment, is_offline
+           giveaway_samples, comment, is_offline, plan_id, source
          ) VALUES (
            $1, $2, $3, $4, $5, $6,
            $7, $8, COALESCE($9::date, CURRENT_DATE), $10, $11, $12,
            $13, $14, $15, $16, $17,
            $18, $19, $20, $21, $22,
-           $23, $24, $25
+           $23, $24, $25, $26, $27
          )
          ON CONFLICT (id) DO NOTHING
          RETURNING *`,
@@ -126,7 +126,8 @@ router.post(
           body.doubleWithUserId || null, status, policyCheck.gpsStatus, body.deviceLat ?? null, body.deviceLng ?? null,
           body.targetLat ?? null, body.targetLng ?? null, policyCheck.distanceMeters,
           JSON.stringify(body.products || []), JSON.stringify(body.productIds || []),
-          JSON.stringify(body.giveawaySamples || []), body.comment || null, Boolean(body.isOffline)
+          JSON.stringify(body.giveawaySamples || []), body.comment || null, Boolean(body.isOffline),
+          body.planId || null, body.source || null
         ]
       );
 

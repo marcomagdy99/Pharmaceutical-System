@@ -152,6 +152,8 @@ CREATE TABLE IF NOT EXISTS visits (
   reschedule_history JSONB NOT NULL DEFAULT '[]'::jsonb,
   comment TEXT,
   is_offline BOOLEAN NOT NULL DEFAULT FALSE,
+  plan_id TEXT,
+  source TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
