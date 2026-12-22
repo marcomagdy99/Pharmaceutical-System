@@ -1,4 +1,11 @@
-const { Pool } = require('pg');
+const { Pool, types } = require('pg');
+
+// A DATE column is a calendar day, not an instant. pg turns it into a JS Date at local
+// midnight, and JSON then serialises that as the previous day for any server east of
+// UTC: a visit dated 2026-12-22 came back as 2026-12-21 with TZ=Africa/Cairo, and the
+// client re-dated the row on the way back in. Hand back the text Postgres sent, so the
+// day round-trips whatever the server's timezone is.
+types.setTypeParser(1082, (value) => value);
 
 const rawConnectionString = process.env.DATABASE_URL || '';
 if (!rawConnectionString) {
