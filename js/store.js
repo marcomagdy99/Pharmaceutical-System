@@ -1385,17 +1385,30 @@
           return true;
         });
       },
+      /**
+       * Only the rows this device has not managed to write yet. A row that already
+       * reached the server is not pending, so a flush must not post it again: an
+       * old copy coming back would overwrite whatever was saved since.
+       */
+      getUnsynced() {
+        return this.getPending().filter((v) => v && v.id && !v.syncedToCloud);
+      },
       /** Retries everything still queued on this device. Called when the network returns. */
       async flush() {
-        const pending = this.getPending();
-        if (pending.length === 0) return { ok: true, flushed: 0 };
+        const pending = this.getUnsynced();
+        if (pending.length === 0) return { ok: true, flushed: 0, remaining: 0 };
         if (typeof window.syncVisitToCloud !== "function") return { ok: false, reason: "no-sync" };
         let flushed = 0;
         const still = [];
         for (const visit of pending) {
           const ok = await window.syncVisitToCloud("create", visit).catch(() => false);
-          if (ok) flushed++;
-          else still.push(visit);
+          if (ok) {
+            visit.syncedToCloud = true;
+            visit.syncedAt = new Date().toISOString();
+            flushed++;
+          } else {
+            still.push(visit);
+          }
         }
         window.DEMO_DATA.visits = still;
         if (flushed > 0) await this.refresh();

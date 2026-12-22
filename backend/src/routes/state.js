@@ -440,7 +440,7 @@ async function buildInitialMasterFromTables() {
     query(`SELECT id, name, name_ar, status, call_frequency, products, line_manager_id FROM product_lines ORDER BY name`),
     query(`SELECT id, name, code, line_id, rep_id, dm_id, bu_id, bricks FROM territories ORDER BY name`),
     query(`SELECT id, name, specialty, class, clinic_address, area_id, line_id, rep_id, lat, lng FROM doctors WHERE deleted_at IS NULL ORDER BY name`),
-    query(`SELECT id, rep_id, doctor_id, target_type, doctor_name, line_id, area_id, visit_date, visit_time, period, visit_type, status, gps_status, products, product_ids, comment FROM visits ORDER BY visit_date DESC LIMIT 500`),
+    query(`SELECT id, rep_id, doctor_id, target_type, doctor_name, line_id, area_id, visit_date, visit_time, period, visit_type, status, gps_status, products, product_ids, comment, plan_id, source FROM visits ORDER BY visit_date DESC LIMIT 500`),
     query(`SELECT * FROM leaves ORDER BY created_at DESC LIMIT 200`),
     query(`SELECT * FROM expenses ORDER BY created_at DESC LIMIT 200`),
     query(
@@ -530,7 +530,9 @@ async function buildInitialMasterFromTables() {
       gpsStatus: v.gps_status || 'unverified',
       products: Array.isArray(v.products) ? v.products : [],
       productIds: Array.isArray(v.product_ids) ? v.product_ids : [],
-      comment: v.comment
+      comment: v.comment,
+      planId: v.plan_id || null,
+      source: v.source || null
     })),
     leaves: leavesRes.rows.map(mapLeafRow),
     expenses: expRes.rows.map(mapExpenseRow),
@@ -884,9 +886,18 @@ router.post('/visits', requireAuth, requireRoles(['admin', 'business_unit', 'lin
     if (!policyCheck.ok) {
       return res.status(policyCheck.statusCode || 422).json({ error: policyCheck.error });
     }
+    // The copy the caller started from: the server timestamp it last saw for this row.
+    // The server compares against the stored one, so an older copy cannot win.
+    // The comparison is made at millisecond precision because that is the precision the
+    // API hands out (JSON dates carry milliseconds, the column carries microseconds);
+    // without it every copy a client read back would look older than the row it read.
+    const rawBaseUpdatedAt = v.serverUpdatedAt || v.updated_at || null;
+    const baseUpdatedAt = rawBaseUpdatedAt && !Number.isNaN(Date.parse(String(rawBaseUpdatedAt)))
+      ? String(rawBaseUpdatedAt)
+      : null;
     const upsertSql = actorRole === 'admin'
-      ? `INSERT INTO visits (id, rep_id, doctor_id, target_type, doctor_name, line_id, area_id, visit_date, visit_time, period, visit_type, status, gps_status, device_lat, device_lng, target_lat, target_lng, distance_meters, products, product_ids, comment, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::date, CURRENT_DATE), $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19::jsonb, $20::jsonb, $21, NOW())
+      ? `INSERT INTO visits (id, rep_id, doctor_id, target_type, doctor_name, line_id, area_id, visit_date, visit_time, period, visit_type, status, gps_status, device_lat, device_lng, target_lat, target_lng, distance_meters, products, product_ids, comment, plan_id, source, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::date, CURRENT_DATE), $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19::jsonb, $20::jsonb, $21, $22, $23, NOW())
          ON CONFLICT (id) DO UPDATE SET
            doctor_id = EXCLUDED.doctor_id,
            doctor_name = EXCLUDED.doctor_name,
@@ -904,28 +915,36 @@ router.post('/visits', requireAuth, requireRoles(['admin', 'business_unit', 'lin
            products = EXCLUDED.products,
            product_ids = EXCLUDED.product_ids,
            comment = EXCLUDED.comment,
-           updated_at = NOW()`
-      : `INSERT INTO visits (id, rep_id, doctor_id, target_type, doctor_name, line_id, area_id, visit_date, visit_time, period, visit_type, status, gps_status, device_lat, device_lng, target_lat, target_lng, distance_meters, products, product_ids, comment, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::date, CURRENT_DATE), $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19::jsonb, $20::jsonb, $21, NOW())
-         ON CONFLICT (id) DO UPDATE SET
-           doctor_id = EXCLUDED.doctor_id,
-           doctor_name = EXCLUDED.doctor_name,
-           visit_date = EXCLUDED.visit_date,
-           visit_time = EXCLUDED.visit_time,
-           period = EXCLUDED.period,
-           visit_type = EXCLUDED.visit_type,
-           status = EXCLUDED.status,
-           gps_status = EXCLUDED.gps_status,
-           device_lat = EXCLUDED.device_lat,
-           device_lng = EXCLUDED.device_lng,
-           target_lat = EXCLUDED.target_lat,
-           target_lng = EXCLUDED.target_lng,
-           distance_meters = EXCLUDED.distance_meters,
-           products = EXCLUDED.products,
-           product_ids = EXCLUDED.product_ids,
-           comment = EXCLUDED.comment,
+           plan_id = EXCLUDED.plan_id,
+           source = EXCLUDED.source,
            updated_at = NOW()
-         WHERE visits.rep_id = EXCLUDED.rep_id`;
+         WHERE date_trunc('milliseconds', visits.updated_at) <= COALESCE($24::timestamptz, 'infinity'::timestamptz)
+         RETURNING updated_at`
+      : `INSERT INTO visits (id, rep_id, doctor_id, target_type, doctor_name, line_id, area_id, visit_date, visit_time, period, visit_type, status, gps_status, device_lat, device_lng, target_lat, target_lng, distance_meters, products, product_ids, comment, plan_id, source, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::date, CURRENT_DATE), $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19::jsonb, $20::jsonb, $21, $22, $23, NOW())
+         ON CONFLICT (id) DO UPDATE SET
+           doctor_id = EXCLUDED.doctor_id,
+           doctor_name = EXCLUDED.doctor_name,
+           visit_date = EXCLUDED.visit_date,
+           visit_time = EXCLUDED.visit_time,
+           period = EXCLUDED.period,
+           visit_type = EXCLUDED.visit_type,
+           status = EXCLUDED.status,
+           gps_status = EXCLUDED.gps_status,
+           device_lat = EXCLUDED.device_lat,
+           device_lng = EXCLUDED.device_lng,
+           target_lat = EXCLUDED.target_lat,
+           target_lng = EXCLUDED.target_lng,
+           distance_meters = EXCLUDED.distance_meters,
+           products = EXCLUDED.products,
+           product_ids = EXCLUDED.product_ids,
+           comment = EXCLUDED.comment,
+           plan_id = EXCLUDED.plan_id,
+           source = EXCLUDED.source,
+           updated_at = NOW()
+         WHERE visits.rep_id = EXCLUDED.rep_id
+           AND date_trunc('milliseconds', visits.updated_at) <= COALESCE($24::timestamptz, 'infinity'::timestamptz)
+         RETURNING updated_at`;
     const upsertRes = await query(upsertSql, [
         String(v.id),
         repId,
@@ -947,16 +966,30 @@ router.post('/visits', requireAuth, requireRoles(['admin', 'business_unit', 'lin
         policyCheck.distanceMeters,
         JSON.stringify(v.products || []),
         JSON.stringify(v.productIds || []),
-        v.comment || null
+        v.comment || null,
+        v.planId || null,
+        v.source || null,
+        baseUpdatedAt
       ]
     );
-    if (actorRole !== 'admin') {
-      const outcome = visitUpsertOutcome(upsertRes && typeof upsertRes.rowCount === 'number' ? upsertRes.rowCount : 1);
-      if (!outcome.ok) {
+    const written = upsertRes && Array.isArray(upsertRes.rows) ? upsertRes.rows[0] : null;
+    if (!written) {
+      // Nothing was written: the row belongs to someone else, or a newer copy is
+      // already saved and the guard refused the overwrite.
+      const existingRes = await query(`SELECT rep_id, updated_at FROM visits WHERE id = $1 LIMIT 1`, [String(v.id)]);
+      const existing = existingRes && Array.isArray(existingRes.rows) ? existingRes.rows[0] : null;
+      if (existing && actorRole !== 'admin' && String(existing.rep_id) !== String(repId)) {
+        const outcome = visitUpsertOutcome(0);
         return res.status(outcome.status).json(outcome.body);
       }
+      if (existing && baseUpdatedAt) {
+        // The caller's copy is older than what is stored. Retrying it would fail the
+        // same way, so this is answered as done-and-skipped, not as a retryable error.
+        return res.json({ ok: true, id: String(v.id), stale: true, serverUpdatedAt: existing.updated_at });
+      }
+      return res.status(409).json({ error: 'Visit was not saved; reload and try again.', code: 'VISIT_NOT_SAVED' });
     }
-    return res.json({ ok: true, id: String(v.id) });
+    return res.json({ ok: true, id: String(v.id), updatedAt: written.updated_at });
   } catch (err) {
     console.error('[State] POST /visits error:', err);
     return res.status(500).json({ error: 'Failed to save visit.' });

@@ -979,6 +979,14 @@
         } else {
           res = await apiFetch("/api/state/visits", { method: "POST", body: JSON.stringify(visitObj) });
         }
+        if (res && res.ok && action !== "delete" && typeof res.json === "function") {
+          // The server stamps the row. Keep its stamp on this copy, or the next save
+          // from this device would look like an older copy and be refused.
+          try {
+            const saved = await res.json();
+            if (saved && (saved.updatedAt || saved.serverUpdatedAt)) visitObj.updated_at = saved.updatedAt || saved.serverUpdatedAt;
+          } catch (e) {}
+        }
         return Boolean(res && res.ok);
       }
       const docRef = db.collection("visits").doc(String(visitObj.id));
