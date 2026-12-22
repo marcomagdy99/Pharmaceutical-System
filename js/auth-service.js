@@ -276,6 +276,16 @@
         localStorage.removeItem("pharma_sales_data");
         localStorage.removeItem("pharma_distributor_sales");
         localStorage.removeItem("pharma_chat_messages_v1");
+        // Cached visits are per user: leaving them behind showed the previous account's
+        // visits to the next person who signed in on this device.
+        if (window.store && window.store.visits && typeof window.store.visits.clearCache === "function") {
+          window.store.visits.clearCache();
+        } else {
+          for (let i = localStorage.length - 1; i >= 0; i--) {
+            const key = localStorage.key(i);
+            if (key && key.indexOf("pharma_visits_cache") === 0) localStorage.removeItem(key);
+          }
+        }
       }
       if (typeof window !== "undefined" && window.PharmaIDB && typeof window.PharmaIDB.set === "function") {
         window.PharmaIDB.set("distributor_sales_v1", null);
@@ -538,6 +548,16 @@
         localStorage.removeItem("pharma_sales_data");
         localStorage.removeItem("pharma_distributor_sales");
         localStorage.removeItem("pharma_chat_messages_v1");
+        // Cached visits are per user: leaving them behind showed the previous account's
+        // visits to the next person who signed in on this device.
+        if (window.store && window.store.visits && typeof window.store.visits.clearCache === "function") {
+          window.store.visits.clearCache();
+        } else {
+          for (let i = localStorage.length - 1; i >= 0; i--) {
+            const key = localStorage.key(i);
+            if (key && key.indexOf("pharma_visits_cache") === 0) localStorage.removeItem(key);
+          }
+        }
       }
       if (typeof window !== "undefined" && window.PharmaIDB && typeof window.PharmaIDB.set === "function") {
         window.PharmaIDB.set("distributor_sales_v1", null);

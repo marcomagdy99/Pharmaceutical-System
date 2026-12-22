@@ -1249,9 +1249,29 @@
       CACHE_KEY: "pharma_visits_cache",
       PAGE_SIZE: 500,
 
+      /** The signed-in user, from memory or the stored session. */
+      _cacheUserId() {
+        try {
+          if (window.currentUser && window.currentUser.id) return String(window.currentUser.id);
+          const raw = localStorage.getItem("pharmaUser") || sessionStorage.getItem("pharmaUser");
+          if (!raw) return "";
+          const parsed = JSON.parse(raw);
+          return parsed && parsed.id ? String(parsed.id) : "";
+        } catch (e) {
+          return "";
+        }
+      },
+      /**
+       * The cache belongs to one user. A shared device that signs an admin out and a
+       * rep in must not show the admin's visits to the rep.
+       */
+      _cacheKey() {
+        const uid = this._cacheUserId();
+        return uid ? `${this.CACHE_KEY}:${uid}` : this.CACHE_KEY;
+      },
       _readCache() {
         try {
-          const raw = localStorage.getItem(this.CACHE_KEY);
+          const raw = localStorage.getItem(this._cacheKey());
           const parsed = raw ? JSON.parse(raw) : [];
           return Array.isArray(parsed) ? parsed : [];
         } catch (e) {
@@ -1260,7 +1280,21 @@
       },
       _writeCache() {
         try {
-          localStorage.setItem(this.CACHE_KEY, JSON.stringify(this._cache));
+          localStorage.setItem(this._cacheKey(), JSON.stringify(this._cache));
+        } catch (e) {}
+      },
+      /** Drops every cached visit set on this device. Called on logout. */
+      clearCache() {
+        this._cache = [];
+        this._loaded = false;
+        this._hydrated = false;
+        try {
+          const doomed = [];
+          for (let i = 0; i < localStorage.length; i++) {
+            const key = localStorage.key(i);
+            if (key && key.indexOf(this.CACHE_KEY) === 0) doomed.push(key);
+          }
+          doomed.forEach((key) => localStorage.removeItem(key));
         } catch (e) {}
       },
       /**
