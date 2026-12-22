@@ -435,8 +435,10 @@ function renderDoctorsReport() {
 
   try {
     if (typeof window.renderDoctorClassesChart === "function") {
-      const classACount = docs.filter((d) => String(d.class || "").toUpperCase() === "A").length;
-      const classBCount = docs.filter((d) => String(d.class || "").toUpperCase() === "B").length;
+      // The chart sits under the search, class and specialty filters, so it counts
+      // the doctors those filters leave on screen, not the whole scoped list.
+      const classACount = filtered.filter((d) => String(d.class || "").toUpperCase() === "A").length;
+      const classBCount = filtered.filter((d) => String(d.class || "").toUpperCase() === "B").length;
       let scopedHospitals = [];
       if (typeof window.getScopedHospitals === "function") {
         scopedHospitals = window.getScopedHospitals(false, { ignoreTabFilters: true }) || [];
@@ -494,7 +496,7 @@ function renderDoctorsReport() {
         const lmAreaIds = new Set(allAreas.filter((a) => a.repId && lmSubs.has(a.repId)).map((a) => a.id));
         hospitalsCount = scopedHospitals.filter((h) => (h.repId && lmSubs.has(h.repId)) || (h.areaId && lmAreaIds.has(h.areaId))).length;
       }
-      hospitalsCount += docs.filter((d) => d.type === "hospital" || d.class === "hospital").length;
+      hospitalsCount += filtered.filter((d) => d.type === "hospital" || d.class === "hospital").length;
       window.renderDoctorClassesChart("repDoctorClassesChart", classACount, classBCount, hospitalsCount);
     }
   } catch (chartErr) {
