@@ -2153,7 +2153,11 @@ function renderHrAllLeaves(forceShow = false) {
   const filtered = periodLeaves.filter((l) => {
     if (empVal !== "all" && l.userId !== empVal) return false;
     if (typeVal !== "all" && l.type !== typeVal) return false;
-    if (statusVal !== "all" && l.status !== statusVal) return false;
+    if (statusVal === "auto_approved") {
+      if (!(l.autoApproval && l.autoApproval.autoApproved)) return false;
+    } else if (statusVal !== "all" && l.status !== statusVal) {
+      return false;
+    }
 
     if (searchVal) {
       const uName = getLeaveApplicantName(l).toLowerCase();
@@ -2323,6 +2327,11 @@ function renderHrAllLeaves(forceShow = false) {
         </td>
         <td>
           ${window.renderStatusBadge ? window.renderStatusBadge(l.status) : `<span class="badge status-badge ${l.status === "approved" ? "bg-success" : l.status === "rejected" ? "bg-danger" : "bg-warning text-dark"}">${(l.status || "").toUpperCase()}</span>`}
+          ${
+            l.autoApproval && l.autoApproval.autoApproved
+              ? `<div class="mt-1"><span class="badge bg-info text-dark" title="${window.escapeHtml(`${l.autoApproval.reason || "self_approval_bypass"}${l.autoApproval.decidedAt ? ` (${l.autoApproval.decidedAt})` : ""}`)}">AUTO-APPROVED</span></div>`
+              : ""
+          }
           ${
             l.status === "rejected" && l.rejectionReason
               ? `<div class="mt-1 small text-danger rejection-reason-box" title="${window.escapeHtml(l.rejectionReason)}">
