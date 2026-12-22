@@ -26,7 +26,8 @@ const masterPayload = {
     body: { payload: masterPayload, baseUpdatedAt: '2026-12-21T10:00:00.000Z' }
   });
   assert.strictEqual(put.statusCode, 200, JSON.stringify(put.body));
-  const settingsWrite = route.queryCalls.find((c) => /INSERT INTO company_settings/i.test(c.sql));
+  // Round 11: the bump runs inside the transaction, so it is issued on the client.
+  const settingsWrite = route.clientCalls.find((c) => /INSERT INTO company_settings/i.test(c.sql));
   assert.ok(settingsWrite, 'company settings must be written on an admin master push');
   assert.ok(
     /version\s*=\s*COALESCE\(company_settings\.version, 1\) \+ 1/.test(settingsWrite.sql),
@@ -48,7 +49,7 @@ const masterPayload = {
     user: { id: 'u_rep1', role: 'medical_rep', email: 'rep1@example.test' },
     body: { payload: masterPayload, baseUpdatedAt: '2026-12-21T10:00:00.000Z' }
   });
-  assert.ok(!repRoute.queryCalls.some((c) => /INSERT INTO company_settings/i.test(c.sql)));
+  assert.ok(!repRoute.clientCalls.some((c) => /INSERT INTO company_settings/i.test(c.sql)));
 
   console.log('PASS: the master write bumps the settings version');
 })().catch((err) => {

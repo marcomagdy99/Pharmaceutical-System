@@ -27,7 +27,9 @@ console.log('=== Review M4: chat history is capped per channel, not globally ===
   const chatSql = queryCalls.filter((c) => /FROM chat_messages/i.test(c.sql)).map((c) => c.sql).join('\n');
   assert.ok(/ROW_NUMBER\(\) OVER \(PARTITION BY conversation_id/i.test(chatSql), 'the chat read must window per conversation');
   assert.ok(/rn <= 200/.test(chatSql), 'each channel keeps its own 200 newest messages');
-  assert.ok(!/LIMIT 2000/.test(chatSql), 'the global 2,000-row cap must be gone');
+  // Round 11 finding 12: the per-channel window stays, and a global cap comes back on
+  // top of it, so the response does not grow with the number of channels.
+  assert.ok(/LIMIT 2000/.test(chatSql), 'the response carries a global row cap as well');
   assert.ok(result.body.payload.some((m) => m.id === 'm1'), 'readable messages are still returned');
 
   console.log('PASS: chat reads window per conversation');

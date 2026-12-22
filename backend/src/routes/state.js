@@ -624,6 +624,25 @@ router.put('/master', requireAuth, async (req, res) => {
     let catalogRejected = [];
     try {
       await client.query('BEGIN');
+
+      // The settings version and the master write commit together or not at all.
+      // This used to run after the commit with .catch(() => {}): a bump that failed
+      // left the master row saved and the version untouched, which is exactly the
+      // stale-settings hole M7 closed. It runs first so the lock order matches
+      // PUT /api/settings (company_settings, then app_state) and the two cannot
+      // deadlock against each other.
+      if (actorRole === 'admin' && rawPayload && rawPayload.companySettings && typeof rawPayload.companySettings === 'object') {
+        await client.query(
+          `INSERT INTO company_settings (id, settings, version, updated_at)
+           VALUES ('default', $1::jsonb, 1, NOW())
+           ON CONFLICT (id) DO UPDATE SET
+             settings = EXCLUDED.settings,
+             version = COALESCE(company_settings.version, 1) + 1,
+             updated_at = NOW()`,
+          [JSON.stringify(rawPayload.companySettings)]
+        );
+      }
+
       const curRes = await client.query(`SELECT payload, updated_at FROM app_state WHERE key = 'master_data' FOR UPDATE`);
       const existingRow = curRes.rows[0] || null;
       const pre = checkPrecondition(existingRow ? existingRow.updated_at : null, baseUpdatedAt, actorRole);
@@ -695,20 +714,6 @@ router.put('/master', requireAuth, async (req, res) => {
       throw txErr;
     } finally {
       client.release();
-    }
-
-    if (actorRole === 'admin' && payload && payload.companySettings && typeof payload.companySettings === 'object') {
-      // Bump the version too: PUT /api/settings compares against it, so a master
-      // write that left it alone let a stale settings save overwrite a newer one.
-      await query(
-        `INSERT INTO company_settings (id, settings, version, updated_at)
-         VALUES ('default', $1::jsonb, 1, NOW())
-         ON CONFLICT (id) DO UPDATE SET
-           settings = EXCLUDED.settings,
-           version = COALESCE(company_settings.version, 1) + 1,
-           updated_at = NOW()`,
-        [JSON.stringify(payload.companySettings)]
-      ).catch(() => {});
     }
 
     const responseBody = { ok: true, updatedAt: savedUpdatedAt };
@@ -1195,8 +1200,9 @@ router.get('/chat', requireAuth, async (req, res) => {
       .filter((cid) => cid && canReadChannel(cid, req.user, chatCtx));
 
     const escUid = userId.replace(/[\\%_]/g, '\\$&');
-    // Newest 200 per channel: one global cap let a busy group channel push a user's
-    // direct messages out of the window entirely.
+    // Newest 200 per channel, and newest 2000 overall. The per-channel window alone let
+    // the response grow with the number of channels a user belongs to: a user in fifty
+    // channels got ten thousand rows every time the chat screen loaded.
     const rowsRes = await query(
       `SELECT id, conversation_id, sender_id, sender_name, sender_role, text, timestamp, status, read_by, shared_card
        FROM (
@@ -1208,7 +1214,8 @@ router.get('/chat', requireAuth, async (req, res) => {
             OR conversation_id LIKE $3 ESCAPE '\\'
        ) recent
        WHERE rn <= 200
-       ORDER BY timestamp DESC`,
+       ORDER BY timestamp DESC
+       LIMIT 2000`,
       [allowedGroupIds, `direct_${escUid}_%`, `direct_%_${escUid}`]
     );
     const visibleRows = rowsRes.rows.filter((r) => canReadChannel(r.conversation_id, req.user, chatCtx));
