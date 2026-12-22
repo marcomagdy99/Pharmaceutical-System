@@ -13,7 +13,7 @@ const { isRealCalendarDate } = require('../utils/visitDate');
 const { canReadChannel, canPostChannel } = require('../utils/chatAccess');
 const { assertStepAllowed, deriveEffectiveLeavePrevStatus } = require('../utils/workflowSteps');
 const { resolveLeaveInitialState, resolveLeaveTransition } = require('../utils/leaveChain');
-const { resolveTransition, assertRequestedStatus } = require('../utils/workflowStatuses');
+const { resolveTransition, assertRequestedStatus, chainFor } = require('../utils/workflowStatuses');
 const { resolveStoredChain } = require('../utils/policyEngine');
 const { mapLeafRow, mapExpenseRow, mapServiceRow } = require('../utils/seedMappers');
 const { VALID_ROLES, JSONB_FIELDS, diffUserAuthRows } = require('../utils/userAuthSync');
@@ -306,7 +306,10 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
       const hasVacantDm = Boolean(prev.vacantDm) || hasVacantDmForUser(reqOwnerId, existingUsers);
       // A vacant district manager means the record is effectively already past their step,
       // which is the same rule the chain applies when it is created.
-      let effectivePrev = hasVacantDm && prevStatus === 'pending_dm' ? 'pending_lm' : prevStatus;
+      let effectivePrev = wfKey === 'leaves'
+        ? deriveEffectiveLeavePrevStatus(prev, prevStatus)
+        : prevStatus;
+      if (hasVacantDm && effectivePrev === 'pending_dm') effectivePrev = 'pending_lm';
       // G: an old row that stored no chain but sat at "pending" with an empty approvals map
       // was raised when nobody had to approve it. It belongs to the admin, and must not
       // acquire a chain that did not exist when it was created.
@@ -323,6 +326,13 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
             : 'approve';
       // F: a leave follows the chain it was created with, so a step that was skipped for
       // want of a role stays skipped. Expenses and services use the chain of their type.
+      const srvDept = wfKey === 'services' ? String(prev.department || item.department || '').trim().toLowerCase() : '';
+      if (wfKey === 'services' && !srvDept) {
+        console.warn(`[State] service ${prev.id || item.id || 'unknown'} has empty department; using commercial chain`);
+      }
+      const serviceChain = wfKey === 'services'
+        ? (srvDept === 'marketing' ? chainFor('marketingServices') : chainFor('services'))
+        : undefined;
       const resolved = wfKey === 'leaves'
         ? resolveLeaveTransition({ leave: { ...prev, status: effectivePrev }, requested: nextStatus, actorRole, actorId: actor.id })
         : resolveTransition({
@@ -331,15 +341,39 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
           role: actorRole,
           intent,
           actorId: actor.id,
-          ownerId: reqOwnerId
+          ownerId: reqOwnerId,
+          chain: serviceChain
         });
-      const decided = assertRequestedStatus(resolved, nextStatus);
-      if (!decided.ok) {
-        return { blocked: true, error: decided.error };
+      // The real leaves screen (js/leaves.js) leaves status unchanged (e.g. 'pending' or
+      // 'pending_dm') during intermediate DM/LM/BU steps and writes item.approvals[step].
+      const isLegacyLeaveStep = wfKey === 'leaves'
+        && prevStatus.startsWith('pending')
+        && nextStatus === prevStatus
+        && intent === 'approve'
+        && resolved && resolved.ok
+        && String(resolved.nextStatus || '').startsWith('pending_');
+      if (isLegacyLeaveStep) {
+        const currentStep = effectivePrev.replace(/^pending_/, '');
+        const prevApp = prev.approvals && typeof prev.approvals === 'object' ? prev.approvals : {};
+        const nextApp = item.approvals && typeof item.approvals === 'object' ? item.approvals : {};
+        for (const stepKey of Object.keys(nextApp)) {
+          if (stepKey === currentStep) continue;
+          const prevSt = String((prevApp[stepKey] && prevApp[stepKey].status) || '').toLowerCase();
+          const nextSt = String((nextApp[stepKey] && nextApp[stepKey].status) || '').toLowerCase();
+          if (nextSt === 'approved' && prevSt !== 'approved') {
+            return { blocked: true, error: `Invalid transition: cannot approve step "${stepKey}" while deciding "${currentStep}".` };
+          }
+        }
+        item.status = prevStatus;
+      } else {
+        const decided = assertRequestedStatus(resolved, nextStatus);
+        if (!decided.ok) {
+          return { blocked: true, error: decided.error };
+        }
+        // The status written is the server's answer, which the check above has confirmed is
+        // the one the caller asked for.
+        item.status = decided.nextStatus;
       }
-      // The status written is the server's answer, which the check above has confirmed is
-      // the one the caller asked for.
-      item.status = decided.nextStatus;
     }
   }
   return { blocked: false };

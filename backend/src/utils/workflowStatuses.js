@@ -39,7 +39,7 @@ const STATUS_ROLES = Object.freeze({
 const WORKFLOW_CHAINS = Object.freeze({
   expenses: ['pending_dm', 'pending_lm', 'pending_hr'],
   marketingServices: ['pending_pm', 'pending_bu'],
-  services: ['pending_pm', 'pending_bu'],
+  services: ['pending_dm', 'pending_lm', 'pending_bu'],
   leaves: ['pending_dm', 'pending_lm', 'pending_hr']
 });
 
@@ -143,10 +143,24 @@ function resolveTransition({ wfKey, currentStatus, role, intent, actorId, ownerI
     return { ok: true, nextStatus: 'rejected' };
   }
 
+  // Admin fallback step ends in approval when no approvers exist in the chain.
+  if (current === 'pending_admin') {
+    return { ok: true, nextStatus: 'approved' };
+  }
+
   // A record carries the chain it was created with (its approvals map). Following that
   // chain is what makes a step skipped at creation stay skipped, instead of reappearing
-  // when the next decision is made.
-  const after = Array.isArray(chain) ? nextInChain(chain, current) : nextChainStatus(wfKey, current);
+  // when the next decision is made. Never fail open to 'approved' on an unknown step.
+  const activeChain = Array.isArray(chain) ? chain : chainFor(wfKey);
+  if (!Array.isArray(activeChain) || activeChain.length === 0) {
+    return { ok: false, status: 409, code: 'UNKNOWN_WORKFLOW', error: `Unknown request type "${wfKey}".` };
+  }
+  const stepKey = current === 'pending' ? activeChain[0] : current;
+  const stepIdx = activeChain.indexOf(stepKey);
+  if (stepIdx < 0) {
+    return { ok: false, status: 409, code: 'INVALID_TRANSITION', error: `Status "${current}" is not a valid step in the "${wfKey}" chain.` };
+  }
+  const after = stepIdx + 1 < activeChain.length ? activeChain[stepIdx + 1] : null;
   return { ok: true, nextStatus: after || 'approved' };
 }
 
