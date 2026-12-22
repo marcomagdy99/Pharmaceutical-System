@@ -5,6 +5,7 @@ const { pool, query } = require('../config/db');
 const { requireAuth, normalizeRole, getSubordinateIds } = require('../middleware/auth');
 const { getCompanyPolicies, resolveInitialWorkflowState } = require('../utils/policyEngine');
 const { assertStepAllowed } = require('../utils/workflowSteps');
+const { resolveTransition } = require('../utils/workflowStatuses');
 const { restoreLockedMoneyFields } = require('../utils/moneyLock');
 const { resolveActorLineIds, isOutsideActorScope } = require('../utils/actorLines');
 const { mapExpenseRow } = require('../utils/seedMappers');
@@ -216,19 +217,34 @@ router.post('/:id/decision', requireAuth, async (req, res) => {
       });
     }
 
-    const stepCheck = assertStepAllowed('expenses', prevStatus, decision, role, req.user, {
-      ownerId: prev.requesterId,
-      prevItem: prev
+    // The client sends a decision; the server decides the status. A skip, a move backwards
+    // or a role that does not own the current step is refused here, and the status that is
+    // written is the chain's next step, not the one the caller asked for.
+    const intent = decision === 'rejected'
+      ? 'reject'
+      : (decision === 'cancelled' || decision === 'canceled')
+        ? 'cancel'
+        : decision === 'disbursed'
+          ? 'disburse'
+          : 'approve';
+    const resolved = resolveTransition({
+      wfKey: 'expenses',
+      currentStatus: prevStatus,
+      role,
+      intent,
+      actorId: req.user.id,
+      ownerId: prev.requesterId
     });
-    if (!stepCheck.allowed) {
+    if (!resolved.ok) {
       await client.query('ROLLBACK');
-      return res.status(stepCheck.status || 403).json({ error: stepCheck.error });
+      return res.status(resolved.status || 403).json({ error: resolved.error, code: resolved.code });
     }
+    const nextStatus = resolved.nextStatus;
 
     const rejReason = decision === 'rejected' ? comment : prev.rejectionReason;
     const upd = await client.query(
       `UPDATE expenses SET status = $1, rejection_reason = $2, updated_at = NOW() WHERE id = $3 RETURNING *`,
-      [decision, rejReason || null, id]
+      [nextStatus, rejReason || null, id]
     );
     const mapped = mapExpenseRow(upd.rows[0]);
     await syncExpenseIntoMaster(client, mapped, updatedBy);
