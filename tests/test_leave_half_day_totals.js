@@ -5,7 +5,7 @@ const path = require('path');
 
 const { computeLeaveBalance, leaveDaysInYear } = require('../backend/src/utils/leaveBalance');
 
-console.log('=== Leaves: two halves on one date are one day, and a visit inside the leave half does not count ===');
+console.log('=== Leaves: two halves on one date are one day, and a visit inside a leave does not count ===');
 
 const appSrc = fs.readFileSync(path.resolve(__dirname, '../js/app.js'), 'utf8');
 const sopsSrc = fs.readFileSync(path.resolve(__dirname, '../js/sops-report.js'), 'utf8');
@@ -37,7 +37,7 @@ assert.ok(/const vacationWeights = new Map\(\);/.test(missingSrc), 'missing days
 assert.ok(/const addWeight = Math\.min\(maxWeight - alreadyCharged, isHalfDay \? 0\.5 : maxWeight\);/.test(missingSrc),
   'and cap the day at its own weight');
 
-// --- 3. SOPS: the leave half closes its visits, and the working half still counts
+// --- 3. SOPS: a leave closes the visits inside it, a half day only its own half
 const sopsNames = ['getSopsHalfDayOffPart', 'getSopsDayOffPart', 'getSopsVisitHalf', 'isSopsVisitCounted', 'getSopsLeaveClosedHalves', 'isSopsVisitInsideLeave'];
 const sops = new Function('window', sopsNames.map((n) => grab(sopsSrc, n)).join('\n') + '\nreturn {' + sopsNames.join(',') + '};')({
   getLeaveHalfDaySide: (l) => (String((l && l.halfDaySide) || '').toLowerCase() === 'am' ? 'am' : 'pm'),
@@ -64,9 +64,16 @@ assert.strictEqual(sops.isSopsVisitInsideLeave({ date: wednesday }, [amHalf, pmH
 // A leave on another date does not touch this one
 assert.strictEqual(sops.isSopsVisitInsideLeave(morningVisit, [{ ...amHalf, startDate: '2026-06-04', endDate: '2026-06-04' }]), false);
 
-// A full-day leave is not part of this rule; only half days close a half
-assert.strictEqual(sops.isSopsVisitInsideLeave(morningVisit, [{ type: 'annual', status: 'approved', dayDuration: 'full', days: 1, startDate: wednesday, endDate: wednesday }]), false,
-  'a full-day leave is left as it was: Marco asked about the half-day rule only');
+// A full-day leave closes the whole date, whatever time the visit carries
+const fullDayLeave = { type: 'annual', status: 'approved', dayDuration: 'full', days: 1, startDate: wednesday, endDate: wednesday };
+assert.strictEqual(sops.isSopsVisitInsideLeave(morningVisit, [fullDayLeave]), true, 'a visit during a full-day leave does not count');
+assert.strictEqual(sops.isSopsVisitInsideLeave(afternoonVisit, [fullDayLeave]), true);
+assert.strictEqual(sops.isSopsVisitInsideLeave({ date: wednesday }, [fullDayLeave]), true,
+  'an undated visit is closed too: the whole date is off');
+assert.strictEqual(sops.isSopsVisitInsideLeave(morningVisit, [{ ...fullDayLeave, startDate: '2026-06-01', endDate: '2026-06-05' }]), true,
+  'every date inside a multi-day leave is closed');
+assert.strictEqual(sops.isSopsVisitInsideLeave({ date: '2026-06-09', time: '10:00' }, [fullDayLeave]), false,
+  'a date the leave does not cover is untouched');
 
 // A visit with no time is kept when only one half is closed
 assert.strictEqual(sops.isSopsVisitInsideLeave({ date: wednesday }, [amHalf]), false,

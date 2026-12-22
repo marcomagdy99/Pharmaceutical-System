@@ -332,8 +332,9 @@ function getSopsVisitHalf(visit) {
 }
 
 /**
- * Which halves of a date an approved half-day leave closes for a rep. A half-day leave
- * carries its side as am or pm; two leaves on one date close the whole day.
+ * Which halves of a date an approved leave closes for a rep. A half-day leave carries its
+ * side as am or pm; a full-day leave closes both halves, and two halves on one date close
+ * the whole day between them.
  */
 function getSopsLeaveClosedHalves(leaves, dateStr) {
   const closed = { am: false, pm: false };
@@ -345,7 +346,12 @@ function getSopsLeaveClosedHalves(leaves, dateStr) {
     const end = String(l.endDate || l.startDate || '').slice(0, 10);
     if (!start || !end || raw < start || raw > end) return;
     const isHalfDay = l.dayDuration === 'half' || l.durationType === 'half' || l.type === 'half_day' || Number(l.days) === 0.5;
-    if (!isHalfDay) return;
+    if (!isHalfDay) {
+      // A full-day leave closes the whole date, whatever time a visit on it carries
+      closed.am = true;
+      closed.pm = true;
+      return;
+    }
     const side = (typeof window.getLeaveHalfDaySide === 'function')
       ? window.getLeaveHalfDaySide(l)
       : (String(l.halfDaySide || '').toLowerCase() === 'am' ? 'am' : 'pm');
