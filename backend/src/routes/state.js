@@ -379,7 +379,8 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
   return { blocked: false };
 }
 
-async function enforceMasterWriteGuards(incomingPayload, existingPayload, actor) {
+async function enforceMasterWriteGuards(incomingPayload, existingPayload, actor, txClient) {
+  const execQuery = txClient && typeof txClient.query === 'function' ? txClient.query.bind(txClient) : query;
   const actorRole = normalizeRole(actor.role);
 
   // D: a GM may submit their own expense, service request or leave, and cancel one of
@@ -393,7 +394,7 @@ async function enforceMasterWriteGuards(incomingPayload, existingPayload, actor)
   const sanitizedIncoming = sanitizeXssStringsDeep({ ...incomingPayload });
   const subSet = new Set([String(actor.id)]);
   if (actorRole !== 'admin' && !isRequesterOnly) {
-    const subs = await getSubordinateIds(actor.id);
+    const subs = await getSubordinateIds(actor.id, txClient);
     subs.forEach((id) => subSet.add(String(id)));
   }
   const actorLineSet = getActorLineSet(actor, base);
@@ -407,7 +408,7 @@ async function enforceMasterWriteGuards(incomingPayload, existingPayload, actor)
   // client that sends no users array would otherwise make every role look vacant.
   let settingsForChain = base.companySettings || null;
   try {
-    const cfgRes = await query(`SELECT settings FROM company_settings WHERE id = 'default' LIMIT 1`);
+    const cfgRes = await execQuery(`SELECT settings FROM company_settings WHERE id = 'default' LIMIT 1`);
     if (cfgRes.rows.length > 0 && cfgRes.rows[0].settings) settingsForChain = cfgRes.rows[0].settings;
   } catch (e) {
     console.error('[State] could not read company settings for the approval chain:', e && e.message);
@@ -415,7 +416,7 @@ async function enforceMasterWriteGuards(incomingPayload, existingPayload, actor)
 
   let activeUsers = [];
   try {
-    const activeRes = await query(`SELECT id, role, status FROM users WHERE deleted_at IS NULL AND status = 'Active'`);
+    const activeRes = await execQuery(`SELECT id, role, status FROM users WHERE deleted_at IS NULL AND status = 'Active'`);
     activeUsers = Array.isArray(activeRes.rows) ? activeRes.rows : [];
   } catch (e) {
     console.error('[State] could not read active users for the approval chain:', e && e.message);
@@ -767,7 +768,7 @@ router.put('/master', requireAuth, async (req, res) => {
       }
 
       const existingPayload = existingRow ? existingRow.payload : null;
-      const guardResult = await enforceMasterWriteGuards(rawPayload, existingPayload, req.user);
+      const guardResult = await enforceMasterWriteGuards(rawPayload, existingPayload, req.user, client);
       if (!guardResult.ok) {
         await client.query('ROLLBACK');
         return res.status(guardResult.statusCode || 403).json({ error: guardResult.error });

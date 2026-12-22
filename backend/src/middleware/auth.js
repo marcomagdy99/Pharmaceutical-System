@@ -101,8 +101,9 @@ function requireRoles(allowedRoles = [], options = {}) {
 /**
  * Recursive PostgreSQL CTE to return all subordinate user IDs under a manager.
  */
-async function getSubordinateIds(managerId) {
-  const res = await query(
+async function getSubordinateIds(managerId, txClient) {
+  const exec = txClient && typeof txClient.query === 'function' ? txClient.query.bind(txClient) : query;
+  const res = await exec(
     `WITH RECURSIVE tree AS (
        SELECT id FROM users WHERE manager_id = $1 AND deleted_at IS NULL
        UNION
