@@ -4494,6 +4494,23 @@ window.requireAuth = requireAuth;
   }
 })();
 
+/**
+ * Run a handler when the visits store says the server set changed. Reports keep their
+ * own render entry, so this is the one place that knows which event to listen for.
+ */
+window.onVisitsStoreChanged = function onVisitsStoreChanged(handler) {
+  if (typeof document === "undefined" || typeof document.addEventListener !== "function") return;
+  if (typeof handler !== "function") return;
+  document.addEventListener("pharma:store:changed", function (e) {
+    if (!e || !e.detail || e.detail.entity !== "visits") return;
+    try {
+      handler(e.detail);
+    } catch (err) {
+      console.warn("[Store] visits change handler failed:", err && err.message ? err.message : err);
+    }
+  });
+};
+
 function logout() {
   if (typeof window !== "undefined" && window.AuthService && typeof window.AuthService.logout === "function") {
     return window.AuthService.logout();

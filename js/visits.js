@@ -816,6 +816,11 @@ window.addEventListener("storage", (e) => {
 document.addEventListener("pharma:store:changed", (e) => {
   if (e.detail && e.detail.entity === "visits") {
     getLiveVisits();
+    // The server set arrived: repaint the timeline if the user is looking at it, instead
+    // of leaving yesterday's rows on screen until the next click.
+    if (hasLoadedTimelineOnce && typeof renderVisitsTimeline === "function") {
+      renderVisitsTimeline(true);
+    }
   }
 });
 

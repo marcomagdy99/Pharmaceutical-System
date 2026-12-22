@@ -916,3 +916,15 @@
   }
 
 })();
+
+// A finished visits refresh repaints this report too, not just the visits page: the
+// store dispatches pharma:store:changed when the server set lands, and a report left
+// open used to keep showing the old rows until the user clicked Show again.
+if (typeof window.onVisitsStoreChanged === "function") {
+  window.onVisitsStoreChanged(function () {
+    var box = document.getElementById("gpsTracingResultsContainer");
+    if (!box || box.style.display === "none") return;
+    if (typeof window.renderGpsTracingReport === "function") window.renderGpsTracingReport();
+  });
+}// end visits listener
+

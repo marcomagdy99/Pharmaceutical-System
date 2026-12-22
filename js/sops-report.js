@@ -1194,6 +1194,16 @@ function computeMonthWorkingDays(year, monthInt) {
   // Global exposure
   window.initSopsReport = initSopsReport;
   window.renderSopsReport = renderSopsReport;
+
+// A finished visits refresh repaints this report too, not just the visits page.
+if (typeof window.onVisitsStoreChanged === "function") {
+  window.onVisitsStoreChanged(function () {
+    var box = document.getElementById("sopsResultsContainer");
+    if (!box || box.style.display === "none") return;
+    if (typeof window.renderSopsReport === "function") window.renderSopsReport();
+  });
+}// end visits listener
+
   window.exportSopsReport = exportSopsReport;
   window.buildSopsData = buildSopsData;
   window.computeMonthWorkingDays = computeMonthWorkingDays;
