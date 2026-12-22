@@ -5,7 +5,7 @@ const { pool, query } = require('../config/db');
 const { requireAuth, normalizeRole, getSubordinateIds } = require('../middleware/auth');
 const { getCompanyPolicies, resolveInitialWorkflowState } = require('../utils/policyEngine');
 const { assertStepAllowed } = require('../utils/workflowSteps');
-const { resolveTransition } = require('../utils/workflowStatuses');
+const { resolveTransition, assertRequestedStatus } = require('../utils/workflowStatuses');
 const { isApprovalChainStrict } = require('../utils/featureFlags');
 const { resolveActorLineIds, isOutsideActorScope } = require('../utils/actorLines');
 const { mapServiceRow } = require('../utils/seedMappers');
@@ -245,11 +245,12 @@ router.post('/:id/decision', requireAuth, async (req, res) => {
       actorId: req.user.id,
       ownerId: prev.requesterId
     });
-    if (!resolved.ok) {
+    const decided = assertRequestedStatus(resolved, decision);
+    if (!decided.ok) {
       await client.query('ROLLBACK');
-      return res.status(resolved.status || 403).json({ error: resolved.error, code: resolved.code });
+      return res.status(decided.status || 403).json({ error: decided.error, code: decided.code });
     }
-    const nextStatus = resolved.nextStatus;
+    const nextStatus = decided.nextStatus;
 
     const upd = await client.query(
       `UPDATE services SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING *`,

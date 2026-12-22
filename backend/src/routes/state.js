@@ -13,6 +13,8 @@ const { isRealCalendarDate } = require('../utils/visitDate');
 const { canReadChannel, canPostChannel } = require('../utils/chatAccess');
 const { assertStepAllowed, deriveEffectiveLeavePrevStatus } = require('../utils/workflowSteps');
 const { resolveLeaveInitialState, resolveLeaveTransition } = require('../utils/leaveChain');
+const { resolveTransition, assertRequestedStatus } = require('../utils/workflowStatuses');
+const { resolveStoredChain } = require('../utils/policyEngine');
 const { mapLeafRow, mapExpenseRow, mapServiceRow } = require('../utils/seedMappers');
 const { VALID_ROLES, JSONB_FIELDS, diffUserAuthRows } = require('../utils/userAuthSync');
 const { canAdministerUser } = require('../utils/userAdmin');
@@ -201,12 +203,13 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
     // resolves it against the chain and writes the answer; a move the chain does not allow
     // is refused here instead of being stored.
     if (wfKey === 'leaves' && statusOrApprovalsChanged) {
-      const decided = resolveLeaveTransition({
+      const resolvedLeave = resolveLeaveTransition({
         leave: prev,
         requested: nextStatus,
         actorRole,
         actorId: actor.id
       });
+      const decided = assertRequestedStatus(resolvedLeave, nextStatus);
       if (!decided.ok) {
         return { blocked: true, error: decided.error || 'Access Denied: this leave cannot move to that status.' };
       }
@@ -317,14 +320,38 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
       }
     } else {
       const hasVacantDm = Boolean(prev.vacantDm) || hasVacantDmForUser(reqOwnerId, existingUsers);
-      const stepCheck = assertStepAllowed(wfKey, prevStatus, nextStatus, actorRole, actor, {
-        ownerId: reqOwnerId,
-        prevItem: prev,
-        hasVacantDm
-      });
-      if (!stepCheck.allowed) {
-        return { blocked: true, error: stepCheck.error };
+      // A vacant district manager means the record is effectively already past their step,
+      // which is the same rule the chain applies when it is created.
+      let effectivePrev = hasVacantDm && prevStatus === 'pending_dm' ? 'pending_lm' : prevStatus;
+      // G: an old row that stored no chain but sat at "pending" with an empty approvals map
+      // was raised when nobody had to approve it. It belongs to the admin, and must not
+      // acquire a chain that did not exist when it was created.
+      if (wfKey !== 'leaves') {
+        const storedChain = resolveStoredChain(wfKey, prev, policies);
+        if (storedChain.source === 'admin_only') effectivePrev = 'pending_admin';
       }
+      const intent = nextStatus === 'rejected'
+        ? 'reject'
+        : (nextStatus === 'cancelled' || nextStatus === 'canceled')
+          ? 'cancel'
+          : nextStatus === 'disbursed'
+            ? 'disburse'
+            : 'approve';
+      const resolved = resolveTransition({
+        wfKey,
+        currentStatus: effectivePrev,
+        role: actorRole,
+        intent,
+        actorId: actor.id,
+        ownerId: reqOwnerId
+      });
+      const decided = assertRequestedStatus(resolved, nextStatus);
+      if (!decided.ok) {
+        return { blocked: true, error: decided.error };
+      }
+      // The status written is the server's answer, which the check above has confirmed is
+      // the one the caller asked for.
+      item.status = decided.nextStatus;
     }
   }
   return { blocked: false };

@@ -210,6 +210,27 @@ function isSelfApprovingRole(role) {
   return SELF_APPROVING_ROLES.indexOf(String(role || '').trim().toLowerCase()) >= 0;
 }
 
+/**
+ * A decision names the status it expects to produce. The rule decides which status is
+ * allowed; this checks the caller asked for that one and nothing else, so a skip is
+ * refused rather than quietly corrected.
+ *
+ * `accepted` is the word the service screens use for the end of their chain, so an approval
+ * that ends the request may be named either way.
+ */
+function assertRequestedStatus(resolved, requested) {
+  if (!resolved || !resolved.ok) return resolved;
+  const asked = normalizeStatus(requested);
+  if (asked === resolved.nextStatus) return { ok: true, nextStatus: resolved.nextStatus };
+  if (resolved.nextStatus === 'approved' && asked === 'accepted') return { ok: true, nextStatus: 'accepted' };
+  return {
+    ok: false,
+    status: 409,
+    code: 'INVALID_TRANSITION',
+    error: `Invalid transition: this request can only move to "${resolved.nextStatus}", not "${asked || 'nothing'}".`
+  };
+}
+
 module.exports = {
   TERMINAL_STATUSES,
   STATUS_ROLES,
@@ -224,5 +245,6 @@ module.exports = {
   SELF_APPROVING_ROLES,
   selfApprovalRecord,
   isSelfApprovingRole,
+  assertRequestedStatus,
   resolveTransition
 };
