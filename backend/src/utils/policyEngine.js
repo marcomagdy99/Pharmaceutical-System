@@ -89,6 +89,21 @@ function resolveVisitGps({ visit = {}, targetPoint = null, policies = {} } = {})
     return { gpsStatus, distanceMeters, deviceLat, deviceLng, targetLat, targetLng };
   }
 
+  // The device sent a fix and the target the visit names is not on the server. The rep
+  // really was there - a device holding an older copy of the directory names a doctor
+  // that was deleted or has not synced yet - so the visit is accepted and flagged for
+  // review instead of refused. The evidence is the rep's, not the record's.
+  if (deviceLat !== null && deviceLng !== null && target.checked && !target.resolved) {
+    return {
+      gpsStatus: 'target_unresolved',
+      distanceMeters: null,
+      deviceLat,
+      deviceLng,
+      targetLat,
+      targetLng
+    };
+  }
+
   // The device sent a fix but the account has no coordinates to compare it with. That is
   // not a missing device fix: the rep did their part, so the visit is accepted and marked
   // no_target_coords, which is what the client and the GPS report already call it.
@@ -149,17 +164,8 @@ function validateVisitAgainstPolicies(visit, userRole, policies, targetPoint = n
   const gps = resolveVisitGps({ visit, targetPoint, policies });
   const target = readTargetPoint(targetPoint);
 
-  // A completed visit whose target the server could not resolve cannot be verified at
-  // all: an unknown, missing or deleted doctor used to be accepted as
-  // no_target_coords, which let the geofence be skipped by naming a target that does
-  // not exist. It is refused, exactly as it was before no_target_coords existed.
-  if (isCompleted && policies.requireGpsValidation && target.checked && !target.resolved) {
-    return {
-      ok: false,
-      statusCode: 422,
-      error: 'Policy Violation: the visit target could not be found, so GPS validation cannot be performed.'
-    };
-  }
+  // An unresolved target is not a refusal on its own: the gate judges the rep's evidence.
+  // It is refused only when there is no device fix at all, which the check below does.
 
   // 3. requireGpsValidation is a company policy, so the API enforces it; the client cannot be the boundary.
   // Only a visit with no device fix is refused: an account without coordinates is not the

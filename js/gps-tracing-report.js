@@ -641,6 +641,8 @@
       } else if (!v.gpsStatus) {
         if (!hasDeviceCoords) {
           v.gpsStatus = "no_coords";
+        } else if (!hasTargetCoords && v.targetUnresolved) {
+          v.gpsStatus = "target_unresolved";
         } else if (!hasTargetCoords) {
           v.gpsStatus = "no_target_coords";
         } else {
@@ -655,6 +657,8 @@
       visits = visits.filter((v) => v.gpsStatus === "in_range");
     } else if (selectedGpsFilter === "out_of_range") {
       visits = visits.filter((v) => v.gpsStatus === "out_of_range");
+    } else if (selectedGpsFilter === "target_unresolved") {
+      visits = visits.filter((v) => v.gpsStatus === "target_unresolved");
     } else if (selectedGpsFilter === "no_target_coords") {
       visits = visits.filter((v) => v.gpsStatus === "no_target_coords");
     } else if (selectedGpsFilter === "permission_denied") {
@@ -742,6 +746,8 @@
 
       if (v.gpsStatus === "permission_denied") {
         statusBadgeHtml = `<span class="badge badge-gps-denied"><svg class="badge-svg-icon text-danger" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg> GPS Disabled</span>`;
+      } else if (v.gpsStatus === "target_unresolved") {
+        statusBadgeHtml = `<span class="badge badge-gps-target-unresolved" title="The device recorded a position, but the target is not on the server: deleted, or not synced yet.">${svgLocation} Target Not Confirmed</span>`;
       } else if (v.gpsStatus === "no_target_coords") {
         statusBadgeHtml = `<span class="badge badge-gps-no-coords">${svgLocation} No Baseline</span>`;
       } else if (v.gpsStatus === "in_range") {

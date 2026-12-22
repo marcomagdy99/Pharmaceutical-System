@@ -243,6 +243,10 @@
         }
       }
 
+      if (effectiveStatus === "target_unresolved") {
+        return `<span class="badge badge-gps-target-unresolved" title="The device recorded a position, but this target is not on the server: it may have been deleted or not synced yet. The visit is kept for review."><svg class="btn-svg-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg> Target Not Confirmed</span>`;
+      }
+
       if (effectiveStatus === "no_target_coords" || tLat === null || tLng === null) {
         return `<span class="badge badge-gps-no-coords"><svg class="btn-svg-icon" viewBox="0 0 24 24"><path d="M12 2a7.5 7.5 0 0 0-7.5 7.5c0 5.25 7.5 12.5 7.5 12.5s7.5-7.25 7.5-12.5A7.5 7.5 0 0 0 12 2z"/><circle cx="12" cy="9.5" r="2.5"/></svg> No Target Coords</span>`;
       }
