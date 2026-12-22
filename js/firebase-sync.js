@@ -559,6 +559,22 @@
               const parsedTs = Date.parse(j.updatedAt);
               if (!isNaN(parsedTs)) serverMasterTs = parsedTs;
             }
+            if (j && Array.isArray(j.serverLeaves) && j.serverLeaves.length > 0 && window.DEMO_DATA && Array.isArray(window.DEMO_DATA.leaves)) {
+              const byId = new Map(j.serverLeaves.map((l) => [String(l.id), l]));
+              window.DEMO_DATA.leaves = window.DEMO_DATA.leaves.map((l) => (l && byId.has(String(l.id)) ? byId.get(String(l.id)) : l));
+              try {
+                const rawCached = localStorage.getItem("pharma_master_data");
+                if (rawCached) {
+                  const parsedCached = JSON.parse(rawCached);
+                  if (parsedCached && Array.isArray(parsedCached.leaves)) {
+                    parsedCached.leaves = parsedCached.leaves.map((l) => (l && byId.has(String(l.id)) ? byId.get(String(l.id)) : l));
+                    localStorage.setItem("pharma_master_data", JSON.stringify(parsedCached));
+                  }
+                }
+              } catch (_) {}
+              if (window.leavesApp && typeof window.leavesApp.renderHistory === "function") window.leavesApp.renderHistory();
+              if (window.leavesApp && typeof window.leavesApp.renderHrAllLeaves === "function") window.leavesApp.renderHrAllLeaves();
+            }
             if (j && Array.isArray(j.catalogRejected) && j.catalogRejected.length > 0) {
               // The save went through, but the server refused some records. Say so:
               // a silent revert looks like the edit was saved.

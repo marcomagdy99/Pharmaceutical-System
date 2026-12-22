@@ -731,6 +731,7 @@ router.put('/master', requireAuth, async (req, res) => {
     let payload = null;
     let savedUpdatedAt = null;
     let catalogRejected = [];
+    let serverLeaves = [];
     try {
       await client.query('BEGIN');
 
@@ -773,6 +774,13 @@ router.put('/master', requireAuth, async (req, res) => {
       }
       payload = guardResult.payload;
       catalogRejected = Array.isArray(guardResult.catalogRejected) ? guardResult.catalogRejected : [];
+      const prevLeaveIds = new Set(
+        (existingPayload && Array.isArray(existingPayload.leaves) ? existingPayload.leaves : [])
+          .filter((l) => l && l.id != null)
+          .map((l) => String(l.id))
+      );
+      serverLeaves = (payload && Array.isArray(payload.leaves) ? payload.leaves : [])
+        .filter((l) => l && l.id != null && !prevLeaveIds.has(String(l.id)));
 
       const userAuthDiffs = diffUserAuthRows(
         existingPayload && Array.isArray(existingPayload.users) ? existingPayload.users : [],
@@ -826,6 +834,9 @@ router.put('/master', requireAuth, async (req, res) => {
     }
 
     const responseBody = { ok: true, updatedAt: savedUpdatedAt };
+    if (serverLeaves.length > 0) {
+      responseBody.serverLeaves = serverLeaves;
+    }
     if (Array.isArray(catalogRejected) && catalogRejected.length > 0) {
       // The save went through for everything the actor may write; these changes were
       // refused. Naming them is the difference between a silent revert and a user
