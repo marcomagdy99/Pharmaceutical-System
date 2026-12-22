@@ -130,7 +130,7 @@ function hasVacantDmForUser(userId, existingUsers) {
   return String(mgr.status || 'Active').toLowerCase() === 'inactive';
 }
 
-function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet, actorLineSet, existingUsers = [], policies = null) {
+function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet, actorLineSet, existingUsers = [], policies = null, activeUsers = []) {
   if (!Array.isArray(incomingList)) return { blocked: false };
   const actorRole = normalizeRole(actor.role);
   const existingArr = Array.isArray(existingList) ? existingList : [];
@@ -165,12 +165,13 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
       // F: a leave's first status is the server's to write, not the browser's. The requester's
       // own role decides the chain, and the self-approval bypass covers HR, admin and GM.
       if (wfKey === 'leaves') {
-        const ownerUser = existingUsers.find((u) => u && String(u.id) === newOwnerId);
+        const directory = activeUsers.length > 0 ? activeUsers : existingUsers;
+        const ownerUser = directory.find((u) => u && String(u.id) === newOwnerId);
         const requesterRole = String((ownerUser && ownerUser.role) || (newOwnerId === String(actor.id) ? actor.role : 'medical_rep'));
         const initial = resolveLeaveInitialState({
           requesterRole,
           policies,
-          users: existingUsers,
+          users: directory,
           now: new Date()
         });
         item.status = initial.status;
@@ -198,23 +199,6 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
       prevStatus !== nextStatus ||
       shareChanged ||
       JSON.stringify(prev.approvals || {}) !== JSON.stringify(item.approvals || {});
-
-    // F: on a leave, the client's next status is a request, not a decision. The server
-    // resolves it against the chain and writes the answer; a move the chain does not allow
-    // is refused here instead of being stored.
-    if (wfKey === 'leaves' && statusOrApprovalsChanged) {
-      const resolvedLeave = resolveLeaveTransition({
-        leave: prev,
-        requested: nextStatus,
-        actorRole,
-        actorId: actor.id
-      });
-      const decided = assertRequestedStatus(resolvedLeave, nextStatus);
-      if (!decided.ok) {
-        return { blocked: true, error: decided.error || 'Access Denied: this leave cannot move to that status.' };
-      }
-      item.status = decided.nextStatus;
-    }
 
     if (actorRole === 'admin') {
       for (const k of ['amount', 'cost', 'days']) {
@@ -337,14 +321,18 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
           : nextStatus === 'disbursed'
             ? 'disburse'
             : 'approve';
-      const resolved = resolveTransition({
-        wfKey,
-        currentStatus: effectivePrev,
-        role: actorRole,
-        intent,
-        actorId: actor.id,
-        ownerId: reqOwnerId
-      });
+      // F: a leave follows the chain it was created with, so a step that was skipped for
+      // want of a role stays skipped. Expenses and services use the chain of their type.
+      const resolved = wfKey === 'leaves'
+        ? resolveLeaveTransition({ leave: { ...prev, status: effectivePrev }, requested: nextStatus, actorRole, actorId: actor.id })
+        : resolveTransition({
+          wfKey,
+          currentStatus: effectivePrev,
+          role: actorRole,
+          intent,
+          actorId: actor.id,
+          ownerId: reqOwnerId
+        });
       const decided = assertRequestedStatus(resolved, nextStatus);
       if (!decided.ok) {
         return { blocked: true, error: decided.error };
@@ -381,9 +369,27 @@ async function enforceMasterWriteGuards(incomingPayload, existingPayload, actor)
   });
   const baseUsers = Array.isArray(base.users) ? base.users : [];
 
+  // A vacancy is a fact about the user table, not about whatever the payload carried: a
+  // client that sends no users array would otherwise make every role look vacant.
+  let settingsForChain = base.companySettings || null;
+  try {
+    const cfgRes = await query(`SELECT settings FROM company_settings WHERE id = 'default' LIMIT 1`);
+    if (cfgRes.rows.length > 0 && cfgRes.rows[0].settings) settingsForChain = cfgRes.rows[0].settings;
+  } catch (e) {
+    console.error('[State] could not read company settings for the approval chain:', e && e.message);
+  }
+
+  let activeUsers = [];
+  try {
+    const activeRes = await query(`SELECT id, role, status FROM users WHERE deleted_at IS NULL AND status = 'Active'`);
+    activeUsers = Array.isArray(activeRes.rows) ? activeRes.rows : [];
+  } catch (e) {
+    console.error('[State] could not read active users for the approval chain:', e && e.message);
+  }
+
   for (const wfKey of ['leaves', 'expenses', 'services', 'gpsRequests', 'accountLocationRequests', 'rescheduleRequests']) {
     if (wfKey in next) {
-      const checked = enforceWorkflowGuards(wfKey, next[wfKey], base[wfKey], actor, subSet, actorLineSet, baseUsers, base.companySettings || null);
+      const checked = enforceWorkflowGuards(wfKey, next[wfKey], base[wfKey], actor, subSet, actorLineSet, baseUsers, settingsForChain, activeUsers);
       if (checked && checked.blocked) {
         return { statusCode: 403, error: checked.error };
       }

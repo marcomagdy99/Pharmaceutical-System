@@ -103,13 +103,20 @@ function resolveLeaveTransition({ leave, requested, actorRole, actorId } = {}) {
   if (asked === 'cancelled') intent = 'cancel';
   else if (asked === 'rejected') intent = 'reject';
 
+  // The steps this leave was actually created with, in order. A step that was skipped
+  // because its role had nobody in it must stay skipped.
+  const stored = prev.approvals && typeof prev.approvals === 'object' ? prev.approvals : null;
+  const order = ['dm', 'lm', 'bu', 'pm', 'hr', 'admin'];
+  const chain = stored ? order.filter((step) => Object.prototype.hasOwnProperty.call(stored, step)).map((step) => `pending_${step}`) : null;
+
   return resolveTransition({
     wfKey: 'leaves',
     currentStatus: current,
     role: actorRole,
     intent,
     actorId,
-    ownerId
+    ownerId,
+    chain: chain && chain.length > 0 ? chain : null
   });
 }
 

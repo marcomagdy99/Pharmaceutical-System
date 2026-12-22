@@ -79,7 +79,15 @@ function nextChainStatus(wfKey, current) {
  *       a terminal status, an unknown status),
  *   400 for an intent the server does not know.
  */
-function resolveTransition({ wfKey, currentStatus, role, intent, actorId, ownerId }) {
+function nextInChain(chain, current) {
+  if (!Array.isArray(chain) || chain.length === 0) return null;
+  const s = normalizeStatus(current);
+  const idx = chain.indexOf(s === 'pending' ? chain[0] : s);
+  if (idx < 0) return null;
+  return idx + 1 < chain.length ? chain[idx + 1] : null;
+}
+
+function resolveTransition({ wfKey, currentStatus, role, intent, actorId, ownerId, chain }) {
   const next = String(intent || 'approve').trim().toLowerCase();
   const current = normalizeStatus(currentStatus);
   const actorRole = String(role || '').trim().toLowerCase();
@@ -135,7 +143,10 @@ function resolveTransition({ wfKey, currentStatus, role, intent, actorId, ownerI
     return { ok: true, nextStatus: 'rejected' };
   }
 
-  const after = nextChainStatus(wfKey, current);
+  // A record carries the chain it was created with (its approvals map). Following that
+  // chain is what makes a step skipped at creation stay skipped, instead of reappearing
+  // when the next decision is made.
+  const after = Array.isArray(chain) ? nextInChain(chain, current) : nextChainStatus(wfKey, current);
   return { ok: true, nextStatus: after || 'approved' };
 }
 
@@ -241,6 +252,7 @@ module.exports = {
   isTerminal,
   chainFor,
   nextChainStatus,
+  nextInChain,
   applyVacancyRule,
   SELF_APPROVING_ROLES,
   selfApprovalRecord,
