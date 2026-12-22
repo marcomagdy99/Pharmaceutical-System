@@ -2022,6 +2022,16 @@ function getLeaveHalfDaySide(leave, settings) {
 window.getLeaveHalfDaySide = getLeaveHalfDaySide;
 
 /**
+ * The leave-day rules, under one name no page script can shadow by declaring a
+ * function of its own. js/leaves.js calls through this object.
+ */
+window.PharmaLeaveRules = {
+  daysInYear: getLeaveDaysInYear,
+  daysInRange: getLeaveDaysInRange,
+  halfDaySide: getLeaveHalfDaySide,
+};
+
+/**
  * How many of a leave's days fall inside a date range.
  * A leave that sits wholly inside the range keeps the day count it was approved with.
  * Only a leave that crosses the boundary - one that starts in December and ends in

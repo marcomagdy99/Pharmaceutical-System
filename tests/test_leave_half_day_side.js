@@ -40,9 +40,12 @@ assert.strictEqual(app({}, { halfDayPart: 'am' }), 'am', 'a leave with no side f
 assert.strictEqual(app({}, { halfDayPart: 'morning' }), 'am', 'an older company setting is read as am');
 assert.strictEqual(app({ halfDaySide: 'pm' }, { halfDayPart: 'am' }), 'pm', 'the leave itself wins over the company setting');
 
-// 4. The overlap check
-const overlap = new Function('window', grab(leavesSrc, 'getLeaveHalfDaySide') + '\n' + grab(leavesSrc, 'findLeaveOverlap')
-  + '\nreturn findLeaveOverlap;')({});
+// 4. The overlap check. The side rule lives in app.js, so the harness wires the two
+// files together the way the page does, through window.PharmaLeaveRules.
+const appSide = new Function('window', grab(appSrc, 'getLeaveHalfDaySide') + '\nreturn getLeaveHalfDaySide;')({});
+const overlap = new Function('window',
+  grab(leavesSrc, 'leaveHalfDaySide') + '\n' + grab(leavesSrc, 'findLeaveOverlap') + '\nreturn findLeaveOverlap;'
+)({ PharmaLeaveRules: { halfDaySide: appSide } });
 const amLeave = { userId: 'u1', status: 'approved', type: 'annual', dayDuration: 'half', halfDaySide: 'am', days: 0.5, startDate: '2026-06-03', endDate: '2026-06-03' };
 const request = (side) => ({ startDate: '2026-06-03', endDate: '2026-06-03', isHalfDay: true, halfDaySide: side });
 
@@ -60,7 +63,15 @@ assert.strictEqual(overlap(request('am'), [legacyHalf], 'u1'), null, 'a side-les
 assert.ok(overlap(request('pm'), [legacyHalf], 'u1'), 'and a pm request clashes with it');
 
 // 5. The label says which half
-assert.ok(/getLeaveHalfDaySide\(l\) === "am" \? "AM Half-Day" : "PM Half-Day"/.test(leavesSrc),
+assert.ok(/leaveHalfDaySide\(l\) === "am" \? "AM Half-Day" : "PM Half-Day"/.test(leavesSrc),
   'the leave lists name the half');
+
+// 6. The three rules are declared once, in app.js, and reached through the object
+for (const name of ['getLeaveDaysInYear', 'getLeaveDaysInRange', 'getLeaveHalfDaySide']) {
+  assert.ok(!new RegExp('function ' + name + '\\(').test(leavesSrc),
+    name + ' must not be declared in leaves.js: a top-level declaration there shadows app.js and the guard calls itself');
+}
+assert.ok(/window\.PharmaLeaveRules = \{/.test(appSrc), 'app.js exposes the rules under one name');
+assert.ok(/return window\.PharmaLeaveRules\.daysInYear\(leave, year\);/.test(leavesSrc), 'leaves.js calls through it');
 
 console.log('PASS: a half-day leave carries am or pm, and two different halves on one date do not clash');

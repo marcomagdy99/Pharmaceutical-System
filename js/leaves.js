@@ -183,9 +183,13 @@ const getSysToday = () => {
 };
 
 /**
- * Which half a half-day leave takes off. A leave with no side recorded predates the
- * field, and a half day has always meant the afternoon here.
+ * Which half a half-day leave takes off: 'am' or 'pm'. The rule, including the company
+ * halfDayPart fallback, lives in js/app.js with the other leave rules.
  */
+function leaveHalfDaySide(l) {
+  return window.PharmaLeaveRules.halfDaySide(l);
+}
+
 /**
  * The leave an incoming request clashes with, or null.
  * Two half days on one date are not a clash when they are different halves: together
@@ -209,28 +213,15 @@ function findLeaveOverlap(request, leaves, userId) {
       const otherIsHalfDay =
         l.dayDuration === "half" || l.durationType === "half" || l.type === "half_day" || Number(l.days) === 0.5;
       const otherIsSameSingleDate = lStart === lEnd && lStart === start && end === start;
-      if (otherIsHalfDay && otherIsSameSingleDate && getLeaveHalfDaySide(l) !== requestedSide) return false;
+      if (otherIsHalfDay && otherIsSameSingleDate && leaveHalfDaySide(l) !== requestedSide) return false;
     }
     return true;
   }) || null;
 }
 
-function getLeaveHalfDaySide(l) {
-  if (typeof window.getLeaveHalfDaySide === "function") return window.getLeaveHalfDaySide(l);
-  const raw = String((l && (l.halfDaySide || l.halfDayPart || l.part)) || "").trim().toLowerCase();
-  if (raw === "am" || raw === "morning" || raw === "first") return "am";
-  if (raw === "pm" || raw === "afternoon" || raw === "second") return "pm";
-  const cfg = (window.store && window.store.companySettings && typeof window.store.companySettings.get === "function"
-    ? window.store.companySettings.get()
-    : (window.DEMO_DATA && window.DEMO_DATA.companySettings)) || {};
-  const company = String(cfg.halfDayPart || cfg.halfDayOffPart || "").trim().toLowerCase();
-  if (company === "am" || company === "morning" || company === "first") return "am";
-  return "pm";
-}
-
 function formatLeaveDurationText(l, lang) {
   if (l.dayDuration === "half" || l.durationType === "half" || l.type === "half_day") {
-    return getLeaveHalfDaySide(l) === "am" ? "AM Half-Day" : "PM Half-Day";
+    return leaveHalfDaySide(l) === "am" ? "AM Half-Day" : "PM Half-Day";
   }
   const count = parseFloat(l.days) || 1;
   return count === 1 ? "1 Day" : `${count} Days`;
@@ -591,7 +582,7 @@ function setupEventListeners() {
       latestLeaves.forEach((l) => {
         if (l.userId === currentUser.id && l.status !== "rejected" && l.status !== "cancelled") {
           // A leave that straddles New Year is charged to each year for its own days
-          const daysThisYear = getLeaveDaysInYear(l, currentYearStr);
+          const daysThisYear = leaveDaysInYear(l, currentYearStr);
           const d = daysThisYear === null ? (parseFloat(l.days) || 1) : daysThisYear;
           if (!d) return;
           const isMatch =
@@ -1030,42 +1021,18 @@ function resolveLeaveDays(start, end) {
 }
 
 /**
- * How many of a leave's days fall inside a date range. A leave that sits wholly
- * inside the range keeps the day count it was approved with; only a leave that
- * crosses the boundary is measured day by day, so a leave that starts in December
- * and ends in January is charged to each year for its own days instead of landing
- * wholly in the year it started in.
+ * The leave-day rules are implemented once, in js/app.js, and exposed as
+ * window.PharmaLeaveRules. They used to be declared here too: a top-level function
+ * declaration in this file overwrote the global app.js had set, so each guard
+ * ("use app.js's version if it exists") found itself and called itself until the stack
+ * ran out. These wrappers keep the call sites readable and cannot shadow anything.
  */
-function getLeaveDaysInRange(leave, fromStr, toStr) {
-  if (typeof window.getLeaveDaysInRange === "function") return window.getLeaveDaysInRange(leave, fromStr, toStr);
-  if (!leave) return 0;
-  const start = String(leave.startDate || leave.endDate || "").slice(0, 10);
-  const end = String(leave.endDate || leave.startDate || "").slice(0, 10);
-  const from = String(fromStr || "").slice(0, 10);
-  const to = String(toStr || "").slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) return 0;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return 0;
-  const recorded = parseFloat(leave.days);
-  const approvedDays = Number.isFinite(recorded) && recorded > 0 ? recorded : null;
-  if (start >= from && end <= to) return approvedDays !== null ? approvedDays : Math.max(1, resolveLeaveDays(start, end));
-  const spanStart = start > from ? start : from;
-  const spanEnd = end < to ? end : to;
-  if (spanStart > spanEnd) return 0;
-  const counted = resolveLeaveDays(spanStart, spanEnd);
-  return approvedDays !== null ? Math.min(counted, approvedDays) : counted;
+function leaveDaysInRange(leave, fromStr, toStr) {
+  return window.PharmaLeaveRules.daysInRange(leave, fromStr, toStr);
 }
 
-/**
- * Days of a leave that belong to a given year, or null when the record carries no
- * usable dates and so cannot be placed in any year.
- */
-function getLeaveDaysInYear(leave, year) {
-  if (typeof window.getLeaveDaysInYear === "function") return window.getLeaveDaysInYear(leave, year);
-  const yearStr = String(year || "");
-  if (!/^\d{4}$/.test(yearStr) || !leave) return null;
-  const start = String(leave.startDate || leave.endDate || "").slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) return null;
-  return getLeaveDaysInRange(leave, `${yearStr}-01-01`, `${yearStr}-12-31`);
+function leaveDaysInYear(leave, year) {
+  return window.PharmaLeaveRules.daysInYear(leave, year);
 }
 
 function updateUIForUser() {
@@ -1175,7 +1142,7 @@ function getEmployeeLeaveRollover(userId, targetYear) {
   allLeaves.forEach((l) => {
     if (l.userId === userId && l.status === "approved" && l.type === "annual" && l.startDate) {
       // Only the days that actually fall in the previous year are charged to it
-      const daysInPrevYear = getLeaveDaysInYear(l, prevYearStr);
+      const daysInPrevYear = leaveDaysInYear(l, prevYearStr);
       if (daysInPrevYear) prevYearUsed += daysInPrevYear;
     }
   });
@@ -1195,11 +1162,11 @@ function getEmployeeLeaveRollover(userId, targetYear) {
   let postGraceApprovedTaken = 0;
   allLeaves.forEach((l) => {
     if (l.userId === userId && l.status === "approved" && l.type === "annual" && l.startDate) {
-      const daysThisYear = getLeaveDaysInYear(l, currentYearStr);
+      const daysThisYear = leaveDaysInYear(l, currentYearStr);
       if (!daysThisYear) return;
       // Classify the days, not the leave: one that crosses the expiry date has days
       // on both sides of it
-      const daysInGrace = Math.min(getLeaveDaysInRange(l, `${currentYearStr}-01-01`, expiryDate), daysThisYear);
+      const daysInGrace = Math.min(leaveDaysInRange(l, `${currentYearStr}-01-01`, expiryDate), daysThisYear);
       gracePeriodApprovedTaken += daysInGrace;
       postGraceApprovedTaken += Math.max(0, daysThisYear - daysInGrace);
     }
@@ -1265,7 +1232,7 @@ function calculateBalances() {
   allLeaves.forEach((l) => {
     if (l.userId === currentUser.id) {
       // A leave that straddles New Year is charged to each year for its own days
-      const daysThisYear = getLeaveDaysInYear(l, currentYearStr);
+      const daysThisYear = leaveDaysInYear(l, currentYearStr);
       const d = daysThisYear === null ? (parseFloat(l.days) || 1) : daysThisYear;
       if (!d) return;
       if (l.status === "approved") {
@@ -3064,7 +3031,7 @@ Object.assign(leavesApp, {
     leavesList.forEach((l) => {
       if (l.userId === user.id && String(l.status || "").toLowerCase() === "approved") {
         // A leave that straddles New Year is charged to each year for its own days
-        const daysThisYear = getLeaveDaysInYear(l, currentYearStr);
+        const daysThisYear = leaveDaysInYear(l, currentYearStr);
         const d = daysThisYear === null ? (parseFloat(l.days) || 1) : daysThisYear;
         if (!d) return;
         if (l.type === "annual") used.annual += d;

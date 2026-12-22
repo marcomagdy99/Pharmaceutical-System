@@ -79,7 +79,7 @@ const oldWay = 21 - 3;
 assert.strictEqual(oldWay, 18, 'the old carry-over was 18 instead of 20');
 
 // 7. leaves.js reads the same years and no longer filters by the start date
-assert.ok(/const daysThisYear = getLeaveDaysInYear\(l, currentYearStr\);/.test(leavesSrc),
+assert.ok(/const daysThisYear = leaveDaysInYear\(l, currentYearStr\);/.test(leavesSrc),
   'the leave balance and the request check must use the per-year day count');
 assert.ok(!/leaveYear !== currentYearStr/.test(leavesSrc), 'the start-date year filter must be gone');
 assert.ok(!/startDate\.startsWith\(prevYearStr\)/.test(leavesSrc), 'the previous-year charge must not key on the start date');
@@ -88,8 +88,8 @@ assert.ok(!/startDate\.startsWith\(prevYearStr\)/.test(appSrc), 'the copy in app
 assert.ok(/window\.getLeaveDaysInRange = getLeaveDaysInRange;/.test(appSrc), 'app.js exposes the helper for pages without leaves.js');
 
 // 8. leaves.js uses the shared helper when it is loaded, and its own day counter otherwise
-assert.ok(/if \(typeof window\.getLeaveDaysInRange === "function"\) return window\.getLeaveDaysInRange/.test(leavesSrc));
-assert.ok(/return approvedDays !== null \? approvedDays : Math\.max\(1, resolveLeaveDays\(start, end\)\);/.test(leavesSrc),
-  'the fallback keeps the approved count for a leave inside the range');
+assert.ok(/return window\.PharmaLeaveRules\.daysInRange\(leave, fromStr, toStr\);/.test(leavesSrc),
+  'leaves.js calls the shared rules rather than carrying its own copy');
+assert.ok(/window\.PharmaLeaveRules = \{/.test(appSrc), 'and app.js is where they live');
 
 console.log('PASS: a New Year leave is charged to each year for its own days');
