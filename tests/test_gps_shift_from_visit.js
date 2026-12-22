@@ -56,7 +56,7 @@ assert.ok(!/p === "am" \|\| \(!p && v\.targetType === "hospital"\)/.test(src),
 assert.ok(!/v\.period === "am" \? "Hospital" : "Doctor"/.test(src),
   'the target type column must not be read off the shift either');
 assert.ok(/const targetType = getGpsVisitTargetTypeLabel\(v\);/.test(src));
-assert.ok(/getGpsVisitTargetTypeLabel\(v\),\n/.test(src), 'the CSV column uses the same label');
+assert.ok(/getGpsVisitTargetTypeLabel\(v\),\r?\n/.test(src), 'the CSV column uses the same label');
 
 // 6. The target type label comes from the visit, not the shift
 assert.strictEqual(api.getGpsVisitTargetTypeLabel({ targetType: 'pharmacy' }), 'pharmacy');
