@@ -1,5 +1,6 @@
 const { query } = require('../config/db');
 const { normalizeRole } = require('../middleware/auth');
+const { isApprovalChainStrict } = require('./featureFlags');
 
 function haversineMeters(lat1, lng1, lat2, lng2) {
   const toRad = (deg) => (deg * Math.PI) / 180;
@@ -243,9 +244,63 @@ function resolveInitialWorkflowState(moduleKey, requesterRole, amountOrCost, pol
   for (const step of chain) approvals[step] = { status: 'pending' };
 
   const firstStep = chain[0];
+
+  // H, behind APPROVAL_CHAIN_STRICT: a request with no approver is not an approved
+  // request. It parks on the admin rather than being born decided. With the flag off the
+  // 6ca413f rule stands, where an empty chain approves itself at creation.
+  if (!firstStep && isApprovalChainStrict()) {
+    return { chain: [], approvals: {}, initialStatus: 'pending_admin', adminFallback: true };
+  }
+
   const initialStatus = firstStep ? `pending_${firstStep}` : 'approved';
 
   return { chain, approvals, initialStatus };
+}
+
+/**
+ * Which chain a stored request is on (G).
+ *
+ * Rows written before the chain was stored carry their history in their approvals map,
+ * and the two shapes mean different things:
+ *   - status "pending" with an empty approvals map was created when nobody had to approve
+ *     it: it is admin-only, and an admin decides it. It must not silently acquire a chain
+ *     that did not exist when it was raised.
+ *   - a row with no approvals key at all never recorded a chain, so its chain is derived
+ *     from the settings in force now, which is what the client has always shown for it.
+ *   - anything else keeps the approvals it stored, in the order it stored them.
+ */
+function resolveStoredChain(moduleKey, storedItem, policies) {
+  const item = storedItem && typeof storedItem === 'object' ? storedItem : {};
+  const status = String(item.status || '').trim().toLowerCase();
+  const hasApprovals = Object.prototype.hasOwnProperty.call(item, 'approvals');
+  const approvals = item.approvals;
+
+  if (hasApprovals && approvals && typeof approvals === 'object' && Object.keys(approvals).length === 0 && status === 'pending') {
+    return { source: 'admin_only', chain: [], initialStatus: 'pending_admin', adminFallback: true };
+  }
+
+  if (!hasApprovals) {
+    const derived = resolveInitialWorkflowState(moduleKey, item.requesterRole || item.role, item.amount || item.cost, policies);
+    return { source: 'derived', chain: derived.chain, initialStatus: derived.initialStatus, adminFallback: Boolean(derived.adminFallback) };
+  }
+
+  const order = ['dm', 'lm', 'bu', 'pm', 'hr'].filter((step) => approvals && Object.prototype.hasOwnProperty.call(approvals, step));
+  return { source: 'explicit', chain: order, initialStatus: order.length ? `pending_${order[0]}` : 'pending_admin' };
+}
+
+/**
+ * H's other half: an approval chain with every step switched off cannot be saved, because
+ * a request raised under it would have nobody to approve it. Returns an error message, or
+ * null when the configuration is usable.
+ */
+function validateApprovalChainConfig(moduleKey, cfg) {
+  const c = cfg && typeof cfg === 'object' ? cfg : {};
+  const need = (long, short) => (c[long] !== undefined ? c[long] : c[short]);
+  const steps = ['DM', 'LM', 'BU', 'PM', 'HR'].filter((step) => need(`require${step}`, `require${step.charAt(0)}${step.slice(1).toLowerCase()}`) !== false);
+  if (steps.length === 0) {
+    return `${moduleKey}: at least one approval step must stay switched on. A chain with no approver would leave every request waiting on an admin.`;
+  }
+  return null;
 }
 
 module.exports = {
@@ -253,5 +308,7 @@ module.exports = {
   resolveVisitGps,
   getCompanyPolicies,
   validateVisitAgainstPolicies,
-  resolveInitialWorkflowState
+  resolveInitialWorkflowState,
+  resolveStoredChain,
+  validateApprovalChainConfig
 };
