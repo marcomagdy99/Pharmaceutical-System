@@ -163,6 +163,12 @@ function scopeMasterPayload(payload, actor, role, ctx = {}) {
   const scoped = { ...payload };
   const allLeaves = Array.isArray(payload.leaves) ? payload.leaves : [];
   const currentYear = new Date().getUTCFullYear();
+  // The same calendar the client counts against, so both sides charge a leave to the
+  // same year for the same days
+  const leaveCalendar = {
+    companySettings: (payload.companySettings && typeof payload.companySettings === 'object') ? payload.companySettings : {},
+    publicHolidays: Array.isArray(payload.publicHolidays) ? payload.publicHolidays : []
+  };
   if (Array.isArray(scoped.users)) {
     scoped.users = scoped.users.map((u) => {
       const entry = scopeUserDirectoryEntry(u, actorId, actorRole, subSet);
@@ -173,7 +179,7 @@ function scopeMasterPayload(payload, actor, role, ctx = {}) {
         );
         return {
           ...entry,
-          remainingLeaveBalance: computeLeaveBalance(entry.leaveBalance, userLeaves, currentYear)
+          remainingLeaveBalance: computeLeaveBalance(entry.leaveBalance, userLeaves, currentYear, leaveCalendar)
         };
       }
       return entry;

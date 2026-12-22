@@ -34,7 +34,93 @@ function computeLeaveDays(startDate, endDate, dayDuration = 'full', weekendDays 
   return count;
 }
 
-function computeLeaveBalance(entitlements, approvedLeaves, year) {
+/**
+ * The company calendar a leave is counted against: which day is the second weekend
+ * day, whether it is a full day or a half day off, and the public holidays.
+ */
+function normalizeCalendar(calendar) {
+  const cfg = calendar || {};
+  const company = (cfg.companySettings && typeof cfg.companySettings === 'object') ? cfg.companySettings : {};
+  const secondaryDay = company.secondaryWeekendDay || (company.isThursdayWeekend ? 'thursday' : 'none');
+  const secondaryMode = String(company.secondaryWeekendMode || 'full_day').toLowerCase();
+  const holidays = Array.isArray(cfg.publicHolidays) ? cfg.publicHolidays : [];
+  return { secondaryDay, secondaryMode, holidays };
+}
+
+/**
+ * Working days between two dates on the company calendar: Friday off, the configured
+ * second weekend day off when it is a full day (a pm_only one counts half a working
+ * day), and public holidays off, with a half holiday counting half a day.
+ * Mirrors countLeaveWorkingDays in js/app.js so the client and the server agree.
+ */
+function countLeaveWorkingDays(startDate, endDate, calendar) {
+  const start = parseIsoUtcDate(startDate);
+  const end = parseIsoUtcDate(endDate);
+  if (!start || !end || start.getTime() > end.getTime()) return 0;
+  const { secondaryDay, secondaryMode, holidays } = normalizeCalendar(calendar);
+  const holidayDates = new Set();
+  const halfHolidayDates = new Set();
+  holidays.forEach((h) => {
+    if (!h) return;
+    if (typeof h === 'string') {
+      holidayDates.add(h.slice(0, 10));
+      return;
+    }
+    const d = String(h.date || '').slice(0, 10);
+    if (!d) return;
+    holidayDates.add(d);
+    if (String(h.duration || '').toLowerCase() === 'half') halfHolidayDates.add(d);
+  });
+
+  let count = 0;
+  const cur = new Date(start.getTime());
+  let guard = 0;
+  while (cur.getTime() <= end.getTime() && guard < 366) {
+    guard++;
+    const dateStr = cur.toISOString().slice(0, 10);
+    const dayOfWeek = cur.getUTCDay(); // 0: Sun, ... 4: Thu, 5: Fri, 6: Sat
+    const isSecondary = (secondaryDay === 'saturday' && dayOfWeek === 6) || (secondaryDay === 'thursday' && dayOfWeek === 4);
+    if (holidayDates.has(dateStr)) {
+      if (halfHolidayDates.has(dateStr)) count += 0.5;
+    } else if (dayOfWeek === 5) {
+      // Friday rest day
+    } else if (isSecondary) {
+      if (secondaryMode !== 'full_day') count += 0.5;
+    } else {
+      count += 1;
+    }
+    cur.setUTCDate(cur.getUTCDate() + 1);
+  }
+  return count;
+}
+
+/**
+ * How many of a leave's days fall in a given year, or null when the record carries no
+ * usable dates and cannot be placed in any year. A leave wholly inside the year keeps
+ * the day count it was approved with; only one that crosses the boundary is measured
+ * day by day, so a leave running from December into January is charged to each year
+ * for its own days instead of wholly to the year it started in.
+ */
+function leaveDaysInYear(leave, year, calendar) {
+  if (!leave) return null;
+  const start = String(leave.startDate || leave.start_date || leave.endDate || leave.end_date || '').slice(0, 10);
+  const end = String(leave.endDate || leave.end_date || leave.startDate || leave.start_date || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) return null;
+  const yearStr = String(year || '');
+  if (!/^\d{4}$/.test(yearStr)) return null;
+  const from = `${yearStr}-01-01`;
+  const to = `${yearStr}-12-31`;
+  const approved = Number(leave.days);
+  const approvedDays = Number.isFinite(approved) && approved > 0 ? approved : null;
+  if (start >= from && end <= to) return approvedDays !== null ? approvedDays : 1;
+  const spanStart = start > from ? start : from;
+  const spanEnd = end < to ? end : to;
+  if (spanStart > spanEnd) return 0;
+  const counted = countLeaveWorkingDays(spanStart, spanEnd, calendar);
+  return approvedDays !== null ? Math.min(counted, approvedDays) : counted;
+}
+
+function computeLeaveBalance(entitlements, approvedLeaves, year, calendar) {
   const base = entitlements && typeof entitlements === 'object' ? entitlements : {};
   const list = Array.isArray(approvedLeaves) ? approvedLeaves : [];
   const targetYear = year != null ? String(year) : null;
@@ -50,15 +136,16 @@ function computeLeaveBalance(entitlements, approvedLeaves, year) {
     if (lv.status !== undefined && lv.status !== null && String(lv.status).toLowerCase() !== 'approved') {
       continue;
     }
-    const rawDate = lv.startDate || lv.start_date || null;
-    if (targetYear && rawDate) {
-      const lvYear = rawDate instanceof Date
-        ? String(rawDate.getUTCFullYear())
-        : String(rawDate).slice(0, 4);
-      if (lvYear && lvYear !== targetYear) continue;
+    const approvedDays = Number(lv.days);
+    if (!Number.isFinite(approvedDays) || approvedDays <= 0) continue;
+    let days = approvedDays;
+    if (targetYear) {
+      // Charge the year for the days that fall in it, so a leave that spans New Year
+      // is not charged wholly to the year it started in
+      const inYear = leaveDaysInYear(lv, targetYear, calendar);
+      days = inYear === null ? approvedDays : inYear;
+      if (!days) continue;
     }
-    const days = Number(lv.days);
-    if (!Number.isFinite(days) || days <= 0) continue;
 
     const rawType = String(lv.type || 'annual').toLowerCase();
     let bucketKey = rawType;
@@ -115,5 +202,7 @@ function resolveLeaveDecisionStage(approvals, actorRole) {
 module.exports = {
   computeLeaveDays,
   computeLeaveBalance,
+  countLeaveWorkingDays,
+  leaveDaysInYear,
   resolveLeaveDecisionStage
 };
