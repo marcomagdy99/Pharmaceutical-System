@@ -33,6 +33,27 @@ function _covEsc(val) {
   }[ch]));
 }
 
+/**
+ * Coverage as a percentage a manager can read. The expectation is scaled to the range,
+ * so a one-day range can expect a fraction of a visit per doctor: ten visits against an
+ * expectation of 0.44 used to read 2250%. Coverage above 100% means more visits than the
+ * range asked for, and the Actual/Target columns still show that; the percentage itself
+ * stops at 100.
+ */
+function _covCoveragePct(executed, expected) {
+  const e = Number(expected);
+  const a = Number(executed);
+  if (!Number.isFinite(e) || e <= 0) return 0;
+  const pct = (Number.isFinite(a) ? a : 0) / e * 100;
+  return Math.max(0, Math.min(100, Math.round(pct)));
+}
+
+/** An expectation can be fractional; show it at two decimals, not 26.666666666666668. */
+function _covRound2(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
+}
+
 function _covCsvCell(val) {
   let s = String(val == null ? '' : val);
   if (/^\s*[=+\-@\t\r]/.test(s)) {
@@ -1077,7 +1098,8 @@ function renderCoverageReportView() {
     if ((t._visitsCount || 0) > 0) coveredTargetsCount++;
   });
 
-  const overallCoveragePct = totalTargetFreq > 0 ? Math.round((totalVisitsExecuted / totalTargetFreq) * 100) : 0;
+  const overallCoveragePct = _covCoveragePct(totalVisitsExecuted, totalTargetFreq);
+  const totalTargetFreqShown = _covRound2(totalTargetFreq);
 
   const elOverall = document.getElementById('kpiCoverageOverall');
   const elExecuted = document.getElementById('kpiCoverageExecutedVisits');
@@ -1088,7 +1110,7 @@ function renderCoverageReportView() {
 
   if (elOverall) elOverall.textContent = `${overallCoveragePct}%`;
   if (elExecuted) elExecuted.textContent = totalVisitsExecuted.toLocaleString();
-  if (elTarget) elTarget.textContent = totalTargetFreq.toLocaleString();
+  if (elTarget) elTarget.textContent = totalTargetFreqShown.toLocaleString();
   if (elTargetsCount) elTargetsCount.textContent = `${coveredTargetsCount} / ${targetList.length}`;
   if (elPeriodSubtext) elPeriodSubtext.textContent = `${startDate} ~ ${endDate}`;
   if (elTargetsSubtext) elTargetsSubtext.textContent = 'Doctors/Hospitals Visited';
@@ -1127,13 +1149,14 @@ function exportCoverageReport() {
     ].join(',') + '\n';
   });
 
-  const overallCoverage = totalTarget > 0 ? Math.round((totalExecuted / totalTarget) * 100) : 0;
+  const overallCoverage = _covCoveragePct(totalExecuted, totalTarget);
+  const totalTargetShown = _covRound2(totalTarget);
   csv += '\n' + [
     _covCsvCell('Total Period Coverage'),
     _covCsvCell(`${startDate} to ${endDate}`),
     _covCsvCell(`${overallCoverage}%`),
     '',
-    totalTarget,
+    totalTargetShown,
     totalExecuted,
   ].join(',') + '\n';
 

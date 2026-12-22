@@ -1067,7 +1067,10 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
     g.products.sort((a, b) => String(a.productName || '').localeCompare(String(b.productName || ''), ['en', 'ar'], { numeric: true, sensitivity: 'base' }));
   });
 
-  if (isAdminViewer && unassignedSalesCount > 0) {
+  // Say it on the screen, not only in the console: a count of sales rows the report
+  // could not place is exactly what a manager needs to distrust (or fix) the total.
+  window.__achUnassignedSales = { rows: unassignedSalesCount, value: unassignedSalesValue };
+  if (unassignedSalesCount > 0) {
     console.warn(`[Achievements] ${unassignedSalesCount} sales transaction(s) (${unassignedSalesValue.toLocaleString("en-US")} EGP) could not be resolved to a specific territory and were grouped under '${unassignedTerritoryText}'.`);
   }
   let groups = Object.values(areaGroups);
@@ -1153,6 +1156,28 @@ function computeGrandProductTotals(groups) {
   return list;
 }
 
+/**
+ * The sales rows the report could not place. They are already grouped under
+ * "Unassigned Territory"; this says how many there were and what they are worth, so the
+ * totals on screen can be read with that in mind.
+ */
+function renderAchUnassignedNote() {
+  const el = document.getElementById("achUnassignedNote");
+  if (!el) return;
+  const info = window.__achUnassignedSales || { rows: 0, value: 0 };
+  const rows = Number(info.rows) || 0;
+  if (rows <= 0) {
+    el.style.display = "none";
+    el.textContent = "";
+    return;
+  }
+  const value = (Number(info.value) || 0).toLocaleString("en-US");
+  el.style.display = "block";
+  el.textContent = `${rows} sales row(s) worth ${value} EGP could not be matched to a territory and are grouped under "Unassigned Territory".`;
+}
+
+window.renderAchUnassignedNote = renderAchUnassignedNote;
+
 function renderAchievementsReport() {
   // Say how many sales rows were left out because their product is unknown
   window.__achUnknownProductRows = 0;
@@ -1161,6 +1186,7 @@ function renderAchievementsReport() {
   if (prompt) prompt.style.display = 'none';
   if (results) results.style.display = 'block';
 
+  renderAchUnassignedNote();
   const achBtn = document.getElementById("achRunBtn") || document.querySelector('[onclick*="renderAchievementsReport"]');
   if (achBtn) {
     achBtn.disabled = true;
