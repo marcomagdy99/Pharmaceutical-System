@@ -332,8 +332,10 @@ async function enforceMasterWriteGuards(incomingPayload, existingPayload, actor)
 
   // Catalogs (doctors, accounts, announcements...) are written by privileged roles
   // only: every client sends the whole payload, so an unguarded array in the body
-  // let a rep rewrite or wipe records they could merely read.
-  guardCatalogWrites(next, base, actor, actorRole, { subordinateIds: subSet, lineIds: actorLineSet });
+  // let a rep rewrite or wipe records they could merely read. Whatever the guard
+  // refuses is carried back to the caller instead of vanishing behind a 200.
+  const catalogGuard = guardCatalogWrites(next, base, actor, actorRole, { subordinateIds: subSet, lineIds: actorLineSet });
+  const catalogRejected = Array.isArray(catalogGuard && catalogGuard.rejected) ? catalogGuard.rejected : [];
 
   // Visits are written only through the visit endpoints, which run the GPS and
   // grace-period policy and set the server clock. A visits array in a non-admin
@@ -416,7 +418,7 @@ async function enforceMasterWriteGuards(incomingPayload, existingPayload, actor)
     });
   }
 
-  return { ok: true, payload: next };
+  return { ok: true, payload: next, catalogRejected };
 }
 
 let schemaEnsured = false;
@@ -613,6 +615,7 @@ router.put('/master', requireAuth, async (req, res) => {
     const client = await pool.connect();
     let payload = null;
     let savedUpdatedAt = null;
+    let catalogRejected = [];
     try {
       await client.query('BEGIN');
       const curRes = await client.query(`SELECT payload, updated_at FROM app_state WHERE key = 'master_data' FOR UPDATE`);
@@ -635,6 +638,7 @@ router.put('/master', requireAuth, async (req, res) => {
         return res.status(guardResult.statusCode || 403).json({ error: guardResult.error });
       }
       payload = guardResult.payload;
+      catalogRejected = Array.isArray(guardResult.catalogRejected) ? guardResult.catalogRejected : [];
 
       const userAuthDiffs = diffUserAuthRows(
         existingPayload && Array.isArray(existingPayload.users) ? existingPayload.users : [],
@@ -701,7 +705,14 @@ router.put('/master', requireAuth, async (req, res) => {
       ).catch(() => {});
     }
 
-    return res.json({ ok: true, updatedAt: savedUpdatedAt });
+    const responseBody = { ok: true, updatedAt: savedUpdatedAt };
+    if (Array.isArray(catalogRejected) && catalogRejected.length > 0) {
+      // The save went through for everything the actor may write; these changes were
+      // refused. Naming them is the difference between a silent revert and a user
+      // who knows their edit did not stick.
+      responseBody.catalogRejected = catalogRejected;
+    }
+    return res.json(responseBody);
   } catch (err) {
     console.error('[State] PUT /master error:', err);
     return res.status(500).json({ error: 'Failed to save master state.' });

@@ -19,6 +19,19 @@ const CATALOG_WRITE_ROLES = Object.freeze({
 
 const PROTECTED_CATALOG_KEYS = Object.freeze(Object.keys(CATALOG_WRITE_ROLES));
 
+// Collections whose records belong to one owner in the field hierarchy: a writer
+// inside the collection's role set may still only change the records in their own
+// subtree. The rest are company-wide (an announcement written by a product manager
+// is exactly what HR edits), so for them the role set is the only rule.
+const SUBTREE_SCOPED_COLLECTIONS = Object.freeze(new Set([
+  'doctors',
+  'hospitals',
+  'pharmacies',
+  'targets',
+  'importBatches',
+  'pharmacyOverrides'
+]));
+
 function itemOwnerIds(item) {
   if (!item || typeof item !== 'object') return [];
   const ids = [item.repId, item.userId, item.requesterId, item.authorId, item.createdBy, item.dmId, item.lmId, item.managerId];
@@ -35,19 +48,30 @@ function itemLineIds(item) {
 
 function isItemInActorScope(item, ctx) {
   const owners = itemOwnerIds(item);
-  if (owners.some((id) => ctx.subordinateIds.has(id))) return true;
   const lines = itemLineIds(item);
+  // A record nobody owns and nobody's line claims cannot be placed in a subtree at
+  // all. Freezing it would make it unmaintainable, so the collection's role set is
+  // the only authority over it.
+  if (owners.length === 0 && lines.length === 0) return true;
+  if (owners.some((id) => ctx.subordinateIds.has(id))) return true;
   if (lines.some((id) => ctx.lineIds.has(id))) return true;
   return false;
 }
 
 /**
  * Restores catalog records the actor may not write: a role outside a
- * collection's write set loses the collection entirely, and a role inside it can
- * only change records in its own subtree and cannot delete a stored record.
+ * collection's write set loses the collection entirely, and inside a
+ * subtree-scoped collection a role can only change records in its own subtree.
+ * No stored record can be deleted through this path by a non-admin.
+ *
+ * Every refused change is returned in `rejected`, so the caller can tell the
+ * user instead of answering 200 while their edit quietly disappears.
  */
 function guardCatalogWrites(payload, base, actor, actorRole, ctx = {}) {
-  if (!payload || typeof payload !== 'object' || !base || typeof base !== 'object') return payload;
+  const rejected = [];
+  if (!payload || typeof payload !== 'object' || !base || typeof base !== 'object') {
+    return { payload, rejected };
+  }
   if (actorRole === 'admin') return payload;
   const actorId = actor && actor.id != null ? String(actor.id) : '';
   const scope = {
@@ -61,9 +85,14 @@ function guardCatalogWrites(payload, base, actor, actorRole, ctx = {}) {
     if (!baseArr) continue;
     const allowedRoles = CATALOG_WRITE_ROLES[key];
     if (!allowedRoles.has(actorRole) || !Array.isArray(payload[key])) {
+      const incoming = payload[key];
       payload[key] = baseArr;
+      if (Array.isArray(incoming) && JSON.stringify(incoming) !== JSON.stringify(baseArr)) {
+        rejected.push({ collection: key, id: null, action: 'collection', reason: 'role_cannot_write_collection' });
+      }
       continue;
     }
+    const scoped = SUBTREE_SCOPED_COLLECTIONS.has(key);
     const baseById = new Map();
     for (const rec of baseArr) {
       if (rec && rec.id !== undefined && rec.id !== null) baseById.set(String(rec.id), rec);
@@ -77,21 +106,36 @@ function guardCatalogWrites(payload, base, actor, actorRole, ctx = {}) {
       seen.add(id);
       const prev = baseById.get(id);
       if (!prev) {
-        if (isItemInActorScope(rec, scope)) kept.push(rec);
+        if (!scoped || isItemInActorScope(rec, scope)) {
+          kept.push(rec);
+        } else {
+          rejected.push({ collection: key, id, action: 'create', reason: 'out_of_subtree' });
+        }
         continue;
       }
-      kept.push(isItemInActorScope(prev, scope) ? rec : prev);
+      if (!scoped || isItemInActorScope(prev, scope)) {
+        kept.push(rec);
+      } else {
+        kept.push(prev);
+        if (JSON.stringify(rec) !== JSON.stringify(prev)) {
+          rejected.push({ collection: key, id, action: 'update', reason: 'out_of_subtree' });
+        }
+      }
     }
     for (const [id, prev] of baseById) {
-      if (!seen.has(id)) kept.push(prev);
+      if (!seen.has(id)) {
+        kept.push(prev);
+        rejected.push({ collection: key, id, action: 'delete', reason: 'stored_records_are_never_deleted_here' });
+      }
     }
     payload[key] = kept;
   }
-  return payload;
+  return { payload, rejected };
 }
 
 module.exports = {
   CATALOG_WRITE_ROLES,
   PROTECTED_CATALOG_KEYS,
+  SUBTREE_SCOPED_COLLECTIONS,
   guardCatalogWrites
 };

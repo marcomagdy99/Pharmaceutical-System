@@ -61,13 +61,15 @@ dmDelete.doctors = dmDelete.doctors.filter((d) => d.id !== 'd1');
 guardCatalogWrites(dmDelete, base, { id: 'u_dm1', role: 'district_manager' }, 'district_manager', dmCtx);
 assert.ok(dmDelete.doctors.some((d) => d.id === 'd1'), 'stored catalog records must survive a non-admin push');
 
-// 6. A PM can edit their own announcement but not HR's
+// 6. Announcements are company-wide: a writer edits any of them, and the guard says
+//    so rather than reverting the change silently (round-11 finding 5).
 const pmPayload = JSON.parse(JSON.stringify(base));
 pmPayload.announcements[0].title = 'PM edit';
 pmPayload.announcements[1].title = 'PM edit of HR notice';
-guardCatalogWrites(pmPayload, base, { id: 'u_pm1', role: 'product_manager' }, 'product_manager', { subordinateIds: new Set(['u_pm1']), lineIds: new Set(['line_1']) });
+const pmGuard = guardCatalogWrites(pmPayload, base, { id: 'u_pm1', role: 'product_manager' }, 'product_manager', { subordinateIds: new Set(['u_pm1']), lineIds: new Set(['line_1']) });
 assert.strictEqual(pmPayload.announcements[0].title, 'PM edit');
-assert.strictEqual(pmPayload.announcements[1].title, 'Other line');
+assert.strictEqual(pmPayload.announcements[1].title, 'PM edit of HR notice', 'a company-wide collection is not subtree-scoped');
+assert.deepStrictEqual(pmGuard.rejected, [], 'nothing was refused, so nothing is reported');
 
 // 7. Admin is untouched
 const adminPayload = JSON.parse(JSON.stringify(base));

@@ -559,6 +559,15 @@
               const parsedTs = Date.parse(j.updatedAt);
               if (!isNaN(parsedTs)) serverMasterTs = parsedTs;
             }
+            if (j && Array.isArray(j.catalogRejected) && j.catalogRejected.length > 0) {
+              // The save went through, but the server refused some records. Say so:
+              // a silent revert looks like the edit was saved.
+              const n = j.catalogRejected.length;
+              const collections = Array.from(new Set(j.catalogRejected.map((r) => String(r.collection || "")))).filter(Boolean);
+              const msg = `${n} change(s)${collections.length ? ` in ${collections.join(", ")}` : ""} were not saved: your role cannot change those records.`;
+              console.warn("[FirebaseSync] master write refused for some records:", j.catalogRejected);
+              if (typeof window.showToast === "function") window.showToast(msg, "warning");
+            }
             try { sessionStorage.removeItem("pharma_428_reloaded"); } catch (_) {}
           } catch (_) {}
         } else {
