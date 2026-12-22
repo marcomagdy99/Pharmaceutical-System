@@ -12,6 +12,7 @@ const { guardCatalogWrites } = require('../utils/masterCatalog');
 const { isRealCalendarDate } = require('../utils/visitDate');
 const { canReadChannel, canPostChannel } = require('../utils/chatAccess');
 const { assertStepAllowed, deriveEffectiveLeavePrevStatus } = require('../utils/workflowSteps');
+const { resolveLeaveInitialState, resolveLeaveTransition } = require('../utils/leaveChain');
 const { mapLeafRow, mapExpenseRow, mapServiceRow } = require('../utils/seedMappers');
 const { VALID_ROLES, JSONB_FIELDS, diffUserAuthRows } = require('../utils/userAuthSync');
 const { canAdministerUser } = require('../utils/userAdmin');
@@ -127,7 +128,7 @@ function hasVacantDmForUser(userId, existingUsers) {
   return String(mgr.status || 'Active').toLowerCase() === 'inactive';
 }
 
-function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet, actorLineSet, existingUsers = []) {
+function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet, actorLineSet, existingUsers = [], policies = null) {
   if (!Array.isArray(incomingList)) return { blocked: false };
   const actorRole = normalizeRole(actor.role);
   const existingArr = Array.isArray(existingList) ? existingList : [];
@@ -159,6 +160,25 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
       if (newOwnerId && newOwnerId !== String(actor.id) && !subSet.has(newOwnerId)) {
         return { blocked: true, error: `Access Denied: Cannot submit ${wfKey} item on behalf of another user outside your hierarchy.` };
       }
+      // F: a leave's first status is the server's to write, not the browser's. The requester's
+      // own role decides the chain, and the self-approval bypass covers HR, admin and GM.
+      if (wfKey === 'leaves') {
+        const ownerUser = existingUsers.find((u) => u && String(u.id) === newOwnerId);
+        const requesterRole = String((ownerUser && ownerUser.role) || (newOwnerId === String(actor.id) ? actor.role : 'medical_rep'));
+        const initial = resolveLeaveInitialState({
+          requesterRole,
+          policies,
+          users: existingUsers,
+          now: new Date()
+        });
+        item.status = initial.status;
+        item.approvals = initial.approvals;
+        if (initial.autoApproval) item.autoApproval = initial.autoApproval;
+        else delete item.autoApproval;
+        if (initial.adminFallback) item.adminFallback = true;
+        else delete item.adminFallback;
+        continue;
+      }
       if (['approved', 'disbursed'].includes(newStatus)) {
         const allowBuSelfApprove = wfKey === 'services' && actorRole === 'business_unit';
         if (!allowBuSelfApprove) {
@@ -176,6 +196,22 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
       prevStatus !== nextStatus ||
       shareChanged ||
       JSON.stringify(prev.approvals || {}) !== JSON.stringify(item.approvals || {});
+
+    // F: on a leave, the client's next status is a request, not a decision. The server
+    // resolves it against the chain and writes the answer; a move the chain does not allow
+    // is refused here instead of being stored.
+    if (wfKey === 'leaves' && statusOrApprovalsChanged) {
+      const decided = resolveLeaveTransition({
+        leave: prev,
+        requested: nextStatus,
+        actorRole,
+        actorId: actor.id
+      });
+      if (!decided.ok) {
+        return { blocked: true, error: decided.error || 'Access Denied: this leave cannot move to that status.' };
+      }
+      item.status = decided.nextStatus;
+    }
 
     if (actorRole === 'admin') {
       for (const k of ['amount', 'cost', 'days']) {
@@ -320,7 +356,7 @@ async function enforceMasterWriteGuards(incomingPayload, existingPayload, actor)
 
   for (const wfKey of ['leaves', 'expenses', 'services', 'gpsRequests', 'accountLocationRequests', 'rescheduleRequests']) {
     if (wfKey in next) {
-      const checked = enforceWorkflowGuards(wfKey, next[wfKey], base[wfKey], actor, subSet, actorLineSet, baseUsers);
+      const checked = enforceWorkflowGuards(wfKey, next[wfKey], base[wfKey], actor, subSet, actorLineSet, baseUsers, base.companySettings || null);
       if (checked && checked.blocked) {
         return { statusCode: 403, error: checked.error };
       }
