@@ -1231,6 +1231,7 @@
       // not managed to write yet, so an offline rep still sees their own work.
       _cache: [],
       _loaded: false,
+      _hydrated: false,
       _loading: null,
       _offline: false,
       CACHE_KEY: "pharma_visits_cache",
@@ -1248,6 +1249,29 @@
       _writeCache() {
         try {
           localStorage.setItem(this.CACHE_KEY, JSON.stringify(this._cache));
+        } catch (e) {}
+      },
+      /**
+       * Puts the last known visits in front of the screens before the server answers.
+       * Without this the first render of a cold start is empty and a slow network looks
+       * like a rep with no visits.
+       */
+      _hydrateFromCache() {
+        if (this._loaded || this._hydrated) return this._cache;
+        this._hydrated = true;
+        if (this._cache.length === 0) {
+          this._cache = this._readCache().map((row) => this._mapRow(row));
+        }
+        return this._cache;
+      },
+      /** Tells the open screens that the server set changed. */
+      _announce(action) {
+        try {
+          document.dispatchEvent(
+            new CustomEvent("pharma:store:changed", {
+              detail: { entity: "visits", action: action || "refresh", payload: this._cache },
+            }),
+          );
         } catch (e) {}
       },
       getPending() {
@@ -1300,7 +1324,7 @@
             this._loaded = true;
             this._offline = false;
             this._writeCache();
-            if (typeof window.notifyVisitsViews === "function") window.notifyVisitsViews();
+            this._announce("refresh");
             return { ok: true, count: this._cache.length, truncated };
           } catch (err) {
             this._offline = true;
@@ -1335,6 +1359,7 @@
       },
       /** Server visits plus anything still waiting to be written, newest first. */
       getAll() {
+        this._hydrateFromCache();
         if (!this._loaded && !this._loading && this._authToken()) {
           // First read on this device: kick off the load, the screens render what is cached meanwhile
           this.refresh();
