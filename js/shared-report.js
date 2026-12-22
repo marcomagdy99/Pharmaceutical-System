@@ -2083,6 +2083,11 @@ function openImportDoctorsModal() {
   if (badges) badges.innerHTML = '';
   const confirmBtn = document.getElementById('btnConfirmImportDoctors');
   if (confirmBtn) confirmBtn.disabled = true;
+  const resultBox = document.getElementById('doctorsImportResult');
+  if (resultBox) {
+    resultBox.style.display = 'none';
+    resultBox.innerHTML = '';
+  }
 
   populateModalHierarchy('importDoctorsLmSelect', 'importDoctorsDmSelect', 'importDoctorsRepSelect');
 }
@@ -2144,6 +2149,7 @@ function handleDoctorsFileSelected(event) {
       if (!['A', 'B', 'C'].includes(docClass)) docClass = 'A';
       const address = String(r.address || r.clinicaddress || r['العنوان'] || '').trim();
       const phone = String(r.phone || r.mobile || r.telephone || r['الهاتف'] || '').trim();
+      const rowAreaText = String(r.area || r.areaName || r.territory || r.brick || r['المنطقة'] || '').trim();
 
       const repKey = String(r.repcode || r.repid || r.rep || r.assignedrep || r['المندوب'] || '').trim();
       let matchedRep = null;
@@ -2163,11 +2169,13 @@ function handleDoctorsFileSelected(event) {
       if (isValid) {
         validCount++;
         pendingDoctorsImport.push({
+          rowNumber: idx + 1,
           name,
           specialty,
           class: docClass,
           address,
           phone,
+          area: rowAreaText,
           repId: matchedRep ? matchedRep.id : (defaultRepId || null)
         });
       } else {
@@ -2302,6 +2310,126 @@ function resolveImportHierarchyBindings(repId, defaultArea, allUsers, allLines) 
   return { dmId, lmId, lineId };
 }
 
+/**
+ * The existing doctor an imported row duplicates, or null.
+ * A row with a rep or a phone is matched by that. A row with neither is matched by
+ * name, and by name plus area when the row names an area, so two doctors who share a
+ * name in two different areas stay two doctors instead of one being dropped.
+ */
+function doctorImportAreaMatches(record, rowAreaName, allAreas) {
+  if (!rowAreaName) return true;
+  const direct = String((record && record.area) || '').trim().toLowerCase();
+  if (direct && direct === rowAreaName) return true;
+  const areaObj = (record && record.areaId) ? (allAreas || []).find((a) => a.id === record.areaId) : null;
+  if (areaObj) {
+    const n = String(areaObj.name || '').trim().toLowerCase();
+    const c = String(areaObj.code || '').trim().toLowerCase();
+    if ((n && n === rowAreaName) || (c && c === rowAreaName)) return true;
+  }
+  return false;
+}
+
+function findDuplicateDoctor(item, existingDocs, rowAreaName, allAreas) {
+  const normName = String((item && item.name) || '').trim().toLowerCase();
+  const normPhone = String((item && item.phone) || '').trim();
+  const repId = item && item.repId;
+  const areaName = String(rowAreaName || '').trim().toLowerCase();
+  return (existingDocs || []).find((d) => {
+    if (String((d && d.name) || '').trim().toLowerCase() !== normName) return false;
+    if (repId && d.repId === repId) return true;
+    if (normPhone && String(d.phone || '').trim() === normPhone) return true;
+    if (!repId && !normPhone) {
+      if (!areaName) return true;
+      return doctorImportAreaMatches(d, areaName, allAreas);
+    }
+    return false;
+  }) || null;
+}
+
+/**
+ * Why an imported row was treated as a duplicate, in the words the summary shows.
+ */
+function describeImportSkip(item, match, rowAreaName) {
+  const normPhone = String((item && item.phone) || '').trim();
+  if (item && item.repId && match && match.repId === item.repId) return 'Same name and rep';
+  if (normPhone && match && String(match.phone || '').trim() === normPhone) return 'Same phone number';
+  if (rowAreaName) return 'Same name in the same area';
+  return 'Same name, and no rep, phone or area to tell them apart';
+}
+
+/**
+ * The keys an imported pharmacy row is matched by, and the keys an existing pharmacy
+ * record answers to. Name plus rep, then name plus address, then name plus area, and
+ * name alone only when the row carries none of the three.
+ */
+function getPharmacyImportKeys(item) {
+  const n = String((item && item.name) || '').trim().toLowerCase();
+  if (!n) return [];
+  const a = String((item && item.address) || '').trim().toLowerCase();
+  const area = String((item && (item.area || item.areaName || item.brick)) || '').trim().toLowerCase();
+  const keys = [];
+  if (item && item.repId) keys.push(`rep:${n}::${item.repId}`);
+  if (a) keys.push(`addr:${n}::${a}`);
+  else if (area) keys.push(`area:${n}::${area}`);
+  else keys.push(`name:${n}`);
+  return keys;
+}
+
+function describePharmacySkip(item) {
+  const a = String((item && item.address) || '').trim().toLowerCase();
+  const area = String((item && (item.area || item.areaName || item.brick)) || '').trim().toLowerCase();
+  if (item && item.repId) return 'Same name and rep';
+  if (a) return 'Same name and address';
+  if (area) return 'Same name and area';
+  return 'Same name, and no rep, address or area to tell them apart';
+}
+
+/**
+ * Shows what an import did in the modal that ran it: how many rows landed, and every
+ * row that was skipped with its row number and name, so whoever uploaded the file can
+ * see what did not come through instead of finding out later.
+ */
+function renderImportResult(resultId, previewContainerId, confirmBtnId, importedCount, skippedRows, entityLabel) {
+  const preview = document.getElementById(previewContainerId);
+  if (preview) preview.style.display = 'none';
+  const confirmBtn = document.getElementById(confirmBtnId);
+  if (confirmBtn) confirmBtn.disabled = true;
+  const box = document.getElementById(resultId);
+  if (!box) return;
+  const esc = typeof window.escapeHtml === 'function' ? window.escapeHtml : (v) => String(v == null ? '' : v);
+  const skipped = Array.isArray(skippedRows) ? skippedRows : [];
+  const total = importedCount + skipped.length;
+  const headline = skipped.length
+    ? `<strong>${importedCount}</strong> of <strong>${total}</strong> rows imported, <strong>${skipped.length}</strong> skipped.`
+    : `<strong>${importedCount}</strong> ${esc(entityLabel)} imported. No rows were skipped.`;
+  const tableHtml = skipped.length
+    ? `<div class="import-result-table-wrapper" style="margin-top: 10px;">
+        <table class="report-table" style="width: 100%; font-size: 0.82rem;">
+          <thead>
+            <tr><th>Row</th><th>Name</th><th>Why it was skipped</th></tr>
+          </thead>
+          <tbody>
+            ${skipped.map((row) => `<tr>
+              <td>${esc(row.row)}</td>
+              <td>${esc(row.name || '-')}</td>
+              <td>${esc(row.reason || 'Already in the directory')}</td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>`
+    : '';
+  box.innerHTML = `
+    <div class="alert ${skipped.length ? 'alert-warning' : 'alert-success'}" style="margin-bottom: 12px;">
+      <div style="font-weight: 700; margin-bottom: 6px;">Import finished</div>
+      <div>${headline}</div>
+      ${tableHtml}
+    </div>`;
+  box.style.display = 'block';
+  if (typeof box.scrollIntoView === 'function') {
+    try { box.scrollIntoView({ block: 'nearest' }); } catch (e) {}
+  }
+}
+
 function confirmImportDoctors() {
   const user = checkAuth();
   const isAdmin = window.isAdmin ? window.isAdmin(user) : ((user && user.role) === 'admin');
@@ -2321,6 +2449,7 @@ function confirmImportDoctors() {
   const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.DEMO_DATA && window.DEMO_DATA.productLines)) || [];
 
   let importedCount = 0;
+  const skippedRows = [];
   pendingDoctorsImport.forEach((item, index) => {
     const rawSpec = String(item.specialty || "").trim().toLowerCase();
     const foundSpec = allSpecs.find((s) => 
@@ -2334,24 +2463,22 @@ function confirmImportDoctors() {
     const specialtyAr = foundSpec ? (foundSpec.nameAr || foundSpec.name) : specialty;
 
     const existingDocs = (window.store && window.store.doctors ? window.store.doctors.getAll() : (window.DEMO_DATA && window.DEMO_DATA.doctors)) || [];
-    const normName = String(item.name || '').trim().toLowerCase();
-    const normPhone = String(item.phone || '').trim();
-    // A row with neither a rep nor a phone can only be matched by name; without
-    // that fallback every re-import of the same file added the row again.
-    if (existingDocs.some((d) => {
-      if (String(d.name || '').trim().toLowerCase() !== normName) return false;
-      if (item.repId && d.repId === item.repId) return true;
-      if (normPhone && String(d.phone || '').trim() === normPhone) return true;
-      if (!item.repId && !normPhone) return true;
-      return false;
-    })) {
+    const rowAreaName = String(item.area || item.areaName || item.brick || '').trim().toLowerCase();
+    // A row with neither a rep nor a phone is matched by name, and by name plus area
+    // when it names an area; without any fallback every re-import added the row again.
+    const duplicateDoctor = findDuplicateDoctor(item, existingDocs, rowAreaName, allAreas);
+    if (duplicateDoctor) {
+      skippedRows.push({
+        row: item.rowNumber || (index + 1),
+        name: item.name || '',
+        reason: describeImportSkip(item, duplicateDoctor, rowAreaName)
+      });
       return;
     }
 
     const repAreas = item.repId ? allAreas.filter((a) => a.repId === item.repId) : [];
     // Use the area named on the row when it matches one of the rep's areas; only
     // fall back to the rep's area when it is unambiguous, never to "the first one".
-    const rowAreaName = String(item.area || item.areaName || item.brick || '').trim().toLowerCase();
     const rowArea = rowAreaName
       ? repAreas.find((a) => String(a.name || '').trim().toLowerCase() === rowAreaName || String(a.code || '').trim().toLowerCase() === rowAreaName)
       : null;
@@ -2372,7 +2499,9 @@ function confirmImportDoctors() {
       dmId,
       lmId,
       areaId: defaultArea ? defaultArea.id : null,
-      area: defaultArea ? defaultArea.name : (item.address || ''),
+      // The territory named on the row is a better answer than the address when no
+      // area record matches it, and it is what the duplicate check compares.
+      area: defaultArea ? defaultArea.name : (String(item.area || '').trim() || item.address || ''),
       lineId,
       visitsThisQuarter: 0
     };
@@ -2395,10 +2524,15 @@ function confirmImportDoctors() {
     document.dispatchEvent(new CustomEvent('pharma:store:changed', { detail: { entity: 'doctors', action: 'import' } }));
   }
 
-  closeImportDoctorsModal();
+  pendingDoctorsImport = [];
+  renderImportResult('doctorsImportResult', 'doctorsPreviewContainer', 'btnConfirmImportDoctors', importedCount, skippedRows, 'doctors');
 
   if (typeof showToast === 'function') {
-    showToast(`Successfully imported ${importedCount} doctors!`, 'success');
+    if (skippedRows.length) {
+      showToast(`Imported ${importedCount} doctors. ${skippedRows.length} row(s) skipped - see the summary.`, 'warning');
+    } else {
+      showToast(`Successfully imported ${importedCount} doctors!`, 'success');
+    }
   }
 
   if (typeof renderDoctorsReport === 'function') {
@@ -2435,6 +2569,11 @@ function openImportPharmaciesModal() {
   if (badges) badges.innerHTML = '';
   const confirmBtn = document.getElementById('btnConfirmImportPharmacies');
   if (confirmBtn) confirmBtn.disabled = true;
+  const resultBox = document.getElementById('pharmaciesImportResult');
+  if (resultBox) {
+    resultBox.style.display = 'none';
+    resultBox.innerHTML = '';
+  }
 
   populateModalHierarchy('importPharmaciesLmSelect', 'importPharmaciesDmSelect', 'importPharmaciesRepSelect');
 }
@@ -2494,6 +2633,7 @@ function handlePharmaciesFileSelected(event) {
       const address = String(r.address || r['العنوان'] || '').trim();
       const contactPerson = String(r.contactperson || r.contact || r['المسؤول'] || '').trim();
       const phone = String(r.phone || r.mobile || r.telephone || r['الهاتف'] || '').trim();
+      const rowAreaText = String(r.area || r.areaName || r.territory || r.brick || r['المنطقة'] || '').trim();
 
       const repKey = String(r.repcode || r.repid || r.rep || r.assignedrep || r['المندوب'] || '').trim();
       let matchedRep = null;
@@ -2513,10 +2653,12 @@ function handlePharmaciesFileSelected(event) {
       if (isValid) {
         validCount++;
         pendingPharmaciesImport.push({
+          rowNumber: idx + 1,
           name,
           address,
           contactPerson,
           phone,
+          area: rowAreaText,
           repId: matchedRep ? matchedRep.id : (defaultRepId || null)
         });
       } else {
@@ -2617,33 +2759,27 @@ function confirmImportPharmacies() {
   const existingPharms = (window.store && window.store.pharmacies ? window.store.pharmacies.getAll() : (window.DEMO_DATA && window.DEMO_DATA.pharmacies)) || [];
   const seenPharmKeys = new Set();
   existingPharms.forEach((p) => {
-    const n = String(p.name || '').trim().toLowerCase();
-    if (!n) return;
-    const a = String(p.address || '').trim().toLowerCase();
-    if (p.repId) seenPharmKeys.add(`rep:${n}::${p.repId}`);
-    if (a) seenPharmKeys.add(`addr:${n}::${a}`);
-    // A row with neither a rep nor an address has nothing else to match on, so
-    // the name alone has to catch it or every re-import adds it again.
-    if (!p.repId && !a) seenPharmKeys.add(`name:${n}`);
+    if (!String(p.name || '').trim()) return;
+    getPharmacyImportKeys(p).forEach((k) => seenPharmKeys.add(k));
   });
   let importedCount = 0;
+  const skippedRows = [];
   pendingPharmaciesImport.forEach((item, index) => {
-    const normName = String(item.name || '').trim().toLowerCase();
-    const normAddr = String(item.address || '').trim().toLowerCase();
-    const repKey = item.repId ? `rep:${normName}::${item.repId}` : null;
-    const addrKey = normAddr ? `addr:${normName}::${normAddr}` : null;
-    const nameKey = (!item.repId && !normAddr) ? `name:${normName}` : null;
-    if ((repKey && seenPharmKeys.has(repKey)) || (addrKey && seenPharmKeys.has(addrKey)) || (nameKey && seenPharmKeys.has(nameKey))) {
+    const rowAreaName = String(item.area || item.areaName || item.brick || '').trim().toLowerCase();
+    const itemKeys = getPharmacyImportKeys(item);
+    if (itemKeys.some((k) => seenPharmKeys.has(k))) {
+      skippedRows.push({
+        row: item.rowNumber || (index + 1),
+        name: item.name || '',
+        reason: describePharmacySkip(item)
+      });
       return;
     }
-    if (repKey) seenPharmKeys.add(repKey);
-    if (addrKey) seenPharmKeys.add(addrKey);
-    if (nameKey) seenPharmKeys.add(nameKey);
+    itemKeys.forEach((k) => seenPharmKeys.add(k));
     importedCount++;
     const repAreas = item.repId ? allAreas.filter((a) => a.repId === item.repId) : [];
     // Same rule as the doctor import: the row's own area when it names one of the
     // rep's areas, then the rep's area only when there is just one to choose from.
-    const rowAreaName = String(item.area || item.areaName || item.brick || '').trim().toLowerCase();
     const rowArea = rowAreaName
       ? repAreas.find((a) => String(a.name || '').trim().toLowerCase() === rowAreaName || String(a.code || '').trim().toLowerCase() === rowAreaName)
       : null;
@@ -2660,7 +2796,7 @@ function confirmImportPharmacies() {
       dmId,
       lmId,
       areaId: defaultArea ? defaultArea.id : null,
-      area: defaultArea ? defaultArea.name : (item.address || ''),
+      area: defaultArea ? defaultArea.name : (String(item.area || '').trim() || item.address || ''),
       lineId
     };
 
@@ -2681,10 +2817,15 @@ function confirmImportPharmacies() {
     document.dispatchEvent(new CustomEvent('pharma:store:changed', { detail: { entity: 'pharmacies', action: 'import' } }));
   }
 
-  closeImportPharmaciesModal();
+  pendingPharmaciesImport = [];
+  renderImportResult('pharmaciesImportResult', 'pharmaciesPreviewContainer', 'btnConfirmImportPharmacies', importedCount, skippedRows, 'pharmacies');
 
   if (typeof showToast === 'function') {
-    showToast(`Successfully imported ${importedCount} pharmacies!`, 'success');
+    if (skippedRows.length) {
+      showToast(`Imported ${importedCount} pharmacies. ${skippedRows.length} row(s) skipped - see the summary.`, 'warning');
+    } else {
+      showToast(`Successfully imported ${importedCount} pharmacies!`, 'success');
+    }
   }
 
   if (typeof renderPharmaciesReport === 'function') {

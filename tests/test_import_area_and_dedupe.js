@@ -31,12 +31,14 @@ for (const [name, fn] of [['doctors', doctors], ['pharmacies', pharmacies]]) {
 }
 
 // 2. Rows with no rep and no contact detail dedupe by name
-assert.ok(/if \(!item\.repId && !normPhone\) return true;/.test(doctors),
-  'a doctor with no rep and no phone must match on name alone');
-assert.ok(/if \(!p\.repId && !a\) seenPharmKeys\.add\(`name:\$\{n\}`\);/.test(pharmacies),
-  'a pharmacy with no rep and no address must be remembered by name alone');
-assert.ok(/const nameKey = \(!item\.repId && !normAddr\) \? `name:\$\{normName\}` : null;/.test(pharmacies),
-  'a pharmacy row with no rep and no address must be checked by name alone');
+// (the doctors predicate moved into findDuplicateDoctor, the pharmacy keys into
+// getPharmacyImportKeys; tests/test_import_skipped_rows.js exercises both in detail)
+assert.ok(/const duplicateDoctor = findDuplicateDoctor\(item, existingDocs, rowAreaName, allAreas\);/.test(doctors),
+  'the doctor import must match through the name-aware duplicate check');
+assert.ok(/const itemKeys = getPharmacyImportKeys\(item\);/.test(pharmacies),
+  'the pharmacy import must match through the shared key builder');
+assert.ok(/function getPharmacyImportKeys\(item\) \{[\s\S]*?else keys\.push\(`name:\$\{n\}`\);/.test(src),
+  'a pharmacy row with no rep, address or area is keyed by name alone');
 
 // 3. Behaviour of the area rule, exercised on the same expression the importers use
 const pickArea = (rowAreaName, repAreas) => {
