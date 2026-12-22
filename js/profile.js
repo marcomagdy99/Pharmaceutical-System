@@ -1729,7 +1729,6 @@ window.handleDatabaseRestore = function (event) {
       if (!mergedMaster._activitiesByUser || typeof mergedMaster._activitiesByUser !== "object" || Array.isArray(mergedMaster._activitiesByUser)) mergedMaster._activitiesByUser = (currentDemo._activitiesByUser && typeof currentDemo._activitiesByUser === "object" && !Array.isArray(currentDemo._activitiesByUser)) ? currentDemo._activitiesByUser : {};
       if (!mergedMaster.dmAccompaniments || typeof mergedMaster.dmAccompaniments !== "object" || Array.isArray(mergedMaster.dmAccompaniments)) mergedMaster.dmAccompaniments = (currentDemo.dmAccompaniments && typeof currentDemo.dmAccompaniments === "object" && !Array.isArray(currentDemo.dmAccompaniments)) ? currentDemo.dmAccompaniments : {};
       if (!mergedMaster.salesBudgets || typeof mergedMaster.salesBudgets !== "object" || Array.isArray(mergedMaster.salesBudgets)) mergedMaster.salesBudgets = (currentDemo.salesBudgets && typeof currentDemo.salesBudgets === "object" && !Array.isArray(currentDemo.salesBudgets)) ? currentDemo.salesBudgets : {};
-      window.__lastRestoreKeptTables = keptTables;
       window.DEMO_DATA = mergedMaster;
       window.DEMO_DATA.distributorSales = restoredSales.length > 0 || Array.isArray(parsed.salesData)
         ? restoredSales

@@ -256,7 +256,6 @@ function sortBilingualByName(a, b) {
   return nameA.localeCompare(nameB, ["en", "ar"], { numeric: true, sensitivity: "base" });
 }
 window.sortBilingualByName = sortBilingualByName;
-window.sortByName = sortBilingualByName;
 
 // ============================================================================
 // Section 1: Default Master Seed Data
@@ -3013,23 +3012,6 @@ function applyTranslations(lang) {
     const key = el.getAttribute("data-i18n-placeholder");
     if (dict[key]) el.placeholder = dict[key];
   });
-}
-
-function switchLanguage(lang) {
-  try {
-    localStorage.setItem("pharmaLang", "en");
-    localStorage.setItem("lang", "en");
-  } catch (e) {}
-  document.documentElement.dir = "ltr";
-  document.documentElement.lang = "en";
-
-  applyTranslations("en");
-  document.dispatchEvent(
-    new CustomEvent("languageChanged", { detail: { lang: "en" } }),
-  );
-
-  renderSidebar(window.currentActivePage || resolveActivePage());
-  renderTopbar();
 }
 
 // ============================================================================

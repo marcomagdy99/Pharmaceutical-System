@@ -96,7 +96,6 @@ let selectedDepartment = null;
 
 // DOM References
 const langToggle = document.getElementById('langToggle');
-const langText = document.getElementById('langText');
 const emailInput = document.getElementById('email');
 const passwordInput = document.getElementById('password');
 const togglePassword = document.getElementById('togglePassword');

@@ -13,27 +13,6 @@ function parseIsoUtcDate(dateStr) {
   return dt;
 }
 
-function computeLeaveDays(startDate, endDate, dayDuration = 'full', weekendDays = [0, 6]) {
-  const start = parseIsoUtcDate(startDate);
-  const end = parseIsoUtcDate(endDate);
-  if (!start || !end || start.getTime() > end.getTime()) return 0;
-
-  if (String(dayDuration || 'full').toLowerCase() === 'half' && start.getTime() === end.getTime()) {
-    return 0.5;
-  }
-
-  const weekendSet = new Set(Array.isArray(weekendDays) ? weekendDays.map(Number) : [0, 6]);
-  let count = 0;
-  const cur = new Date(start.getTime());
-  while (cur.getTime() <= end.getTime()) {
-    if (!weekendSet.has(cur.getUTCDay())) {
-      count += 1;
-    }
-    cur.setUTCDate(cur.getUTCDate() + 1);
-  }
-  return count;
-}
-
 /**
  * The company calendar a leave is counted against: which day is the second weekend
  * day, whether it is a full day or a half day off, and the public holidays.
@@ -200,7 +179,6 @@ function resolveLeaveDecisionStage(approvals, actorRole) {
 }
 
 module.exports = {
-  computeLeaveDays,
   computeLeaveBalance,
   countLeaveWorkingDays,
   leaveDaysInYear,

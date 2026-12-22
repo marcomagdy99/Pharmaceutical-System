@@ -110,7 +110,6 @@ function mapServiceRow(row) {
 
 module.exports = {
   mapLeafRow,
-  mapLeaveRow: mapLeafRow,
   mapExpenseRow,
   mapServiceRow,
   mapShareRow

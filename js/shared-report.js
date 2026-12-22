@@ -1378,9 +1378,6 @@ function populateUnifiedReportEmployeeFilters(user, selectedLineId) {
   }
 }
 window.populateUnifiedReportEmployeeFilters = populateUnifiedReportEmployeeFilters;
-window.populateDirectoryRepFilters = populateUnifiedReportEmployeeFilters;
-window.populateTimelineAndCoverageFilters = populateUnifiedReportEmployeeFilters;
-window.populateSalesAndAchRepFilters = populateUnifiedReportEmployeeFilters;
 
 window.onReportLmChange = function (tabKey) {
   const user = typeof checkAuth === 'function' ? checkAuth() : null;

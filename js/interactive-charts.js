@@ -424,7 +424,6 @@
   window.renderSalesTargetTrendChart = renderSalesTargetTrendChart;
   window.renderDoctorClassesChart = renderDoctorClassesChart;
   window.renderCoverageGaugeChart = renderCoverageGaugeChart;
-  window.destroyPharmaChart = destroyExistingChart;
   window.destroyAllCharts = destroyAllCharts;
 
   // Auto-refresh charts on Theme (Dark/Light) or Language changes

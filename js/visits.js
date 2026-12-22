@@ -851,7 +851,6 @@ function getTwoDaysAgoStr() {
 }
 
 const getSysLang = () => (window.getCurrentLang && window.getCurrentLang()) || "en";
-const isSysAr = () => false;
 
 let hasLoadedTimelineOnce = false;
 window.hasLoadedTimelineOnce = false;

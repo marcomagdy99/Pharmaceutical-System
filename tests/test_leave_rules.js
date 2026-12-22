@@ -1,21 +1,11 @@
 'use strict';
 const assert = require('assert');
 const {
-  computeLeaveDays,
   computeLeaveBalance,
   resolveLeaveDecisionStage
 } = require('../backend/src/utils/leaveBalance');
 
 console.log('=== Fix 15: Leave Computed Days, Derived Balance & Ordered Rejection Tests ===');
-
-// 1. Friday to Monday full -> 2 working days (2026-06-05 Friday to 2026-06-08 Monday)
-assert.strictEqual(computeLeaveDays('2026-06-05', '2026-06-08', 'full'), 2);
-
-// 2. Ten-working-day range (2026-06-01 Monday to 2026-06-12 Friday) -> 10 days regardless of client-sent 0.5
-assert.strictEqual(computeLeaveDays('2026-06-01', '2026-06-12', 'full'), 10);
-
-// 3. Single half day -> 0.5
-assert.strictEqual(computeLeaveDays('2026-06-03', '2026-06-03', 'half'), 0.5);
 
 // 4. Ordered rejection: LM rejecting while DM stage is still pending -> 400
 const approvalsWithPendingDm = {

@@ -1666,12 +1666,6 @@ function updateTargetProductSelectForArea(selectedAreaId) {
   updateTargetProductSelect(filterLineId);
 }
 
-function updateTargetProductSelectForRep(selectedRepId) {
-  const lineSelect = document.getElementById('targetLineFilterSelect');
-  const filterLineId = lineSelect ? lineSelect.value : 'all';
-  updateTargetProductSelect(filterLineId);
-}
-
 function populateTargetAreaSelect(filterLineId = 'all') {
   const areaSelect = document.getElementById('targetAreaSelect') || document.getElementById('targetRepSelect');
   if (!areaSelect) return;
