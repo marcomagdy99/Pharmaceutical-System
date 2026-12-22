@@ -182,6 +182,34 @@ function applyVacancyRule(wfKey, chain, activeRoles) {
   return { chain: kept, skipped, adminFallback: false, initialStatus: `pending_${kept[0].replace(/^pending_?/, '')}` };
 }
 
+// Roles whose own leave does not go to an approver: they are the approvers. A request from
+// one of them is recorded as approved, and recorded as such, rather than silently looking
+// like a normal approval nobody gave.
+const SELF_APPROVING_ROLES = Object.freeze(['hr', 'admin', 'general_manager']);
+
+/**
+ * E: the record written when a self-approving role submits their own leave.
+ *
+ * The reason is recorded so an audit can tell an automatic approval from one a person
+ * made, and the timestamp is the moment it happened, not the moment it was read.
+ */
+function selfApprovalRecord(role, at) {
+  const actorRole = String(role || '').trim().toLowerCase();
+  if (SELF_APPROVING_ROLES.indexOf(actorRole) < 0) return null;
+  const when = at instanceof Date ? at.toISOString() : String(at || '');
+  return {
+    status: 'approved',
+    autoApproved: true,
+    reason: 'self_approval_bypass',
+    decidedBy: actorRole,
+    decidedAt: when
+  };
+}
+
+function isSelfApprovingRole(role) {
+  return SELF_APPROVING_ROLES.indexOf(String(role || '').trim().toLowerCase()) >= 0;
+}
+
 module.exports = {
   TERMINAL_STATUSES,
   STATUS_ROLES,
@@ -193,5 +221,8 @@ module.exports = {
   chainFor,
   nextChainStatus,
   applyVacancyRule,
+  SELF_APPROVING_ROLES,
+  selfApprovalRecord,
+  isSelfApprovingRole,
   resolveTransition
 };
