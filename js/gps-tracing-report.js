@@ -121,6 +121,42 @@
     // Preset updated; render strictly on Show button click
   };
 
+  /**
+   * The shift a visit belongs to, taken from the visit's own data: the period it was
+   * planned in, or the time it was made at. A visit that carries neither belongs to
+   * no shift at all, and the report shows it under both rather than reading a shift
+   * off the kind of account it was made at.
+   */
+  function getGpsVisitShift(v) {
+    const period = String((v && v.period) || "").trim().toLowerCase();
+    if (period === "am" || period === "morning") return "am";
+    if (period === "pm" || period === "evening") return "pm";
+    if (period === "pharmacy") return null;
+    const rawTime = String((v && (v.time || v.insertionTime)) || "").trim();
+    const hm = rawTime.match(/^(\d{1,2}):(\d{2})/);
+    if (hm) {
+      let hour = Number(hm[1]);
+      const suffix = rawTime.match(/(am|pm)\b/i);
+      if (suffix) {
+        const isPm = suffix[1].toLowerCase() === "pm";
+        if (hour === 12) hour = isPm ? 12 : 0;
+        else if (isPm) hour += 12;
+      }
+      if (!isNaN(hour)) return hour < 12 ? "am" : "pm";
+    }
+    return null;
+  }
+
+  /**
+   * The kind of account a visit was made at, from the visit itself. The shift it was
+   * planned in is not evidence of that, so it is not used as one.
+   */
+  function getGpsVisitTargetTypeLabel(v) {
+    if (v && v.targetType) return v.targetType;
+    if (v && (v.hospitalId || String(v.doctorId || "").startsWith("hosp"))) return "Hospital";
+    return "Doctor";
+  }
+
   function hasValidCoordPair(lat, lng) {
     if (lat == null || lng == null || lat === "" || lng === "") return false;
     const nLat = Number(lat);
@@ -554,17 +590,12 @@
         return repLines.some((l) => l.id === selectedLine);
       });
     }
-    // 2. Filter by Shift (AM / PM)
+    // 2. Filter by Shift (AM / PM). A visit with no shift of its own is shown under
+    // both, so an executed visit never disappears from a shift view.
     if (selectedShift === "am") {
-      visits = visits.filter((v) => {
-        const p = (v.period || "").toLowerCase();
-        return p === "am" || (!p && v.targetType === "hospital");
-      });
+      visits = visits.filter((v) => getGpsVisitShift(v) !== "pm");
     } else if (selectedShift === "pm") {
-      visits = visits.filter((v) => {
-        const p = (v.period || "").toLowerCase();
-        return p === "pm" || (!p && v.targetType !== "hospital");
-      });
+      visits = visits.filter((v) => getGpsVisitShift(v) !== "am");
     }
 
     // Enrich each visit with account coordinates and geofence distance if not stored
@@ -681,7 +712,7 @@
 
       const timeStr = v.time || v.insertionTime || "--:--";
       const targetName = v.doctorName || v.targetName || "Target Account";
-      const targetType = v.targetType || (v.period === "am" ? "Hospital" : "Doctor");
+      const targetType = getGpsVisitTargetTypeLabel(v);
       const area = v.area || (rep ? rep.area : "Territory");
 
       // Coordinates strings with finite numeric validation and attribute escaping
@@ -859,7 +890,7 @@
         v.time || v.insertionTime || "",
         rep ? rep.name : (v.repName || ""),
         v.doctorName || v.targetName || "",
-        v.targetType || v.period || "",
+        getGpsVisitTargetTypeLabel(v),
         v.area || "",
         v.deviceLat ?? "",
         v.deviceLng ?? "",
