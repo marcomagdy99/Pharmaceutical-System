@@ -4,6 +4,7 @@ const { query } = require('../config/db');
 const { requireAuth, requireRoles, getSubordinateIds } = require('../middleware/auth');
 const { getCompanyPolicies, validateVisitAgainstPolicies } = require('../utils/policyEngine');
 const { summarizeVisitWrite } = require('../utils/visitWrite');
+const { isRealCalendarDate } = require('../utils/visitDate');
 
 const router = express.Router();
 
@@ -15,7 +16,7 @@ router.get('/', requireAuth, async (req, res) => {
 
     if (role === 'admin') {
       const r = await query(
-        `SELECT * FROM visits ORDER BY visit_date DESC, created_at DESC LIMIT $1 OFFSET $2`,
+        `SELECT * FROM visits ORDER BY visit_date DESC, created_at DESC, id DESC LIMIT $1 OFFSET $2`,
         [limit, offset]
       );
       return res.json({ data: r.rows });
@@ -27,7 +28,7 @@ router.get('/', requireAuth, async (req, res) => {
       const r = await query(
         `SELECT * FROM visits
          WHERE rep_id = ANY($1::text[]) OR double_with_user_id = ANY($1::text[])
-         ORDER BY visit_date DESC, created_at DESC
+         ORDER BY visit_date DESC, created_at DESC, id DESC
          LIMIT $2 OFFSET $3`,
         [allowed, limit, offset]
       );
@@ -39,7 +40,7 @@ router.get('/', requireAuth, async (req, res) => {
       const r = await query(
         `SELECT * FROM visits
          WHERE rep_id = $1 OR double_with_user_id = $1 OR ($2::text[] IS NOT NULL AND line_id = ANY($2::text[]))
-         ORDER BY visit_date DESC, created_at DESC
+         ORDER BY visit_date DESC, created_at DESC, id DESC
          LIMIT $3 OFFSET $4`,
         [req.user.id, pmLines.length ? pmLines : null, limit, offset]
       );
@@ -48,7 +49,7 @@ router.get('/', requireAuth, async (req, res) => {
 
     if (role === 'medical_rep') {
       const r = await query(
-        `SELECT * FROM visits WHERE rep_id = $1 OR double_with_user_id = $1 ORDER BY visit_date DESC, created_at DESC LIMIT $2 OFFSET $3`,
+        `SELECT * FROM visits WHERE rep_id = $1 OR double_with_user_id = $1 ORDER BY visit_date DESC, created_at DESC, id DESC LIMIT $2 OFFSET $3`,
         [req.user.id, limit, offset]
       );
       return res.json({ data: r.rows });
@@ -91,10 +92,11 @@ router.post(
       const allowedStatus = ['planned', 'completed', 'missed', 'pending_approval', 'cancelled'];
       const status = allowedStatus.includes(body.status) ? body.status : 'planned';
 
-      // A malformed date used to reach Postgres and come back as a 500
+      // A malformed date used to reach Postgres and come back as a 500. Date.parse is
+      // not enough: it rolls 2026-02-31 over to 3 March and accepts year 0000.
       const visitDate = body.date ? String(body.date).trim() : null;
-      if (visitDate && (!/^\d{4}-\d{2}-\d{2}$/.test(visitDate) || !Number.isFinite(Date.parse(visitDate)))) {
-        return res.status(400).json({ error: 'date must be a valid YYYY-MM-DD.' });
+      if (visitDate && !isRealCalendarDate(visitDate)) {
+        return res.status(400).json({ error: 'date must be a real calendar day in YYYY-MM-DD form.' });
       }
 
       const policies = await getCompanyPolicies();

@@ -9,6 +9,7 @@ const { assertCompleteMasterPayload, checkPrecondition } = require('../utils/mas
 const { didShareDecisionChange, restoreLockedMoneyFields } = require('../utils/moneyLock');
 const { scopeMasterPayload, mergeScopedMasterPayload } = require('../utils/masterScope');
 const { guardCatalogWrites } = require('../utils/masterCatalog');
+const { isRealCalendarDate } = require('../utils/visitDate');
 const { canReadChannel, canPostChannel } = require('../utils/chatAccess');
 const { assertStepAllowed, deriveEffectiveLeavePrevStatus } = require('../utils/workflowSteps');
 const { mapLeafRow, mapExpenseRow, mapServiceRow } = require('../utils/seedMappers');
@@ -906,6 +907,10 @@ router.post('/visits', requireAuth, requireRoles(['admin', 'business_unit', 'lin
       if (!subIds.includes(repId)) {
         return res.status(403).json({ error: 'Access Denied: Cannot record visit outside your reporting hierarchy.' });
       }
+    }
+    // A day that does not exist used to reach Postgres and come back as a 500.
+    if (v.date && !isRealCalendarDate(v.date)) {
+      return res.status(400).json({ error: 'date must be a real calendar day in YYYY-MM-DD form.' });
     }
     const [policies, targetPoint] = await Promise.all([
       getCompanyPolicies(),
