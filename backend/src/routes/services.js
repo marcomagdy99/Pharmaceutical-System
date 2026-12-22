@@ -5,7 +5,6 @@ const { pool, query } = require('../config/db');
 const { requireAuth, normalizeRole, getSubordinateIds } = require('../middleware/auth');
 const { getCompanyPolicies, resolveInitialWorkflowState } = require('../utils/policyEngine');
 const { assertStepAllowed } = require('../utils/workflowSteps');
-const { resolveTransition, assertRequestedStatus } = require('../utils/workflowStatuses');
 const { isApprovalChainStrict } = require('../utils/featureFlags');
 const { resolveActorLineIds, isOutsideActorScope } = require('../utils/actorLines');
 const { mapServiceRow } = require('../utils/seedMappers');
@@ -227,34 +226,18 @@ router.post('/:id/decision', requireAuth, async (req, res) => {
       });
     }
 
-    // The client sends a decision; the server decides the status. A skip, a move backwards
-    // or a role that does not own the current step is refused here, and the status that is
-    // written is the chain's next step, not the one the caller asked for.
-    const intent = decision === 'rejected'
-      ? 'reject'
-      : (decision === 'cancelled' || decision === 'canceled')
-        ? 'cancel'
-        : decision === 'disbursed'
-          ? 'disburse'
-          : 'approve';
-    const resolved = resolveTransition({
-      wfKey: 'services',
-      currentStatus: prevStatus,
-      role,
-      intent,
-      actorId: req.user.id,
-      ownerId: prev.requesterId
+    const stepCheck = assertStepAllowed('services', prevStatus, decision, role, req.user, {
+      ownerId: prev.requesterId,
+      prevItem: prev
     });
-    const decided = assertRequestedStatus(resolved, decision);
-    if (!decided.ok) {
+    if (!stepCheck.allowed) {
       await client.query('ROLLBACK');
-      return res.status(decided.status || 403).json({ error: decided.error, code: decided.code });
+      return res.status(stepCheck.status || 403).json({ error: stepCheck.error });
     }
-    const nextStatus = decided.nextStatus;
 
     const upd = await client.query(
       `UPDATE services SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING *`,
-      [nextStatus, id]
+      [decision, id]
     );
     const mapped = mapServiceRow(upd.rows[0]);
     await syncServiceIntoMaster(client, mapped, updatedBy);

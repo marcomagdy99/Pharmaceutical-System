@@ -12,9 +12,6 @@ const { guardCatalogWrites } = require('../utils/masterCatalog');
 const { isRealCalendarDate } = require('../utils/visitDate');
 const { canReadChannel, canPostChannel } = require('../utils/chatAccess');
 const { assertStepAllowed, deriveEffectiveLeavePrevStatus } = require('../utils/workflowSteps');
-const { resolveLeaveInitialState, resolveLeaveTransition } = require('../utils/leaveChain');
-const { resolveTransition, assertRequestedStatus } = require('../utils/workflowStatuses');
-const { resolveStoredChain } = require('../utils/policyEngine');
 const { mapLeafRow, mapExpenseRow, mapServiceRow } = require('../utils/seedMappers');
 const { VALID_ROLES, JSONB_FIELDS, diffUserAuthRows } = require('../utils/userAuthSync');
 const { canAdministerUser } = require('../utils/userAdmin');
@@ -130,7 +127,7 @@ function hasVacantDmForUser(userId, existingUsers) {
   return String(mgr.status || 'Active').toLowerCase() === 'inactive';
 }
 
-function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet, actorLineSet, existingUsers = [], policies = null, activeUsers = []) {
+function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet, actorLineSet, existingUsers = []) {
   if (!Array.isArray(incomingList)) return { blocked: false };
   const actorRole = normalizeRole(actor.role);
   const existingArr = Array.isArray(existingList) ? existingList : [];
@@ -161,26 +158,6 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
       const newStatus = String(item.status || '').toLowerCase();
       if (newOwnerId && newOwnerId !== String(actor.id) && !subSet.has(newOwnerId)) {
         return { blocked: true, error: `Access Denied: Cannot submit ${wfKey} item on behalf of another user outside your hierarchy.` };
-      }
-      // F: a leave's first status is the server's to write, not the browser's. The requester's
-      // own role decides the chain, and the self-approval bypass covers HR, admin and GM.
-      if (wfKey === 'leaves') {
-        const directory = activeUsers.length > 0 ? activeUsers : existingUsers;
-        const ownerUser = directory.find((u) => u && String(u.id) === newOwnerId);
-        const requesterRole = String((ownerUser && ownerUser.role) || (newOwnerId === String(actor.id) ? actor.role : 'medical_rep'));
-        const initial = resolveLeaveInitialState({
-          requesterRole,
-          policies,
-          users: directory,
-          now: new Date()
-        });
-        item.status = initial.status;
-        item.approvals = initial.approvals;
-        if (initial.autoApproval) item.autoApproval = initial.autoApproval;
-        else delete item.autoApproval;
-        if (initial.adminFallback) item.adminFallback = true;
-        else delete item.adminFallback;
-        continue;
       }
       if (['approved', 'disbursed'].includes(newStatus)) {
         const allowBuSelfApprove = wfKey === 'services' && actorRole === 'business_unit';
@@ -244,14 +221,12 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
 
     if (actorRole === 'admin') continue;
 
-    // 2. Requesters (medical reps, and the GM for their own requests) cannot modify
-    // approval states/transitions of existing items, except cancelling their own pending one.
-    if (actorRole === 'medical_rep' || actorRole === 'general_manager') {
+    // 2. Medical Reps cannot modify approval states/transitions of existing items (except cancelling own pending item)
+    if (actorRole === 'medical_rep') {
       const effectivePrev = wfKey === 'leaves' ? deriveEffectiveLeavePrevStatus(prev, prevStatus) : prevStatus;
       const isOwnCancel = reqOwnerId === String(actor.id) && (nextStatus === 'cancelled' || nextStatus === 'canceled') && effectivePrev.startsWith('pending');
       if (!isOwnCancel) {
-        const label = actorRole === 'general_manager' ? 'General Manager' : 'Medical Reps';
-        return { blocked: true, error: `Access Denied: ${label} cannot modify workflow decisions on ${wfKey}.` };
+        return { blocked: true, error: `Access Denied: Medical Reps cannot modify workflow decisions on ${wfKey}.` };
       }
     } else if (actorRole === 'hr') {
       // 3. HR scope: leaves and expenses only (cannot alter services or GPS approvals)
@@ -304,42 +279,14 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
       }
     } else {
       const hasVacantDm = Boolean(prev.vacantDm) || hasVacantDmForUser(reqOwnerId, existingUsers);
-      // A vacant district manager means the record is effectively already past their step,
-      // which is the same rule the chain applies when it is created.
-      let effectivePrev = hasVacantDm && prevStatus === 'pending_dm' ? 'pending_lm' : prevStatus;
-      // G: an old row that stored no chain but sat at "pending" with an empty approvals map
-      // was raised when nobody had to approve it. It belongs to the admin, and must not
-      // acquire a chain that did not exist when it was created.
-      if (wfKey !== 'leaves') {
-        const storedChain = resolveStoredChain(wfKey, prev, policies);
-        if (storedChain.source === 'admin_only') effectivePrev = 'pending_admin';
+      const stepCheck = assertStepAllowed(wfKey, prevStatus, nextStatus, actorRole, actor, {
+        ownerId: reqOwnerId,
+        prevItem: prev,
+        hasVacantDm
+      });
+      if (!stepCheck.allowed) {
+        return { blocked: true, error: stepCheck.error };
       }
-      const intent = nextStatus === 'rejected'
-        ? 'reject'
-        : (nextStatus === 'cancelled' || nextStatus === 'canceled')
-          ? 'cancel'
-          : nextStatus === 'disbursed'
-            ? 'disburse'
-            : 'approve';
-      // F: a leave follows the chain it was created with, so a step that was skipped for
-      // want of a role stays skipped. Expenses and services use the chain of their type.
-      const resolved = wfKey === 'leaves'
-        ? resolveLeaveTransition({ leave: { ...prev, status: effectivePrev }, requested: nextStatus, actorRole, actorId: actor.id })
-        : resolveTransition({
-          wfKey,
-          currentStatus: effectivePrev,
-          role: actorRole,
-          intent,
-          actorId: actor.id,
-          ownerId: reqOwnerId
-        });
-      const decided = assertRequestedStatus(resolved, nextStatus);
-      if (!decided.ok) {
-        return { blocked: true, error: decided.error };
-      }
-      // The status written is the server's answer, which the check above has confirmed is
-      // the one the caller asked for.
-      item.status = decided.nextStatus;
     }
   }
   return { blocked: false };
@@ -347,18 +294,14 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
 
 async function enforceMasterWriteGuards(incomingPayload, existingPayload, actor) {
   const actorRole = normalizeRole(actor.role);
-
-  // D: a GM may submit their own expense, service request or leave, and cancel one of
-  // their own while it is still open. They are scoped exactly like a medical rep, so the
-  // rest of this guard (visits, settings, catalogs, users, other people's records) keeps
-  // them view-only. Until this, the blanket refusal here meant a GM's request could not
-  // reach the chain at all.
-  const isRequesterOnly = actorRole === 'medical_rep' || actorRole === 'general_manager';
+  if (actorRole === 'general_manager') {
+    return { statusCode: 403, error: 'Access Denied: General Manager has view-only oversight and cannot modify system state.' };
+  }
 
   const base = existingPayload && typeof existingPayload === 'object' ? existingPayload : {};
   const sanitizedIncoming = sanitizeXssStringsDeep({ ...incomingPayload });
   const subSet = new Set([String(actor.id)]);
-  if (actorRole !== 'admin' && !isRequesterOnly) {
+  if (actorRole !== 'admin' && actorRole !== 'medical_rep') {
     const subs = await getSubordinateIds(actor.id);
     subs.forEach((id) => subSet.add(String(id)));
   }
@@ -369,27 +312,9 @@ async function enforceMasterWriteGuards(incomingPayload, existingPayload, actor)
   });
   const baseUsers = Array.isArray(base.users) ? base.users : [];
 
-  // A vacancy is a fact about the user table, not about whatever the payload carried: a
-  // client that sends no users array would otherwise make every role look vacant.
-  let settingsForChain = base.companySettings || null;
-  try {
-    const cfgRes = await query(`SELECT settings FROM company_settings WHERE id = 'default' LIMIT 1`);
-    if (cfgRes.rows.length > 0 && cfgRes.rows[0].settings) settingsForChain = cfgRes.rows[0].settings;
-  } catch (e) {
-    console.error('[State] could not read company settings for the approval chain:', e && e.message);
-  }
-
-  let activeUsers = [];
-  try {
-    const activeRes = await query(`SELECT id, role, status FROM users WHERE deleted_at IS NULL AND status = 'Active'`);
-    activeUsers = Array.isArray(activeRes.rows) ? activeRes.rows : [];
-  } catch (e) {
-    console.error('[State] could not read active users for the approval chain:', e && e.message);
-  }
-
   for (const wfKey of ['leaves', 'expenses', 'services', 'gpsRequests', 'accountLocationRequests', 'rescheduleRequests']) {
     if (wfKey in next) {
-      const checked = enforceWorkflowGuards(wfKey, next[wfKey], base[wfKey], actor, subSet, actorLineSet, baseUsers, settingsForChain, activeUsers);
+      const checked = enforceWorkflowGuards(wfKey, next[wfKey], base[wfKey], actor, subSet, actorLineSet, baseUsers);
       if (checked && checked.blocked) {
         return { statusCode: 403, error: checked.error };
       }
