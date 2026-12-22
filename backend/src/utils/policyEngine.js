@@ -69,6 +69,20 @@ function resolveVisitGps({ visit = {}, targetPoint = null, policies = {} } = {})
     return { gpsStatus, distanceMeters, deviceLat, deviceLng, targetLat, targetLng };
   }
 
+  // The device sent a fix but the account has no coordinates to compare it with. That is
+  // not a missing device fix: the rep did their part, so the visit is accepted and marked
+  // no_target_coords, which is what the client and the GPS report already call it.
+  if (deviceLat !== null && deviceLng !== null) {
+    return {
+      gpsStatus: 'no_target_coords',
+      distanceMeters: null,
+      deviceLat,
+      deviceLng,
+      targetLat,
+      targetLng
+    };
+  }
+
   return {
     gpsStatus: 'unverified',
     distanceMeters: null,
@@ -114,12 +128,14 @@ function validateVisitAgainstPolicies(visit, userRole, policies, targetPoint = n
   // 2. Authoritative Server-Side GPS Geofence Verification (ignores client gpsStatus & target coords)
   const gps = resolveVisitGps({ visit, targetPoint, policies });
 
-  // 3. requireGpsValidation is a company policy, so the API enforces it; the client cannot be the boundary
+  // 3. requireGpsValidation is a company policy, so the API enforces it; the client cannot be the boundary.
+  // Only a visit with no device fix is refused: an account without coordinates is not the
+  // rep's fault and comes back as no_target_coords, which this test deliberately lets through.
   if (isCompleted && policies.requireGpsValidation && gps.gpsStatus === 'unverified') {
     return {
       ok: false,
       statusCode: 422,
-      error: 'Policy Violation: GPS validation is required for completed visits, and no device coordinates were received.'
+      error: 'Policy Violation: GPS validation is required for completed visits, and this visit carries no device coordinates.'
     };
   }
   return { ok: true, ...gps };

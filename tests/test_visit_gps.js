@@ -33,14 +33,21 @@ const close = resolveVisitGps({
 assert.strictEqual(close.gpsStatus, 'verified');
 assert.ok(close.distanceMeters >= 0 && close.distanceMeters <= 200);
 
-// 4. Target point absent on server (even if client supplies targetLat/targetLng in body) -> 'unverified'
+// 4. Target point absent on server (even if client supplies targetLat/targetLng in body):
+// the client's target coordinates are still ignored, and the state is no_target_coords
+// rather than unverified - the device did send a fix, there is just nothing to measure to.
 const missingTarget = resolveVisitGps({
   visit: { deviceLat: 30.0444, deviceLng: 31.2357, targetLat: 30.0444, targetLng: 31.2357, gpsStatus: 'verified' },
   targetPoint: null,
   policies
 });
-assert.strictEqual(missingTarget.gpsStatus, 'unverified');
+assert.strictEqual(missingTarget.gpsStatus, 'no_target_coords');
 assert.strictEqual(missingTarget.targetLat, null);
 assert.strictEqual(missingTarget.distanceMeters, null);
+assert.strictEqual(missingTarget.deviceLat, 30.0444);
+
+// 5. No device fix at all stays unverified, whatever the target
+const noDevice = resolveVisitGps({ visit: {}, targetPoint: null, policies });
+assert.strictEqual(noDevice.gpsStatus, 'unverified');
 
 console.log('test_visit_gps.js PASSED');
