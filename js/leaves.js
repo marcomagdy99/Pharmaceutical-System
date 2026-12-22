@@ -757,11 +757,32 @@ function setupEventListeners() {
     ?.addEventListener("change", renderHistory);
 }
 
+/**
+ * A half day is one date. While Half Day is selected the end date follows the start
+ * date and cannot be edited, instead of staying open and being ignored on submit.
+ */
+function syncLeaveEndDateToDuration() {
+  const durationType =
+    document.querySelector('input[name="leaveDurationType"]:checked')?.value ||
+    "full";
+  const startInput = document.getElementById("startDate");
+  const endInput = document.getElementById("endDate");
+  if (!endInput) return;
+  if (durationType === "half") {
+    endInput.disabled = true;
+    if (startInput) endInput.value = startInput.value || "";
+  } else {
+    endInput.disabled = false;
+  }
+}
+window.syncLeaveEndDateToDuration = syncLeaveEndDateToDuration;
+
 const leavesApp = {
   onDurationTypeChange() {
     const durationType =
       document.querySelector('input[name="leaveDurationType"]:checked')
         ?.value || "full";
+    syncLeaveEndDateToDuration();
     const daysCountInput = document.getElementById("daysCount");
     if (durationType === "half") {
       daysCountInput.value = "Half Day";
@@ -779,6 +800,7 @@ function calcDays() {
   const durationType =
     document.querySelector('input[name="leaveDurationType"]:checked')?.value ||
     "full";
+  syncLeaveEndDateToDuration();
   const daysCount = document.getElementById("daysCount");
   const holidayNotice = document.getElementById("leaveHolidayNotice");
 
