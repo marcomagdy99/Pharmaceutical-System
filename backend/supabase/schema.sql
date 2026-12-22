@@ -230,6 +230,7 @@ CREATE TABLE IF NOT EXISTS leaves (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
   type TEXT NOT NULL,
   day_duration TEXT NOT NULL DEFAULT 'full',
+  half_day_side TEXT CHECK (half_day_side IS NULL OR half_day_side IN ('am', 'pm')),
   days NUMERIC(4,1) NOT NULL CHECK (days > 0),
   start_date DATE NOT NULL,
   end_date DATE NOT NULL,

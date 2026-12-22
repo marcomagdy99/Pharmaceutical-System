@@ -842,6 +842,9 @@ function getSafeSystemDate() {
       // 6. Calculate Vacations in range (deduplicated, approved only, excluding field and office days)
       let vacationDays = 0;
       const vacationDates = [];
+      // Weight already charged per date, so two half days on one date add up to one
+      // day instead of one of them being skipped
+      const vacationWeights = new Map();
 
       if (effectiveEndDate) {
         const repLeaves = leavesByRepId.get(rep.id) || [];
@@ -865,10 +868,15 @@ function getSafeSystemDate() {
             const isSecondaryPmOnly = isSecondaryDay && secModeSetting === "pm_only";
             const isHoliday = holidaysSet.has(dStr);
 
-            if (!isFriday && !isSecondaryFullOff && !isHoliday && !fieldDates.includes(dStr) && !nonFdDates.includes(dStr) && !vacationDates.includes(dStr)) {
-              const dayWeight = isSecondaryPmOnly ? 0.5 : (isHalfDay ? 0.5 : 1);
-              vacationDays += dayWeight;
-              vacationDates.push(dStr);
+            if (!isFriday && !isSecondaryFullOff && !isHoliday && !fieldDates.includes(dStr) && !nonFdDates.includes(dStr)) {
+              const maxWeight = isSecondaryPmOnly ? 0.5 : 1;
+              const alreadyCharged = vacationWeights.get(dStr) || 0;
+              const addWeight = Math.min(maxWeight - alreadyCharged, isHalfDay ? 0.5 : maxWeight);
+              if (addWeight > 0) {
+                vacationWeights.set(dStr, alreadyCharged + addWeight);
+                vacationDays += addWeight;
+                if (!vacationDates.includes(dStr)) vacationDates.push(dStr);
+              }
             }
             curL.setDate(curL.getDate() + 1);
           }

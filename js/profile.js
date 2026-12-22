@@ -52,7 +52,7 @@ const profileTranslations = {
     secondaryWeekendDayLabel: "Secondary Rest Day (Alongside Friday)",
     secondaryWeekendDayHint: "Friday is statutory rest day. Choose additional day off if applicable.",
     secondaryWeekendModeLabel: "Rest Day Coverage Mode",
-    secondaryWeekendModeHint: "Full Day: complete day off. PM Only: morning work allowed, evening clinic quota exempted.",
+    secondaryWeekendModeHint: "Full Day: complete day off. PM Only: AM work allowed, evening clinic quota exempted.",
     toggleThursdayWeekendLabel: "Designate Thursday as Official Weekend (Thursday & Friday)",
     toggleThursdayWeekendHint: "When enabled, Thursday is treated as an official day off alongside Friday across all visits, daily activities, and leave balances. If disabled, only Friday is the statutory rest day.",
     saveCompanyPolicies: "Save Company Policies",

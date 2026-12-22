@@ -222,6 +222,7 @@ function getDynamicCalendarEvents() {
           status: lStatus,
           repId: l.userId || l.repId,
           dayDuration: l.dayDuration,
+          halfDaySide: l.halfDaySide || null,
         });
 
         cur.setDate(cur.getDate() + 1);
@@ -754,8 +755,10 @@ function renderDetailSection(title, evts, container, t, lang) {
       extraMeta += ` • 🤝 Double w/ ${_esc(evt.doubleWithUserName)}`;
     }
     if (evt.type === "leave" && evt.dayDuration && evt.dayDuration !== "full") {
-      const durLabel = evt.dayDuration === "am" ? "AM Half-Day" : evt.dayDuration === "pm" ? "PM Half-Day" : "Half-Day";
-      extraMeta += ` (${durLabel})`;
+      const side = evt.halfDaySide === "am" || evt.halfDaySide === "morning"
+        ? "am"
+        : (evt.halfDaySide === "pm" || evt.halfDaySide === "afternoon" ? "pm" : (evt.dayDuration === "am" ? "am" : "pm"));
+      extraMeta += ` (${side === "am" ? "AM Half-Day" : "PM Half-Day"})`;
     }
 
     item.innerHTML = `

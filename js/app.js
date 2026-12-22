@@ -1995,6 +1995,33 @@ async function hashPassword(str) {
 window.hashPassword = hashPassword;
 
 /**
+ * Which half of the day a half-day leave takes off: 'am' or 'pm'.
+ * A leave with no side recorded predates the field, and the app has always treated a
+ * half day as the afternoon, so that is what it answers for them.
+ */
+function getLeaveHalfDaySide(leave, settings) {
+  // The two sides are am and pm. morning and afternoon are accepted on read because a
+  // few older paths and the holiday code speak that way.
+  const normalize = (value) => {
+    const v = String(value || '').trim().toLowerCase();
+    if (v === 'am' || v === 'morning' || v === 'first') return 'am';
+    if (v === 'pm' || v === 'afternoon' || v === 'second') return 'pm';
+    return '';
+  };
+  const fromLeave = normalize(leave && (leave.halfDaySide || leave.halfDayPart || leave.part));
+  if (fromLeave) return fromLeave;
+  // A leave with no side recorded predates the field: it follows the company's own
+  // half-day setting, the same order a half holiday uses, and the afternoon after that.
+  const cfg = settings || ((window.store && window.store.companySettings && typeof window.store.companySettings.get === 'function')
+    ? window.store.companySettings.get()
+    : (window.DEMO_DATA && window.DEMO_DATA.companySettings)) || {};
+  const fromCompany = normalize(cfg.halfDayPart || cfg.halfDayOffPart);
+  if (fromCompany) return fromCompany;
+  return 'pm';
+}
+window.getLeaveHalfDaySide = getLeaveHalfDaySide;
+
+/**
  * How many of a leave's days fall inside a date range.
  * A leave that sits wholly inside the range keeps the day count it was approved with.
  * Only a leave that crosses the boundary - one that starts in December and ends in

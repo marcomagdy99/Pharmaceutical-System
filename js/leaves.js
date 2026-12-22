@@ -182,9 +182,55 @@ const getSysToday = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
+/**
+ * Which half a half-day leave takes off. A leave with no side recorded predates the
+ * field, and a half day has always meant the afternoon here.
+ */
+/**
+ * The leave an incoming request clashes with, or null.
+ * Two half days on one date are not a clash when they are different halves: together
+ * they are a full day off. The same half twice, or a full day, still clashes.
+ */
+function findLeaveOverlap(request, leaves, userId) {
+  const start = String((request && request.startDate) || "").slice(0, 10);
+  const end = String((request && (request.endDate || request.startDate)) || "").slice(0, 10);
+  if (!start || !end) return null;
+  const isHalfDayRequest = Boolean(request && request.isHalfDay);
+  const requestedSide = request && request.halfDaySide;
+  return (Array.isArray(leaves) ? leaves : []).find((l) => {
+    if (!l) return false;
+    if (userId && l.userId !== userId) return false;
+    if (l.status === "rejected" || l.status === "cancelled") return false;
+    const lStart = String(l.startDate || l.endDate || "").slice(0, 10);
+    const lEnd = String(l.endDate || l.startDate || "").slice(0, 10);
+    if (!lStart || !lEnd) return false;
+    if (!(start <= lEnd && end >= lStart)) return false;
+    if (isHalfDayRequest) {
+      const otherIsHalfDay =
+        l.dayDuration === "half" || l.durationType === "half" || l.type === "half_day" || Number(l.days) === 0.5;
+      const otherIsSameSingleDate = lStart === lEnd && lStart === start && end === start;
+      if (otherIsHalfDay && otherIsSameSingleDate && getLeaveHalfDaySide(l) !== requestedSide) return false;
+    }
+    return true;
+  }) || null;
+}
+
+function getLeaveHalfDaySide(l) {
+  if (typeof window.getLeaveHalfDaySide === "function") return window.getLeaveHalfDaySide(l);
+  const raw = String((l && (l.halfDaySide || l.halfDayPart || l.part)) || "").trim().toLowerCase();
+  if (raw === "am" || raw === "morning" || raw === "first") return "am";
+  if (raw === "pm" || raw === "afternoon" || raw === "second") return "pm";
+  const cfg = (window.store && window.store.companySettings && typeof window.store.companySettings.get === "function"
+    ? window.store.companySettings.get()
+    : (window.DEMO_DATA && window.DEMO_DATA.companySettings)) || {};
+  const company = String(cfg.halfDayPart || cfg.halfDayOffPart || "").trim().toLowerCase();
+  if (company === "am" || company === "morning" || company === "first") return "am";
+  return "pm";
+}
+
 function formatLeaveDurationText(l, lang) {
-  if (l.dayDuration === "half") {
-    return "Half Day";
+  if (l.dayDuration === "half" || l.durationType === "half" || l.type === "half_day") {
+    return getLeaveHalfDaySide(l) === "am" ? "AM Half-Day" : "PM Half-Day";
   }
   const count = parseFloat(l.days) || 1;
   return count === 1 ? "1 Day" : `${count} Days`;
@@ -419,14 +465,13 @@ function setupEventListeners() {
     const effectiveReqEnd = durationType === "half" ? startDate : endDate;
     const latestLeaves = _getAllLeavesFresh();
 
-    const overlappingLeave = latestLeaves.find((l) => {
-      if (l.userId !== currentUser.id) return false;
-      if (l.status === "rejected" || l.status === "cancelled") return false;
-      const lStart = l.startDate || l.endDate;
-      const lEnd = l.endDate || l.startDate;
-      if (!lStart || !lEnd) return false;
-      return effectiveReqStart <= lEnd && effectiveReqEnd >= lStart;
-    });
+    const requestedHalfSide = durationType === "half" ? getSelectedHalfDaySide() : null;
+    const overlappingLeave = findLeaveOverlap({
+      startDate: effectiveReqStart,
+      endDate: effectiveReqEnd,
+      isHalfDay: durationType === "half",
+      halfDaySide: requestedHalfSide
+    }, latestLeaves, currentUser.id);
 
     if (overlappingLeave) {
       const typeNamesEn = {
@@ -668,6 +713,8 @@ function setupEventListeners() {
       userRole: currentUser.role,
       type,
       dayDuration: durationType,
+      // Which half a half-day leave takes off. Nothing for a full day.
+      halfDaySide: durationType === "half" ? getSelectedHalfDaySide() : null,
       days: calculatedDays,
       startDate: effectiveReqStart,
       endDate: effectiveReqEnd,
@@ -767,6 +814,8 @@ function syncLeaveEndDateToDuration() {
     "full";
   const startInput = document.getElementById("startDate");
   const endInput = document.getElementById("endDate");
+  const sideGroup = document.getElementById("halfDaySideGroup");
+  if (sideGroup) sideGroup.style.display = durationType === "half" ? "" : "none";
   if (!endInput) return;
   if (durationType === "half") {
     endInput.disabled = true;
@@ -776,6 +825,15 @@ function syncLeaveEndDateToDuration() {
   }
 }
 window.syncLeaveEndDateToDuration = syncLeaveEndDateToDuration;
+
+/**
+ * The side picked in the form. Nothing picked means the afternoon, the same answer a
+ * stored leave with no side gets.
+ */
+function getSelectedHalfDaySide() {
+  const picked = String(document.querySelector('input[name="leaveHalfDaySide"]:checked')?.value || "").trim().toLowerCase();
+  return picked === "am" || picked === "morning" ? "am" : "pm";
+}
 
 const leavesApp = {
   onDurationTypeChange() {
