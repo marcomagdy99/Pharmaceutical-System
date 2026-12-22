@@ -221,12 +221,14 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
 
     if (actorRole === 'admin') continue;
 
-    // 2. Medical Reps cannot modify approval states/transitions of existing items (except cancelling own pending item)
-    if (actorRole === 'medical_rep') {
+    // 2. Requesters (medical reps, and the GM for their own requests) cannot modify
+    // approval states/transitions of existing items, except cancelling their own pending one.
+    if (actorRole === 'medical_rep' || actorRole === 'general_manager') {
       const effectivePrev = wfKey === 'leaves' ? deriveEffectiveLeavePrevStatus(prev, prevStatus) : prevStatus;
       const isOwnCancel = reqOwnerId === String(actor.id) && (nextStatus === 'cancelled' || nextStatus === 'canceled') && effectivePrev.startsWith('pending');
       if (!isOwnCancel) {
-        return { blocked: true, error: `Access Denied: Medical Reps cannot modify workflow decisions on ${wfKey}.` };
+        const label = actorRole === 'general_manager' ? 'General Manager' : 'Medical Reps';
+        return { blocked: true, error: `Access Denied: ${label} cannot modify workflow decisions on ${wfKey}.` };
       }
     } else if (actorRole === 'hr') {
       // 3. HR scope: leaves and expenses only (cannot alter services or GPS approvals)
@@ -294,14 +296,18 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
 
 async function enforceMasterWriteGuards(incomingPayload, existingPayload, actor) {
   const actorRole = normalizeRole(actor.role);
-  if (actorRole === 'general_manager') {
-    return { statusCode: 403, error: 'Access Denied: General Manager has view-only oversight and cannot modify system state.' };
-  }
+
+  // D: a GM may submit their own expense, service request or leave, and cancel one of
+  // their own while it is still open. They are scoped exactly like a medical rep, so the
+  // rest of this guard (visits, settings, catalogs, users, other people's records) keeps
+  // them view-only. Until this, the blanket refusal here meant a GM's request could not
+  // reach the chain at all.
+  const isRequesterOnly = actorRole === 'medical_rep' || actorRole === 'general_manager';
 
   const base = existingPayload && typeof existingPayload === 'object' ? existingPayload : {};
   const sanitizedIncoming = sanitizeXssStringsDeep({ ...incomingPayload });
   const subSet = new Set([String(actor.id)]);
-  if (actorRole !== 'admin' && actorRole !== 'medical_rep') {
+  if (actorRole !== 'admin' && !isRequesterOnly) {
     const subs = await getSubordinateIds(actor.id);
     subs.forEach((id) => subSet.add(String(id)));
   }
