@@ -1000,16 +1000,24 @@ router.post('/visits', requireAuth, requireRoles(['admin', 'business_unit', 'lin
     if (!written) {
       // Nothing was written: the row belongs to someone else, or a newer copy is
       // already saved and the guard refused the overwrite.
-      const existingRes = await query(`SELECT rep_id, updated_at FROM visits WHERE id = $1 LIMIT 1`, [String(v.id)]);
+      const existingRes = await query(`SELECT * FROM visits WHERE id = $1 LIMIT 1`, [String(v.id)]);
       const existing = existingRes && Array.isArray(existingRes.rows) ? existingRes.rows[0] : null;
       if (existing && actorRole !== 'admin' && String(existing.rep_id) !== String(repId)) {
         const outcome = visitUpsertOutcome(0);
         return res.status(outcome.status).json(outcome.body);
       }
       if (existing && baseUpdatedAt) {
-        // The caller's copy is older than what is stored. Retrying it would fail the
-        // same way, so this is answered as done-and-skipped, not as a retryable error.
-        return res.json({ ok: true, id: String(v.id), stale: true, serverUpdatedAt: existing.updated_at });
+        // The caller's copy is older than what is stored. This is a conflict, not a
+        // success: answering 200 let the client treat the write as done and drop its
+        // copy, and handing back a usable base let it win one round trip later.
+        // conflictUpdatedAt is informational, so the caller can show which version
+        // won; it is deliberately not the name the caller sends its base under.
+        return res.status(409).json({
+          error: 'A newer copy of this visit is already saved. Reload and try again.',
+          code: 'VISIT_STALE',
+          conflictUpdatedAt: existing.updated_at,
+          data: existing
+        });
       }
       return res.status(409).json({ error: 'Visit was not saved; reload and try again.', code: 'VISIT_NOT_SAVED' });
     }

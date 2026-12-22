@@ -171,7 +171,19 @@
         window.saveDataToStorage();
       }
       if (typeof window.syncVisitToCloud === "function") {
-        window.syncVisitToCloud(action, payload);
+        // The row is unsynced until the server confirms it. Leaving that unset is what
+        // made the first reconnect after a deploy re-post the whole local list.
+        if (payload && typeof payload === "object" && action !== "delete") {
+          payload.syncedToCloud = false;
+        }
+        Promise.resolve(window.syncVisitToCloud(action, payload))
+          .then((ok) => {
+            if (ok && payload && typeof payload === "object" && action !== "delete") {
+              payload.syncedToCloud = true;
+              payload.syncedAt = new Date().toISOString();
+            }
+          })
+          .catch(() => {});
       }
     } else {
       if (typeof window.saveDataToStorage === "function") {
@@ -1390,31 +1402,61 @@
       /**
        * Only the rows this device has not managed to write yet. A row that already
        * reached the server is not pending, so a flush must not post it again: an
-       * old copy coming back would overwrite whatever was saved since.
+       * old copy coming back would overwrite whatever was saved since. A row the
+       * server refused as stale is resolved, not pending: resending it would only
+       * be refused again.
        */
       getUnsynced() {
-        return this.getPending().filter((v) => v && v.id && !v.syncedToCloud);
+        return this.getPending().filter((v) => {
+          if (!v || !v.id) return false;
+          if (v.syncedToCloud) return false;
+          if (v.syncConflict) return false;
+          // A row that carries a server stamp came from the server, whatever it says
+          // about syncing: rows written before the flag existed have no syncedToCloud
+          // at all, and re-posting the whole legacy list on the first reconnect is
+          // exactly what that flag was meant to stop.
+          if (v.updated_at || v.serverUpdatedAt) return false;
+          return true;
+        });
       },
-      /** Retries everything still queued on this device. Called when the network returns. */
+      /**
+       * Retries everything still queued on this device. Called when the network returns.
+       * A row the server refused as stale is not a success and not a retry either: the
+       * server kept a newer copy, so the row leaves the queue unsynced and the user is
+       * told. Dropping it silently is how a rep's edit used to disappear.
+       */
       async flush() {
         const pending = this.getUnsynced();
-        if (pending.length === 0) return { ok: true, flushed: 0, remaining: 0 };
+        if (pending.length === 0) return { ok: true, flushed: 0, remaining: 0, refused: [] };
         if (typeof window.syncVisitToCloud !== "function") return { ok: false, reason: "no-sync" };
         let flushed = 0;
         const still = [];
+        const refused = [];
         for (const visit of pending) {
           const ok = await window.syncVisitToCloud("create", visit).catch(() => false);
           if (ok) {
             visit.syncedToCloud = true;
             visit.syncedAt = new Date().toISOString();
             flushed++;
+          } else if (visit.syncConflict) {
+            refused.push(visit);
           } else {
             still.push(visit);
           }
         }
         window.DEMO_DATA.visits = still;
-        if (flushed > 0) await this.refresh();
-        return { ok: still.length === 0, flushed, remaining: still.length };
+        if (refused.length > 0) {
+          try {
+            if (typeof window.showToast === "function") {
+              window.showToast(
+                `${refused.length} visit(s) could not be saved: someone else saved a newer copy first. The latest version has been loaded.`,
+                "warning"
+              );
+            }
+          } catch (e) {}
+        }
+        if (flushed > 0 || refused.length > 0) await this.refresh();
+        return { ok: still.length === 0 && refused.length === 0, flushed, remaining: still.length, refused };
       },
       getById(id) {
         return this.getAll().find((v) => String(v.id) === String(id));

@@ -988,13 +988,25 @@
         } else {
           res = await apiFetch("/api/state/visits", { method: "POST", body: JSON.stringify(visitObj) });
         }
-        if (res && res.ok && action !== "delete" && typeof res.json === "function") {
-          // The server stamps the row. Keep its stamp on this copy, or the next save
-          // from this device would look like an older copy and be refused.
-          try {
-            const saved = await res.json();
-            if (saved && (saved.updatedAt || saved.serverUpdatedAt)) visitObj.updated_at = saved.updatedAt || saved.serverUpdatedAt;
-          } catch (e) {}
+        if (res && action !== "delete" && typeof res.json === "function") {
+          const saved = await res.json().catch(() => null);
+          if (res.ok) {
+            // The server stamps the row. Keep its stamp on this copy, or the next save
+            // from this device would look like an older copy and be refused.
+            if (saved && saved.updatedAt) visitObj.updated_at = saved.updatedAt;
+          } else if (res.status === 409 && saved && saved.code === "VISIT_STALE") {
+            // Someone saved a newer copy. This copy is not going up, and it must not be
+            // retried with the winner's stamp adopted as its own base: that is what
+            // turned a refused write into a winning one a round trip later. Record the
+            // conflict so the queue resolves it instead of resending it.
+            visitObj.syncConflict = {
+              at: Date.now(),
+              conflictUpdatedAt: saved.conflictUpdatedAt || null,
+              serverRow: saved.data || null
+            };
+            delete visitObj.syncedToCloud;
+            return false;
+          }
         }
         return Boolean(res && res.ok);
       }

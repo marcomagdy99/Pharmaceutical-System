@@ -129,8 +129,8 @@ function makeStore() {
   const route = loadStateRoute({
     query: async (sql, params) => {
       queries.push({ sql, params });
-      if (/^\s*SELECT rep_id, updated_at FROM visits/i.test(sql)) {
-        return { rows: [{ rep_id: state.repId, updated_at: state.updatedAt }], rowCount: 1 };
+      if (/^\s*SELECT \* FROM visits/i.test(sql)) {
+        return { rows: [{ id: 'v-1', rep_id: state.repId, updated_at: state.updatedAt, doctor_name: state.doctorName }], rowCount: 1 };
       }
       if (/SELECT lat, lng FROM doctors/i.test(sql)) {
         return { rows: [{ lat: 30.01, lng: 31.2 }], rowCount: 1 };
@@ -164,8 +164,10 @@ function makeStore() {
     user: rep,
     body: { id: 'v-1', doctorId: 'doc-1', doctorName: 'Dr. Older Copy', date: '2026-12-22', status: 'completed', deviceLat: 30.01, deviceLng: 31.2, updated_at: OLDER }
   });
-  assert.strictEqual(stale.statusCode, 200, `a stale copy is answered: ${JSON.stringify(stale.body)}`);
-  assert.strictEqual(stale.body.stale, true, 'the response must say the copy was stale');
+  assert.strictEqual(stale.statusCode, 409, `a refused copy is a conflict, not a success: ${JSON.stringify(stale.body)}`);
+  assert.strictEqual(stale.body.code, 'VISIT_STALE', 'the client can act on the code');
+  assert.strictEqual(stale.body.conflictUpdatedAt, NEWER, 'the winner is named for display only');
+  assert.ok(stale.body.data && stale.body.data.updated_at, 'the winning row comes back so the client can show it');
   assert.strictEqual(state.doctorName, 'Dr. Newer', 'the older copy must not overwrite the newer row');
   assert.strictEqual(state.updatedAt, NEWER, 'the row keeps its newer server timestamp');
 
