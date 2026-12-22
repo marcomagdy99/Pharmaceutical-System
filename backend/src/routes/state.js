@@ -534,7 +534,12 @@ async function buildInitialMasterFromTables() {
       productIds: Array.isArray(v.product_ids) ? v.product_ids : [],
       comment: v.comment,
       planId: v.plan_id || null,
-      source: v.source || null
+      source: v.source || null,
+      // The server stamp travels with the row: a client that has it can send it back as
+      // the base for its next save, and a row seeded from this payload is not mistaken
+      // for a copy with no version (which always won).
+      updatedAt: v.updated_at || null,
+      createdAt: v.created_at || null
     })),
     leaves: leavesRes.rows.map(mapLeafRow),
     expenses: expRes.rows.map(mapExpenseRow),
