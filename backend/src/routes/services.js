@@ -5,6 +5,7 @@ const { pool, query } = require('../config/db');
 const { requireAuth, normalizeRole, getSubordinateIds } = require('../middleware/auth');
 const { getCompanyPolicies, resolveInitialWorkflowState } = require('../utils/policyEngine');
 const { assertStepAllowed } = require('../utils/workflowSteps');
+const { isApprovalChainStrict } = require('../utils/featureFlags');
 const { resolveActorLineIds, isOutsideActorScope } = require('../utils/actorLines');
 const { mapServiceRow } = require('../utils/seedMappers');
 
@@ -287,10 +288,11 @@ router.post('/:id/shares/:shareId/decision', requireAuth, async (req, res) => {
       });
     }
 
-    // A share written without a rep has no owner, and an ownerless record cannot be
-    // cancelled safely, so fall back to the service requester.
+    // A share written without a rep has no owner. Behind APPROVAL_CHAIN_STRICT the
+    // requester is used instead, because an ownerless record cannot be cancelled safely;
+    // with the flag off this is 6ca413f, which passed the empty owner through.
     let shareOwnerId = share.rep_id ? String(share.rep_id) : '';
-    if (!shareOwnerId) {
+    if (!shareOwnerId && isApprovalChainStrict()) {
       const svcRes = await client.query(`SELECT requester_id FROM services WHERE id = $1 LIMIT 1`, [id]);
       shareOwnerId = svcRes.rows[0] ? String(svcRes.rows[0].requester_id || '') : '';
     }

@@ -1,5 +1,9 @@
 'use strict';
 const assert = require('assert');
+// L5 is behind APPROVAL_CHAIN_STRICT, which ships off: this test covers the rule as it
+// will apply when the approval-workflow PR turns the flag on.
+process.env.APPROVAL_CHAIN_STRICT = 'true';
+
 const { assertStepAllowed } = require('../backend/src/utils/workflowSteps');
 
 console.log('=== Review L5: a record with no known owner cannot be cancelled by anyone ===');

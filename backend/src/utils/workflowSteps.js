@@ -1,5 +1,7 @@
 'use strict';
 
+const { isApprovalChainStrict } = require('./featureFlags');
+
 function normalizeRoleLocal(role) {
   const r = String(role || '').toLowerCase().trim();
   if (r === 'dm' || r === 'district manager') return 'district_manager';
@@ -106,9 +108,12 @@ function assertStepAllowed(wfKey, prevStatus, nextStatus, actorRole, actor, opti
     return { allowed: true };
   }
 
+  const strictChain = isApprovalChainStrict();
+
   if (role === 'admin') {
-    // The master write path blocks self-approval for every role, admin included
-    if (ownerId && actorId && ownerId === actorId) {
+    // L4, behind APPROVAL_CHAIN_STRICT: an admin cannot approve their own request.
+    // Flag off keeps 6ca413f's rule, where an admin could decide anything.
+    if (strictChain && ownerId && actorId && ownerId === actorId) {
       return deny();
     }
     return { allowed: true };
@@ -117,8 +122,11 @@ function assertStepAllowed(wfKey, prevStatus, nextStatus, actorRole, actor, opti
   // 1. Cancellation: requester only while pending
   if (next === 'cancelled' || next === 'canceled') {
     const isPending = prev === 'pending' || prev.startsWith('pending_');
-    // An unknown owner is not the same as "anyone owns it"
-    const isOwner = Boolean(ownerId && actorId && actorId === ownerId);
+    // L5, behind APPROVAL_CHAIN_STRICT: an unknown owner is not the same as "anyone owns
+    // it". Flag off keeps 6ca413f's rule, where an ownerless record could be cancelled.
+    const isOwner = strictChain
+      ? Boolean(ownerId && actorId && actorId === ownerId)
+      : (!ownerId || Boolean(actorId && actorId === ownerId));
     return isPending && isOwner ? { allowed: true } : deny();
   }
 
