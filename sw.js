@@ -104,11 +104,28 @@ const ASSETS_TO_CACHE = [
   './js/xlsx.full.min.js'
 ];
 
+// The app cannot start without these. If one of them cannot be cached the install
+// fails, because a cache that answers with half an app is worse than no cache.
+const ESSENTIAL_ASSETS = [
+  './',
+  './index.html',
+  './login.html',
+  './visits.html',
+  './js/app.js',
+  './js/store.js',
+  './js/auth-service.js',
+  './js/firebase-sync.js',
+  './js/version.js',
+  './js/bootstrap.bundle.min.js',
+  './css/style.css'
+];
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then(async (cache) => {
-      // Cache every asset, then fail the install if any of them could not be stored:
-      // installing with an empty cache is what makes the app useless offline.
+      // One missing optional asset used to abort the whole install, so a single 404 out
+      // of ninety-five left the app with no offline support at all. The shell still
+      // fails closed; anything else is best-effort and reported.
       const results = await Promise.allSettled(
         ASSETS_TO_CACHE.map((url) =>
           cache.add(url).catch((err) => {
@@ -117,9 +134,19 @@ self.addEventListener('install', (event) => {
           })
         )
       );
-      const failed = results.filter((r) => r.status === 'rejected').length;
-      if (failed > 0) {
-        throw new Error(`PharmaCare SW: ${failed} asset(s) could not be cached; install aborted.`);
+      const failedAssets = [];
+      const failedEssential = [];
+      results.forEach((result, index) => {
+        if (result.status !== 'rejected') return;
+        const url = ASSETS_TO_CACHE[index];
+        failedAssets.push(url);
+        if (ESSENTIAL_ASSETS.indexOf(url) >= 0) failedEssential.push(url);
+      });
+      if (failedEssential.length > 0) {
+        throw new Error(`PharmaCare SW: the app shell could not be cached (${failedEssential.join(', ')}); install aborted.`);
+      }
+      if (failedAssets.length > 0) {
+        console.warn(`PharmaCare SW: ${failedAssets.length} optional asset(s) could not be cached, continuing: ${failedAssets.join(', ')}`);
       }
     }).then(() => self.skipWaiting())
   );
