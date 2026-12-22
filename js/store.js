@@ -1345,6 +1345,15 @@
         if (!window.USE_SUPABASE_BACKEND || !window.PHARMA_API_BASE) return { ok: false, reason: "no-backend" };
         const token = this._authToken();
         if (!token) return { ok: false, reason: "no-session" };
+        try {
+          const u = window.currentUser || JSON.parse(sessionStorage.getItem("pharmaUser") || localStorage.getItem("pharmaUser") || "null");
+          const rawRole = u && u.role ? String(u.role) : "";
+          const role = window.normalizeRole ? window.normalizeRole(rawRole) : rawRole.toLowerCase().trim();
+          if (role === "hr") {
+            this._loaded = true;
+            return { ok: true, count: 0, skipped: "role-no-access" };
+          }
+        } catch (_) {}
         if (this._loading) return this._loading;
         this._loading = (async () => {
           const collected = [];

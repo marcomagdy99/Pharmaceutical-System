@@ -70,14 +70,19 @@
       if (typeof navigator !== "undefined" && navigator.onLine === false) return;
       const jwt = this._getApiToken();
       const base = this._getApiBase();
-      if (!jwt || !base) return;
+      if (!jwt || !base || jwt === this._unauthorizedJwt) return;
       this._isSyncing = true;
       try {
         const qs = this._lastSyncMs > 0 ? `?since=${this._lastSyncMs}` : "";
         const res = await fetch(`${base}/api/state/chat${qs}`, {
           headers: { Authorization: `Bearer ${jwt}` }
         });
+        if (res.status === 401) {
+          this._unauthorizedJwt = jwt;
+          return;
+        }
         if (!res.ok) return;
+        this._unauthorizedJwt = null;
         const data = await res.json();
         if (data && data.unchanged) return;
         if (data && Array.isArray(data.payload)) {
