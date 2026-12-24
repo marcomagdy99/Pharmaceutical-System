@@ -778,6 +778,7 @@ function getFilteredPharmSalesRows() {
 let pharmSalesCurrentPage = 1;
 const PHARM_SALES_PAGE_SIZE = 100;
 let _pharmSalesFetchSeq = 0;
+let _pharmSalesAbortCtrl = null;
 
 function renderPharmSalesRowsToDom(pageRows, totalRows, totalQuantity, totalValue, uniquePharmaciesCount, totalPages) {
   const tbody = document.getElementById('salesReportTbody');
@@ -1013,6 +1014,10 @@ async function renderSalesReport(keepPage = false) {
   const token = (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('pharma_jwt')) || (typeof localStorage !== 'undefined' && localStorage.getItem('pharma_jwt'));
   if (window.USE_SUPABASE_BACKEND && window.PHARMA_API_BASE && token && (typeof navigator === 'undefined' || navigator.onLine)) {
     const seq = ++_pharmSalesFetchSeq;
+    if (_pharmSalesAbortCtrl) {
+      try { _pharmSalesAbortCtrl.abort(); } catch (_) {}
+    }
+    _pharmSalesAbortCtrl = typeof AbortController === 'function' ? new AbortController() : null;
     const productSelect = document.getElementById('pharmSalesProductSelect');
     const distSelect = document.getElementById('pharmSalesDistributorSelect');
     const lineSelect = document.getElementById('reportLineFilter');
@@ -1027,10 +1032,15 @@ async function renderSalesReport(keepPage = false) {
     const selectedRep = (repSelect && repSelect.value !== 'all') ? repSelect.value : ((dmSelect && dmSelect.value !== 'all') ? dmSelect.value : ((lmSelect && lmSelect.value !== 'all') ? lmSelect.value : 'all'));
     const monthKeys = yearVal ? selectedMonths.map((m) => `${yearVal}-${m}`) : [];
     tbody.innerHTML = `<tr><td colspan="9" style="text-align:center; padding: 24px; color: var(--gray-500);">Loading report from server...</td></tr>`;
+    ['kpiTotalActual', 'kpiTotalTarget', 'kpiAchievement', 'kpiActiveReps'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = '...';
+    });
     try {
       const res = await fetch(`${window.PHARMA_API_BASE}/api/reports/pharmacy-sales`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+        signal: _pharmSalesAbortCtrl ? _pharmSalesAbortCtrl.signal : undefined,
         body: JSON.stringify({
           monthKeys,
           selectedProduct: productSelect ? productSelect.value : 'all',
@@ -1066,6 +1076,7 @@ async function renderSalesReport(keepPage = false) {
         return;
       }
     } catch (err) {
+      if (err && err.name === 'AbortError') return;
       if (seq !== _pharmSalesFetchSeq) return;
       console.warn('[SalesReport] Server-side report fallback to local:', err);
     }

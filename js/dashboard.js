@@ -3050,7 +3050,7 @@ function getSystemRecentActivities() {
   if (isCloudLive) {
     activities.push({
       type: "primary",
-      text: "Live Cloud Synchronization (Cloud Live) active and connected to Firestore."
+      text: "Live Cloud Synchronization (Cloud Live) active and connected to PostgreSQL."
     });
   } else {
     activities.push({
@@ -3175,7 +3175,7 @@ function renderAdminDashboard(userName, user) {
   return `
     <div class="flex-col">
       <div class="welcome-banner admin">
-        <h2 class="welcome-title">${t.welcome_back}, System Administrator ${window.escapeHtml(userName)}!</h2>
+        <h2 class="welcome-title">${t.welcome_back}, ${window.escapeHtml(userName)}!</h2>
         <div class="welcome-subtitle">All Product Lines & Operations</div>
       </div>
 

@@ -1141,7 +1141,7 @@ function renderAreas(filterText = "") {
 
     const bricksBadge = bricksCount > 0
       ? `<span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1 rounded-pill" title="${_esc(bricksTooltip)}" style="cursor:help;">
-           <i class="fas fa-cubes me-1"></i>${bricksCount} bricks
+           <i class="fas fa-cubes me-1"></i>${bricksCount} ${bricksCount === 1 ? "brick" : "bricks"}
          </span>`
       : `<span class="badge bg-light text-muted border px-2 py-1 rounded-pill" title="${_esc(bricksTooltip)}">0</span>`;
 

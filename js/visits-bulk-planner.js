@@ -156,7 +156,7 @@
       if (!modal) return;
 
       if (typeof window.populateAreaFilters === "function") {
-        window.populateAreaFilters();
+        window.populateAreaFilters(true);
       }
 
       const todayStr = _getTodayStr();

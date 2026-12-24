@@ -1487,7 +1487,7 @@ function getAvailableAreas() {
   });
 }
 
-function populateAreaFilters() {
+function populateAreaFilters(includeBulk = false) {
   const areas = getAvailableAreas();
 
   // Deduplicate by normalized area name + brick code so bricks sharing a CRM name stay distinct
@@ -1503,30 +1503,45 @@ function populateAreaFilters() {
     }
   });
 
+  const useRichOptions = uniqueAreas.length <= 200;
   const buildAreaOptionsHtml = (curVal) => {
     const triggerHead = `<button type="button"><selectedcontent></selectedcontent></button>`;
     if (uniqueAreas.length === 0) {
       return `<button type="button"><span class="area-opt-name">No Assigned Areas</span></button><option value="" selected><span class="area-opt-name">No Assigned Areas</span></option>`;
     }
-    let html = `${triggerHead}<option value="all"><span class="area-opt-name">All Areas</span></option>`;
-    uniqueAreas.forEach((a) => {
+    const parts = [useRichOptions
+      ? `${triggerHead}<option value="all"><span class="area-opt-name">All Areas</span></option>`
+      : `<option value="all">All Areas</option>`];
+    for (let i = 0; i < uniqueAreas.length; i++) {
+      const a = uniqueAreas[i];
       const isSelected = (curVal === a.id || curVal === a.name) ? " selected" : "";
+      const escapedId = window.escapeHtml(a.id);
+      const escapedName = window.escapeHtml(a.name);
       const codeTag = a.code ? ` (${window.escapeHtml(a.code)})` : "";
-      const labelHtml = `<span class="area-opt-name">${window.escapeHtml(a.name)}${codeTag}</span>`;
-      const vacantHtml = !a.repId
-        ? `<span class="area-opt-spacer" aria-hidden="true"> </span><span class="area-opt-vacant">Vacant</span>`
-        : "";
-      html += `<option value="${window.escapeHtml(a.id)}" data-name="${window.escapeHtml(a.name)}"${isSelected}>${labelHtml}${vacantHtml}</option>`;
-    });
-    return html;
+      if (useRichOptions) {
+        const labelHtml = `<span class="area-opt-name">${escapedName}${codeTag}</span>`;
+        const vacantHtml = !a.repId
+          ? `<span class="area-opt-spacer" aria-hidden="true"> </span><span class="area-opt-vacant">Vacant</span>`
+          : "";
+        parts.push(`<option value="${escapedId}" data-name="${escapedName}"${isSelected}>${labelHtml}${vacantHtml}</option>`);
+      } else {
+        const vacantTag = !a.repId ? " - Vacant" : "";
+        parts.push(`<option value="${escapedId}" data-name="${escapedName}"${isSelected}>${escapedName}${codeTag}${vacantTag}</option>`);
+      }
+    }
+    return parts.join("");
   };
 
   const filterLineEl = document.getElementById("filterLine");
   const timelineLineLocked = Boolean(filterLineEl && !filterLineEl.disabled && !filterLineEl.value);
+  const bulkModal = document.getElementById("bulkPlanModal");
+  const bulkOpen = Boolean(includeBulk || (bulkModal && (bulkModal.classList.contains("show") || bulkModal.style.display === "block" || bulkModal.style.display === "flex")));
+  const targets = [document.getElementById("timelineAreaFilter")];
+  if (bulkOpen) targets.push(document.getElementById("bulkAreaFilter"));
 
-  [document.getElementById("timelineAreaFilter"), document.getElementById("bulkAreaFilter")].forEach((filterEl) => {
+  targets.forEach((filterEl) => {
     if (!filterEl) return;
-    filterEl.classList.add("area-brick-select");
+    filterEl.classList.toggle("area-brick-select", useRichOptions);
     if (filterEl.id === "timelineAreaFilter" && timelineLineLocked) {
       filterEl.innerHTML = `<button type="button"><span class="area-opt-name">Select Product Line first...</span></button><option value="" selected><span class="area-opt-name">Select Product Line first...</span></option>`;
       filterEl.value = "";
