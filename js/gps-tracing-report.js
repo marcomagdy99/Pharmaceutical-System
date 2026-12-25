@@ -524,7 +524,8 @@
     
     let visits = allVisits.filter((v) => {
       const vStat = String(v.status || "").toLowerCase();
-      if (vStat === "cancelled" || vStat === "canceled") return false;
+      if (v.isDeleted || v.deletedAt || v.archived || v.isArchived) return false;
+      if (vStat === "cancelled" || vStat === "canceled" || vStat === "planned") return false;
       const isCompleted = vStat === "completed" || vStat === "executed" || Boolean(v.isActual) || v.source === "actual";
       if (!isCompleted) return false;
       // Pharmacies are strictly excluded from GPS tracing & audits

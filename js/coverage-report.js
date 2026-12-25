@@ -589,7 +589,8 @@ function buildCoverageDataset() {
   visits.forEach((v) => {
     if (!v) return;
     const vStatus = String(v.status || '').toLowerCase();
-    if (vStatus === 'rejected' || vStatus === 'missed' || vStatus === 'cancelled' || vStatus === 'canceled') return;
+    if (v.isDeleted || v.deletedAt || v.archived || v.isArchived) return;
+    if (vStatus === 'rejected' || vStatus === 'missed' || vStatus === 'cancelled' || vStatus === 'canceled' || vStatus === 'planned') return;
     const vSource = String(v.source || '').toLowerCase();
     const isCompleted = vStatus === 'completed' || Boolean(v.isActual) || vSource === 'actual';
     if (!isCompleted) return;

@@ -792,8 +792,9 @@ function getSafeSystemDate() {
         const vDate = parseLocalDate(v.date || v.visitDate);
         if (!vDate) return false;
         if (vDate < repEffectiveStart || vDate > effectiveEndDate) return false;
+        if (v.isDeleted || v.deletedAt || v.archived || v.isArchived) return false;
         const vStat = (v.status || "").toLowerCase();
-        return vStat === "completed" || vStat === "executed" || !v.status;
+        return vStat === "completed" || vStat === "executed";
       });
 
       // Map visits by date (normalized to YYYY-MM-DD)
