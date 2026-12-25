@@ -306,9 +306,43 @@ const MODULE_CHAIN_STEPS = {
 function validateApprovalChainConfig(moduleKey, cfg) {
   const c = cfg && typeof cfg === 'object' ? cfg : {};
   const need = (long, short) => (c[long] !== undefined ? c[long] : c[short]);
-  const moduleSteps = MODULE_CHAIN_STEPS[moduleKey] || ['DM', 'LM', 'BU', 'PM', 'HR'];
-  const steps = moduleSteps.filter((step) => need(`require${step}`, `require${step.charAt(0)}${step.slice(1).toLowerCase()}`) !== false);
-  if (steps.length === 0) {
+  const needDm = need('requireDM', 'requireDm');
+  const needLm = need('requireLM', 'requireLm');
+  const needBu = need('requireBU', 'requireBu');
+  const needPm = need('requirePM', 'requirePm');
+  const needHr = need('requireHR', 'requireHr');
+  const buThresholdEnabled = c.buThresholdEnabled !== undefined ? c.buThresholdEnabled : c.requireBuThreshold;
+
+  let activeSteps;
+  if (moduleKey === 'expenses') {
+    activeSteps = [];
+    if (needDm !== false) activeSteps.push('DM');
+    if (needLm !== false) activeSteps.push('LM');
+    if (needBu === true || Boolean(buThresholdEnabled)) activeSteps.push('BU');
+    if (needHr !== false) activeSteps.push('HR');
+  } else if (moduleKey === 'leaves') {
+    activeSteps = [];
+    if (needDm !== false) activeSteps.push('DM');
+    if (needLm !== false) activeSteps.push('LM');
+    if (needBu === true) activeSteps.push('BU');
+    if (needHr !== false) activeSteps.push('HR');
+  } else if (moduleKey === 'marketingServices') {
+    activeSteps = [];
+    if (needPm !== false) activeSteps.push('PM');
+    if (needDm === true) activeSteps.push('DM');
+    if (needLm === true) activeSteps.push('LM');
+    if (needBu !== false) activeSteps.push('BU');
+  } else if (moduleKey === 'commercialServices') {
+    activeSteps = [];
+    if (needDm !== false) activeSteps.push('DM');
+    if (needLm !== false) activeSteps.push('LM');
+    if (needBu !== false) activeSteps.push('BU');
+  } else {
+    const moduleSteps = MODULE_CHAIN_STEPS[moduleKey] || ['DM', 'LM', 'BU', 'PM', 'HR'];
+    activeSteps = moduleSteps.filter((step) => need(`require${step}`, `require${step.charAt(0)}${step.slice(1).toLowerCase()}`) !== false);
+  }
+
+  if (activeSteps.length === 0) {
     return `${moduleKey}: at least one approval step must stay switched on. A chain with no approver would leave every request waiting on an admin.`;
   }
   return null;
