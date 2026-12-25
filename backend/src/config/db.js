@@ -52,6 +52,11 @@ const pool = new Pool({
   allowExitOnIdle: true
 });
 
+// An idle client error (network drop, Aiven restart) must not crash the process.
+pool.on('error', (err) => {
+  console.error('[DB] Idle pool client error:', err && err.message ? err.message : err);
+});
+
 async function query(text, params) {
   return pool.query(text, params);
 }

@@ -152,7 +152,15 @@ router.put('/password', requireAuth, async (req, res) => {
   }
 });
 
-router.post('/confirm-reset', async (req, res) => {
+const resetLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many password reset attempts. Please try again later.' }
+});
+
+router.post('/confirm-reset', resetLimiter, async (req, res) => {
   const client = await pool.connect();
   try {
     await ensureUserAuthColumns();
