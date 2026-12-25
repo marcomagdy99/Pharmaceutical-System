@@ -399,6 +399,7 @@
   async function pushLocalToCloud(immediate = false) {
     if (window._suppressCloudPush) return;
     if (typeof navigator !== "undefined" && !navigator.onLine) {
+      window.__masterPendingOffline = true;
       updateSyncStatusUI("offline");
       return;
     }
@@ -556,6 +557,7 @@
             return;
           }
           window.__master5xxRetryCount = 0;
+          window.__masterPendingOffline = false;
           if (window.__master5xxRetryTimer) {
             clearTimeout(window.__master5xxRetryTimer);
             window.__master5xxRetryTimer = null;
@@ -621,6 +623,7 @@
 
       } catch (err) {
         console.error("[FirebaseSync] Error syncing to Firestore:", err);
+        window.__masterPendingOffline = true;
         window.__masterPushTransportError = { at: Date.now(), message: String((err && err.message) || err) };
         if (typeof window.showSaveFailureBanner === "function") {
           window.showSaveFailureBanner("Could not reach the server. Your changes are saved on this device; retry when you are back online.");
@@ -789,6 +792,7 @@
   async function pushSalesToCloud(immediate = false) {
     if (window._suppressCloudPush) return;
     if (typeof navigator !== "undefined" && !navigator.onLine) {
+      window.__masterPendingOffline = true;
       updateSyncStatusUI("offline");
       return;
     }
@@ -1303,29 +1307,34 @@
             try { localStorage.setItem("pharma_master_updated_at", String(lastCloudTimestamp)); } catch (_) {}
           }
         } else if (parsed) {
-          if (mJson.updatedAt) {
-            setMasterUpdatedAtIso(mJson.updatedAt);
+          if (window.__masterPendingOffline && !window._suppressCloudPush && (typeof navigator === "undefined" || navigator.onLine)) {
+            try { await pushLocalToCloud(true); } catch (_) {}
           }
-          hasNewChanges = mergeCloudIntoLocal(parsed, !window._pharmaCloudInitialSyncDone);
-          if (Array.isArray(parsed.visits)) {
-            if (!window.DEMO_DATA) window.DEMO_DATA = {};
-            const localVisits = Array.isArray(window.DEMO_DATA.visits) ? window.DEMO_DATA.visits : [];
-            const vMap = new Map();
-            // Keep only locally created offline visits waiting to sync; cloud list is authoritative for everything else
-            localVisits.forEach((v) => {
-              if (v && v.id && v.isOffline && !v.syncedToCloud) vMap.set(String(v.id), v);
-            });
-            parsed.visits.forEach((cv) => {
-              if (cv && cv.id) vMap.set(String(cv.id), Object.assign({}, vMap.get(String(cv.id)) || {}, cv));
-            });
-            const mergedVisits = Array.from(vMap.values());
-            if (JSON.stringify(localVisits) !== JSON.stringify(mergedVisits)) {
-              window.DEMO_DATA.visits = mergedVisits;
-              hasNewChanges = true;
+          if (!window.__masterPendingOffline) {
+            if (mJson.updatedAt) {
+              setMasterUpdatedAtIso(mJson.updatedAt);
             }
+            hasNewChanges = mergeCloudIntoLocal(parsed, !window._pharmaCloudInitialSyncDone);
+            if (Array.isArray(parsed.visits)) {
+              if (!window.DEMO_DATA) window.DEMO_DATA = {};
+              const localVisits = Array.isArray(window.DEMO_DATA.visits) ? window.DEMO_DATA.visits : [];
+              const vMap = new Map();
+              // Keep only locally created offline visits waiting to sync; cloud list is authoritative for everything else
+              localVisits.forEach((v) => {
+                if (v && v.id && v.isOffline && !v.syncedToCloud) vMap.set(String(v.id), v);
+              });
+              parsed.visits.forEach((cv) => {
+                if (cv && cv.id) vMap.set(String(cv.id), Object.assign({}, vMap.get(String(cv.id)) || {}, cv));
+              });
+              const mergedVisits = Array.from(vMap.values());
+              if (JSON.stringify(localVisits) !== JSON.stringify(mergedVisits)) {
+                window.DEMO_DATA.visits = mergedVisits;
+                hasNewChanges = true;
+              }
+            }
+            lastCloudTimestamp = mJson.updatedAt ? Date.parse(mJson.updatedAt) || Date.now() : Date.now();
+            try { localStorage.setItem("pharma_master_updated_at", String(lastCloudTimestamp)); } catch (_) {}
           }
-          lastCloudTimestamp = mJson.updatedAt ? Date.parse(mJson.updatedAt) || Date.now() : Date.now();
-          try { localStorage.setItem("pharma_master_updated_at", String(lastCloudTimestamp)); } catch (_) {}
         }
         if (sRes && sRes.ok) {
           const sJson = await sRes.json();
@@ -1670,8 +1679,11 @@
     if (useApiBackend()) {
       if (hasFirebaseAuthUser()) {
         syncPendingOfflineVisits().catch(() => {}).finally(() => {
-          fetchCloudInitial(false);
-          startApiPolling();
+          const flushMaster = window.__masterPendingOffline ? pushLocalToCloud(true).catch(() => {}) : Promise.resolve();
+          flushMaster.finally(() => {
+            fetchCloudInitial(false);
+            startApiPolling();
+          });
         });
       } else {
         updateSyncStatusUI("offline");
@@ -1681,10 +1693,13 @@
     if (!db) db = initFirestore();
     if (db && hasFirebaseAuthUser()) {
       syncPendingOfflineVisits().catch(() => {}).finally(() => {
-        fetchCloudInitial(false);
-        if (!isListening) startCloudListener();
-        if (!isSalesListening) startSalesCloudListener();
-        if (!isVisitsListening) startVisitsCloudListener();
+        const flushMaster = window.__masterPendingOffline ? pushLocalToCloud(true).catch(() => {}) : Promise.resolve();
+        flushMaster.finally(() => {
+          fetchCloudInitial(false);
+          if (!isListening) startCloudListener();
+          if (!isSalesListening) startSalesCloudListener();
+          if (!isVisitsListening) startVisitsCloudListener();
+        });
       });
     } else {
       updateSyncStatusUI("offline");

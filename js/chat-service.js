@@ -586,6 +586,14 @@
               }
               this.dispatchChange(conversationId, newMsg);
             });
+        } else {
+          newMsg.status = "failed";
+          const latest = this.getAllStoredMessages();
+          const idx = latest.findIndex((m) => m && m.id === newMsg.id);
+          if (idx >= 0) {
+            latest[idx].status = "failed";
+            this.saveAllMessages(latest);
+          }
         }
       }
 

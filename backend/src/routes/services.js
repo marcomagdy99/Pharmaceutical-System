@@ -5,7 +5,8 @@ const { pool, query } = require('../config/db');
 const { requireAuth, normalizeRole, getSubordinateIds } = require('../middleware/auth');
 const { getCompanyPolicies, resolveInitialWorkflowState } = require('../utils/policyEngine');
 const { assertStepAllowed } = require('../utils/workflowSteps');
-const { resolveTransition, assertRequestedStatus } = require('../utils/workflowStatuses');
+const { resolveTransition, assertRequestedStatus, chainFor } = require('../utils/workflowStatuses');
+const { resolveStoredChain } = require('../utils/policyEngine');
 const { isApprovalChainStrict } = require('../utils/featureFlags');
 const { resolveActorLineIds, isOutsideActorScope } = require('../utils/actorLines');
 const { mapServiceRow } = require('../utils/seedMappers');
@@ -245,13 +246,27 @@ router.post('/:id/decision', requireAuth, async (req, res) => {
         return res.status(403).json({ error: 'Access Denied: service belongs outside your reporting hierarchy.' });
       }
     }
+    const srvDept = String(prev.department || '').trim().toLowerCase();
+    const policyKey = srvDept === 'marketing' ? 'marketingServices' : 'services';
+    let dynamicChain = chainFor(policyKey);
+    try {
+      const cfgRes = await client.query(`SELECT settings FROM company_settings WHERE id = 'default' LIMIT 1`);
+      const policies = (cfgRes.rows && cfgRes.rows[0] && cfgRes.rows[0].settings) || null;
+      const stored = resolveStoredChain(policyKey, prev, policies);
+      if (stored && Array.isArray(stored.chain) && stored.chain.length > 0) {
+        const candidate = stored.chain.map((step) => `pending_${step}`);
+        const stepKey = prevStatus === 'pending' ? candidate[0] : prevStatus;
+        if (candidate.includes(stepKey)) dynamicChain = candidate;
+      }
+    } catch (_) {}
     const resolved = resolveTransition({
       wfKey: 'services',
       currentStatus: prevStatus,
       role,
       intent,
       actorId: req.user.id,
-      ownerId: prev.requesterId
+      ownerId: prev.requesterId,
+      chain: dynamicChain
     });
     const decided = assertRequestedStatus(resolved, decision);
     if (!decided.ok) {

@@ -283,6 +283,8 @@
         localStorage.removeItem("pharma_quiz_scores");
         localStorage.removeItem("pharma_dm_accompaniments");
         localStorage.removeItem("pharmaAnnouncements");
+        localStorage.removeItem("pharma_reports_data");
+        localStorage.removeItem("pharma_users_list");
         localStorage.removeItem("pharma_user_photos");
         localStorage.removeItem("pharma_chat_messages_v1");
         for (let i = localStorage.length - 1; i >= 0; i--) {
@@ -571,6 +573,8 @@
         localStorage.removeItem("pharma_quiz_scores");
         localStorage.removeItem("pharma_dm_accompaniments");
         localStorage.removeItem("pharmaAnnouncements");
+        localStorage.removeItem("pharma_reports_data");
+        localStorage.removeItem("pharma_users_list");
         localStorage.removeItem("pharma_user_photos");
         localStorage.removeItem("pharma_chat_messages_v1");
         for (let i = localStorage.length - 1; i >= 0; i--) {

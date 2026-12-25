@@ -187,6 +187,12 @@
         };
         Promise.resolve(window.syncVisitToCloud(action, payload))
           .then((ok) => {
+            if (payload && typeof payload === "object" && action === "delete") {
+              if (!ok && (typeof navigator === "undefined" || navigator.onLine !== false) && typeof window.showToast === "function") {
+                window.showToast("Visit delete was not confirmed by the server.", "warning");
+              }
+              return;
+            }
             if (payload && typeof payload === "object" && action !== "delete") {
               if (ok) {
                 payload.syncedToCloud = true;
@@ -204,6 +210,12 @@
             }
           })
           .catch(() => {
+            if (payload && typeof payload === "object" && action === "delete") {
+              if (typeof window.showToast === "function") {
+                window.showToast("Visit delete failed to reach the server.", "warning");
+              }
+              return;
+            }
             if (payload && typeof payload === "object" && action !== "delete") {
               payload.syncedToCloud = false;
               persistVisitState();
@@ -1543,9 +1555,15 @@
         return v;
       },
       delete(visitId) {
+        const targetId = String(visitId);
         window.DEMO_DATA.visits = (window.DEMO_DATA.visits || []).filter(
-          (v) => v.id !== visitId,
+          (v) => v && String(v.id) !== targetId,
         );
+        if (Array.isArray(this._cache)) {
+          this._cache = this._cache.filter((v) => v && String(v.id) !== targetId);
+          this._writeCache();
+          this._announce("delete");
+        }
         autoSave("visits", "delete", { id: visitId });
       },
     },
