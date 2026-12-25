@@ -157,8 +157,12 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
     }
   }
 
+  const acceptedNewLeaves = [];
   for (const item of incomingList) {
-    if (!item || item.id == null) continue;
+    if (!item || typeof item !== 'object') continue;
+    if (item.id == null || String(item.id).trim() === '') {
+      return { blocked: true, error: `Access Denied: ${wfKey} record without an id.` };
+    }
     const prev = existingMap.get(String(item.id));
     if (!prev) {
       const newOwnerId = String(item.requesterId || item.userId || item.repId || '');
@@ -182,7 +186,7 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
         // Policy (Marco, 2026-12-25): overlapping leaves are refused outright,
         // and a leave beyond the remaining balance is refused — HR tops the
         // balance up first if an exception is intended.
-        const overlap = existingArr.find((lv) => {
+        const overlap = existingArr.concat(acceptedNewLeaves).find((lv) => {
           if (!lv || String(lv.userId || lv.requesterId || '') !== newOwnerId) return false;
           const st = String(lv.status || '').toLowerCase();
           if (['rejected', 'cancelled', 'canceled'].includes(st)) return false;
@@ -199,7 +203,7 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
           const entitlements = ownerRecord && ownerRecord.leaveBalance && typeof ownerRecord.leaveBalance === 'object'
             ? ownerRecord.leaveBalance : null;
           if (entitlements && Object.keys(entitlements).length > 0) {
-            const reserved = existingArr.filter((lv) => {
+            const reserved = existingArr.concat(acceptedNewLeaves).filter((lv) => {
               if (!lv || String(lv.userId || lv.requesterId || '') !== newOwnerId) return false;
               const st = String(lv.status || '').toLowerCase();
               return st === 'approved' || st.startsWith('pending');
@@ -230,6 +234,7 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
         else delete item.autoApproval;
         if (initial.adminFallback) item.adminFallback = true;
         else delete item.adminFallback;
+        acceptedNewLeaves.push(item);
         continue;
       }
       if (actorRole === 'admin') continue;
@@ -553,26 +558,34 @@ async function enforceMasterWriteGuards(incomingPayload, existingPayload, actor,
   }
 
   if (actorRole !== 'admin') {
-    if (base.companySettings !== undefined) next.companySettings = base.companySettings;
-    if (base.productLines !== undefined) next.productLines = base.productLines;
-    if (base.salesTargets !== undefined) next.salesTargets = base.salesTargets;
-    if (base.monthlyTargets !== undefined) next.monthlyTargets = base.monthlyTargets;
+    // Absent in base means not seeded yet: only admin may seed these, so a
+    // non-admin payload cannot plant them on an empty master.
+    for (const k of ['companySettings', 'productLines', 'salesTargets', 'monthlyTargets']) {
+      if (base[k] !== undefined) next[k] = base[k];
+      else delete next[k];
+    }
 
     if (!PRIVILEGED_CATALOG_ROLES.has(actorRole)) {
-      if (base.distributors !== undefined) next.distributors = base.distributors;
-      if (base.products !== undefined) next.products = base.products;
+      for (const k of ['distributors', 'products']) {
+        if (base[k] !== undefined) next[k] = base[k];
+        else delete next[k];
+      }
     }
 
     if (actorRole !== 'hr') {
-      if (base.publicHolidays !== undefined) next.publicHolidays = base.publicHolidays;
-      if (base.areas !== undefined) next.areas = base.areas;
+      for (const k of ['publicHolidays', 'areas']) {
+        if (base[k] !== undefined) next[k] = base[k];
+        else delete next[k];
+      }
     }
 
     const existingUsers = Array.isArray(base.users) ? base.users : [];
     const existingUserMap = new Map(existingUsers.filter((u) => u && u.id).map((u) => [String(u.id), u]));
 
     if (actorRole === 'hr') {
-      if (Array.isArray(next.users)) {
+      if (existingUsers.length === 0) {
+        next.users = [];
+      } else if (Array.isArray(next.users)) {
         const sanitized = [];
         for (const u of next.users) {
           if (!u || !u.id) continue;
@@ -614,7 +627,8 @@ async function enforceMasterWriteGuards(incomingPayload, existingPayload, actor,
         const { password, ...safeIncoming } = preserveUserIdentityFields(existingU, matchedIncoming);
         return safeIncoming;
       });
-    } else if (existingUsers.length > 0) {
+    } else {
+      // Includes the empty-master case: non-admins never seed the user list.
       next.users = existingUsers;
     }
   } else if (Array.isArray(next.users)) {
