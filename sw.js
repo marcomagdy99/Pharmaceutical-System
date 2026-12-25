@@ -4,7 +4,7 @@
  */
 
 // Keep in sync with js/version.js (window.PHARMA_VERSION)
-const CACHE_VERSION = 'v2.0.3';
+const CACHE_VERSION = 'v2.0.4';
 const CACHE_NAME = `pharmacare-${CACHE_VERSION}`;
 const ASSETS_TO_CACHE = [
   './',

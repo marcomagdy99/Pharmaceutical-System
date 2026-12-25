@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken');
 const { query, writeAuditLog } = require('../config/db');
 const { ensureUserAuthColumns } = require('../utils/schemaEnsure');
+const { sessionTokenFromCookie, csrfOriginOk } = require('../utils/sessionCookie');
 
 const JWT_SECRET = process.env.JWT_SECRET || '';
 
@@ -27,10 +28,14 @@ async function requireAuth(req, res, next) {
     return res.status(500).json({ error: 'Server JWT_SECRET is not configured.' });
   }
   const authHeader = req.headers.authorization || '';
-  if (!authHeader.startsWith('Bearer ')) {
+  const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const token = bearerToken || sessionTokenFromCookie(req);
+  if (!token) {
     return res.status(401).json({ error: 'Session expired. Please sign in again.' });
   }
-  const token = authHeader.slice(7).trim();
+  if (!bearerToken && !csrfOriginOk(req)) {
+    return res.status(403).json({ error: 'Request origin not allowed.' });
+  }
   try {
     await ensureUserAuthColumns();
     const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });

@@ -7,7 +7,7 @@
 (function () {
   "use strict";
 
-  var FALLBACK_SW_VERSION = "v2.0.3";
+  var FALLBACK_SW_VERSION = "v2.0.4";
   var VERSION_STORAGE_KEY = "pharmacare_sw_cleared_version";
   var isClearing = false;
 

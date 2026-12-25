@@ -7,6 +7,7 @@ const { pool, query, writeAuditLog } = require('../config/db');
 const { normalizeRole, sanitizeUser, requireAuth, requireRoles } = require('../middleware/auth');
 const { isStrongPassword } = require('../utils/userInvite');
 const { ensureUserAuthColumns } = require('../utils/schemaEnsure');
+const { setSessionCookie, clearSessionCookie } = require('../utils/sessionCookie');
 
 const DUMMY_BCRYPT_HASH = '$2a$12$CwTycUXWue0Thq9StjUM0uJ8u8Y6uX0q4L8M3jI3b5J6yF9b6qG3m';
 
@@ -87,6 +88,7 @@ router.post('/login', loginLimiter, async (req, res) => {
 
     const safeUser = sanitizeUser(user);
     safeUser.role = canonicalRole;
+    setSessionCookie(res, token, 24 * 60 * 60 * 1000);
     return res.json({ token, user: safeUser });
   } catch (err) {
     console.error('[Auth] Login error:', err);
@@ -312,11 +314,17 @@ router.post('/impersonate', requireAuth, requireRoles(['admin']), async (req, re
     });
     const safeTarget = sanitizeUser(target);
     safeTarget.role = canonicalRole;
+    setSessionCookie(res, token, 2 * 60 * 60 * 1000);
     return res.json({ token, user: safeTarget });
   } catch (err) {
     console.error('[Auth] Impersonate error:', err);
     return res.status(500).json({ error: 'Failed to impersonate user.' });
   }
+});
+
+router.post('/logout', (req, res) => {
+  clearSessionCookie(res);
+  return res.json({ ok: true });
 });
 
 module.exports = router;
