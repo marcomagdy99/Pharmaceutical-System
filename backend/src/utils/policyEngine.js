@@ -284,7 +284,20 @@ function resolveStoredChain(moduleKey, storedItem, policies) {
     return { source: 'derived', chain: derived.chain, initialStatus: derived.initialStatus, adminFallback: Boolean(derived.adminFallback) };
   }
 
-  const order = ['dm', 'lm', 'bu', 'pm', 'hr'].filter((step) => approvals && Object.prototype.hasOwnProperty.call(approvals, step));
+  const baseOrder = moduleKey === 'marketingServices'
+    ? ['pm', 'dm', 'lm', 'bu', 'hr']
+    : ['dm', 'lm', 'bu', 'pm', 'hr'];
+  const derived = resolveInitialWorkflowState(moduleKey, 'medical_rep', item.amount || item.cost, policies);
+  const preferredOrder = [];
+  if (derived && Array.isArray(derived.chain)) {
+    for (const step of derived.chain) {
+      if (!preferredOrder.includes(step)) preferredOrder.push(step);
+    }
+  }
+  for (const step of baseOrder) {
+    if (!preferredOrder.includes(step)) preferredOrder.push(step);
+  }
+  const order = preferredOrder.filter((step) => approvals && Object.prototype.hasOwnProperty.call(approvals, step));
   return { source: 'explicit', chain: order, initialStatus: order.length ? `pending_${order[0]}` : 'pending_admin' };
 }
 

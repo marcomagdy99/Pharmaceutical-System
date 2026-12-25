@@ -23,8 +23,19 @@ async function syncServiceIntoMaster(client, mappedService, updatedBy) {
   const payload = mRes.rows[0].payload && typeof mRes.rows[0].payload === 'object' ? mRes.rows[0].payload : {};
   const list = Array.isArray(payload.services) ? payload.services.slice() : [];
   const idx = list.findIndex((s) => s && String(s.id) === String(mappedService.id));
-  if (idx >= 0) list[idx] = { ...list[idx], ...mappedService };
-  else list.unshift(mappedService);
+  if (idx >= 0) {
+    const merged = { ...list[idx], ...mappedService };
+    if (
+      mappedService.isShared &&
+      Array.isArray(list[idx].shares) && list[idx].shares.length > 0 &&
+      (!Array.isArray(mappedService.shares) || mappedService.shares.length === 0)
+    ) {
+      merged.shares = list[idx].shares;
+    }
+    list[idx] = merged;
+  } else {
+    list.unshift(mappedService);
+  }
   payload.services = list;
   await client.query(
     `UPDATE app_state SET payload = $1::jsonb, updated_at = NOW(), updated_by = $2 WHERE key = 'master_data'`,
@@ -153,16 +164,18 @@ router.post('/', requireAuth, async (req, res) => {
         body.notes ? String(body.notes) : null
       ]
     );
+    const createdShares = [];
     for (let i = 0; i < shares.length; i++) {
       const sh = shares[i];
       if (!sh || !sh.lineId) continue;
       const pct = Number(sh.percentage ?? sh.sharePercent ?? 0);
       const amt = Math.round(((cost * pct) / 100) * 100) / 100;
-      await client.query(
+      const shareIns = await client.query(
         `INSERT INTO service_shares (
            id, service_id, line_id, area_id, rep_id, dm_id, lm_id,
            share_percent, share_amount, status, next_approver_id, approved_by
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb)`,
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb)
+         RETURNING *`,
         [
           String(sh.id || `${id}_sh_${i}`),
           id,
@@ -173,13 +186,14 @@ router.post('/', requireAuth, async (req, res) => {
           sh.lmId ? String(sh.lmId) : null,
           pct,
           amt,
-          String(sh.status || wf.initialStatus).toLowerCase(),
+          wf.initialStatus,
           null,
           JSON.stringify([])
         ]
       );
+      createdShares.push((shareIns.rows && shareIns.rows[0]) || { ...sh, status: wf.initialStatus, approved_by: [] });
     }
-    const mapped = mapServiceRow({ ...ins.rows[0], shares });
+    const mapped = mapServiceRow({ ...ins.rows[0], shares: createdShares });
     mapped.approvals = wf.approvals;
     await syncServiceIntoMaster(client, mapped, updatedBy);
     await client.query('COMMIT');
@@ -279,7 +293,15 @@ router.post('/:id/decision', requireAuth, async (req, res) => {
       `UPDATE services SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING *`,
       [nextStatus, id]
     );
-    const mapped = mapServiceRow(upd.rows[0]);
+    const updatedRow = upd.rows[0];
+    if (updatedRow && updatedRow.is_shared) {
+      const shListRes = await client.query(
+        `SELECT * FROM service_shares WHERE service_id = $1 ORDER BY id ASC`,
+        [id]
+      );
+      updatedRow.shares = Array.isArray(shListRes.rows) ? shListRes.rows : [];
+    }
+    const mapped = mapServiceRow(updatedRow);
     await syncServiceIntoMaster(client, mapped, updatedBy);
     await client.query('COMMIT');
     return res.json({ ok: true, service: mapped });
@@ -326,6 +348,35 @@ router.post('/:id/shares/:shareId/decision', requireAuth, async (req, res) => {
         code: 'STATUS_CONFLICT',
         currentStatus: prevStatus
       });
+    }
+
+    // Enforce reporting hierarchy / line scope on share decisions
+    if (['district_manager', 'line_manager', 'business_unit'].includes(role)) {
+      const subIds = await getSubordinateIds(req.user.id, client);
+      const subSet = new Set([String(req.user.id), ...subIds.map(String)]);
+      const directOwner =
+        (share.dm_id && String(share.dm_id) === String(req.user.id)) ||
+        (share.lm_id && String(share.lm_id) === String(req.user.id)) ||
+        (share.rep_id && subSet.has(String(share.rep_id)));
+      if (share.rep_id && !directOwner) {
+        await client.query('ROLLBACK');
+        return res.status(403).json({ error: 'Access Denied: service share belongs outside your reporting hierarchy.' });
+      }
+      if (!share.rep_id && !directOwner && share.line_id) {
+        const mRes = await client.query(`SELECT payload FROM app_state WHERE key = 'master_data' LIMIT 1`);
+        const master = (mRes.rows && mRes.rows[0] && mRes.rows[0].payload) || {};
+        if (!resolveActorLineIds(req.user, master).has(String(share.line_id))) {
+          await client.query('ROLLBACK');
+          return res.status(403).json({ error: 'Access Denied: service share is outside your product lines.' });
+        }
+      }
+    } else if (role === 'product_manager') {
+      const mRes = await client.query(`SELECT payload FROM app_state WHERE key = 'master_data' LIMIT 1`);
+      const master = (mRes.rows && mRes.rows[0] && mRes.rows[0].payload) || {};
+      if (!share.line_id || !resolveActorLineIds(req.user, master).has(String(share.line_id))) {
+        await client.query('ROLLBACK');
+        return res.status(403).json({ error: 'Access Denied: service share is outside your product lines.' });
+      }
     }
 
     // A share written without a rep has no owner. Behind APPROVAL_CHAIN_STRICT the

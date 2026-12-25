@@ -12,9 +12,9 @@ const { guardCatalogWrites } = require('../utils/masterCatalog');
 const { isRealCalendarDate } = require('../utils/visitDate');
 const { canReadChannel, canPostChannel } = require('../utils/chatAccess');
 const { assertStepAllowed, deriveEffectiveLeavePrevStatus } = require('../utils/workflowSteps');
-const { resolveLeaveInitialState, resolveLeaveTransition } = require('../utils/leaveChain');
+const { resolveLeaveInitialState, resolveLeaveTransition, activeRoleSet } = require('../utils/leaveChain');
 const { countLeaveWorkingDays } = require('../utils/leaveBalance');
-const { resolveTransition, assertRequestedStatus, chainFor } = require('../utils/workflowStatuses');
+const { resolveTransition, assertRequestedStatus, chainFor, applyVacancyRule } = require('../utils/workflowStatuses');
 const { resolveStoredChain, resolveInitialWorkflowState } = require('../utils/policyEngine');
 const { mapLeafRow, mapExpenseRow, mapServiceRow } = require('../utils/seedMappers');
 const { VALID_ROLES, JSONB_FIELDS, diffUserAuthRows } = require('../utils/userAuthSync');
@@ -214,11 +214,19 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
         const requesterRole = String((ownerUser && ownerUser.role) || (newOwnerId === String(actor.id) ? actor.role : actorRole));
         const initWf = resolveInitialWorkflowState(policyKeyCreate, requesterRole, item.amount || item.cost || 0, policies);
         if (initWf && initWf.initialStatus && !(wfKey === 'services' && actorRole === 'business_unit' && newStatus === 'approved')) {
-          item.status = initWf.initialStatus;
-          if (initWf.approvals && typeof initWf.approvals === 'object') {
-            item.approvals = initWf.approvals;
+          let finalStatus = initWf.initialStatus;
+          let finalApprovals = initWf.approvals && typeof initWf.approvals === 'object' ? initWf.approvals : {};
+          let finalFallback = Boolean(initWf.adminFallback);
+          if (activeUsers.length > 0 && Array.isArray(initWf.chain) && initWf.chain.length > 0) {
+            const vac = applyVacancyRule(wfKey, initWf.chain.map((s) => `pending_${s}`), activeRoleSet(activeUsers));
+            finalStatus = vac.initialStatus;
+            finalFallback = Boolean(vac.adminFallback);
+            finalApprovals = {};
+            for (const st of vac.chain) finalApprovals[st.replace(/^pending_/, '')] = { status: 'pending' };
           }
-          if (initWf.adminFallback) item.adminFallback = true;
+          item.status = finalStatus;
+          item.approvals = finalApprovals;
+          if (finalFallback) item.adminFallback = true;
           else delete item.adminFallback;
         }
       }
@@ -789,6 +797,22 @@ router.put('/master', requireAuth, async (req, res) => {
       // PUT /api/settings (company_settings, then app_state) and the two cannot
       // deadlock against each other.
       if (actorRole === 'admin' && rawPayload && rawPayload.companySettings && typeof rawPayload.companySettings === 'object') {
+        const wf = rawPayload.companySettings.approvalWorkflows;
+        if (wf && typeof wf === 'object') {
+          const chainKeys = {
+            expenses: ['requireDm', 'requireLm', 'requireBu', 'requireHr'],
+            commercialServices: ['requireDm', 'requireLm', 'requireBu'],
+            marketingServices: ['requirePm', 'requireDm', 'requireLm', 'requireBu'],
+            leaves: ['requireDm', 'requireLm', 'requireBu', 'requireHr']
+          };
+          for (const [k, flags] of Object.entries(chainKeys)) {
+            const cfg = wf[k];
+            if (cfg && typeof cfg === 'object' && flags.every((f) => cfg[f] === false)) {
+              await client.query('ROLLBACK');
+              return res.status(400).json({ error: `Approval workflow "${k}" must have at least one active step.` });
+            }
+          }
+        }
         await client.query(
           `INSERT INTO company_settings (id, settings, version, updated_at)
            VALUES ('default', $1::jsonb, 1, NOW())
