@@ -1,7 +1,7 @@
 'use strict';
 const express = require('express');
 const crypto = require('crypto');
-const { pool, query } = require('../config/db');
+const { pool, query, writeAuditLog } = require('../config/db');
 const { requireAuth, normalizeRole, getSubordinateIds } = require('../middleware/auth');
 const { getCompanyPolicies, resolveInitialWorkflowState } = require('../utils/policyEngine');
 const { assertStepAllowed } = require('../utils/workflowSteps');
@@ -194,11 +194,21 @@ router.patch('/:id', requireAuth, async (req, res) => {
       }
       const prevWf = resolveInitialWorkflowState('expenses', ownerRole || 'medical_rep', prev.amount, policies);
       const nextWf = resolveInitialWorkflowState('expenses', ownerRole || 'medical_rep', candidate.amount, policies);
-      const prevChainStr = (prevWf.chain || []).join(',');
-      const nextChainStr = (nextWf.chain || []).join(',');
+      const prevChain = prevWf.chain || [];
+      const nextChain = nextWf.chain || [];
+      const prevChainStr = prevChain.join(',');
+      const nextChainStr = nextChain.join(',');
       if (prevChainStr !== nextChainStr) {
-        nextExpenseStatus = nextWf.initialStatus;
-        nextExpenseApprovals = nextWf.approvals;
+        const curStep = String(prev.status || '').toLowerCase().replace(/^pending_/, '');
+        const curIdx = prevChain.indexOf(curStep);
+        const passedSteps = new Set(curIdx > 0 ? prevChain.slice(0, curIdx) : []);
+        const nextApprovals = {};
+        for (const step of nextChain) {
+          nextApprovals[step] = { status: passedSteps.has(step) ? 'approved' : 'pending' };
+        }
+        const firstPending = nextChain.find((step) => !passedSteps.has(step));
+        nextExpenseStatus = firstPending ? `pending_${firstPending}` : (nextWf.initialStatus || 'pending_hr');
+        nextExpenseApprovals = nextApprovals;
       }
     }
 
@@ -210,6 +220,22 @@ router.patch('/:id', requireAuth, async (req, res) => {
     if (nextExpenseApprovals !== undefined) mapped.approvals = nextExpenseApprovals;
     await syncExpenseIntoMaster(client, mapped, updatedBy);
     await client.query('COMMIT');
+    if (typeof writeAuditLog === 'function') {
+      await writeAuditLog({
+        userId: req.user.id,
+        userEmail: updatedBy,
+        action: 'expense.patch',
+        targetType: 'expense',
+        targetId: id,
+        details: {
+          prevAmount: Number(prev.amount),
+          nextAmount: Number(candidate.amount),
+          prevStatus: prev.status,
+          nextStatus: nextExpenseStatus,
+          category: candidate.category
+        }
+      }).catch(() => {});
+    }
     return res.json({ ok: true, expense: mapped });
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});

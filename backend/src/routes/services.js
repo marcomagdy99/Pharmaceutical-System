@@ -159,7 +159,9 @@ router.post('/', requireAuth, async (req, res) => {
         for (const st of vac.chain) approvals[st.replace(/^pending_/, '')] = { status: 'pending' };
         wf = { ...wf, chain: vac.chain.map((st) => st.replace(/^pending_/, '')), initialStatus: vac.initialStatus, approvals, adminFallback: Boolean(vac.adminFallback) };
       }
-    } catch (_) {}
+    } catch (err) {
+      console.warn('[Services] Failed to load active roles for vacancy check:', err && err.message ? err.message : err);
+    }
     const id = body.id ? String(body.id).trim() : genId('srv_');
     const updatedBy = req.user.email || req.user.id || 'system';
 
@@ -297,7 +299,11 @@ router.post('/:id/decision', requireAuth, async (req, res) => {
         const stepKey = prevStatus === 'pending' ? candidate[0] : prevStatus;
         if (candidate.includes(stepKey)) dynamicChain = candidate;
       }
-    } catch (_) {}
+    } catch (err) {
+      console.warn('[Services] Failed to load company_settings for decision:', err && err.message ? err.message : err);
+      await client.query('ROLLBACK');
+      return res.status(503).json({ error: 'Unable to load approval workflow settings. Please retry.' });
+    }
     const resolved = resolveTransition({
       wfKey: 'services',
       currentStatus: prevStatus,
@@ -434,7 +440,11 @@ router.post('/:id/shares/:shareId/decision', requireAuth, async (req, res) => {
       if (!shareDynamicChain && pDept === 'marketing') {
         shareDynamicChain = chainFor('marketingServices');
       }
-    } catch (_) {}
+    } catch (err) {
+      console.warn('[Services] Failed to load company_settings for share decision:', err && err.message ? err.message : err);
+      await client.query('ROLLBACK');
+      return res.status(503).json({ error: 'Unable to load approval workflow settings. Please retry.' });
+    }
     const shareResolved = resolveTransition({
       wfKey: 'services',
       currentStatus: prevStatus,
