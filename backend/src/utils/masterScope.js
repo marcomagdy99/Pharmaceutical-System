@@ -231,7 +231,7 @@ function scopeMasterPayload(payload, actor, role, ctx = {}) {
     delete scoped.salesTargets;
     delete scoped.monthlyTargets;
   }
-  if (Array.isArray(scoped.quizzes) && actorRole !== 'hr') {
+  if (Array.isArray(scoped.quizzes) && actorRole !== 'hr' && actorRole !== 'product_manager') {
     const stripAnswers = (val) => {
       if (Array.isArray(val)) return val.map(stripAnswers);
       if (val && typeof val === 'object') {

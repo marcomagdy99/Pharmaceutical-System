@@ -161,7 +161,12 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
   for (const item of incomingList) {
     if (!item || typeof item !== 'object') continue;
     if (item.id == null || String(item.id).trim() === '') {
-      return { blocked: true, error: `Access Denied: ${wfKey} record without an id.` };
+      const legacy = existingArr.some((prev) => prev && (prev.id == null || String(prev.id).trim() === '')
+        && JSON.stringify(prev) === JSON.stringify(item));
+      if (!legacy) {
+        return { blocked: true, error: `Access Denied: ${wfKey} record without an id.` };
+      }
+      continue;
     }
     const prev = existingMap.get(String(item.id));
     if (!prev) {
@@ -189,7 +194,8 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
         const overlap = existingArr.concat(acceptedNewLeaves).find((lv) => {
           if (!lv || String(lv.userId || lv.requesterId || '') !== newOwnerId) return false;
           const st = String(lv.status || '').toLowerCase();
-          if (['rejected', 'cancelled', 'canceled'].includes(st)) return false;
+          if (['rejected', 'cancelled', 'canceled', 'draft'].includes(st)) return false;
+          if (lv.isHalfDay && item.isHalfDay && lv.halfDaySide && item.halfDaySide && lv.halfDaySide !== item.halfDaySide) return false;
           const ls = String(lv.startDate || '').slice(0, 10);
           const le = String(lv.endDate || ls).slice(0, 10);
           return ls && le && sDate <= le && ls <= eDate;
@@ -213,6 +219,21 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
             if (!(bucket in remaining)) {
               if ((leaveType === 'casual' || leaveType === 'emergency') && 'emergency' in remaining) bucket = 'emergency';
               else if ((leaveType === 'casual' || leaveType === 'emergency') && 'casual' in remaining) bucket = 'casual';
+            }
+            if (bucket === 'annual' && policies && policies.allowLeaveRollover !== false) {
+              const yearNum = Number(sDate.slice(0, 4));
+              const graceMonths = Number(policies.leaveRolloverGraceMonths) || 3;
+              const expiry = graceMonths === 1 ? `${yearNum}-01-31` : graceMonths === 6 ? `${yearNum}-06-30` : graceMonths === 12 ? `${yearNum}-12-31` : `${yearNum}-03-31`;
+              if (sDate <= expiry) {
+                const prevReserved = existingArr.filter((lv) => lv && String(lv.userId || lv.requesterId || '') === newOwnerId
+                  && String(lv.status || '').toLowerCase() === 'approved'
+                  && String(lv.type || 'annual').toLowerCase() === 'annual'
+                  && String(lv.startDate || '').slice(0, 4) === String(yearNum - 1));
+                const prevRemaining = computeLeaveBalance(entitlements, prevReserved, String(yearNum - 1), cal);
+                const capRaw = policies.leaveRolloverMaxDays !== undefined ? Number(policies.leaveRolloverMaxDays) : 5;
+                const carried = Math.max(0, Math.min(Number(prevRemaining.annual) || 0, capRaw > 0 ? capRaw : Number(prevRemaining.annual) || 0));
+                remaining.annual = Math.round(((remaining.annual || 0) + carried) * 100) / 100;
+              }
             }
             if (bucket in remaining && item.days > remaining[bucket]) {
               return { blocked: true, error: `Leave exceeds remaining ${bucket} balance (${remaining[bucket]} days).` };
@@ -243,6 +264,21 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
         if (!allowBuSelfApprove) {
           return { blocked: true, error: `Security Policy Violation: Cannot create pre-approved ${wfKey} record.` };
         }
+      }
+      if (['gpsRequests', 'accountLocationRequests', 'rescheduleRequests'].includes(wfKey)) {
+        const ownerUser = (activeUsers.length > 0 ? activeUsers : existingUsers).find((u) => u && String(u.id) === newOwnerId);
+        const requesterRole = String((ownerUser && ownerUser.role) || actorRole);
+        const initWf = resolveInitialWorkflowState(wfKey, requesterRole, 0, policies);
+        if (initWf && initWf.initialStatus && newStatus !== 'approved') {
+          item.status = initWf.initialStatus;
+          item.approvals = initWf.approvals || {};
+        } else if (newStatus === 'approved' && actorRole !== 'admin') {
+          // Auto-approval (e.g. within radius) is a client claim the server
+          // cannot verify here; park it on the first configured step.
+          item.status = (initWf && initWf.initialStatus) || 'pending_dm';
+          item.approvals = (initWf && initWf.approvals) || {};
+        }
+        continue;
       }
       if (wfKey === 'expenses' || wfKey === 'services') {
         if (actorRole === 'medical_rep' && ['pending_lm', 'pending_bu', 'pending_hr', 'pending_admin'].includes(newStatus)) {
@@ -531,13 +567,15 @@ async function enforceMasterWriteGuards(incomingPayload, existingPayload, actor,
   }
 
   // Protect and sanitize salesBudgets for every role (including admin overlay + amount validation)
+  const budgetRejected = [];
   next.salesBudgets = mergeBudgetWrites(
     base.salesBudgets,
     next.salesBudgets,
     actor,
     actorRole,
     actorLineSet,
-    subSet
+    subSet,
+    budgetRejected
   );
 
   // Catalogs (doctors, accounts, announcements...) are written by privileged roles
@@ -545,7 +583,7 @@ async function enforceMasterWriteGuards(incomingPayload, existingPayload, actor,
   // let a rep rewrite or wipe records they could merely read. Whatever the guard
   // refuses is carried back to the caller instead of vanishing behind a 200.
   const catalogGuard = guardCatalogWrites(next, base, actor, actorRole, { subordinateIds: subSet, lineIds: actorLineSet });
-  const catalogRejected = Array.isArray(catalogGuard && catalogGuard.rejected) ? catalogGuard.rejected : [];
+  const catalogRejected = [...(Array.isArray(catalogGuard && catalogGuard.rejected) ? catalogGuard.rejected : []), ...budgetRejected];
 
   // Visits are written only through the visit endpoints, which run the GPS and
   // grace-period policy and set the server clock. A visits array in a non-admin

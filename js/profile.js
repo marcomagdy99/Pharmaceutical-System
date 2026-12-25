@@ -2060,6 +2060,8 @@ window.confirmAndExecuteGoLive = async function () {
     if (typeof window.saveDataToStorage === "function") window.saveDataToStorage();
     if (typeof window.saveSalesDataToStorage === "function") window.saveSalesDataToStorage();
 
+    window.__saveFailed = null;
+    window.__masterPushDirty = false;
     if (typeof window.pushLocalToCloud === "function") {
       try { await window.pushLocalToCloud(true); } catch (e) {}
     }

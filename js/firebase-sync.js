@@ -820,6 +820,7 @@
         salesPushQueuedWhileBusy = true;
         return;
       }
+      window.__salesPushBlocked = null;
       const batchId = "b_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
       try {
         if (!hasFirebaseAuthUser()) return;

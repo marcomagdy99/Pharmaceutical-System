@@ -68,7 +68,8 @@ async function requireAuth(req, res, next) {
       }
     }
     req.user = user;
-    if (user.impersonatedBy && req.method !== 'GET' && typeof writeAuditLog === 'function') {
+    const reqPath = String(req.originalUrl || req.url || '').split('?')[0];
+    if (user.impersonatedBy && req.method !== 'GET' && reqPath !== '/api/state/master' && typeof writeAuditLog === 'function') {
       writeAuditLog({
         actorId: String(user.impersonatedBy),
         actorRole: 'admin',

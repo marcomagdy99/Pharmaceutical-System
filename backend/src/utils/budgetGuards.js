@@ -73,7 +73,7 @@ function mergeAllocTier(baseMap, incMap, canEditUser, allowKeyDeletion = false) 
 
 // A tier may not allocate more than the line total (when a total is set).
 // An over-allocating write reverts that tier to its stored values.
-function capAllocations(out, base) {
+function capAllocations(out, base, rejected) {
   for (const [lid, line] of Object.entries(out)) {
     const total = Number(line.totalBudget) || 0;
     if (total <= 0) continue;
@@ -81,13 +81,14 @@ function capAllocations(out, base) {
       const sum = Object.values(line[tier] || {}).reduce((a, b) => a + (Number(b) || 0), 0);
       if (sum > total + 0.005) {
         line[tier] = { ...((base[lid] && base[lid][tier]) || {}) };
+        if (Array.isArray(rejected)) rejected.push({ collection: 'salesBudgets', id: lid, action: tier, reason: 'allocations_exceed_line_total' });
       }
     }
   }
   return out;
 }
 
-function mergeBudgetWrites(baseBudgets, incomingBudgets, actor, role, actorLineSet, subordinateIds) {
+function mergeBudgetWrites(baseBudgets, incomingBudgets, actor, role, actorLineSet, subordinateIds, rejected) {
   const cleanBase = normalizeBaseBudgets(baseBudgets);
   if (!incomingBudgets || typeof incomingBudgets !== 'object' || Array.isArray(incomingBudgets)) {
     return cleanBase;
@@ -125,7 +126,7 @@ function mergeBudgetWrites(baseBudgets, incomingBudgets, actor, role, actorLineS
         repAllocations: mergeAllocTier(baseLine.repAllocations, incLine.repAllocations, () => true, true)
       };
     }
-    return capAllocations(adminOut, cleanBase);
+    return adminOut; // admin may intentionally exceed; cap binds managers
   }
 
   const merged = {};
@@ -168,7 +169,7 @@ function mergeBudgetWrites(baseBudgets, incomingBudgets, actor, role, actorLineS
     }
   }
 
-  return capAllocations(merged, cleanBase);
+  return capAllocations(merged, cleanBase, rejected);
 }
 
 module.exports = {

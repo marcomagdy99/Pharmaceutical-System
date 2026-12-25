@@ -168,8 +168,16 @@ function assertStepAllowed(wfKey, prevStatus, nextStatus, actorRole, actor, opti
   // this, a DM could jump pending_dm straight to approved, skipping LM/BU.
   if (Array.isArray(options.chain) && options.chain.length > 0 && next !== 'rejected') {
     const chain = options.chain.map((s) => String(s).toLowerCase().startsWith('pending_') ? String(s).toLowerCase() : `pending_${String(s).toLowerCase()}`);
-    const idx = chain.indexOf(prev === 'pending' ? chain[0] : prev);
+    let idx = chain.indexOf(prev === 'pending' ? chain[0] : prev);
     if (idx === -1) return deny();
+    if (options.hasVacantDm === true && (prev === 'pending_dm' || prev === 'pending')) {
+      // The vacant DM step is skipped, and the escalated manager's own step
+      // is decided in the same action.
+      while (idx + 1 < chain.length && chain[idx + 1] === `pending_${role === 'line_manager' ? 'lm' : 'bu'}`) idx++;
+      if (role === 'business_unit') {
+        while (idx + 1 < chain.length && ['pending_lm', 'pending_bu'].includes(chain[idx + 1])) idx++;
+      }
+    }
     const expected = idx === chain.length - 1 ? ['approved', 'accepted'] : [chain[idx + 1]];
     if (!expected.includes(next)) return deny();
   }
