@@ -218,6 +218,8 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
           if (initWf.approvals && typeof initWf.approvals === 'object') {
             item.approvals = initWf.approvals;
           }
+          if (initWf.adminFallback) item.adminFallback = true;
+          else delete item.adminFallback;
         }
       }
       continue;
