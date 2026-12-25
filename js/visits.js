@@ -1487,6 +1487,57 @@ function getAvailableAreas() {
   });
 }
 
+const MAX_AREA_OPTIONS = 100;
+let _timelineAreaSource = [];
+
+function renderTimelineAreaOptions(filterEl, uniqueAreas, curVal, searchQuery) {
+  const useRichOptions = uniqueAreas.length <= 200;
+  const triggerHead = `<button type="button"><selectedcontent></selectedcontent></button>`;
+  if (uniqueAreas.length === 0) {
+    filterEl.innerHTML = `<button type="button"><span class="area-opt-name">No Assigned Areas</span></button><option value="" selected><span class="area-opt-name">No Assigned Areas</span></option>`;
+    return;
+  }
+  const q = String(searchQuery || "").trim().toLowerCase();
+  let matched = uniqueAreas;
+  if (!useRichOptions && q) {
+    matched = uniqueAreas.filter((a) => {
+      const n = String(a.name || "").toLowerCase();
+      const c = String(a.code || "").toLowerCase();
+      return n.includes(q) || c.includes(q);
+    });
+  }
+  const capped = !useRichOptions && matched.length > MAX_AREA_OPTIONS ? matched.slice(0, MAX_AREA_OPTIONS) : matched;
+  // Keep currently selected area visible even if outside the first 100
+  if (!useRichOptions && curVal && curVal !== "all" && !capped.some((a) => a.id === curVal || a.name === curVal)) {
+    const selectedObj = uniqueAreas.find((a) => a.id === curVal || a.name === curVal);
+    if (selectedObj) capped.unshift(selectedObj);
+  }
+  const parts = [useRichOptions
+    ? `${triggerHead}<option value="all"><span class="area-opt-name">All Areas</span></option>`
+    : `<option value="all">All Areas</option>`];
+  for (let i = 0; i < capped.length; i++) {
+    const a = capped[i];
+    const isSelected = (curVal === a.id || curVal === a.name) ? " selected" : "";
+    const escapedId = window.escapeHtml(a.id);
+    const escapedName = window.escapeHtml(a.name);
+    const codeTag = a.code ? ` (${window.escapeHtml(a.code)})` : "";
+    if (useRichOptions) {
+      const labelHtml = `<span class="area-opt-name">${escapedName}${codeTag}</span>`;
+      const vacantHtml = !a.repId
+        ? `<span class="area-opt-spacer" aria-hidden="true"> </span><span class="area-opt-vacant">Vacant</span>`
+        : "";
+      parts.push(`<option value="${escapedId}" data-name="${escapedName}"${isSelected}>${labelHtml}${vacantHtml}</option>`);
+    } else {
+      const vacantTag = !a.repId ? " - Vacant" : "";
+      parts.push(`<option value="${escapedId}" data-name="${escapedName}"${isSelected}>${escapedName}${codeTag}${vacantTag}</option>`);
+    }
+  }
+  if (!useRichOptions && matched.length > MAX_AREA_OPTIONS) {
+    parts.push(`<option value="" disabled>Showing ${MAX_AREA_OPTIONS} of ${matched.length} — type to filter</option>`);
+  }
+  filterEl.innerHTML = parts.join("");
+}
+
 function populateAreaFilters(includeBulk = false) {
   const areas = getAvailableAreas();
 
@@ -1502,35 +1553,29 @@ function populateAreaFilters(includeBulk = false) {
       uniqueAreas.push(a);
     }
   });
+  _timelineAreaSource = uniqueAreas;
 
   const useRichOptions = uniqueAreas.length <= 200;
-  const buildAreaOptionsHtml = (curVal) => {
-    const triggerHead = `<button type="button"><selectedcontent></selectedcontent></button>`;
-    if (uniqueAreas.length === 0) {
-      return `<button type="button"><span class="area-opt-name">No Assigned Areas</span></button><option value="" selected><span class="area-opt-name">No Assigned Areas</span></option>`;
-    }
-    const parts = [useRichOptions
-      ? `${triggerHead}<option value="all"><span class="area-opt-name">All Areas</span></option>`
-      : `<option value="all">All Areas</option>`];
-    for (let i = 0; i < uniqueAreas.length; i++) {
-      const a = uniqueAreas[i];
-      const isSelected = (curVal === a.id || curVal === a.name) ? " selected" : "";
-      const escapedId = window.escapeHtml(a.id);
-      const escapedName = window.escapeHtml(a.name);
-      const codeTag = a.code ? ` (${window.escapeHtml(a.code)})` : "";
-      if (useRichOptions) {
-        const labelHtml = `<span class="area-opt-name">${escapedName}${codeTag}</span>`;
-        const vacantHtml = !a.repId
-          ? `<span class="area-opt-spacer" aria-hidden="true"> </span><span class="area-opt-vacant">Vacant</span>`
-          : "";
-        parts.push(`<option value="${escapedId}" data-name="${escapedName}"${isSelected}>${labelHtml}${vacantHtml}</option>`);
-      } else {
-        const vacantTag = !a.repId ? " - Vacant" : "";
-        parts.push(`<option value="${escapedId}" data-name="${escapedName}"${isSelected}>${escapedName}${codeTag}${vacantTag}</option>`);
+  const searchEl = document.getElementById("timelineAreaSearch");
+  if (searchEl) {
+    if (!useRichOptions) {
+      searchEl.style.display = "block";
+      searchEl.placeholder = `Search ${uniqueAreas.length.toLocaleString()} areas...`;
+      if (!searchEl.dataset.boundAreaSearch) {
+        searchEl.dataset.boundAreaSearch = "true";
+        searchEl.addEventListener("input", () => {
+          const el = document.getElementById("timelineAreaFilter");
+          if (!el) return;
+          const prev = el.value || "all";
+          renderTimelineAreaOptions(el, _timelineAreaSource, prev, searchEl.value);
+          el.value = prev;
+        });
       }
+    } else {
+      searchEl.style.display = "none";
+      searchEl.value = "";
     }
-    return parts.join("");
-  };
+  }
 
   const filterLineEl = document.getElementById("filterLine");
   const timelineLineLocked = Boolean(filterLineEl && !filterLineEl.disabled && !filterLineEl.value);
@@ -1549,7 +1594,8 @@ function populateAreaFilters(includeBulk = false) {
       return;
     }
     const curVal = filterEl.value || "all";
-    filterEl.innerHTML = buildAreaOptionsHtml(curVal);
+    const q = (filterEl.id === "timelineAreaFilter" && searchEl && !useRichOptions) ? searchEl.value : "";
+    renderTimelineAreaOptions(filterEl, uniqueAreas, curVal, q);
     if (uniqueAreas.length === 0) {
       filterEl.disabled = true;
       filterEl.value = "";
