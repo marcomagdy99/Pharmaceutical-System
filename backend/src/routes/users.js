@@ -233,6 +233,10 @@ async function issueOneTimePasswordTokenEmail(targetUser, actorId, subject, intr
   const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
 
   await query(
+    `UPDATE password_reset_tokens SET used_at = NOW() WHERE user_id = $1 AND used_at IS NULL`,
+    [targetUser.id]
+  );
+  await query(
     `INSERT INTO password_reset_tokens (user_id, token_hash, created_by, expires_at)
      VALUES ($1, $2, $3, NOW() + INTERVAL '30 minutes')`,
     [targetUser.id, tokenHash, actorId]
@@ -242,6 +246,7 @@ async function issueOneTimePasswordTokenEmail(targetUser, actorId, subject, intr
   try {
     const r = await fetch('https://api.resend.com/emails', {
       method: 'POST',
+      signal: AbortSignal.timeout(10000),
       headers: {
         Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
         'Content-Type': 'application/json'

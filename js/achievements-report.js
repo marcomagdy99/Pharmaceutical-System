@@ -1186,7 +1186,6 @@ function renderAchievementsReport() {
   if (prompt) prompt.style.display = 'none';
   if (results) results.style.display = 'block';
 
-  renderAchUnassignedNote();
   const achBtn = document.getElementById("achRunBtn") || document.querySelector('[onclick*="renderAchievementsReport"]');
   if (achBtn) {
     achBtn.disabled = true;
@@ -1237,6 +1236,7 @@ function renderAchievementsReport() {
     const user = typeof checkAuth === 'function' ? checkAuth() : null;
     const scopeRepIds = getAchievementsScopeRepIds(user);
     const groups = buildAchievementsData(monthKeys, scopeRepIds);
+    renderAchUnassignedNote();
 
   if (!groups.length) {
     tbody.innerHTML = `

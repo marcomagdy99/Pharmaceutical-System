@@ -81,8 +81,9 @@ function guardCatalogWrites(payload, base, actor, actorRole, ctx = {}) {
   if (actorId) scope.subordinateIds.add(actorId);
 
   for (const key of PROTECTED_CATALOG_KEYS) {
-    const baseArr = Array.isArray(base[key]) ? base[key] : null;
-    if (!baseArr) continue;
+    // An absent collection is an empty one, not an unguarded one: otherwise
+    // any role could create announcements/quizzes from scratch.
+    const baseArr = Array.isArray(base[key]) ? base[key] : [];
     const allowedRoles = CATALOG_WRITE_ROLES[key];
     if (!allowedRoles.has(actorRole) || !Array.isArray(payload[key])) {
       const incoming = payload[key];
