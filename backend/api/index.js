@@ -62,15 +62,27 @@ app.use('/api/', apiLimiter);
 
 app.use(express.json({ limit: '5mb' }));
 
+// Health is exempt from the rate limiter, so cache the DB probe briefly:
+// a flood of health checks must not monopolise the single-connection pool.
+let healthCache = { at: 0, ok: false, serverTime: null };
 app.get('/api/health', async (_req, res) => {
+  const now = Date.now();
+  if (now - healthCache.at < 10000) {
+    if (!healthCache.ok) {
+      return res.status(500).json({ ok: false, error: 'Database connection check failed.' });
+    }
+    return res.json({ ok: true, service: 'pharmacare-backend', serverTime: healthCache.serverTime });
+  }
   try {
     const dbRes = await query('SELECT NOW() AS server_time');
+    healthCache = { at: now, ok: true, serverTime: dbRes.rows[0]?.server_time || new Date().toISOString() };
     return res.json({
       ok: true,
       service: 'pharmacare-backend',
-      serverTime: dbRes.rows[0]?.server_time || new Date().toISOString()
+      serverTime: healthCache.serverTime
     });
   } catch (err) {
+    healthCache = { at: now, ok: false, serverTime: null };
     return res.status(500).json({ ok: false, error: 'Database connection check failed.' });
   }
 });

@@ -224,6 +224,13 @@ function mergeScopedMasterPayload(base, incoming, actor, role, ctx = {}) {
   const { actorId, subSet, lineSet } = buildContextSets(actor, ctx);
   const next = { ...incoming };
 
+  // A non-admin write must never delete a whole collection by omitting its
+  // key: anything stored that the payload does not carry is preserved as-is.
+  // Only an admin snapshot may intentionally drop a top-level key.
+  for (const key of Object.keys(safeBase)) {
+    if (!(key in next)) next[key] = safeBase[key];
+  }
+
   for (const key of SCOPED_ARRAY_KEYS) {
     if (!Array.isArray(safeBase[key]) || !Array.isArray(next[key])) continue;
     const hiddenExisting = [];

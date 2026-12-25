@@ -87,4 +87,28 @@ assert.strictEqual(
   'approved'
 );
 
+// 9. With a stored chain, a step may only move to the immediate next step:
+// DM cannot jump pending_dm -> approved skipping LM/BU.
+const svcChain = ['dm', 'lm', 'bu'];
+assert.strictEqual(
+  assertStepAllowed('services', 'pending_dm', 'approved', 'district_manager', { id: 'u_dm' }, { ownerId: 'u_rep', chain: svcChain }).allowed,
+  false,
+  'DM skipping chain to approved blocked'
+);
+assert.strictEqual(
+  assertStepAllowed('services', 'pending_dm', 'pending_lm', 'district_manager', { id: 'u_dm' }, { ownerId: 'u_rep', chain: svcChain }).allowed,
+  true,
+  'DM advancing to next step allowed'
+);
+assert.strictEqual(
+  assertStepAllowed('services', 'pending_bu', 'approved', 'business_unit', { id: 'u_bu' }, { ownerId: 'u_rep', chain: svcChain }).allowed,
+  true,
+  'Last step may approve'
+);
+assert.strictEqual(
+  assertStepAllowed('services', 'pending_lm', 'rejected', 'line_manager', { id: 'u_lm' }, { ownerId: 'u_rep', chain: svcChain }).allowed,
+  true,
+  'Rejection allowed at any step'
+);
+
 console.log('test_workflow_steps.js PASSED');

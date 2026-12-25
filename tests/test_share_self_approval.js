@@ -58,14 +58,15 @@ const { enforceMasterWriteGuards } = stateRouter._testHelpers;
   assert.strictEqual(res1.ok, undefined);
   assert.strictEqual(res1.statusCode, 403);
 
-  // 2. DM approving subordinate's share (repId === u_rep1) -> allowed
+  // 2. DM advancing subordinate's share to the next chain step -> allowed
+  // (pending_dm -> approved directly is a chain skip and is blocked)
   const subAttempt = {
     ...baseMaster,
     services: [{
       ...baseService,
       shares: [
         { ...baseService.shares[0] },
-        { ...baseService.shares[1], status: 'approved' }
+        { ...baseService.shares[1], status: 'pending_lm' }
       ]
     }]
   };
