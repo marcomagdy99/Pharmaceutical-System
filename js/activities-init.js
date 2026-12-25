@@ -186,17 +186,17 @@
           <div class="location-actions-wrap">
             <button type="button" class="btn btn-sm btn-location-approve" data-loc-action="approve" data-loc-id="${Core.escapeHTML(req.id)}" title="Approve GPS Pin"><svg class="btn-svg-icon" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg> Approve</button>
             <button type="button" class="btn btn-sm btn-location-reject" data-loc-action="reject" data-loc-id="${Core.escapeHTML(req.id)}" title="Reject GPS Pin"><svg class="btn-svg-icon" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg> Reject</button>
-            ${isAdminViewer ? `<button type="button" class="btn btn-sm btn-outline-danger" data-loc-action="delete" data-loc-id="${Core.escapeHTML(req.id)}" title="Delete Location Request">Delete</button>` : ""}
+            ${isAdminViewer ? `<button type="button" class="btn btn-sm btn-location-delete" data-loc-action="delete" data-loc-id="${Core.escapeHTML(req.id)}" title="Delete Location Request">Delete</button>` : ""}
           </div>
         `;
       } else if (isPending) {
         const stageLabel = st.replace("pending_", "").toUpperCase() || "Manager";
-        actionsHtml = `<small class="text-muted">Awaiting ${Core.escapeHTML(stageLabel)}</small>${isAdminViewer ? ` <button type="button" class="btn btn-sm btn-outline-danger ms-1" data-loc-action="delete" data-loc-id="${Core.escapeHTML(req.id)}" title="Delete Location Request">Delete</button>` : ""}`;
+        actionsHtml = `<div class="location-actions-wrap"><small class="text-muted">Awaiting ${Core.escapeHTML(stageLabel)}</small>${isAdminViewer ? `<button type="button" class="btn btn-sm btn-location-delete" data-loc-action="delete" data-loc-id="${Core.escapeHTML(req.id)}" title="Delete Location Request">Delete</button>` : ""}</div>`;
       } else {
         const decByUser = req.decisionBy && typeof Core.getUserById === "function" ? Core.getUserById(req.decisionBy) : null;
         const decisionByDisplay = decByUser ? Core.getUserDisplayName(decByUser.id) : (req.decisionBy || "Manager");
         const decAtStr = req.decisionAt instanceof Date ? req.decisionAt.toISOString() : String(req.decisionAt || "");
-        actionsHtml = `<small class="text-muted">${Core.escapeHTML(decisionByDisplay)} - ${decAtStr ? Core.escapeHTML(decAtStr.slice(0, 10)) : ""}</small>${isAdminViewer ? ` <button type="button" class="btn btn-sm btn-outline-danger ms-1" data-loc-action="delete" data-loc-id="${Core.escapeHTML(req.id)}" title="Delete Location Request">Delete</button>` : ""}`;
+        actionsHtml = `<div class="location-actions-wrap"><small class="text-muted">${Core.escapeHTML(decisionByDisplay)} - ${decAtStr ? Core.escapeHTML(decAtStr.slice(0, 10)) : ""}</small>${isAdminViewer ? `<button type="button" class="btn btn-sm btn-location-delete" data-loc-action="delete" data-loc-id="${Core.escapeHTML(req.id)}" title="Delete Location Request">Delete</button>` : ""}</div>`;
       }
 
       let resolvedTargetName = req.targetName || req.accountName || "";

@@ -2448,6 +2448,41 @@ button.btn-add-shared-row,
     box-shadow: 0 2px 6px rgba(239, 68, 68, 0.35);
 }
 
+.btn-location-delete {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: transparent !important;
+    color: #dc2626 !important;
+    border: 1px solid #ef4444 !important;
+    padding: 6px 12px;
+    font-size: 0.82rem;
+    font-weight: 700;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    line-height: 1.2;
+}
+
+.btn-location-delete:hover {
+    background: #ef4444 !important;
+    color: #ffffff !important;
+    border-color: #dc2626 !important;
+    transform: translateY(-1px);
+}
+
+[data-theme="dark"] .btn-location-delete {
+    background: rgba(239, 68, 68, 0.12) !important;
+    color: #fca5a5 !important;
+    border-color: rgba(248, 113, 113, 0.55) !important;
+}
+
+[data-theme="dark"] .btn-location-delete:hover {
+    background: #dc2626 !important;
+    color: #ffffff !important;
+    border-color: #ef4444 !important;
+}
+
 [data-theme="dark"] .btn-location-reject:hover {
     background: #ef4444 !important;
 }
