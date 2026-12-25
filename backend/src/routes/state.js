@@ -329,9 +329,21 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
       // G: an old row that stored no chain but sat at "pending" with an empty approvals map
       // was raised when nobody had to approve it. It belongs to the admin, and must not
       // acquire a chain that did not exist when it was created.
+      const srvDept = wfKey === 'services' ? String(prev.department || item.department || '').trim().toLowerCase() : '';
+      if (wfKey === 'services' && !srvDept) {
+        console.warn(`[State] service ${prev.id || item.id || 'unknown'} has empty department; using commercial chain`);
+      }
+      let dynamicChain = undefined;
       if (wfKey !== 'leaves') {
-        const storedChain = resolveStoredChain(wfKey, prev, policies);
-        if (storedChain.source === 'admin_only') effectivePrev = 'pending_admin';
+        const policyKey = wfKey === 'services' && srvDept === 'marketing' ? 'marketingServices' : wfKey;
+        const storedChain = resolveStoredChain(policyKey, prev, policies);
+        if (storedChain.source === 'admin_only') {
+          effectivePrev = 'pending_admin';
+        } else if (Array.isArray(storedChain.chain) && storedChain.chain.length > 0) {
+          const candidate = storedChain.chain.map((step) => `pending_${step}`);
+          const stepKey = effectivePrev === 'pending' ? candidate[0] : effectivePrev;
+          if (candidate.includes(stepKey)) dynamicChain = candidate;
+        }
       }
       const intent = nextStatus === 'rejected'
         ? 'reject'
@@ -341,14 +353,11 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
             ? 'disburse'
             : 'approve';
       // F: a leave follows the chain it was created with, so a step that was skipped for
-      // want of a role stays skipped. Expenses and services use the chain of their type.
-      const srvDept = wfKey === 'services' ? String(prev.department || item.department || '').trim().toLowerCase() : '';
-      if (wfKey === 'services' && !srvDept) {
-        console.warn(`[State] service ${prev.id || item.id || 'unknown'} has empty department; using commercial chain`);
-      }
-      const serviceChain = wfKey === 'services'
+      // want of a role stays skipped. Expenses and services follow companySettings / stored
+      // chain when present, falling back to the default chain of their type.
+      const serviceChain = dynamicChain || (wfKey === 'services'
         ? (srvDept === 'marketing' ? chainFor('marketingServices') : chainFor('services'))
-        : undefined;
+        : undefined);
       const resolved = wfKey === 'leaves'
         ? resolveLeaveTransition({ leave: { ...prev, status: effectivePrev }, requested: nextStatus, actorRole, actorId: actor.id })
         : resolveTransition({
