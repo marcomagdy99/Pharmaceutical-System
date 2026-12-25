@@ -28,7 +28,10 @@
     expenses: ['pending_dm', 'pending_lm', 'pending_hr'],
     marketingServices: ['pending_pm', 'pending_bu'],
     services: ['pending_dm', 'pending_lm', 'pending_bu'],
-    leaves: ['pending_dm', 'pending_lm', 'pending_hr']
+    leaves: ['pending_dm', 'pending_lm', 'pending_hr'],
+  gpsRequests: ['pending_dm', 'pending_lm', 'pending_bu'],
+  accountLocationRequests: ['pending_dm', 'pending_lm', 'pending_bu'],
+  rescheduleRequests: ['pending_dm', 'pending_lm', 'pending_bu']
   });
 
   window.WorkflowStatuses = Object.freeze({
