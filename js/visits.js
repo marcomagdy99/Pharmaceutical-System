@@ -3061,6 +3061,19 @@ function setupModalTargetFilter() {
       });
     }
     const assignedVacant = new Set();
+    const MAX_MODAL_VACANT = 50;
+    const lmDmIdSet = new Set(myDms.map((d) => d.id));
+    const lmDmVacantMap = new Map();
+    lmVacant.forEach((a) => {
+      let mgrId = a.dmId || a.districtManagerId || null;
+      if (!mgrId && typeof getAreaManagerId === "function") mgrId = getAreaManagerId(a, allUsers);
+      if (mgrId && lmDmIdSet.has(mgrId)) {
+        assignedVacant.add(a.id);
+        if (!lmDmVacantMap.has(mgrId)) lmDmVacantMap.set(mgrId, []);
+        lmDmVacantMap.get(mgrId).push(a);
+      }
+    });
+
     myDms.forEach((dm) => {
       const dmName = dm.name;
       const opt = document.createElement("option");
@@ -3088,15 +3101,8 @@ function setupModalTargetFilter() {
         filterSelect.appendChild(repOpt);
       });
 
-      const dmVacant = lmVacant.filter((a) => {
-        if (typeof window.isAreaManagedByDm === "function") {
-          return window.isAreaManagedByDm(a, dm.id, allUsers);
-        }
-        const mgrId = typeof getAreaManagerId === "function" ? getAreaManagerId(a, allUsers) : null;
-        return mgrId === dm.id;
-      });
-      dmVacant.forEach((va) => {
-        assignedVacant.add(va.id);
+      const dmVacant = lmDmVacantMap.get(dm.id) || [];
+      dmVacant.slice(0, MAX_MODAL_VACANT).forEach((va) => {
         const vaName = va.name;
         const vaOpt = document.createElement("option");
         vaOpt.value = `vacant:${va.id}`;
@@ -3106,7 +3112,7 @@ function setupModalTargetFilter() {
     });
 
     const unassignedVacant = lmVacant.filter((a) => !assignedVacant.has(a.id));
-    unassignedVacant.forEach((va) => {
+    unassignedVacant.slice(0, MAX_MODAL_VACANT).forEach((va) => {
       const opt = document.createElement("option");
       opt.value = `vacant:${va.id}`;
       const vaName = va.name;
@@ -3206,27 +3212,36 @@ function setupModalTargetFilter() {
     }
 
     const assignedVacant = new Set();
+    const MAX_MODAL_VACANT = 50;
+    const includeBuVacant = activeLineId !== "all";
+    const buDmVacantMap = new Map();
+    if (includeBuVacant && dms.length > 0) {
+      const dmIdSet = new Set(dms.map((d) => d.id));
+      buVacant.forEach((a) => {
+        let mgrId = a.dmId || a.districtManagerId || null;
+        if (!mgrId && typeof getAreaManagerId === "function") mgrId = getAreaManagerId(a, allUsers);
+        if (mgrId && dmIdSet.has(mgrId)) {
+          assignedVacant.add(a.id);
+          if (!buDmVacantMap.has(mgrId)) buDmVacantMap.set(mgrId, []);
+          buDmVacantMap.get(mgrId).push(a);
+        }
+      });
+    }
+    const userById = new Map(allUsers.map((u) => [u.id, u]));
     if (dms.length > 0) {
       const dmGrp = document.createElement("optgroup");
       dmGrp.label = "District Managers (DMs)";
       dms.forEach((dm) => {
         const dmName = dm.name;
-        const parentLm = allUsers.find((u) => u.id === dm.managerId);
+        const parentLm = userById.get(dm.managerId);
         const parentName = parentLm ? parentLm.name : "";
         const opt = document.createElement("option");
         opt.value = `dm:${dm.id}`;
         opt.textContent = `${dmName} (DM${parentName ? " - " + parentName : ""})`;
         dmGrp.appendChild(opt);
 
-        const dmVacant = buVacant.filter((a) => {
-          if (typeof window.isAreaManagedByDm === "function") {
-            return window.isAreaManagedByDm(a, dm.id, allUsers);
-          }
-          const mgrId = typeof getAreaManagerId === "function" ? getAreaManagerId(a, allUsers) : null;
-          return mgrId === dm.id;
-        });
-        dmVacant.forEach((va) => {
-          assignedVacant.add(va.id);
+        const dmVacant = includeBuVacant ? (buDmVacantMap.get(dm.id) || []) : [];
+        dmVacant.slice(0, MAX_MODAL_VACANT).forEach((va) => {
           const vaName = va.name;
           const vaOpt = document.createElement("option");
           vaOpt.value = `vacant:${va.id}`;
@@ -3237,11 +3252,11 @@ function setupModalTargetFilter() {
       filterSelect.appendChild(dmGrp);
     }
 
-    const unassignedVacant = buVacant.filter((a) => !assignedVacant.has(a.id));
+    const unassignedVacant = includeBuVacant ? buVacant.filter((a) => !assignedVacant.has(a.id)) : [];
     if (unassignedVacant.length > 0) {
       const vaGrp = document.createElement("optgroup");
       vaGrp.label = "Other Vacant Areas";
-      unassignedVacant.forEach((va) => {
+      unassignedVacant.slice(0, MAX_MODAL_VACANT).forEach((va) => {
         const vaName = va.name;
         const vaOpt = document.createElement("option");
         vaOpt.value = `vacant:${va.id}`;
@@ -3249,6 +3264,12 @@ function setupModalTargetFilter() {
         vaGrp.appendChild(vaOpt);
       });
       filterSelect.appendChild(vaGrp);
+    } else if (!includeBuVacant && buVacant.length > 0) {
+      const hintOpt = document.createElement("option");
+      hintOpt.value = "";
+      hintOpt.disabled = true;
+      hintOpt.textContent = "Select a Product Line to view vacant areas";
+      filterSelect.appendChild(hintOpt);
     }
   } else if (role === "product_manager") {
     if (filterLabel) {
