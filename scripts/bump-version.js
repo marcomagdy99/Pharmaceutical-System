@@ -56,7 +56,7 @@ if (fs.existsSync(cbPath)) {
   }
 }
 
-// 4. Update all HTML files (?v=v2.0.3 or ?v=v281)
+// 4. Update all HTML files (?v=v2.0.4 or ?v=v281)
 const htmlFiles = fs.readdirSync(rootDir).filter(f => f.endsWith('.html'));
 htmlFiles.forEach(f => {
   const fp = path.join(rootDir, f);
