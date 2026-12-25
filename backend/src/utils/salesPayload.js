@@ -12,6 +12,7 @@ function assertSalesPayload(rows) {
   if (!Array.isArray(rows)) {
     return { ok: false, reason: 'Sales payload must be an array.' };
   }
+  const seenIds = new Set();
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
     if (!r || typeof r !== 'object') {
@@ -21,6 +22,10 @@ function assertSalesPayload(rows) {
       return { ok: false, reason: `Row ${i} is missing a required id.` };
     }
     const idStr = String(r.id).trim();
+    if (seenIds.has(idStr)) {
+      return { ok: false, reason: `Duplicate sales row id "${idStr}" in one payload.` };
+    }
+    seenIds.add(idStr);
     if (/^sum_\d+$/.test(idStr)) {
       return { ok: false, reason: `Synthetic summary aggregate row "${idStr}" cannot be written to sales ledger.` };
     }

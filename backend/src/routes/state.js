@@ -614,6 +614,11 @@ async function enforceMasterWriteGuards(incomingPayload, existingPayload, actor,
           }
           sanitized.push(cleanU);
         }
+        // Omission is not deletion: users HR did not send stay as stored.
+        const sentIds = new Set(sanitized.map((u) => String(u.id)));
+        for (const prev of existingUsers) {
+          if (prev && prev.id && !sentIds.has(String(prev.id))) sanitized.push(prev);
+        }
         next.users = sanitized;
       }
     } else if (existingUsers.length > 0 && Array.isArray(next.users)) {

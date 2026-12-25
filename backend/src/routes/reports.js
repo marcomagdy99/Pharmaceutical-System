@@ -127,6 +127,7 @@ router.post('/pharmacy-sales', requireAuth, async (req, res) => {
                 quantity, value, sales_type, bulk_weight, split_percent, split_parent_id, zeroed_by_bulk, extra
          FROM distributor_sales_records
          WHERE ${sqlWhere.join(' AND ')}
+         ORDER BY tx_date ASC NULLS LAST, id ASC
          LIMIT ${PHARMACY_SALES_LIMIT}`,
         sqlParams
       )

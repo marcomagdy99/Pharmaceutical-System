@@ -12,6 +12,17 @@ const { restoreLockedMoneyFields } = require('../utils/moneyLock');
 const { resolveActorLineIds, isOutsideActorScope } = require('../utils/actorLines');
 const { mapExpenseRow } = require('../utils/seedMappers');
 
+// Only https URLs or plain storage paths may be stored as a receipt reference;
+// javascript:/data: values would become stored XSS when rendered.
+function sanitizeReceiptRef(value) {
+  if (value == null) return null;
+  const v = String(value).trim();
+  if (!v) return null;
+  if (/^https:\/\//i.test(v)) return v;
+  if (/^[a-z0-9][a-z0-9._\/-]*$/i.test(v) && !v.includes('..')) return v;
+  return null;
+}
+
 const router = express.Router();
 
 function genId(prefix) {
@@ -136,7 +147,7 @@ router.post('/', requireAuth, async (req, res) => {
         expenseDate,
         wf.initialStatus,
         null,
-        body.receiptPath || body.receiptUrl || null,
+        sanitizeReceiptRef(body.receiptPath || body.receiptUrl),
         body.notes ? String(body.notes) : null
       ]
     );
