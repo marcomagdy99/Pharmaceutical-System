@@ -2427,7 +2427,7 @@ function renderImportResult(resultId, previewContainerId, confirmBtnId, imported
   }
 }
 
-function confirmImportDoctors() {
+async function confirmImportDoctors() {
   const user = checkAuth();
   const isAdmin = window.isAdmin ? window.isAdmin(user) : ((user && user.role) === 'admin');
   if (!isAdmin) {
@@ -2515,7 +2515,7 @@ function confirmImportDoctors() {
 
   if (typeof window.saveDataToStorage === 'function') window.saveDataToStorage();
   if (typeof window.pushLocalToCloud === 'function') {
-    try { window.pushLocalToCloud(true); } catch (e) {}
+    try { await window.pushLocalToCloud(true); } catch (e) {}
   }
   if (typeof document !== 'undefined' && typeof CustomEvent === 'function') {
     document.dispatchEvent(new CustomEvent('pharma:store:changed', { detail: { entity: 'doctors', action: 'import' } }));
@@ -2525,7 +2525,9 @@ function confirmImportDoctors() {
   renderImportResult('doctorsImportResult', 'doctorsPreviewContainer', 'btnConfirmImportDoctors', importedCount, skippedRows, 'doctors');
 
   if (typeof showToast === 'function') {
-    if (skippedRows.length) {
+    if (window.__saveFailed || window.__masterPushDirty) {
+      showToast((window.__saveFailed && window.__saveFailed.message) || `Imported ${importedCount} doctors locally only — server sync failed.`, 'error');
+    } else if (skippedRows.length) {
       showToast(`Imported ${importedCount} doctors. ${skippedRows.length} row(s) skipped - see the summary.`, 'warning');
     } else {
       showToast(`Successfully imported ${importedCount} doctors!`, 'success');
@@ -2736,7 +2738,7 @@ function handlePharmaciesFileSelected(event) {
 }
 window.handlePharmaciesFileSelected = handlePharmaciesFileSelected;
 
-function confirmImportPharmacies() {
+async function confirmImportPharmacies() {
   const user = checkAuth();
   const isAdmin = window.isAdmin ? window.isAdmin(user) : ((user && user.role) === 'admin');
   if (!isAdmin) {
@@ -2808,7 +2810,7 @@ function confirmImportPharmacies() {
 
   if (typeof window.saveDataToStorage === 'function') window.saveDataToStorage();
   if (typeof window.pushLocalToCloud === 'function') {
-    try { window.pushLocalToCloud(true); } catch (e) {}
+    try { await window.pushLocalToCloud(true); } catch (e) {}
   }
   if (typeof document !== 'undefined' && typeof CustomEvent === 'function') {
     document.dispatchEvent(new CustomEvent('pharma:store:changed', { detail: { entity: 'pharmacies', action: 'import' } }));
@@ -2818,7 +2820,9 @@ function confirmImportPharmacies() {
   renderImportResult('pharmaciesImportResult', 'pharmaciesPreviewContainer', 'btnConfirmImportPharmacies', importedCount, skippedRows, 'pharmacies');
 
   if (typeof showToast === 'function') {
-    if (skippedRows.length) {
+    if (window.__saveFailed || window.__masterPushDirty) {
+      showToast((window.__saveFailed && window.__saveFailed.message) || `Imported ${importedCount} pharmacies locally only — server sync failed.`, 'error');
+    } else if (skippedRows.length) {
       showToast(`Imported ${importedCount} pharmacies. ${skippedRows.length} row(s) skipped - see the summary.`, 'warning');
     } else {
       showToast(`Successfully imported ${importedCount} pharmacies!`, 'success');
