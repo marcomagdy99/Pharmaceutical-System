@@ -236,7 +236,7 @@ function resolveInitialWorkflowState(moduleKey, requesterRole, amountOrCost, pol
     else if (role === 'line_manager') chain = chain.filter((s) => s !== 'dm' && s !== 'lm');
     else if (role === 'product_manager') chain = chain.filter((s) => s !== 'pm' && s !== 'dm' && s !== 'lm');
     else if (role === 'business_unit') chain = chain.filter((s) => s !== 'dm' && s !== 'lm' && s !== 'bu' && s !== 'pm');
-    else if (role === 'hr') chain = chain.filter((s) => s !== 'dm' && s !== 'lm');
+    else if (role === 'hr') chain = chain.filter((s) => s !== 'dm' && s !== 'lm' && s !== 'hr');
     else if (role === 'admin') chain = moduleKey === 'leaves' ? ['hr'] : (moduleKey === 'expenses' ? ['hr'] : []);
   }
 

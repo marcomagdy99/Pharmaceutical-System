@@ -215,6 +215,9 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
         const initWf = resolveInitialWorkflowState(policyKeyCreate, requesterRole, item.amount || item.cost || 0, policies);
         if (initWf && initWf.initialStatus && !(wfKey === 'services' && actorRole === 'business_unit' && newStatus === 'approved')) {
           item.status = initWf.initialStatus;
+          if (initWf.approvals && typeof initWf.approvals === 'object') {
+            item.approvals = initWf.approvals;
+          }
         }
       }
       continue;
