@@ -1,5 +1,5 @@
 const jwt = require('jsonwebtoken');
-const { query } = require('../config/db');
+const { query, writeAuditLog } = require('../config/db');
 const { ensureUserAuthColumns } = require('../utils/schemaEnsure');
 
 const JWT_SECRET = process.env.JWT_SECRET || '';
@@ -68,6 +68,17 @@ async function requireAuth(req, res, next) {
       }
     }
     req.user = user;
+    if (user.impersonatedBy && req.method !== 'GET' && typeof writeAuditLog === 'function') {
+      writeAuditLog({
+        actorId: String(user.impersonatedBy),
+        actorRole: 'admin',
+        action: 'impersonated_write',
+        targetType: 'user',
+        targetId: String(user.id),
+        metadata: { method: req.method, path: String(req.originalUrl || req.url || '').split('?')[0] },
+        ipAddress: req.ip || null
+      }).catch(() => {});
+    }
     next();
   } catch (err) {
     return res.status(401).json({ error: 'Session expired. Please sign in again.' });

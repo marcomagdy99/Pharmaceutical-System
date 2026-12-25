@@ -14,6 +14,19 @@ const SCOPED_ARRAY_KEYS = Object.freeze([
   'announcements'
 ]);
 
+// Top-level keys the client actually uses. Anything else is not served to
+// non-admins: an unknown key must fail closed, not leak by default.
+const KNOWN_MASTER_KEYS = new Set([
+  'users','doctors','hospitals','pharmacies','areas','productLines','lines',
+  'distributors','specialties','publicHolidays','companySettings','targets',
+  'salesBudgets','salesTargets','monthlyTargets','bulkWeights','pharmacyOverrides',
+  'territoryHistory','importBatches','announcements','quizzes','quizScores',
+  'expenses','services','leaves','visits','notifications','workflowNotifications',
+  'accountLocationRequests','gpsRequests','rescheduleRequests','activities',
+  'dailyActivities','dmAccompaniments','sales','distributorSales','products',
+  'requestExpenses','requestServices','_activitiesByUser','systemDate'
+]);
+
 function normalizeRoleLocal(role) {
   const r = String(role || '').toLowerCase().trim();
   if (r === 'dm' || r === 'district manager') return 'district_manager';
@@ -188,6 +201,10 @@ function scopeMasterPayload(payload, actor, role, ctx = {}) {
 
   if (actorRole === 'admin') {
     return scoped;
+  }
+
+  for (const key of Object.keys(scoped)) {
+    if (!KNOWN_MASTER_KEYS.has(key)) delete scoped[key];
   }
 
   for (const key of SCOPED_ARRAY_KEYS) {
