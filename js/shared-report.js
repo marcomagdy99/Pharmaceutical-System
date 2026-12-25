@@ -151,7 +151,8 @@ function syncReportsData() {
 
       sourceVisits.forEach((v) => {
         const st = String(v.status || '').toLowerCase();
-        if (st === 'cancelled' || st === 'canceled') return;
+        if (v.isDeleted || v.deletedAt || v.archived || v.isArchived) return;
+        if (['cancelled', 'canceled', 'rejected', 'missed', 'planned'].includes(st)) return;
         const isCompleted = st === 'completed' || Boolean(v.isActual) || v.source === 'actual';
         if (!isCompleted) return;
 
@@ -177,7 +178,11 @@ function syncReportsData() {
           insertionTime: v.insertionTime || (v.createdAt ? new Date(v.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) : (v.time || '10:00')),
           createdAt: v.createdAt || undefined,
           period: isPharm ? 'PHARM' : (v.period || 'PM').toUpperCase(),
-          status: 'completed',
+          status: st || 'completed',
+          source: v.source || undefined,
+          planId: v.planId || undefined,
+          isDeleted: Boolean(v.isDeleted),
+          archived: Boolean(v.archived || v.isArchived),
           isActual: v.source === 'actual' || Boolean(v.isActual),
           repId: v.repId || null,
           repName: repName,
@@ -2200,7 +2205,7 @@ function handleDoctorsFileSelected(event) {
     });
 
     const tableBody = document.getElementById('doctorsPreviewTableBody');
-    if (tableBody) tableBody.innerHTML = tableRowsHtml.join('');
+    if (tableBody) tableBody.innerHTML = tableRowsHtml.slice(0, 200).join('') + (tableRowsHtml.length > 200 ? `<tr><td colspan="8">Preview shows first 200 of ${tableRowsHtml.length} rows.</td></tr>` : '');
 
     const badgesContainer = document.getElementById('doctorsValidationBadges');
     if (badgesContainer) {
@@ -2225,6 +2230,11 @@ function handleDoctorsFileSelected(event) {
     return;
   }
   if (ext === 'csv') {
+    if (file.size > 10 * 1024 * 1024) {
+      if (typeof showToast === 'function') showToast('Import file is too large (max 10 MB). Split it and retry.', 'error');
+      if (event && event.target) event.target.value = '';
+      return;
+    }
     const reader = new FileReader();
     reader.onerror = function() {
       if (typeof showToast === 'function') showToast('Failed to read CSV file.', 'error');
@@ -2234,6 +2244,10 @@ function handleDoctorsFileSelected(event) {
       try {
         const text = e.target.result;
         const rows = parseCSV(text);
+        if (rows.length > 20000) {
+          if (typeof showToast === 'function') showToast(`Import file has too many rows (${rows.length}; max 20000). Split it and retry.`, 'error');
+          return;
+        }
         processRows(rows);
       } catch (err) {
         console.error('CSV parse error:', err);
@@ -2683,7 +2697,7 @@ function handlePharmaciesFileSelected(event) {
     });
 
     const tableBody = document.getElementById('pharmaciesPreviewTableBody');
-    if (tableBody) tableBody.innerHTML = tableRowsHtml.join('');
+    if (tableBody) tableBody.innerHTML = tableRowsHtml.slice(0, 200).join('') + (tableRowsHtml.length > 200 ? `<tr><td colspan="8">Preview shows first 200 of ${tableRowsHtml.length} rows.</td></tr>` : '');
 
     const badgesContainer = document.getElementById('pharmaciesValidationBadges');
     if (badgesContainer) {
@@ -2708,6 +2722,11 @@ function handlePharmaciesFileSelected(event) {
     return;
   }
   if (ext === 'csv') {
+    if (file.size > 10 * 1024 * 1024) {
+      if (typeof showToast === 'function') showToast('Import file is too large (max 10 MB). Split it and retry.', 'error');
+      if (event && event.target) event.target.value = '';
+      return;
+    }
     const reader = new FileReader();
     reader.onerror = function() {
       if (typeof showToast === 'function') showToast('Failed to read CSV file.', 'error');
@@ -2717,6 +2736,10 @@ function handlePharmaciesFileSelected(event) {
       try {
         const text = e.target.result;
         const rows = parseCSV(text);
+        if (rows.length > 20000) {
+          if (typeof showToast === 'function') showToast(`Import file has too many rows (${rows.length}; max 20000). Split it and retry.`, 'error');
+          return;
+        }
         processRows(rows);
       } catch (err) {
         console.error('CSV parse error:', err);

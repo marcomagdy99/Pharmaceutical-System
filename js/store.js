@@ -1524,7 +1524,13 @@
             still.push(visit);
           }
         }
-        window.DEMO_DATA.visits = still;
+        // Keep the failed rows plus anything queued while the sends above
+        // were in flight; assigning `still` alone would erase the latter.
+        const pendingIds = new Set(pending.map((v) => String(v.id)));
+        const arrivedDuringFlush = (window.DEMO_DATA.visits || []).filter(
+          (v) => v && !pendingIds.has(String(v.id)) && !v.syncedToCloud
+        );
+        window.DEMO_DATA.visits = [...still, ...arrivedDuringFlush];
         if (refused.length > 0) {
           try {
             if (typeof window.showToast === "function") {
