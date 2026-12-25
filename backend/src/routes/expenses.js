@@ -105,7 +105,9 @@ router.post('/', requireAuth, async (req, res) => {
         for (const st of vac.chain) approvals[st.replace(/^pending_/, '')] = { status: 'pending' };
         wf = { ...wf, chain: vac.chain.map((st) => st.replace(/^pending_/, '')), initialStatus: vac.initialStatus, approvals, adminFallback: Boolean(vac.adminFallback) };
       }
-    } catch (_) {}
+    } catch (err) {
+      console.warn('[Expenses] Failed to load active roles for vacancy check:', err && err.message ? err.message : err);
+    }
     const id = body.id ? String(body.id).trim() : genId('exp_');
     const updatedBy = req.user.email || req.user.id || 'system';
 
@@ -207,7 +209,9 @@ router.patch('/:id', requireAuth, async (req, res) => {
           nextApprovals[step] = { status: passedSteps.has(step) ? 'approved' : 'pending' };
         }
         const firstPending = nextChain.find((step) => !passedSteps.has(step));
-        nextExpenseStatus = firstPending ? `pending_${firstPending}` : (nextWf.initialStatus || 'pending_hr');
+        nextExpenseStatus = firstPending
+          ? `pending_${firstPending}`
+          : (nextChain.length > 0 ? 'approved' : (nextWf.initialStatus || 'pending_hr'));
         nextExpenseApprovals = nextApprovals;
       }
     }
@@ -222,18 +226,20 @@ router.patch('/:id', requireAuth, async (req, res) => {
     await client.query('COMMIT');
     if (typeof writeAuditLog === 'function') {
       await writeAuditLog({
-        userId: req.user.id,
-        userEmail: updatedBy,
+        actorId: req.user.id,
+        actorEmail: updatedBy,
+        actorRole: role,
         action: 'expense.patch',
         targetType: 'expense',
         targetId: id,
-        details: {
+        metadata: {
           prevAmount: Number(prev.amount),
           nextAmount: Number(candidate.amount),
           prevStatus: prev.status,
           nextStatus: nextExpenseStatus,
           category: candidate.category
-        }
+        },
+        ipAddress: req.ip || null
       }).catch(() => {});
     }
     return res.json({ ok: true, expense: mapped });
@@ -307,7 +313,11 @@ router.post('/:id/decision', requireAuth, async (req, res) => {
         const stepKey = prevStatus === 'pending' ? candidate[0] : prevStatus;
         if (candidate.includes(stepKey)) dynamicChain = candidate;
       }
-    } catch (_) {}
+    } catch (err) {
+      console.warn('[Expenses] Failed to load company_settings for decision:', err && err.message ? err.message : err);
+      await client.query('ROLLBACK');
+      return res.status(503).json({ error: 'Unable to load approval workflow settings. Please retry.' });
+    }
     const resolved = resolveTransition({
       wfKey: 'expenses',
       currentStatus: prevStatus,
