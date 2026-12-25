@@ -148,7 +148,14 @@ router.post('/', requireAuth, async (req, res) => {
       }
     }
 
-    const policies = await getCompanyPolicies().catch(() => ({}));
+    let policies = {};
+    try {
+      const cfgRes = await query(`SELECT settings FROM company_settings WHERE id = 'default' LIMIT 1`);
+      policies = (cfgRes.rows && cfgRes.rows[0] && cfgRes.rows[0].settings) || {};
+    } catch (err) {
+      console.warn('[Services] Failed to load company_settings for create:', err && err.message ? err.message : err);
+      return res.status(503).json({ error: 'Unable to load approval workflow settings. Please retry.' });
+    }
     let wf = resolveInitialWorkflowState(moduleKey, req.user.role, cost, policies);
     try {
       const uRes = await query(`SELECT role, status FROM users WHERE LOWER(COALESCE(status, 'active')) = 'active'`);
