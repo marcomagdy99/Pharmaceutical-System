@@ -83,4 +83,12 @@ assert.strictEqual(merged.expenses.find((e) => e.id === 'e2').amount, 400, 'Coll
 assert.strictEqual(merged.expenses.find((e) => e.id === 'e3').amount, 120, 'New record appended');
 assert.strictEqual(merged.users.find((u) => u.id === 'u_rep2').phone, '0100000004', 'Colleague stripped PII restored on merge');
 
+// 5. Write merge: omitting a whole collection key must not delete it (C1)
+const baseWithGps = { ...basePayload, gpsRequests: [{ id: 'g1', userId: 'u_rep2' }], workflowNotifications: [{ id: 'n1', userId: 'u_rep2' }] };
+const omitIncoming = { users: basePayload.users };
+const omitMerged = mergeScopedMasterPayload(baseWithGps, omitIncoming, repActor, 'medical_rep', repCtx);
+assert.deepStrictEqual(omitMerged.gpsRequests, [{ id: 'g1', userId: 'u_rep2' }], 'Omitted gpsRequests preserved');
+assert.deepStrictEqual(omitMerged.workflowNotifications, [{ id: 'n1', userId: 'u_rep2' }], 'Omitted workflowNotifications preserved');
+assert.strictEqual(omitMerged.expenses.length, 2, 'Omitted expenses preserved');
+
 console.log('test_master_scope.js PASSED');

@@ -163,6 +163,17 @@ function assertStepAllowed(wfKey, prevStatus, nextStatus, actorRole, actor, opti
     return deny();
   }
 
+  // When the caller knows the stored approval chain, the decision may only
+  // move to the immediate next step (or finish from the last step). Without
+  // this, a DM could jump pending_dm straight to approved, skipping LM/BU.
+  if (Array.isArray(options.chain) && options.chain.length > 0 && next !== 'rejected') {
+    const chain = options.chain.map((s) => String(s).toLowerCase().startsWith('pending_') ? String(s).toLowerCase() : `pending_${String(s).toLowerCase()}`);
+    const idx = chain.indexOf(prev === 'pending' ? chain[0] : prev);
+    if (idx === -1) return deny();
+    const expected = idx === chain.length - 1 ? ['approved', 'accepted'] : [chain[idx + 1]];
+    if (!expected.includes(next)) return deny();
+  }
+
   return { allowed: true };
 }
 

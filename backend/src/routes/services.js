@@ -123,7 +123,7 @@ router.post('/', requireAuth, async (req, res) => {
     const requestedAreaId = body.areaId ? String(body.areaId) : (req.user.area_id || null);
     const shares = Array.isArray(body.shares) ? body.shares : [];
     if (requestedLineId || requestedAreaId || shares.length > 0) {
-      const masterRes = await query(`SELECT payload FROM app_state WHERE key = 'master_data' LIMIT 1`);
+      const masterRes = await client.query(`SELECT payload FROM app_state WHERE key = 'master_data' LIMIT 1`);
       const masterPayload = masterRes.rows[0] ? masterRes.rows[0].payload : null;
       if (isOutsideActorScope(req.user, masterPayload, { lineId: requestedLineId, areaId: requestedAreaId })) {
         return res.status(403).json({ error: 'Access Denied: service line or area is outside your own.' });
@@ -151,7 +151,7 @@ router.post('/', requireAuth, async (req, res) => {
 
     let policies = {};
     try {
-      const cfgRes = await query(`SELECT settings FROM company_settings WHERE id = 'default' LIMIT 1`);
+      const cfgRes = await client.query(`SELECT settings FROM company_settings WHERE id = 'default' LIMIT 1`);
       policies = (cfgRes.rows && cfgRes.rows[0] && cfgRes.rows[0].settings) || {};
     } catch (err) {
       console.warn('[Services] Failed to load company_settings for create:', err && err.message ? err.message : err);
@@ -159,7 +159,7 @@ router.post('/', requireAuth, async (req, res) => {
     }
     let wf = resolveInitialWorkflowState(moduleKey, req.user.role, cost, policies);
     try {
-      const uRes = await query(`SELECT role, status FROM users WHERE LOWER(COALESCE(status, 'active')) = 'active'`);
+      const uRes = await client.query(`SELECT role, status FROM users WHERE LOWER(COALESCE(status, 'active')) = 'active'`);
       const activeUsers = Array.isArray(uRes.rows) ? uRes.rows : [];
       if (activeUsers.length > 0 && Array.isArray(wf.chain) && wf.chain.length > 0) {
         const vac = applyVacancyRule('services', wf.chain.map((s) => `pending_${s}`), activeRoleSet(activeUsers));

@@ -336,9 +336,16 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
         }
         const shareOwnerId = String(psh.repId || reqOwnerId || '');
         const shareHasVacantDm = Boolean(prev.vacantDm) || hasVacantDmForUser(shareOwnerId, existingUsers);
+        const shareDept = String(prev.department || item.department || '').trim().toLowerCase();
+        const sharePolicyKey = shareDept === 'marketing' ? 'marketingServices' : 'services';
+        const shareStored = resolveStoredChain(sharePolicyKey, prev, policies);
+        const shareChain = Array.isArray(shareStored.chain) && shareStored.chain.length > 0
+          ? shareStored.chain
+          : chainFor(sharePolicyKey);
         const stepCheck = assertStepAllowed('services', pshStatus, nshStatus, actorRole, actor, {
           ownerId: shareOwnerId,
-          hasVacantDm: shareHasVacantDm
+          hasVacantDm: shareHasVacantDm,
+          chain: shareChain
         });
         if (!stepCheck.allowed) {
           return { blocked: true, error: stepCheck.error };
