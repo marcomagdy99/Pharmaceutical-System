@@ -219,6 +219,7 @@
 
             <div class="bulk-search-bar">
                 <input type="text" id="bulkSearchInput" class="form-control bulk-search-input" placeholder="Search doctor by name or specialty..." oninput="filterBulkTargetsList()">
+                <input type="search" id="bulkAreaSearch" class="form-control bulk-area-search" placeholder="Search areas..." autocomplete="off" style="display:none; max-width: 180px;" />
                 <select id="bulkAreaFilter" class="form-control bulk-area-select area-brick-select" onchange="filterBulkTargetsList()">
                     <option value="all" data-i18n="allAreas">All Areas</option>
                 </select>

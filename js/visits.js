@@ -1573,25 +1573,29 @@ function populateAreaFilters(includeBulk = false) {
 
   const useRichOptions = uniqueAreas.length <= 200;
   const searchEl = document.getElementById("timelineAreaSearch");
-  if (searchEl) {
+  const bulkSearchEl = document.getElementById("bulkAreaSearch");
+  const bindAreaSearch = (inputEl, selectId) => {
+    if (!inputEl) return;
     if (!useRichOptions) {
-      searchEl.style.display = "block";
-      searchEl.placeholder = `Search ${uniqueAreas.length.toLocaleString()} areas...`;
-      if (!searchEl.dataset.boundAreaSearch) {
-        searchEl.dataset.boundAreaSearch = "true";
-        searchEl.addEventListener("input", () => {
-          const el = document.getElementById("timelineAreaFilter");
+      inputEl.style.display = "block";
+      inputEl.placeholder = `Search ${uniqueAreas.length.toLocaleString()} areas...`;
+      if (!inputEl.dataset.boundAreaSearch) {
+        inputEl.dataset.boundAreaSearch = "true";
+        inputEl.addEventListener("input", () => {
+          const el = document.getElementById(selectId);
           if (!el) return;
           const prev = el.value || "all";
-          renderTimelineAreaOptions(el, _timelineAreaSource, prev, searchEl.value);
+          renderTimelineAreaOptions(el, _timelineAreaSource, prev, inputEl.value);
           el.value = prev;
         });
       }
     } else {
-      searchEl.style.display = "none";
-      searchEl.value = "";
+      inputEl.style.display = "none";
+      inputEl.value = "";
     }
-  }
+  };
+  bindAreaSearch(searchEl, "timelineAreaFilter");
+  if (includeBulk) bindAreaSearch(bulkSearchEl, "bulkAreaFilter");
 
   const filterLineEl = document.getElementById("filterLine");
   const timelineLineLocked = Boolean(filterLineEl && !filterLineEl.disabled && !filterLineEl.value);
@@ -1610,7 +1614,8 @@ function populateAreaFilters(includeBulk = false) {
       return;
     }
     const curVal = filterEl.value || "all";
-    const q = (filterEl.id === "timelineAreaFilter" && searchEl && !useRichOptions) ? searchEl.value : "";
+    const activeSearchEl = filterEl.id === "bulkAreaFilter" ? bulkSearchEl : searchEl;
+    const q = (activeSearchEl && !useRichOptions) ? activeSearchEl.value : "";
     renderTimelineAreaOptions(filterEl, uniqueAreas, curVal, q);
     if (uniqueAreas.length === 0) {
       filterEl.disabled = true;

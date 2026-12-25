@@ -227,7 +227,7 @@ router.post('/:id/decision', requireAuth, async (req, res) => {
         : decision === 'disbursed'
           ? 'disburse'
           : 'approve';
-    if (['district_manager', 'line_manager', 'business_unit'].includes(role) && intent !== 'cancel') {
+    if (['district_manager', 'line_manager', 'business_unit'].includes(role)) {
       const subIds = await getSubordinateIds(req.user.id, client);
       const subSet = new Set([String(req.user.id), ...subIds.map(String)]);
       if (prev.requesterId && !subSet.has(String(prev.requesterId))) {

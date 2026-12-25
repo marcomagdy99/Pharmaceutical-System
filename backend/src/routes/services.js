@@ -237,7 +237,7 @@ router.post('/:id/decision', requireAuth, async (req, res) => {
         : decision === 'disbursed'
           ? 'disburse'
           : 'approve';
-    if (['district_manager', 'line_manager', 'business_unit'].includes(role) && intent !== 'cancel') {
+    if (['district_manager', 'line_manager', 'business_unit'].includes(role)) {
       const subIds = await getSubordinateIds(req.user.id, client);
       const subSet = new Set([String(req.user.id), ...subIds.map(String)]);
       if (prev.requesterId && !subSet.has(String(prev.requesterId))) {
@@ -360,15 +360,16 @@ router.post('/:id/shares/:shareId/decision', requireAuth, async (req, res) => {
     if (svcRes.rows.length > 0) {
       const svcRow = svcRes.rows[0];
       const allShares = Array.isArray(svcRow.shares) ? svcRow.shares : [];
-      if (allShares.length > 0) {
+      const currentParentStatus = String(svcRow.status || '').toLowerCase();
+      if (allShares.length > 0 && !['approved', 'accepted', 'disbursed', 'rejected', 'cancelled', 'canceled'].includes(currentParentStatus)) {
         const statuses = allShares.map((s) => String((s && s.status) || '').toLowerCase());
-        let parentStatus = String(svcRow.status || '').toLowerCase();
+        let parentStatus = currentParentStatus;
         if (statuses.every((st) => st === 'rejected')) parentStatus = 'rejected';
         else if (statuses.every((st) => st === 'approved' || st === 'accepted')) parentStatus = 'approved';
         else if (statuses.some((st) => st === 'pending_bu')) parentStatus = 'pending_bu';
         else if (statuses.some((st) => st === 'pending_lm')) parentStatus = 'pending_lm';
         else if (statuses.some((st) => st === 'pending_dm')) parentStatus = 'pending_dm';
-        if (parentStatus && parentStatus !== String(svcRow.status || '').toLowerCase()) {
+        if (parentStatus && parentStatus !== currentParentStatus) {
           await client.query(`UPDATE services SET status = $1, updated_at = NOW() WHERE id = $2`, [parentStatus, id]);
           svcRow.status = parentStatus;
         }

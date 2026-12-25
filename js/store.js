@@ -176,16 +176,26 @@
         if (payload && typeof payload === "object" && action !== "delete") {
           payload.syncedToCloud = false;
         }
+        const persistVisitState = () => {
+          if (typeof window.store?.visits?._writeCache === "function") window.store.visits._writeCache();
+          if (typeof window.saveDataToStorage === "function") {
+            const prevSup = window._suppressCloudPush;
+            window._suppressCloudPush = true;
+            try { window.saveDataToStorage(); } catch (_) {}
+            window._suppressCloudPush = prevSup;
+          }
+        };
         Promise.resolve(window.syncVisitToCloud(action, payload))
           .then((ok) => {
             if (payload && typeof payload === "object" && action !== "delete") {
               if (ok) {
                 payload.syncedToCloud = true;
                 payload.syncedAt = new Date().toISOString();
-                if (typeof window.store?.visits?._writeCache === "function") window.store.visits._writeCache();
+                delete payload.syncConflict;
+                persistVisitState();
               } else {
                 payload.syncedToCloud = false;
-                if (typeof window.store?.visits?._writeCache === "function") window.store.visits._writeCache();
+                persistVisitState();
                 const isOnline = typeof navigator === "undefined" || navigator.onLine !== false;
                 if (isOnline && !payload.syncConflict && typeof window.showToast === "function") {
                   window.showToast("Visit saved locally only — server did not accept it yet.", "warning");
@@ -196,7 +206,7 @@
           .catch(() => {
             if (payload && typeof payload === "object" && action !== "delete") {
               payload.syncedToCloud = false;
-              if (typeof window.store?.visits?._writeCache === "function") window.store.visits._writeCache();
+              persistVisitState();
             }
           });
       }

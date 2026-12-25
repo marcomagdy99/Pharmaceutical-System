@@ -13,6 +13,7 @@ const { isRealCalendarDate } = require('../utils/visitDate');
 const { canReadChannel, canPostChannel } = require('../utils/chatAccess');
 const { assertStepAllowed, deriveEffectiveLeavePrevStatus } = require('../utils/workflowSteps');
 const { resolveLeaveInitialState, resolveLeaveTransition } = require('../utils/leaveChain');
+const { countLeaveWorkingDays } = require('../utils/leaveBalance');
 const { resolveTransition, assertRequestedStatus, chainFor } = require('../utils/workflowStatuses');
 const { resolveStoredChain } = require('../utils/policyEngine');
 const { mapLeafRow, mapExpenseRow, mapServiceRow } = require('../utils/seedMappers');
@@ -171,10 +172,13 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
         const sDate = String(item.startDate || '').slice(0, 10);
         const eDate = String(item.endDate || sDate).slice(0, 10);
         if (/^\d{4}-\d{2}-\d{2}$/.test(sDate) && /^\d{4}-\d{2}-\d{2}$/.test(eDate)) {
-          const msStart = Date.parse(`${sDate}T00:00:00Z`);
-          const msEnd = Date.parse(`${eDate}T00:00:00Z`);
-          if (Number.isFinite(msStart) && Number.isFinite(msEnd) && msEnd >= msStart) {
-            item.days = item.isHalfDay ? 0.5 : (Math.floor((msEnd - msStart) / 86400000) + 1);
+          if (eDate >= sDate) {
+            const cal = {
+              secondaryWeekendDay: (policies && policies.secondaryWeekendDay) || 'none',
+              secondaryWeekendMode: (policies && policies.secondaryWeekendMode) || 'full_day',
+              publicHolidays: Array.isArray(policies && policies.publicHolidays) ? policies.publicHolidays : []
+            };
+            item.days = item.isHalfDay ? 0.5 : countLeaveWorkingDays(sDate, eDate, cal);
           }
         }
         const directory = activeUsers.length > 0 ? activeUsers : existingUsers;
@@ -201,7 +205,7 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
           return { blocked: true, error: `Security Policy Violation: Cannot create pre-approved ${wfKey} record.` };
         }
       }
-      if (actorRole === 'medical_rep' && ['pending_lm', 'pending_bu', 'pending_hr', 'pending_admin'].includes(newStatus)) {
+      if (['pending_lm', 'pending_bu', 'pending_hr', 'pending_admin'].includes(newStatus)) {
         return { blocked: true, error: `Security Policy Violation: Cannot create ${wfKey} record at skipped step "${newStatus}".` };
       }
       continue;

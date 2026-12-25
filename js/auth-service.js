@@ -280,8 +280,17 @@
         localStorage.removeItem("pharma_services_data");
         localStorage.removeItem("pharma_sales_budgets");
         localStorage.removeItem("pharma_quizzes");
+        localStorage.removeItem("pharma_quiz_scores");
+        localStorage.removeItem("pharma_dm_accompaniments");
+        localStorage.removeItem("pharmaAnnouncements");
         localStorage.removeItem("pharma_user_photos");
         localStorage.removeItem("pharma_chat_messages_v1");
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+          const k = localStorage.key(i);
+          if (k && (k.startsWith("user_photo_") || k.startsWith("pharma_activities_data_") || k.startsWith("user_prefs_"))) {
+            localStorage.removeItem(k);
+          }
+        }
         // Cached visits are per user: leaving them behind showed the previous account's
         // visits to the next person who signed in on this device.
         if (window.store && window.store.visits && typeof window.store.visits.clearCache === "function") {
@@ -559,8 +568,17 @@
         localStorage.removeItem("pharma_services_data");
         localStorage.removeItem("pharma_sales_budgets");
         localStorage.removeItem("pharma_quizzes");
+        localStorage.removeItem("pharma_quiz_scores");
+        localStorage.removeItem("pharma_dm_accompaniments");
+        localStorage.removeItem("pharmaAnnouncements");
         localStorage.removeItem("pharma_user_photos");
         localStorage.removeItem("pharma_chat_messages_v1");
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+          const k = localStorage.key(i);
+          if (k && (k.startsWith("user_photo_") || k.startsWith("pharma_activities_data_") || k.startsWith("user_prefs_"))) {
+            localStorage.removeItem(k);
+          }
+        }
         // Cached visits are per user: leaving them behind showed the previous account's
         // visits to the next person who signed in on this device.
         if (window.store && window.store.visits && typeof window.store.visits.clearCache === "function") {
