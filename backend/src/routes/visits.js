@@ -1,7 +1,7 @@
 const express = require('express');
 const crypto = require('crypto');
 const { query } = require('../config/db');
-const { requireAuth, requireRoles, getSubordinateIds } = require('../middleware/auth');
+const { requireAuth, requireRoles, normalizeRole, getSubordinateIds } = require('../middleware/auth');
 const { getCompanyPolicies, validateVisitAgainstPolicies } = require('../utils/policyEngine');
 const { summarizeVisitWrite } = require('../utils/visitWrite');
 const { isRealCalendarDate } = require('../utils/visitDate');

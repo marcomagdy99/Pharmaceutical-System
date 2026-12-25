@@ -183,8 +183,17 @@ router.patch('/:id', requireAuth, async (req, res) => {
     let nextExpenseApprovals = undefined;
     if (body.amount !== undefined && Number(candidate.amount) !== Number(prev.amount)) {
       const policies = await getCompanyPolicies().catch(() => ({}));
-      const prevWf = resolveInitialWorkflowState('expenses', prev.requesterRole || req.user.role, prev.amount, policies);
-      const nextWf = resolveInitialWorkflowState('expenses', prev.requesterRole || req.user.role, candidate.amount, policies);
+      let ownerRole = prev.requesterRole || '';
+      if (!ownerRole && prev.requesterId) {
+        if (String(prev.requesterId) === String(req.user.id)) {
+          ownerRole = req.user.role;
+        } else {
+          const uRes = await client.query(`SELECT role FROM users WHERE id = $1 LIMIT 1`, [String(prev.requesterId)]).catch(() => ({ rows: [] }));
+          ownerRole = (uRes.rows && uRes.rows[0] && uRes.rows[0].role) || 'medical_rep';
+        }
+      }
+      const prevWf = resolveInitialWorkflowState('expenses', ownerRole || 'medical_rep', prev.amount, policies);
+      const nextWf = resolveInitialWorkflowState('expenses', ownerRole || 'medical_rep', candidate.amount, policies);
       const prevChainStr = (prevWf.chain || []).join(',');
       const nextChainStr = (nextWf.chain || []).join(',');
       if (prevChainStr !== nextChainStr) {

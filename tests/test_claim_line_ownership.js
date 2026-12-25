@@ -104,7 +104,7 @@ function stubServices() {
   const ownShare = stubServices();
   const shareAccepted = await callRoute(ownShare.router, 'post', '/', {
     user: rep,
-    body: { cost: 100, category: 'Sample', lineId: 'line_1', shares: [{ lineId: 'line_1', percentage: 50 }] }
+    body: { cost: 100, category: 'Sample', lineId: 'line_1', shares: [{ lineId: 'line_1', percentage: 100 }] }
   });
   assert.strictEqual(shareAccepted.statusCode, 201, JSON.stringify(shareAccepted.body));
 

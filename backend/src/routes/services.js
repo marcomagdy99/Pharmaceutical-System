@@ -121,6 +121,18 @@ router.post('/', requireAuth, async (req, res) => {
     const requestedLineId = body.lineId ? String(body.lineId) : (req.user.line_id || null);
     const requestedAreaId = body.areaId ? String(body.areaId) : (req.user.area_id || null);
     const shares = Array.isArray(body.shares) ? body.shares : [];
+    if (requestedLineId || requestedAreaId || shares.length > 0) {
+      const masterRes = await query(`SELECT payload FROM app_state WHERE key = 'master_data' LIMIT 1`);
+      const masterPayload = masterRes.rows[0] ? masterRes.rows[0].payload : null;
+      if (isOutsideActorScope(req.user, masterPayload, { lineId: requestedLineId, areaId: requestedAreaId })) {
+        return res.status(403).json({ error: 'Access Denied: service line or area is outside your own.' });
+      }
+      // A share moves cost onto another line's budget, so the line has to be the actor's too
+      const foreignShare = shares.find((sh) => sh && sh.lineId && isOutsideActorScope(req.user, masterPayload, { lineId: sh.lineId }));
+      if (foreignShare) {
+        return res.status(403).json({ error: 'Access Denied: a share on this request is outside your product lines.' });
+      }
+    }
     const validShares = shares.filter((sh) => sh && sh.lineId);
     if (validShares.length > 0) {
       let pctSum = 0;
@@ -133,18 +145,6 @@ router.post('/', requireAuth, async (req, res) => {
       }
       if (Math.abs(pctSum - 100) > 0.01) {
         return res.status(400).json({ error: `Service share percentages must sum to 100 (got ${Math.round(pctSum * 100) / 100}).` });
-      }
-    }
-    if (requestedLineId || requestedAreaId || shares.length > 0) {
-      const masterRes = await query(`SELECT payload FROM app_state WHERE key = 'master_data' LIMIT 1`);
-      const masterPayload = masterRes.rows[0] ? masterRes.rows[0].payload : null;
-      if (isOutsideActorScope(req.user, masterPayload, { lineId: requestedLineId, areaId: requestedAreaId })) {
-        return res.status(403).json({ error: 'Access Denied: service line or area is outside your own.' });
-      }
-      // A share moves cost onto another line's budget, so the line has to be the actor's too
-      const foreignShare = shares.find((sh) => sh && sh.lineId && isOutsideActorScope(req.user, masterPayload, { lineId: sh.lineId }));
-      if (foreignShare) {
-        return res.status(403).json({ error: 'Access Denied: a share on this request is outside your product lines.' });
       }
     }
 
@@ -419,9 +419,19 @@ router.post('/:id/shares/:shareId/decision', requireAuth, async (req, res) => {
         : 'approve';
     let shareDynamicChain = undefined;
     try {
-      const pRes = await client.query(`SELECT department FROM services WHERE id = $1 LIMIT 1`, [id]);
-      const pDept = String((pRes.rows && pRes.rows[0] && pRes.rows[0].department) || '').trim().toLowerCase();
-      if (pDept === 'marketing') {
+      const pRes = await client.query(`SELECT department, requester_id, cost FROM services WHERE id = $1 LIMIT 1`, [id]);
+      const pRow = (pRes.rows && pRes.rows[0]) || null;
+      const pDept = String((pRow && pRow.department) || '').trim().toLowerCase();
+      const pPolicyKey = pDept === 'marketing' ? 'marketingServices' : 'services';
+      const cfgRes = await client.query(`SELECT settings FROM company_settings WHERE id = 'default' LIMIT 1`);
+      const policies = (cfgRes.rows && cfgRes.rows[0] && cfgRes.rows[0].settings) || null;
+      const stored = resolveStoredChain(pPolicyKey, { status: prevStatus, cost: pRow ? pRow.cost : 0 }, policies);
+      if (stored && Array.isArray(stored.chain) && stored.chain.length > 0) {
+        const candidate = stored.chain.map((step) => `pending_${step}`);
+        const stepKey = prevStatus === 'pending' ? candidate[0] : prevStatus;
+        if (candidate.includes(stepKey)) shareDynamicChain = candidate;
+      }
+      if (!shareDynamicChain && pDept === 'marketing') {
         shareDynamicChain = chainFor('marketingServices');
       }
     } catch (_) {}
