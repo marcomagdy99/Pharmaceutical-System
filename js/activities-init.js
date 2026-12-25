@@ -131,6 +131,8 @@
             approveLocationReq(reqId);
           } else if (action === "reject" && reqId && typeof rejectLocationReq === "function") {
             rejectLocationReq(reqId);
+          } else if (action === "delete" && reqId && typeof window.deleteLocationReq === "function") {
+            window.deleteLocationReq(reqId);
           }
         }
       });
@@ -177,22 +179,24 @@
         locInfo += `<br><a href="${mapUrl}" target="_blank" rel="noopener noreferrer" class="small text-primary fw-bold">View on Map</a>`;
       }
 
+      const isAdminViewer = role === "admin" || role === Core.ROLES.ADMIN;
       let actionsHtml = "";
       if (isPending && canApproveStage) {
         actionsHtml = `
           <div class="location-actions-wrap">
             <button type="button" class="btn btn-sm btn-location-approve" data-loc-action="approve" data-loc-id="${Core.escapeHTML(req.id)}" title="Approve GPS Pin"><svg class="btn-svg-icon" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg> Approve</button>
             <button type="button" class="btn btn-sm btn-location-reject" data-loc-action="reject" data-loc-id="${Core.escapeHTML(req.id)}" title="Reject GPS Pin"><svg class="btn-svg-icon" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg> Reject</button>
+            ${isAdminViewer ? `<button type="button" class="btn btn-sm btn-outline-danger" data-loc-action="delete" data-loc-id="${Core.escapeHTML(req.id)}" title="Delete Location Request">Delete</button>` : ""}
           </div>
         `;
       } else if (isPending) {
         const stageLabel = st.replace("pending_", "").toUpperCase() || "Manager";
-        actionsHtml = `<small class="text-muted">Awaiting ${Core.escapeHTML(stageLabel)}</small>`;
+        actionsHtml = `<small class="text-muted">Awaiting ${Core.escapeHTML(stageLabel)}</small>${isAdminViewer ? ` <button type="button" class="btn btn-sm btn-outline-danger ms-1" data-loc-action="delete" data-loc-id="${Core.escapeHTML(req.id)}" title="Delete Location Request">Delete</button>` : ""}`;
       } else {
         const decByUser = req.decisionBy && typeof Core.getUserById === "function" ? Core.getUserById(req.decisionBy) : null;
         const decisionByDisplay = decByUser ? Core.getUserDisplayName(decByUser.id) : (req.decisionBy || "Manager");
         const decAtStr = req.decisionAt instanceof Date ? req.decisionAt.toISOString() : String(req.decisionAt || "");
-        actionsHtml = `<small class="text-muted">${Core.escapeHTML(decisionByDisplay)} - ${decAtStr ? Core.escapeHTML(decAtStr.slice(0, 10)) : ""}</small>`;
+        actionsHtml = `<small class="text-muted">${Core.escapeHTML(decisionByDisplay)} - ${decAtStr ? Core.escapeHTML(decAtStr.slice(0, 10)) : ""}</small>${isAdminViewer ? ` <button type="button" class="btn btn-sm btn-outline-danger ms-1" data-loc-action="delete" data-loc-id="${Core.escapeHTML(req.id)}" title="Delete Location Request">Delete</button>` : ""}`;
       }
 
       let resolvedTargetName = req.targetName || req.accountName || "";
@@ -231,6 +235,27 @@
   window.rejectLocationReq = function(id) {
     if (window.ActivitiesDecisions && typeof window.ActivitiesDecisions.openDecisionModal === "function") {
       window.ActivitiesDecisions.openDecisionModal("location", id, "reject");
+    }
+  };
+
+  window.deleteLocationReq = async function(id) {
+    const user = Core.getAuthUser() || {};
+    const r = Core.getNormalizedRole ? Core.getNormalizedRole(user) : (user.role || "").toLowerCase();
+    if (r !== "admin" && r !== Core.ROLES.ADMIN) return;
+    if (!window.confirm("Delete this location request?")) return;
+    if (!window.DEMO_DATA || !Array.isArray(window.DEMO_DATA.accountLocationRequests)) return;
+    const before = window.DEMO_DATA.accountLocationRequests.length;
+    window.DEMO_DATA.accountLocationRequests = window.DEMO_DATA.accountLocationRequests.filter((x) => x && String(x.id) !== String(id));
+    if (window.DEMO_DATA.accountLocationRequests.length === before) return;
+    if (typeof window.saveDataToStorage === "function") window.saveDataToStorage();
+    if (typeof window.pushLocalToCloud === "function") await window.pushLocalToCloud(true);
+    renderLocationRequestsTable();
+    if (typeof window.showToast === "function") {
+      if (window.__saveFailed || window.__masterPushDirty) {
+        window.showToast((window.__saveFailed && window.__saveFailed.message) || "Delete failed to sync.", "error");
+      } else {
+        window.showToast("Location request deleted.", "success");
+      }
     }
   };
 
