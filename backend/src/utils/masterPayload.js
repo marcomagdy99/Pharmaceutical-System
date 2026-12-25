@@ -82,7 +82,7 @@ function checkPrecondition(storedUpdatedAt, baseUpdatedAt, role) {
   }
 
   const matches = (storedInfo.hasSubSecond && baseInfo.hasSubSecond)
-    ? Math.abs(storedInfo.ms - baseInfo.ms) <= 1
+    ? storedInfo.ms === baseInfo.ms
     : Math.floor(storedInfo.ms / 1000) === Math.floor(baseInfo.ms / 1000);
 
   if (!matches) {
