@@ -19,6 +19,25 @@ jobs:
     name: Run test suite
     runs-on: ubuntu-latest
     timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: pharmacare_ci
+          POSTGRES_PASSWORD: pharmacare_ci
+          POSTGRES_DB: pharmacare_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pharmacare_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgres://pharmacare_ci:pharmacare_ci@localhost:5432/pharmacare_ci
+
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
