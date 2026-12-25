@@ -2067,6 +2067,14 @@ window.confirmAndExecuteGoLive = async function () {
       try { await window.pushSalesToCloud(true); } catch (e) {}
     }
 
+    if (window.__saveFailed || window.__masterPushDirty) {
+      if (typeof showToast === "function") {
+        showToast("Go-Live data was cleared locally but the server did not confirm the sync. Do not use the system until the banner above is resolved.", "error");
+      }
+      if (confirmBtn) confirmBtn.disabled = false;
+      return;
+    }
+
     closeGoLiveModal();
 
     const isAr = (localStorage.getItem("pharmaLang") || "en") === "ar";

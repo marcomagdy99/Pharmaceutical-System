@@ -248,6 +248,10 @@
             });
             if (localIdx >= 0) {
               if (localList[localIdx] && localList[localIdx].isOffline && !localList[localIdx].syncedToCloud) return;
+              // A local edit not yet confirmed by the server must not be
+              // overwritten by the poll merge; the pending push (or its
+              // conflict banner) decides, not silent replacement.
+              if (window.__masterPushDirty || window.__masterPendingOffline || pushQueuedWhileBusy) return;
               const localStr = JSON.stringify(localList[localIdx]);
               const cloudStr = JSON.stringify(cloudItem);
               if (localStr !== cloudStr) {
@@ -266,7 +270,7 @@
 
         // ✅ Deletion sync: remove local items that no longer exist in cloud (including when cloud collection is cleared to [])
         const validCloudItems = cloudData[collKey].filter((it) => it && !isMock(it));
-        if (Array.isArray(cloudData[collKey])) {
+        if (Array.isArray(cloudData[collKey]) && !window.__masterPushDirty && !window.__masterPendingOffline && !pushQueuedWhileBusy) {
           const cloudIds = new Set(validCloudItems.map((it) => String(it.id)));
           const beforeLen = window.DEMO_DATA[collKey].length;
           window.DEMO_DATA[collKey] = window.DEMO_DATA[collKey].filter((it) => {
@@ -1373,7 +1377,7 @@
               incoming.length !== current.length ||
               incomingTs > lastCloudSalesTimestamp ||
               (incoming.length > 0 && current.length > 0 && incoming[0].id !== current[0].id);
-            if (isDifferent) {
+            if (isDifferent && !salesPushQueuedWhileBusy && !window.__salesPushBlocked) {
               window.DEMO_DATA.distributorSales = incoming;
               if (salesSyncMode === "full" && !isTruncated) {
                 if (incoming.length <= 5000) {

@@ -711,7 +711,25 @@
       }
       if (window.store && window.store.services) {
         if (srvObj.id && typeof window.store.services.getById === "function" && window.store.services.getById(srvObj.id)) {
-          return window.store.services.update(srvObj.id, srvObj);
+          const before = window.store.services.getById(srvObj.id);
+          const updatedSrv = window.store.services.update(srvObj.id, srvObj);
+          // Mirror share decisions through the dedicated API so the server
+          // chain guard sees them; a failure is surfaced, not swallowed.
+          if (updatedSrv && Array.isArray(srvObj.shares) && window.ClaimsApi && typeof window.ClaimsApi.isEnabled === "function" && window.ClaimsApi.isEnabled()) {
+            const beforeById = new Map((Array.isArray(before.shares) ? before.shares : []).map((sh) => [String(sh && sh.id), sh]));
+            srvObj.shares.forEach((sh) => {
+              const prev = sh && beforeById.get(String(sh.id));
+              if (!prev || prev.status === sh.status) return;
+              const decision = String(sh.status || "").toLowerCase() === "rejected" ? "rejected" : "approved";
+              Promise.resolve(window.ClaimsApi.decideServiceShare(srvObj.id, sh.id, decision, prev.status)).catch((err) => {
+                console.warn("[ClaimsApi] Failed to mirror decideServiceShare:", err && err.message ? err.message : err);
+                if (typeof window.showToast === "function") {
+                  window.showToast("Share decision saved locally, but the server did not confirm it. Please retry.", "warning");
+                }
+              });
+            });
+          }
+          return updatedSrv;
         }
         const saved = window.store.services.add(srvObj);
         if (saved && window.ClaimsApi && typeof window.ClaimsApi.isEnabled === "function" && window.ClaimsApi.isEnabled()) {
