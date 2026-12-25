@@ -198,6 +198,38 @@ function scopeMasterPayload(payload, actor, role, ctx = {}) {
     }
   }
 
+  // Commercially sensitive keys are scoped too, not just the record arrays:
+  // budgets only for the actor's lines, targets admin/hr only, and quiz
+  // answer material never leaves the server for ordinary roles.
+  if (scoped.salesBudgets && typeof scoped.salesBudgets === 'object' && !Array.isArray(scoped.salesBudgets)) {
+    if (actorRole !== 'hr' && actorRole !== 'finance' && actorRole !== 'finance_manager') {
+      const scopedBudgets = {};
+      for (const [lid, lineObj] of Object.entries(scoped.salesBudgets)) {
+        if (lineSet.has(String(lid))) scopedBudgets[lid] = lineObj;
+      }
+      scoped.salesBudgets = scopedBudgets;
+    }
+  }
+  if (actorRole !== 'hr') {
+    delete scoped.salesTargets;
+    delete scoped.monthlyTargets;
+  }
+  if (Array.isArray(scoped.quizzes) && actorRole !== 'hr') {
+    const stripAnswers = (val) => {
+      if (Array.isArray(val)) return val.map(stripAnswers);
+      if (val && typeof val === 'object') {
+        const out = {};
+        for (const [k, v] of Object.entries(val)) {
+          if (/answer|correct/i.test(k)) continue;
+          out[k] = stripAnswers(v);
+        }
+        return out;
+      }
+      return val;
+    };
+    scoped.quizzes = stripAnswers(scoped.quizzes);
+  }
+
   if (scoped._activitiesByUser && typeof scoped._activitiesByUser === 'object' && !Array.isArray(scoped._activitiesByUser)) {
     if (actorRole !== 'hr') {
       const filteredActs = {};

@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-console.log('=== Fix 6 (H1): Master 409 Conflict Single Retry Tests ===');
+console.log('=== Master 409 Conflict: No Silent Overwrite Retry ===');
 
 const syncSrc = fs.readFileSync(path.resolve(__dirname, '../js/firebase-sync.js'), 'utf8');
 
@@ -94,10 +94,9 @@ vm.runInContext(syncSrc, sandbox);
 
 (async () => {
   await sandbox.pushLocalToCloud(true);
-  assert.strictEqual(putCalls.length, 2, `Expected exactly 2 PUTs, got ${putCalls.length}`);
+  assert.strictEqual(putCalls.length, 1, `Expected exactly 1 PUT (no overwrite retry), got ${putCalls.length}`);
   assert.strictEqual(putCalls[0].baseUpdatedAt, '2026-12-20T10:00:00.000Z');
-  assert.strictEqual(putCalls[1].baseUpdatedAt, '2026-12-20T10:05:00.000Z', 'Second PUT must carry refreshed baseUpdatedAt');
-  assert.strictEqual(sandbox.__masterConflictLatched, false, 'masterConflictLatched must be false after successful retry');
+  assert.strictEqual(sandbox.__masterConflictLatched, true, 'Conflict must latch and ask the user to reload');
   console.log('test_conflict_retry.js PASSED');
 })().catch((err) => {
   console.error(err);
