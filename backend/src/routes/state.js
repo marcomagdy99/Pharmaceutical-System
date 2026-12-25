@@ -430,7 +430,7 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
       // chain when present, falling back to the default chain of their type.
       const serviceChain = dynamicChain || (wfKey === 'services'
         ? (srvDept === 'marketing' ? chainFor('marketingServices') : chainFor('services'))
-        : undefined);
+        : chainFor(wfKey));
       const resolved = wfKey === 'leaves'
         ? resolveLeaveTransition({ leave: { ...prev, status: effectivePrev }, requested: nextStatus, actorRole, actorId: actor.id })
         : resolveTransition({
