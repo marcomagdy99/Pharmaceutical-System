@@ -66,8 +66,12 @@ const sandbox = {
     readyState: 'loading',
     addEventListener() {},
     getElementById() { return null; },
-    querySelectorAll() { return []; }
+    querySelectorAll() { return []; },
+    createElement() { return { click() {}, style: {} }; },
+    body: { appendChild() {}, removeChild() {} }
   },
+  Blob: class Blob {},
+  URL: { createObjectURL() { return 'blob:test'; }, revokeObjectURL() {} },
   DEMO_DATA: {
     users: [{ id: 'u_admin', role: 'admin' }],
     doctors: [{ id: 'd_old' }],

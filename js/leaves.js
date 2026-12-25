@@ -1452,8 +1452,8 @@ function renderHistory() {
     if (app.dm && app.dm.status) {
       stepsHtml += `
         <div>
-          <span class="approval-step-tag ${app.dm.status}">
-            ${window.escapeHtml(dmName)}: ${(app.dm.status || "").toUpperCase()} ${app.dm.updatedAt ? `(${app.dm.updatedAt})` : ""}
+          <span class="approval-step-tag ${window.escapeHtml(app.dm.status)}">
+            ${window.escapeHtml(dmName)}: ${window.escapeHtml((app.dm.status || "").toUpperCase())} ${app.dm.updatedAt ? `(${window.escapeHtml(app.dm.updatedAt)})` : ""}
           </span>
         </div>
       `;
@@ -1462,8 +1462,8 @@ function renderHistory() {
     if (app.lm && app.lm.status) {
       stepsHtml += `
         <div>
-          <span class="approval-step-tag ${app.lm.status}">
-            ${window.escapeHtml(lmName)}: ${(app.lm.status || "").toUpperCase()} ${app.lm.updatedAt ? `(${app.lm.updatedAt})` : ""}
+          <span class="approval-step-tag ${window.escapeHtml(app.lm.status)}">
+            ${window.escapeHtml(lmName)}: ${window.escapeHtml((app.lm.status || "").toUpperCase())} ${app.lm.updatedAt ? `(${window.escapeHtml(app.lm.updatedAt)})` : ""}
           </span>
         </div>
       `;
@@ -1472,8 +1472,8 @@ function renderHistory() {
     if (app.bu && app.bu.status) {
       stepsHtml += `
         <div>
-          <span class="approval-step-tag ${app.bu.status}">
-            ${window.escapeHtml(buName)}: ${(app.bu.status || "").toUpperCase()} ${app.bu.updatedAt ? `(${app.bu.updatedAt})` : ""}
+          <span class="approval-step-tag ${window.escapeHtml(app.bu.status)}">
+            ${window.escapeHtml(buName)}: ${window.escapeHtml((app.bu.status || "").toUpperCase())} ${app.bu.updatedAt ? `(${window.escapeHtml(app.bu.updatedAt)})` : ""}
           </span>
         </div>
       `;
@@ -1482,8 +1482,8 @@ function renderHistory() {
     if (app.hr && app.hr.status) {
       stepsHtml += `
         <div>
-          <span class="approval-step-tag ${app.hr.status}">
-            ${window.escapeHtml(hrName)}: ${(app.hr.status || "").toUpperCase()} ${app.hr.updatedAt ? `(${app.hr.updatedAt})` : ""}
+          <span class="approval-step-tag ${window.escapeHtml(app.hr.status)}">
+            ${window.escapeHtml(hrName)}: ${window.escapeHtml((app.hr.status || "").toUpperCase())} ${app.hr.updatedAt ? `(${window.escapeHtml(app.hr.updatedAt)})` : ""}
           </span>
         </div>
       `;
@@ -1492,8 +1492,8 @@ function renderHistory() {
     if (app.gm && app.gm.status) {
       stepsHtml += `
         <div>
-          <span class="approval-step-tag ${app.gm.status}">
-            General Manager: ${(app.gm.status || "").toUpperCase()} ${app.gm.updatedAt ? `(${app.gm.updatedAt})` : ""}
+          <span class="approval-step-tag ${window.escapeHtml(app.gm.status)}">
+            General Manager: ${window.escapeHtml((app.gm.status || "").toUpperCase())} ${app.gm.updatedAt ? `(${window.escapeHtml(app.gm.updatedAt)})` : ""}
           </span>
         </div>
       `;
@@ -1502,8 +1502,8 @@ function renderHistory() {
     if (app.admin && app.admin.status) {
       stepsHtml += `
         <div>
-          <span class="approval-step-tag ${app.admin.status}">
-            Admin: ${(app.admin.status || "").toUpperCase()} ${app.admin.updatedAt ? `(${app.admin.updatedAt})` : ""}
+          <span class="approval-step-tag ${window.escapeHtml(app.admin.status)}">
+            Admin: ${window.escapeHtml((app.admin.status || "").toUpperCase())} ${app.admin.updatedAt ? `(${window.escapeHtml(app.admin.updatedAt)})` : ""}
           </span>
         </div>
       `;
@@ -2241,8 +2241,8 @@ function renderHrAllLeaves(forceShow = false) {
       if (app.dm && app.dm.status) {
         stepsHtml += `
           <div>
-            <span class="approval-step-tag ${app.dm.status}">
-              ${window.escapeHtml(dmName)}: ${(app.dm.status || "").toUpperCase()} ${app.dm.updatedAt ? `(${app.dm.updatedAt})` : ""}
+            <span class="approval-step-tag ${window.escapeHtml(app.dm.status)}">
+              ${window.escapeHtml(dmName)}: ${window.escapeHtml((app.dm.status || "").toUpperCase())} ${app.dm.updatedAt ? `(${window.escapeHtml(app.dm.updatedAt)})` : ""}
             </span>
           </div>
         `;
@@ -2251,8 +2251,8 @@ function renderHrAllLeaves(forceShow = false) {
       if (app.lm && app.lm.status) {
         stepsHtml += `
           <div>
-            <span class="approval-step-tag ${app.lm.status}">
-              ${window.escapeHtml(lmName)}: ${(app.lm.status || "").toUpperCase()} ${app.lm.updatedAt ? `(${app.lm.updatedAt})` : ""}
+            <span class="approval-step-tag ${window.escapeHtml(app.lm.status)}">
+              ${window.escapeHtml(lmName)}: ${window.escapeHtml((app.lm.status || "").toUpperCase())} ${app.lm.updatedAt ? `(${window.escapeHtml(app.lm.updatedAt)})` : ""}
             </span>
           </div>
         `;
@@ -2261,8 +2261,8 @@ function renderHrAllLeaves(forceShow = false) {
       if (app.bu && app.bu.status) {
         stepsHtml += `
           <div>
-            <span class="approval-step-tag ${app.bu.status}">
-              ${window.escapeHtml(buName)}: ${(app.bu.status || "").toUpperCase()} ${app.bu.updatedAt ? `(${app.bu.updatedAt})` : ""}
+            <span class="approval-step-tag ${window.escapeHtml(app.bu.status)}">
+              ${window.escapeHtml(buName)}: ${window.escapeHtml((app.bu.status || "").toUpperCase())} ${app.bu.updatedAt ? `(${window.escapeHtml(app.bu.updatedAt)})` : ""}
             </span>
           </div>
         `;
@@ -2271,8 +2271,8 @@ function renderHrAllLeaves(forceShow = false) {
       if (app.hr && app.hr.status) {
         stepsHtml += `
           <div>
-            <span class="approval-step-tag ${app.hr.status}">
-              ${window.escapeHtml(hrName)}: ${(app.hr.status || "").toUpperCase()} ${app.hr.updatedAt ? `(${app.hr.updatedAt})` : ""}
+            <span class="approval-step-tag ${window.escapeHtml(app.hr.status)}">
+              ${window.escapeHtml(hrName)}: ${window.escapeHtml((app.hr.status || "").toUpperCase())} ${app.hr.updatedAt ? `(${window.escapeHtml(app.hr.updatedAt)})` : ""}
             </span>
           </div>
         `;
@@ -2281,8 +2281,8 @@ function renderHrAllLeaves(forceShow = false) {
       if (app.gm && app.gm.status) {
         stepsHtml += `
           <div>
-            <span class="approval-step-tag ${app.gm.status}">
-              General Manager: ${(app.gm.status || "").toUpperCase()} ${app.gm.updatedAt ? `(${app.gm.updatedAt})` : ""}
+            <span class="approval-step-tag ${window.escapeHtml(app.gm.status)}">
+              General Manager: ${window.escapeHtml((app.gm.status || "").toUpperCase())} ${app.gm.updatedAt ? `(${window.escapeHtml(app.gm.updatedAt)})` : ""}
             </span>
           </div>
         `;
@@ -2291,8 +2291,8 @@ function renderHrAllLeaves(forceShow = false) {
       if (app.admin && app.admin.status) {
         stepsHtml += `
           <div>
-            <span class="approval-step-tag ${app.admin.status}">
-              Admin: ${(app.admin.status || "").toUpperCase()} ${app.admin.updatedAt ? `(${app.admin.updatedAt})` : ""}
+            <span class="approval-step-tag ${window.escapeHtml(app.admin.status)}">
+              Admin: ${window.escapeHtml((app.admin.status || "").toUpperCase())} ${app.admin.updatedAt ? `(${window.escapeHtml(app.admin.updatedAt)})` : ""}
             </span>
           </div>
         `;
