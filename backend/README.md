@@ -78,3 +78,18 @@ FIREBASE_API_KEY=... FIREBASE_ADMIN_EMAIL=admin@pharmacare.com FIREBASE_ADMIN_PA
   - `src/utils/salesStore.js`: Pushes role/month/`LIMIT`/`OFFSET` filters into SQL (`getFilteredSalesRowsPage`), batches writes in 500-row sub-chunks, prunes stale `distributor_sales_staging` rows before staged writes, and swaps full replacements atomically inside a single transaction.
 - **Server-Side Authorization & Concurrency (`src/routes/state.js`):** Locks `salesBudgets` per role/line/tier (overlay for admins too), locks claim money fields after first workflow decision, scopes `GET /api/state/master` PII and workflow records to the caller's hierarchy while merging out-of-scope records on write, and requires `baseUpdatedAt` preconditions.
 - **Workflow Settings Audit Note:** `resolveInitialWorkflowState` (`src/utils/policyEngine.js`) honours both `requireDM`/`requireDm` spellings and `buRule: 'all'` with `>=` threshold checks. Audit stored `companySettings.approvalWorkflows` to confirm every effective chain matches company policy.
+
+## Approval Workflow & Production Notes (`2026-12-25`)
+
+- **`APPROVAL_CHAIN_STRICT=true`** is enabled in Vercel Production (`pharmacare-backend`).
+- **Single-Connection Pool Rule (`max: 1`):** Inside any `pool.connect()` transaction (e.g., `PUT /api/state/master`, `expenses.js`, `services.js`), pass `txClient` to helpers like `getSubordinateIds` and policy queries — calling `pool.query` inside an open transaction deadlocks after 10s (`HTTP 500`).
+- **Approval Guards:**
+  - `state.js` reads dynamic chains from `companySettings.approvalWorkflows` via `resolveStoredChain` (with `pending_admin` fallback), advances intermediate legacy leave decisions while preventing forged step approvals, returns `serverLeaves` on `PUT /api/state/master` for newly created or server-rewritten leaves, recomputes leave `days` on create, and blocks creating pre-approved/accepted/disbursed records or deleting decided records via snapshot overwrite.
+  - `leaveChain.js` skips steps at or below `requesterRole` (`dm`, `lm`, `bu`); `hr`, `admin`, and `general_manager` leaves auto-approve with `autoApproval.reason = 'self_approval_bypass'`.
+  - `expenses.js` and `services.js` enforce reporting hierarchy on `/decision` routes; `services.js` validates share decisions via `resolveTransition` and recomputes parent `services.status`.
+  - `moneyLock.js` locks `startDate`, `endDate`, `isHalfDay`, and `halfDaySide` alongside `days`; `settings.js` rejects all-disabled `approvalWorkflows` chains (`400`).
+- **Concurrency & Geofence:**
+  - `masterPayload.js` checks exact millisecond equality (`storedInfo.ms === baseInfo.ms`).
+  - `users.js` `syncUserIntoMaster` runs inside a `FOR UPDATE` transaction on `app_state` (falling back to `query` when mocked without `pool`).
+  - `POST /api/visits` looks up target `lat`/`lng` from `doctors`/`hospitals`/`pharmacies` before running `validateVisitAgainstPolicies`.
+- **Known Trade-off (Intentionally Kept):** `js/firebase-sync.js` keeps a single automatic `409` retry (`test_conflict_retry.js` / Fix 6 H1) so saves with a stale `baseUpdatedAt` refresh and succeed; concurrent edits to the same collection by two users can therefore overwrite each other.
