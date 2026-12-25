@@ -181,7 +181,7 @@ router.patch('/:id', requireAuth, async (req, res) => {
 
     let nextExpenseStatus = prev.status;
     let nextExpenseApprovals = undefined;
-    if (body.amount !== undefined && Number(candidate.amount) !== Number(prev.amount)) {
+    if (body.amount !== undefined && Number(candidate.amount) !== Number(prev.amount) && String(prev.status || '').toLowerCase().startsWith('pending')) {
       const policies = await getCompanyPolicies().catch(() => ({}));
       let ownerRole = prev.requesterRole || '';
       if (!ownerRole && prev.requesterId) {
