@@ -2,6 +2,7 @@
 const express = require('express');
 const { pool, query } = require('../config/db');
 const { requireAuth, requireRoles } = require('../middleware/auth');
+const { validateApprovalChainConfig } = require('../utils/policyEngine');
 
 const router = express.Router();
 
@@ -39,16 +40,13 @@ router.put('/', requireAuth, requireRoles(['admin']), async (req, res) => {
     }
     const wf = nextSettings.approvalWorkflows;
     if (wf && typeof wf === 'object') {
-      const chainKeys = {
-        expenses: ['requireDm', 'requireLm', 'requireBu', 'requireHr'],
-        commercialServices: ['requireDm', 'requireLm', 'requireBu'],
-        marketingServices: ['requirePm', 'requireDm', 'requireLm', 'requireBu'],
-        leaves: ['requireDm', 'requireLm', 'requireBu', 'requireHr']
-      };
-      for (const [k, flags] of Object.entries(chainKeys)) {
+      for (const k of ['expenses', 'commercialServices', 'marketingServices', 'leaves']) {
         const cfg = wf[k];
-        if (cfg && typeof cfg === 'object' && flags.every((f) => cfg[f] === false)) {
-          return res.status(400).json({ error: `Approval workflow "${k}" must have at least one active step.` });
+        if (cfg && typeof cfg === 'object') {
+          const wfErr = validateApprovalChainConfig(k, cfg);
+          if (wfErr) {
+            return res.status(400).json({ error: wfErr });
+          }
         }
       }
     }

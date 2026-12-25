@@ -15,7 +15,7 @@ const { assertStepAllowed, deriveEffectiveLeavePrevStatus } = require('../utils/
 const { resolveLeaveInitialState, resolveLeaveTransition, activeRoleSet } = require('../utils/leaveChain');
 const { countLeaveWorkingDays } = require('../utils/leaveBalance');
 const { resolveTransition, assertRequestedStatus, chainFor, applyVacancyRule } = require('../utils/workflowStatuses');
-const { resolveStoredChain, resolveInitialWorkflowState } = require('../utils/policyEngine');
+const { resolveStoredChain, resolveInitialWorkflowState, validateApprovalChainConfig } = require('../utils/policyEngine');
 const { mapLeafRow, mapExpenseRow, mapServiceRow } = require('../utils/seedMappers');
 const { VALID_ROLES, JSONB_FIELDS, diffUserAuthRows } = require('../utils/userAuthSync');
 const { canAdministerUser } = require('../utils/userAdmin');
@@ -799,17 +799,14 @@ router.put('/master', requireAuth, async (req, res) => {
       if (actorRole === 'admin' && rawPayload && rawPayload.companySettings && typeof rawPayload.companySettings === 'object') {
         const wf = rawPayload.companySettings.approvalWorkflows;
         if (wf && typeof wf === 'object') {
-          const chainKeys = {
-            expenses: ['requireDm', 'requireLm', 'requireBu', 'requireHr'],
-            commercialServices: ['requireDm', 'requireLm', 'requireBu'],
-            marketingServices: ['requirePm', 'requireDm', 'requireLm', 'requireBu'],
-            leaves: ['requireDm', 'requireLm', 'requireBu', 'requireHr']
-          };
-          for (const [k, flags] of Object.entries(chainKeys)) {
+          for (const k of ['expenses', 'commercialServices', 'marketingServices', 'leaves']) {
             const cfg = wf[k];
-            if (cfg && typeof cfg === 'object' && flags.every((f) => cfg[f] === false)) {
-              await client.query('ROLLBACK');
-              return res.status(400).json({ error: `Approval workflow "${k}" must have at least one active step.` });
+            if (cfg && typeof cfg === 'object') {
+              const wfErr = validateApprovalChainConfig(k, cfg);
+              if (wfErr) {
+                await client.query('ROLLBACK');
+                return res.status(400).json({ error: wfErr });
+              }
             }
           }
         }

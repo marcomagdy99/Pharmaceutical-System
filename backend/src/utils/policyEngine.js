@@ -287,17 +287,7 @@ function resolveStoredChain(moduleKey, storedItem, policies) {
   const baseOrder = moduleKey === 'marketingServices'
     ? ['pm', 'dm', 'lm', 'bu', 'hr']
     : ['dm', 'lm', 'bu', 'pm', 'hr'];
-  const derived = resolveInitialWorkflowState(moduleKey, 'medical_rep', item.amount || item.cost, policies);
-  const preferredOrder = [];
-  if (derived && Array.isArray(derived.chain)) {
-    for (const step of derived.chain) {
-      if (!preferredOrder.includes(step)) preferredOrder.push(step);
-    }
-  }
-  for (const step of baseOrder) {
-    if (!preferredOrder.includes(step)) preferredOrder.push(step);
-  }
-  const order = preferredOrder.filter((step) => approvals && Object.prototype.hasOwnProperty.call(approvals, step));
+  const order = baseOrder.filter((step) => approvals && Object.prototype.hasOwnProperty.call(approvals, step));
   return { source: 'explicit', chain: order, initialStatus: order.length ? `pending_${order[0]}` : 'pending_admin' };
 }
 
@@ -306,10 +296,18 @@ function resolveStoredChain(moduleKey, storedItem, policies) {
  * a request raised under it would have nobody to approve it. Returns an error message, or
  * null when the configuration is usable.
  */
+const MODULE_CHAIN_STEPS = {
+  expenses: ['DM', 'LM', 'BU', 'HR'],
+  commercialServices: ['DM', 'LM', 'BU'],
+  marketingServices: ['PM', 'DM', 'LM', 'BU'],
+  leaves: ['DM', 'LM', 'BU', 'HR']
+};
+
 function validateApprovalChainConfig(moduleKey, cfg) {
   const c = cfg && typeof cfg === 'object' ? cfg : {};
   const need = (long, short) => (c[long] !== undefined ? c[long] : c[short]);
-  const steps = ['DM', 'LM', 'BU', 'PM', 'HR'].filter((step) => need(`require${step}`, `require${step.charAt(0)}${step.slice(1).toLowerCase()}`) !== false);
+  const moduleSteps = MODULE_CHAIN_STEPS[moduleKey] || ['DM', 'LM', 'BU', 'PM', 'HR'];
+  const steps = moduleSteps.filter((step) => need(`require${step}`, `require${step.charAt(0)}${step.slice(1).toLowerCase()}`) !== false);
   if (steps.length === 0) {
     return `${moduleKey}: at least one approval step must stay switched on. A chain with no approver would leave every request waiting on an admin.`;
   }
