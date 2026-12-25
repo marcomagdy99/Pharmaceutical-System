@@ -100,8 +100,9 @@ router.get('/', requireAuth, async (req, res) => {
 });
 
 router.post('/', requireAuth, async (req, res) => {
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     const body = req.body || {};
     const cost = Number(body.cost ?? body.amount);
     if (!Number.isFinite(cost) || cost <= 0) {
@@ -233,20 +234,21 @@ router.post('/', requireAuth, async (req, res) => {
     await client.query('COMMIT');
     return res.status(201).json({ ok: true, service: mapped });
   } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
+    if (client) await client.query('ROLLBACK').catch(() => {});
     if (err && err.code === '23505') {
       return res.status(409).json({ error: 'Service with this id already exists.' });
     }
     console.error('[Services] POST /api/services error:', err);
-    return res.status(500).json({ error: 'Failed to create service.' });
+    return res.status(client ? 500 : 503).json({ error: client ? 'Failed to create service.' : 'Database unavailable. Please retry.' });
   } finally {
-    client.release();
+    if (client) client.release();
   }
 });
 
 router.post('/:id/decision', requireAuth, async (req, res) => {
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     const id = String(req.params.id || '').trim();
     const role = normalizeRole(req.user.role);
     const body = req.body || {};
@@ -344,17 +346,18 @@ router.post('/:id/decision', requireAuth, async (req, res) => {
     await client.query('COMMIT');
     return res.json({ ok: true, service: mapped });
   } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
+    if (client) await client.query('ROLLBACK').catch(() => {});
     console.error('[Services] POST /api/services/:id/decision error:', err);
-    return res.status(500).json({ error: 'Failed to record service decision.' });
+    return res.status(client ? 500 : 503).json({ error: client ? 'Failed to record service decision.' : 'Database unavailable. Please retry.' });
   } finally {
-    client.release();
+    if (client) client.release();
   }
 });
 
 router.post('/:id/shares/:shareId/decision', requireAuth, async (req, res) => {
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     const id = String(req.params.id || '').trim();
     const shareId = String(req.params.shareId || '').trim();
     const role = normalizeRole(req.user.role);
@@ -506,11 +509,11 @@ router.post('/:id/shares/:shareId/decision', requireAuth, async (req, res) => {
     await client.query('COMMIT');
     return res.json({ ok: true, share: upd.rows[0] });
   } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
+    if (client) await client.query('ROLLBACK').catch(() => {});
     console.error('[Services] POST /api/services/:id/shares/:shareId/decision error:', err);
-    return res.status(500).json({ error: 'Failed to record service share decision.' });
+    return res.status(client ? 500 : 503).json({ error: client ? 'Failed to record service share decision.' : 'Database unavailable. Please retry.' });
   } finally {
-    client.release();
+    if (client) client.release();
   }
 });
 

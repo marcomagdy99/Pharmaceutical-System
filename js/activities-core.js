@@ -589,6 +589,9 @@
         if (saved && window.ClaimsApi && typeof window.ClaimsApi.isEnabled === "function" && window.ClaimsApi.isEnabled()) {
           Promise.resolve(window.ClaimsApi.createExpense(saved)).catch((err) => {
             console.warn("[ClaimsApi] Failed to mirror createExpense:", err && err.message ? err.message : err);
+            if (typeof window.showToast === "function") {
+              window.showToast("Expense saved locally, but failed to sync to the server. Please retry when online.", "warning");
+            }
           });
         }
         return saved;
@@ -632,6 +635,9 @@
         if (updated && window.ClaimsApi && typeof window.ClaimsApi.isEnabled === "function" && window.ClaimsApi.isEnabled()) {
           Promise.resolve(window.ClaimsApi.decideExpense(existing.id, stLower, existing.status, comment)).catch((err) => {
             console.warn("[ClaimsApi] Failed to mirror decideExpense:", err && err.message ? err.message : err);
+            if (typeof window.showToast === "function") {
+              window.showToast("Expense decision saved locally, but failed to sync to the server. Please retry.", "warning");
+            }
           });
         }
         return updated;
@@ -711,6 +717,9 @@
         if (saved && window.ClaimsApi && typeof window.ClaimsApi.isEnabled === "function" && window.ClaimsApi.isEnabled()) {
           Promise.resolve(window.ClaimsApi.createService(saved)).catch((err) => {
             console.warn("[ClaimsApi] Failed to mirror createService:", err && err.message ? err.message : err);
+            if (typeof window.showToast === "function") {
+              window.showToast("Service saved locally, but failed to sync to the server. Please retry when online.", "warning");
+            }
           });
         }
         return saved;
@@ -757,6 +766,9 @@
         if (updated && window.ClaimsApi && typeof window.ClaimsApi.isEnabled === "function" && window.ClaimsApi.isEnabled()) {
           Promise.resolve(window.ClaimsApi.decideService(existing.id, stLower, existing.status)).catch((err) => {
             console.warn("[ClaimsApi] Failed to mirror decideService:", err && err.message ? err.message : err);
+            if (typeof window.showToast === "function") {
+              window.showToast("Service decision saved locally, but failed to sync to the server. Please retry.", "warning");
+            }
           });
         }
         return updated;

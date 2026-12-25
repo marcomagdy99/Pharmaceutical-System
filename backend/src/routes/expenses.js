@@ -69,8 +69,9 @@ router.get('/', requireAuth, async (req, res) => {
 });
 
 router.post('/', requireAuth, async (req, res) => {
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     const body = req.body || {};
     const amount = Number(body.amount);
     if (!Number.isFinite(amount) || amount <= 0) {
@@ -145,20 +146,21 @@ router.post('/', requireAuth, async (req, res) => {
     await client.query('COMMIT');
     return res.status(201).json({ ok: true, expense: mapped });
   } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
+    if (client) await client.query('ROLLBACK').catch(() => {});
     if (err && err.code === '23505') {
       return res.status(409).json({ error: 'Expense with this id already exists.' });
     }
     console.error('[Expenses] POST /api/expenses error:', err);
-    return res.status(500).json({ error: 'Failed to create expense.' });
+    return res.status(client ? 500 : 503).json({ error: client ? 'Failed to create expense.' : 'Database unavailable. Please retry.' });
   } finally {
-    client.release();
+    if (client) client.release();
   }
 });
 
 router.patch('/:id', requireAuth, async (req, res) => {
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     const id = String(req.params.id || '').trim();
     const role = normalizeRole(req.user.role);
     const updatedBy = req.user.email || req.user.id || 'system';
@@ -261,17 +263,18 @@ router.patch('/:id', requireAuth, async (req, res) => {
     }
     return res.json({ ok: true, expense: mapped });
   } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
+    if (client) await client.query('ROLLBACK').catch(() => {});
     console.error('[Expenses] PATCH /api/expenses/:id error:', err);
-    return res.status(500).json({ error: 'Failed to update expense.' });
+    return res.status(client ? 500 : 503).json({ error: client ? 'Failed to update expense.' : 'Database unavailable. Please retry.' });
   } finally {
-    client.release();
+    if (client) client.release();
   }
 });
 
 router.post('/:id/decision', requireAuth, async (req, res) => {
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     const id = String(req.params.id || '').trim();
     const role = normalizeRole(req.user.role);
     const body = req.body || {};
@@ -378,11 +381,11 @@ router.post('/:id/decision', requireAuth, async (req, res) => {
     }
     return res.json({ ok: true, expense: mapped });
   } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
+    if (client) await client.query('ROLLBACK').catch(() => {});
     console.error('[Expenses] POST /api/expenses/:id/decision error:', err);
-    return res.status(500).json({ error: 'Failed to record expense decision.' });
+    return res.status(client ? 500 : 503).json({ error: client ? 'Failed to record expense decision.' : 'Database unavailable. Please retry.' });
   } finally {
-    client.release();
+    if (client) client.release();
   }
 });
 
