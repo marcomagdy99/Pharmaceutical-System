@@ -482,7 +482,7 @@ function renderProductLines(activeLineId) {
                                         <span class="badge bg-primary rounded-pill">${line.products ? line.products.length : 0} <span data-i18n="products">Products</span></span>
                                     </div>
                                     <span class="badge line-freq-badge" title="Quarterly Target Call Frequency">
-                                        <svg class="badge-svg-icon text-primary" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg> A: <strong>${freq.classA ?? 4}</strong> | B: <strong>${freq.classB ?? 3}</strong> | C: <strong>${freq.classC ?? 1}</strong>
+                                        <svg class="badge-svg-icon text-primary" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg> A: <strong>${Number(freq.classA ?? 4) || 0}</strong> | B: <strong>${Number(freq.classB ?? 3) || 0}</strong> | C: <strong>${Number(freq.classC ?? 1) || 0}</strong>
                                     </span>
                                 </div>
                                 <div class="line-manager-info small d-none d-sm-block">

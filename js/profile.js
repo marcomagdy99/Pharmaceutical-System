@@ -1723,6 +1723,24 @@ window.handleDatabaseRestore = function (event) {
         }
       }
 
+      // A restore must never lock everyone out: if it replaces users, at
+      // least one admin account has to survive in the file.
+      if (Array.isArray(restoredMaster.users)) {
+        const hasAdmin = restoredMaster.users.some((u) => u && String(u.role || "").toLowerCase() === "admin");
+        if (!hasAdmin) {
+          throw new Error("Backup users table contains no admin account; restore refused to avoid locking the system.");
+        }
+      }
+
+      // Safety net, same as Go-Live: download a full backup of the current
+      // data before replacing anything, and abort if that export fails.
+      if (typeof window.exportDatabaseBackup === "function") {
+        const preRestoreSnapshot = window.exportDatabaseBackup();
+        if (!preRestoreSnapshot) {
+          throw new Error("Pre-restore backup failed. Restore aborted to protect current data.");
+        }
+      }
+
       // Preserve existing tables absent from partial/older backups instead of zeroing them
       const currentDemo = (window.DEMO_DATA && typeof window.DEMO_DATA === "object") ? window.DEMO_DATA : {};
       const mergedMaster = Object.assign({}, currentDemo, restoredMaster);
@@ -1790,7 +1808,15 @@ window.handleDatabaseRestore = function (event) {
         return;
       }
       if (typeof window.pushSalesToCloud === "function") {
-        try { await window.pushSalesToCloud(true); } catch (e) {}
+        try {
+          const salesPushRes = await window.pushSalesToCloud(true);
+          if (salesPushRes === false) throw new Error("sales push returned false");
+        } catch (e) {
+          if (typeof showToast === "function") {
+            showToast("Restore applied, but sales data failed to sync to the server. Do not refresh until the save succeeds.", "error");
+          }
+          return;
+        }
       }
 
       if (typeof showToast === "function") {

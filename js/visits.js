@@ -245,7 +245,7 @@ function renderGpsBadge(v, lang = "en") {
 
 function renderTimeTamperedBadge(v) {
   if (!v || !v.timeTampered) return "";
-  const drift = v.clockDriftMinutes || 0;
+  const drift = Number(v.clockDriftMinutes) || 0;
   const sign = drift > 0 ? "+" : "";
   const text = `<svg class="badge-svg-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Time Drift (${sign}${drift}m)`;
   const title = `Device clock differed from verified network time by ${sign}${drift} minutes. Stamped with official network time.`;
@@ -2415,7 +2415,7 @@ function renderVisitsTimeline(triggeredByShow = false) {
     card.innerHTML = `
       <div class="timeline-time-col">
         <span>${window.escapeHtml(v.time || "10:00")}</span>
-        <span class="timeline-period-label">${periodDisplay}</span>
+        <span class="timeline-period-label">${window.escapeHtml(periodDisplay)}</span>
         <div class="timeline-icon-dot ${dotClass}"></div>
       </div>
       <div class="timeline-content-box ${borderClass}">

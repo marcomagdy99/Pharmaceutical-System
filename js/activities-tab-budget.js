@@ -129,7 +129,7 @@
                 </td>
                 <td><span class="badge budget-code-badge">${Core.escapeHTML(lm.employeeCode || lm.id)}</span></td>
                 <td>
-                  <input type="number" class="form-control bu-lm-input budget-alloc-input-bu" data-lmid="${Core.escapeHTML(lm.id)}" value="${alloc}" min="0" step="1000" oninput="ActivitiesModule.calculateBuBudgetSummary()" ${isReadOnlyGm ? "disabled readonly" : ""} />
+                  <input type="number" class="form-control bu-lm-input budget-alloc-input-bu" data-lmid="${Core.escapeHTML(lm.id)}" value="${Number(alloc) || 0}" min="0" step="1000" oninput="ActivitiesModule.calculateBuBudgetSummary()" ${isReadOnlyGm ? "disabled readonly" : ""} />
                 </td>
                 <td class="budget-sum-cell">${dmSum.toLocaleString("en-US")} ${Core.t("currency") || "EGP"}</td>
                 <td>
@@ -443,7 +443,7 @@
           <tr class="budget-detail-tr">
             <td class="budget-detail-td-name">${Core.escapeHTML(Core.getUserDisplayName(dm.id))}</td>
             <td class="budget-detail-td-code"><span class="badge budget-code-badge">${Core.escapeHTML(dm.employeeCode || dm.id)}</span></td>
-            <td class="budget-detail-td-val">${alloc.toLocaleString("en-US")} ${Core.t("currency") || "EGP"}</td>
+            <td class="budget-detail-td-val">${(Number(alloc) || 0).toLocaleString("en-US")} ${Core.t("currency") || "EGP"}</td>
           </tr>
         `;
       });
@@ -565,7 +565,7 @@
             </td>
             <td><span class="badge budget-code-badge">${Core.escapeHTML(dm.employeeCode || dm.id)}</span></td>
             <td>
-              <input type="number" class="form-control lm-dm-alloc-input budget-alloc-input" data-dmid="${Core.escapeHTML(dm.id)}" value="${curAlloc}" min="0" step="500" oninput="ActivitiesModule.calculateLmAllocationPreview()" />
+              <input type="number" class="form-control lm-dm-alloc-input budget-alloc-input" data-dmid="${Core.escapeHTML(dm.id)}" value="${Number(curAlloc) || 0}" min="0" step="500" oninput="ActivitiesModule.calculateLmAllocationPreview()" />
             </td>
             <td class="budget-sum-cell">
               <div><small class="text-muted">${usedLabel}:</small> ${dmUtilized.toLocaleString("en-US")} ${currLabel}</div>
@@ -709,7 +709,7 @@
             </td>
             <td><span class="badge budget-code-badge">${Core.escapeHTML(rep.employeeCode || rep.id)}</span></td>
             <td>
-              <input type="number" class="form-control dm-rep-alloc-input budget-alloc-input" data-repid="${Core.escapeHTML(rep.id)}" value="${curAlloc}" min="0" step="500" oninput="ActivitiesModule.calculateDmAllocationPreview()" />
+              <input type="number" class="form-control dm-rep-alloc-input budget-alloc-input" data-repid="${Core.escapeHTML(rep.id)}" value="${Number(curAlloc) || 0}" min="0" step="500" oninput="ActivitiesModule.calculateDmAllocationPreview()" />
             </td>
             <td class="budget-sum-cell">${repUtilized.toLocaleString("en-US")} ${Core.t("currency") || "EGP"}</td>
           </tr>
