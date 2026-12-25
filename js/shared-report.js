@@ -2393,12 +2393,11 @@ function renderImportResult(resultId, previewContainerId, confirmBtnId, imported
   if (confirmBtn) confirmBtn.disabled = true;
   const box = document.getElementById(resultId);
   if (!box) return;
-  const esc = typeof window.escapeHtml === 'function' ? window.escapeHtml : (v) => String(v == null ? '' : v);
   const skipped = Array.isArray(skippedRows) ? skippedRows : [];
   const total = importedCount + skipped.length;
   const headline = skipped.length
     ? `<strong>${importedCount}</strong> of <strong>${total}</strong> rows imported, <strong>${skipped.length}</strong> skipped.`
-    : `<strong>${importedCount}</strong> ${esc(entityLabel)} imported. No rows were skipped.`;
+    : `<strong>${importedCount}</strong> ${window.escapeHtml(entityLabel)} imported. No rows were skipped.`;
   const tableHtml = skipped.length
     ? `<div class="import-result-table-wrapper" style="margin-top: 10px;">
         <table class="report-table" style="width: 100%; font-size: 0.82rem;">
@@ -2407,9 +2406,9 @@ function renderImportResult(resultId, previewContainerId, confirmBtnId, imported
           </thead>
           <tbody>
             ${skipped.map((row) => `<tr>
-              <td>${esc(row.row)}</td>
-              <td>${esc(row.name || '-')}</td>
-              <td>${esc(row.reason || 'Already in the directory')}</td>
+              <td>${window.escapeHtml(row.row)}</td>
+              <td>${window.escapeHtml(row.name || '-')}</td>
+              <td>${window.escapeHtml(row.reason || 'Already in the directory')}</td>
             </tr>`).join('')}
           </tbody>
         </table>

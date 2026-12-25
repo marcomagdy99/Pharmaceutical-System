@@ -63,15 +63,14 @@ function _isActiveLeaveUser(u) {
 }
 
 function _renderLeaveAttachmentHtml(l) {
-  const esc = typeof window.escapeHtml === "function" ? window.escapeHtml : (s) => String(s ?? "");
-  const name = l && l.attachmentName ? esc(l.attachmentName) : "";
+  const name = l && l.attachmentName ? window.escapeHtml(l.attachmentName) : "";
   const rawUrl = l && l.attachmentUrl ? String(l.attachmentUrl).trim() : "";
   const isSafeUrl = /^(https?:\/\/|data:image\/(jpeg|jpg|png|webp);base64,|data:application\/pdf;base64,)/i.test(rawUrl);
   if (!name && !isSafeUrl) return '<span class="text-muted small">None</span>';
   const label = name || "Attachment";
   const iconSvg = `<svg class="badge-svg-icon" viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="1.85" fill="none"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>`;
   if (isSafeUrl) {
-    return `<a href="${esc(rawUrl)}" target="_blank" rel="noopener noreferrer" class="badge bg-primary-subtle text-primary border attachment-badge-tag text-decoration-none" title="Open attachment">${iconSvg} ${label}</a>`;
+    return `<a href="${window.escapeHtml(rawUrl)}" target="_blank" rel="noopener noreferrer" class="badge bg-primary-subtle text-primary border attachment-badge-tag text-decoration-none" title="Open attachment">${iconSvg} ${label}</a>`;
   }
   return `<span class="badge bg-primary-subtle text-primary border attachment-badge-tag">${iconSvg} ${label}</span>`;
 }
