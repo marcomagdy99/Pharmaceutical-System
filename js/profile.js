@@ -1772,8 +1772,22 @@ window.handleDatabaseRestore = function (event) {
       } catch (err) {}
 
       // Sync to cloud (await before reload)
+      let masterPushOk = true;
       if (typeof window.pushLocalToCloud === "function") {
-        try { await window.pushLocalToCloud(true); } catch (e) {}
+        try {
+          const pushRes = await window.pushLocalToCloud(true);
+          if (pushRes === false || window.__saveFailed || window.__masterPushDirty || window.__masterPendingOffline) {
+            masterPushOk = false;
+          }
+        } catch (e) {
+          masterPushOk = false;
+        }
+      }
+      if (!masterPushOk) {
+        if (typeof showToast === "function") {
+          showToast("Restore applied locally, but failed to sync to the server. Do not refresh until the save succeeds.", "error");
+        }
+        return;
       }
       if (typeof window.pushSalesToCloud === "function") {
         try { await window.pushSalesToCloud(true); } catch (e) {}

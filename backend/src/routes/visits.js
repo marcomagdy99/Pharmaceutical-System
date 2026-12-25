@@ -143,7 +143,9 @@ router.post(
           visitId, idempotencyKey, repId, body.doctorId || null, body.targetType || 'doctor', body.doctorName || null,
           body.lineId || null, body.areaId || null, visitDate, body.time || null, body.period || null, body.visitType || 'single',
           body.doubleWithUserId || null, status, policyCheck.gpsStatus, body.deviceLat ?? null, body.deviceLng ?? null,
-          body.targetLat ?? null, body.targetLng ?? null, policyCheck.distanceMeters,
+          (targetPoint && targetPoint.resolved) ? targetPoint.lat : null,
+          (targetPoint && targetPoint.resolved) ? targetPoint.lng : null,
+          policyCheck.distanceMeters,
           JSON.stringify(body.products || []), JSON.stringify(body.productIds || []),
           JSON.stringify(body.giveawaySamples || []), body.comment || null, Boolean(body.isOffline),
           body.planId || null, body.source || null
@@ -154,6 +156,12 @@ router.post(
       if (!inserted.rows[0]) {
         const existingRes = await query(`SELECT * FROM visits WHERE id = $1 LIMIT 1`, [visitId]);
         existingRow = existingRes.rows[0] || null;
+        if (existingRow && normalizeRole(req.user.role) !== 'admin' && String(existingRow.rep_id || '') !== String(repId)) {
+          return res.status(409).json({
+            error: 'Visit ID already belongs to another representative.',
+            code: 'VISIT_REP_MISMATCH'
+          });
+        }
       }
       const outcome = summarizeVisitWrite(inserted.rows[0] || null, existingRow);
       return res.status(outcome.status).json(outcome.body);

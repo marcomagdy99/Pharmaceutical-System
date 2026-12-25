@@ -1310,7 +1310,7 @@
           if (window.__masterPendingOffline && !window._suppressCloudPush && (typeof navigator === "undefined" || navigator.onLine)) {
             try { await pushLocalToCloud(true); } catch (_) {}
           }
-          if (!window.__masterPendingOffline) {
+          if (!window.__masterPendingOffline && !window.__masterPushDirty) {
             if (mJson.updatedAt) {
               setMasterUpdatedAtIso(mJson.updatedAt);
             }
@@ -1412,8 +1412,12 @@
           updateSyncStatusUI("synced");
         }
         if (isManual && typeof window.showToast === "function") {
-          const count = window.DEMO_DATA && window.DEMO_DATA.users ? window.DEMO_DATA.users.length : 0;
-          window.showToast(`Synced successfully! Total users: ${count}`, "success");
+          if (window.__masterPushDirty || window.__masterPendingOffline || window.__saveFailed) {
+            window.showToast("Cloud sync could not upload your pending local changes. Please check the banner above.", "warning");
+          } else {
+            const count = window.DEMO_DATA && window.DEMO_DATA.users ? window.DEMO_DATA.users.length : 0;
+            window.showToast(`Synced successfully! Total users: ${count}`, "success");
+          }
         }
         return true;
       } catch (err) {

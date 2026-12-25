@@ -312,38 +312,56 @@ function validateApprovalChainConfig(moduleKey, cfg) {
   const needPm = need('requirePM', 'requirePm');
   const needHr = need('requireHR', 'requireHr');
   const buThresholdEnabled = c.buThresholdEnabled !== undefined ? c.buThresholdEnabled : c.requireBuThreshold;
+  const buRule = c.buRule !== undefined ? c.buRule : c.buThresholdMode;
+  const buThresholdNum = Number(c.buThreshold !== undefined ? c.buThreshold : c.buThresholdAmount);
 
   let activeSteps;
+  let unconditionalSteps;
   if (moduleKey === 'expenses') {
     activeSteps = [];
-    if (needDm !== false) activeSteps.push('DM');
-    if (needLm !== false) activeSteps.push('LM');
-    if (needBu === true || Boolean(buThresholdEnabled)) activeSteps.push('BU');
-    if (needHr !== false) activeSteps.push('HR');
+    unconditionalSteps = [];
+    if (needDm !== false) { activeSteps.push('DM'); unconditionalSteps.push('DM'); }
+    if (needLm !== false) { activeSteps.push('LM'); unconditionalSteps.push('LM'); }
+    if (needBu === true) { activeSteps.push('BU'); unconditionalSteps.push('BU'); }
+    else if (buThresholdEnabled) { activeSteps.push('BU'); }
+    if (needHr !== false) { activeSteps.push('HR'); unconditionalSteps.push('HR'); }
   } else if (moduleKey === 'leaves') {
     activeSteps = [];
     if (needDm !== false) activeSteps.push('DM');
     if (needLm !== false) activeSteps.push('LM');
     if (needBu === true) activeSteps.push('BU');
     if (needHr !== false) activeSteps.push('HR');
+    unconditionalSteps = activeSteps;
   } else if (moduleKey === 'marketingServices') {
     activeSteps = [];
-    if (needPm !== false) activeSteps.push('PM');
-    if (needDm === true) activeSteps.push('DM');
-    if (needLm === true) activeSteps.push('LM');
-    if (needBu !== false) activeSteps.push('BU');
+    unconditionalSteps = [];
+    if (needPm !== false) { activeSteps.push('PM'); unconditionalSteps.push('PM'); }
+    if (needDm === true) { activeSteps.push('DM'); unconditionalSteps.push('DM'); }
+    if (needLm === true) { activeSteps.push('LM'); unconditionalSteps.push('LM'); }
+    if (needBu !== false) {
+      activeSteps.push('BU');
+      if (buRule !== 'threshold' || !(buThresholdNum > 0)) unconditionalSteps.push('BU');
+    }
   } else if (moduleKey === 'commercialServices') {
     activeSteps = [];
-    if (needDm !== false) activeSteps.push('DM');
-    if (needLm !== false) activeSteps.push('LM');
-    if (needBu !== false) activeSteps.push('BU');
+    unconditionalSteps = [];
+    if (needDm !== false) { activeSteps.push('DM'); unconditionalSteps.push('DM'); }
+    if (needLm !== false) { activeSteps.push('LM'); unconditionalSteps.push('LM'); }
+    if (needBu !== false) {
+      activeSteps.push('BU');
+      if (buRule !== 'threshold' || !(buThresholdNum > 0)) unconditionalSteps.push('BU');
+    }
   } else {
     const moduleSteps = MODULE_CHAIN_STEPS[moduleKey] || ['DM', 'LM', 'BU', 'PM', 'HR'];
     activeSteps = moduleSteps.filter((step) => need(`require${step}`, `require${step.charAt(0)}${step.slice(1).toLowerCase()}`) !== false);
+    unconditionalSteps = activeSteps;
   }
 
   if (activeSteps.length === 0) {
     return `${moduleKey}: at least one approval step must stay switched on. A chain with no approver would leave every request waiting on an admin.`;
+  }
+  if (unconditionalSteps.length === 0) {
+    return `${moduleKey}: at least one unconditional approval step must stay switched on (a threshold-only BU step leaves smaller requests with no approver).`;
   }
   return null;
 }

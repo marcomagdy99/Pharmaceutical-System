@@ -5,7 +5,8 @@ const { pool, query } = require('../config/db');
 const { requireAuth, normalizeRole, getSubordinateIds } = require('../middleware/auth');
 const { getCompanyPolicies, resolveInitialWorkflowState } = require('../utils/policyEngine');
 const { assertStepAllowed } = require('../utils/workflowSteps');
-const { resolveTransition, assertRequestedStatus } = require('../utils/workflowStatuses');
+const { resolveTransition, assertRequestedStatus, applyVacancyRule } = require('../utils/workflowStatuses');
+const { activeRoleSet } = require('../utils/leaveChain');
 const { resolveStoredChain } = require('../utils/policyEngine');
 const { restoreLockedMoneyFields } = require('../utils/moneyLock');
 const { resolveActorLineIds, isOutsideActorScope } = require('../utils/actorLines');
@@ -94,7 +95,17 @@ router.post('/', requireAuth, async (req, res) => {
     }
 
     const policies = await getCompanyPolicies().catch(() => ({}));
-    const wf = resolveInitialWorkflowState('expenses', req.user.role, amount, policies);
+    let wf = resolveInitialWorkflowState('expenses', req.user.role, amount, policies);
+    try {
+      const uRes = await query(`SELECT role, status FROM users WHERE LOWER(COALESCE(status, 'active')) = 'active'`);
+      const activeUsers = Array.isArray(uRes.rows) ? uRes.rows : [];
+      if (activeUsers.length > 0 && Array.isArray(wf.chain) && wf.chain.length > 0) {
+        const vac = applyVacancyRule('expenses', wf.chain.map((s) => `pending_${s}`), activeRoleSet(activeUsers));
+        const approvals = {};
+        for (const st of vac.chain) approvals[st.replace(/^pending_/, '')] = { status: 'pending' };
+        wf = { ...wf, chain: vac.chain.map((st) => st.replace(/^pending_/, '')), initialStatus: vac.initialStatus, approvals, adminFallback: Boolean(vac.adminFallback) };
+      }
+    } catch (_) {}
     const id = body.id ? String(body.id).trim() : genId('exp_');
     const updatedBy = req.user.email || req.user.id || 'system';
 
@@ -168,11 +179,26 @@ router.patch('/:id', requireAuth, async (req, res) => {
     if (body.notes !== undefined) candidate.notes = String(body.notes);
     restoreLockedMoneyFields(prev, candidate, role, req.user.id);
 
+    let nextExpenseStatus = prev.status;
+    let nextExpenseApprovals = undefined;
+    if (body.amount !== undefined && Number(candidate.amount) !== Number(prev.amount)) {
+      const policies = await getCompanyPolicies().catch(() => ({}));
+      const prevWf = resolveInitialWorkflowState('expenses', prev.requesterRole || req.user.role, prev.amount, policies);
+      const nextWf = resolveInitialWorkflowState('expenses', prev.requesterRole || req.user.role, candidate.amount, policies);
+      const prevChainStr = (prevWf.chain || []).join(',');
+      const nextChainStr = (nextWf.chain || []).join(',');
+      if (prevChainStr !== nextChainStr) {
+        nextExpenseStatus = nextWf.initialStatus;
+        nextExpenseApprovals = nextWf.approvals;
+      }
+    }
+
     const upd = await client.query(
-      `UPDATE expenses SET amount = $1, category = $2, notes = $3, updated_at = NOW() WHERE id = $4 RETURNING *`,
-      [candidate.amount, candidate.category, candidate.notes || null, id]
+      `UPDATE expenses SET amount = $1, category = $2, notes = $3, status = $4, updated_at = NOW() WHERE id = $5 RETURNING *`,
+      [candidate.amount, candidate.category, candidate.notes || null, nextExpenseStatus, id]
     );
     const mapped = mapExpenseRow(upd.rows[0]);
+    if (nextExpenseApprovals !== undefined) mapped.approvals = nextExpenseApprovals;
     await syncExpenseIntoMaster(client, mapped, updatedBy);
     await client.query('COMMIT');
     return res.json({ ok: true, expense: mapped });

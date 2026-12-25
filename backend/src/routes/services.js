@@ -5,7 +5,8 @@ const { pool, query } = require('../config/db');
 const { requireAuth, normalizeRole, getSubordinateIds } = require('../middleware/auth');
 const { getCompanyPolicies, resolveInitialWorkflowState } = require('../utils/policyEngine');
 const { assertStepAllowed } = require('../utils/workflowSteps');
-const { resolveTransition, assertRequestedStatus, chainFor } = require('../utils/workflowStatuses');
+const { resolveTransition, assertRequestedStatus, chainFor, applyVacancyRule } = require('../utils/workflowStatuses');
+const { activeRoleSet } = require('../utils/leaveChain');
 const { resolveStoredChain } = require('../utils/policyEngine');
 const { isApprovalChainStrict } = require('../utils/featureFlags');
 const { resolveActorLineIds, isOutsideActorScope } = require('../utils/actorLines');
@@ -120,6 +121,20 @@ router.post('/', requireAuth, async (req, res) => {
     const requestedLineId = body.lineId ? String(body.lineId) : (req.user.line_id || null);
     const requestedAreaId = body.areaId ? String(body.areaId) : (req.user.area_id || null);
     const shares = Array.isArray(body.shares) ? body.shares : [];
+    const validShares = shares.filter((sh) => sh && sh.lineId);
+    if (validShares.length > 0) {
+      let pctSum = 0;
+      for (const sh of validShares) {
+        const pct = Number(sh.percentage ?? sh.sharePercent);
+        if (!Number.isFinite(pct) || pct <= 0 || pct > 100) {
+          return res.status(400).json({ error: 'Each service share percentage must be a positive number between 0 and 100.' });
+        }
+        pctSum += pct;
+      }
+      if (Math.abs(pctSum - 100) > 0.01) {
+        return res.status(400).json({ error: `Service share percentages must sum to 100 (got ${Math.round(pctSum * 100) / 100}).` });
+      }
+    }
     if (requestedLineId || requestedAreaId || shares.length > 0) {
       const masterRes = await query(`SELECT payload FROM app_state WHERE key = 'master_data' LIMIT 1`);
       const masterPayload = masterRes.rows[0] ? masterRes.rows[0].payload : null;
@@ -134,7 +149,17 @@ router.post('/', requireAuth, async (req, res) => {
     }
 
     const policies = await getCompanyPolicies().catch(() => ({}));
-    const wf = resolveInitialWorkflowState(moduleKey, req.user.role, cost, policies);
+    let wf = resolveInitialWorkflowState(moduleKey, req.user.role, cost, policies);
+    try {
+      const uRes = await query(`SELECT role, status FROM users WHERE LOWER(COALESCE(status, 'active')) = 'active'`);
+      const activeUsers = Array.isArray(uRes.rows) ? uRes.rows : [];
+      if (activeUsers.length > 0 && Array.isArray(wf.chain) && wf.chain.length > 0) {
+        const vac = applyVacancyRule('services', wf.chain.map((s) => `pending_${s}`), activeRoleSet(activeUsers));
+        const approvals = {};
+        for (const st of vac.chain) approvals[st.replace(/^pending_/, '')] = { status: 'pending' };
+        wf = { ...wf, chain: vac.chain.map((st) => st.replace(/^pending_/, '')), initialStatus: vac.initialStatus, approvals, adminFallback: Boolean(vac.adminFallback) };
+      }
+    } catch (_) {}
     const id = body.id ? String(body.id).trim() : genId('srv_');
     const updatedBy = req.user.email || req.user.id || 'system';
 
@@ -392,13 +417,22 @@ router.post('/:id/shares/:shareId/decision', requireAuth, async (req, res) => {
       : (decision === 'cancelled' || decision === 'canceled')
         ? 'cancel'
         : 'approve';
+    let shareDynamicChain = undefined;
+    try {
+      const pRes = await client.query(`SELECT department FROM services WHERE id = $1 LIMIT 1`, [id]);
+      const pDept = String((pRes.rows && pRes.rows[0] && pRes.rows[0].department) || '').trim().toLowerCase();
+      if (pDept === 'marketing') {
+        shareDynamicChain = chainFor('marketingServices');
+      }
+    } catch (_) {}
     const shareResolved = resolveTransition({
       wfKey: 'services',
       currentStatus: prevStatus,
       role,
       intent: shareIntent,
       actorId: req.user.id,
-      ownerId: shareOwnerId
+      ownerId: shareOwnerId,
+      chain: shareDynamicChain
     });
     const shareDecided = assertRequestedStatus(shareResolved, decision);
     if (!shareDecided.ok) {
