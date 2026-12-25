@@ -13,7 +13,7 @@ const { isRealCalendarDate } = require('../utils/visitDate');
 const { canReadChannel, canPostChannel } = require('../utils/chatAccess');
 const { assertStepAllowed, deriveEffectiveLeavePrevStatus } = require('../utils/workflowSteps');
 const { resolveLeaveInitialState, resolveLeaveTransition, activeRoleSet } = require('../utils/leaveChain');
-const { countLeaveWorkingDays } = require('../utils/leaveBalance');
+const { countLeaveWorkingDays, computeLeaveBalance } = require('../utils/leaveBalance');
 const { resolveTransition, assertRequestedStatus, chainFor, applyVacancyRule } = require('../utils/workflowStatuses');
 const { resolveStoredChain, resolveInitialWorkflowState, validateApprovalChainConfig } = require('../utils/policyEngine');
 const { mapLeafRow, mapExpenseRow, mapServiceRow } = require('../utils/seedMappers');
@@ -171,13 +171,48 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
       if (wfKey === 'leaves') {
         const sDate = String(item.startDate || '').slice(0, 10);
         const eDate = String(item.endDate || sDate).slice(0, 10);
-        if (/^\d{4}-\d{2}-\d{2}$/.test(sDate) && /^\d{4}-\d{2}-\d{2}$/.test(eDate)) {
-          if (eDate >= sDate) {
-            const cal = {
-              companySettings: policies || {},
-              publicHolidays: Array.isArray(publicHolidays) ? publicHolidays : []
-            };
-            item.days = item.isHalfDay ? 0.5 : countLeaveWorkingDays(sDate, eDate, cal);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(sDate) || !/^\d{4}-\d{2}-\d{2}$/.test(eDate) || eDate < sDate) {
+          return { blocked: true, error: 'Invalid leave dates.' };
+        }
+        const cal = {
+          companySettings: policies || {},
+          publicHolidays: Array.isArray(publicHolidays) ? publicHolidays : []
+        };
+        item.days = item.isHalfDay ? 0.5 : countLeaveWorkingDays(sDate, eDate, cal);
+        // Policy (Marco, 2026-12-25): overlapping leaves are refused outright,
+        // and a leave beyond the remaining balance is refused — HR tops the
+        // balance up first if an exception is intended.
+        const overlap = existingArr.find((lv) => {
+          if (!lv || String(lv.userId || lv.requesterId || '') !== newOwnerId) return false;
+          const st = String(lv.status || '').toLowerCase();
+          if (['rejected', 'cancelled', 'canceled'].includes(st)) return false;
+          const ls = String(lv.startDate || '').slice(0, 10);
+          const le = String(lv.endDate || ls).slice(0, 10);
+          return ls && le && sDate <= le && ls <= eDate;
+        });
+        if (overlap) {
+          return { blocked: true, error: 'Leave overlaps an existing leave for this user.' };
+        }
+        const leaveType = String(item.type || 'annual').toLowerCase();
+        if (leaveType !== 'unpaid') {
+          const ownerRecord = existingUsers.find((u) => u && String(u.id) === newOwnerId);
+          const entitlements = ownerRecord && ownerRecord.leaveBalance && typeof ownerRecord.leaveBalance === 'object'
+            ? ownerRecord.leaveBalance : null;
+          if (entitlements && Object.keys(entitlements).length > 0) {
+            const reserved = existingArr.filter((lv) => {
+              if (!lv || String(lv.userId || lv.requesterId || '') !== newOwnerId) return false;
+              const st = String(lv.status || '').toLowerCase();
+              return st === 'approved' || st.startsWith('pending');
+            }).map((lv) => ({ ...lv, status: 'approved' }));
+            const remaining = computeLeaveBalance(entitlements, reserved, sDate.slice(0, 4), cal);
+            let bucket = leaveType;
+            if (!(bucket in remaining)) {
+              if ((leaveType === 'casual' || leaveType === 'emergency') && 'emergency' in remaining) bucket = 'emergency';
+              else if ((leaveType === 'casual' || leaveType === 'emergency') && 'casual' in remaining) bucket = 'casual';
+            }
+            if (bucket in remaining && item.days > remaining[bucket]) {
+              return { blocked: true, error: `Leave exceeds remaining ${bucket} balance (${remaining[bucket]} days).` };
+            }
           }
         }
         const directory = activeUsers.length > 0 ? activeUsers : existingUsers;

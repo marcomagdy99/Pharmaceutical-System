@@ -612,14 +612,20 @@ function buildCoverageDataset() {
     const matchingVisits = candidates.filter((v) => !(rawTarget.repId && v.repId && v.repId !== rawTarget.repId));
 
     const clsUpper = String(rawTarget.class || '').toUpperCase();
+    // Each doctor is measured by their own line's call frequency, not the
+    // selected/first line's (Marco, 2026-12-25).
+    const targetLine = allLines.find((l) => l && (l.id === rawTarget.lineId || (Array.isArray(rawTarget.lineIds) && rawTarget.lineIds.includes(l.id)))) || lineObj;
+    const tFreqA = targetLine && targetLine.callFrequency && targetLine.callFrequency.classA !== undefined ? Number(targetLine.callFrequency.classA) : freqA;
+    const tFreqB = targetLine && targetLine.callFrequency && targetLine.callFrequency.classB !== undefined ? Number(targetLine.callFrequency.classB) : freqB;
     const defaultQuarterlyRate = clsUpper === 'A'
-      ? freqA
-      : (clsUpper === 'B' ? freqB : (clsUpper === 'C' ? 1 : 6));
-    const quarterlyRate = (rawTarget.targetQuarterly !== undefined && rawTarget.targetQuarterly !== null)
+      ? tFreqA
+      : (clsUpper === 'B' ? tFreqB : (clsUpper === 'C' ? 1 : 6));
+    const rawQuarterlyRate = (rawTarget.targetQuarterly !== undefined && rawTarget.targetQuarterly !== null)
       ? Number(rawTarget.targetQuarterly)
       : ((typeof window.getDoctorCallTarget === 'function')
         ? window.getDoctorCallTarget(rawTarget)
         : defaultQuarterlyRate);
+    const quarterlyRate = Number.isFinite(rawQuarterlyRate) && rawQuarterlyRate >= 0 ? rawQuarterlyRate : defaultQuarterlyRate;
 
     return {
       ...rawTarget,

@@ -46,7 +46,7 @@ function clone(v) { return JSON.parse(JSON.stringify(v)); }
   {
     const base = basePayload();
     const incoming = clone(base);
-    incoming.leaves.push({ id: 'lv-new', requesterId: 'gm1', status: 'pending_dm', approvals: { dm: { status: 'pending' } } });
+    incoming.leaves.push({ id: 'lv-new', requesterId: 'gm1', startDate: '2027-01-04', endDate: '2027-01-05', status: 'pending_dm', approvals: { dm: { status: 'pending' } } });
     const res = await enforceMasterWriteGuards(incoming, base, GM);
     ok(res.ok, `a GM's own leave must be accepted, got ${res.statusCode || ''} ${res.error || ''}`);
     ok(res.payload.leaves.some((l) => l && l.id === 'lv-new'), 'the new leave must be in the merged payload');
@@ -106,7 +106,7 @@ function clone(v) { return JSON.parse(JSON.stringify(v)); }
   {
     const base = basePayload();
     const incoming = clone(base);
-    incoming.leaves.push({ id: 'lv-pre', requesterId: 'rep1', status: 'approved' });
+    incoming.leaves.push({ id: 'lv-pre', requesterId: 'rep1', startDate: '2027-02-01', endDate: '2027-02-02', status: 'approved' });
     const res = await enforceMasterWriteGuards(incoming, base, REP);
     ok(res.ok, `the create must be accepted, got ${res.statusCode || ''} ${res.error || ''}`);
     const stored = res.ok ? res.payload.leaves.find((l) => l.id === 'lv-pre') : null;
@@ -117,7 +117,7 @@ function clone(v) { return JSON.parse(JSON.stringify(v)); }
   {
     const base = basePayload();
     const incoming = clone(base);
-    incoming.leaves.push({ id: 'lv-gm-auto', requesterId: 'gm1', status: 'pending_dm' });
+    incoming.leaves.push({ id: 'lv-gm-auto', requesterId: 'gm1', startDate: '2027-03-01', endDate: '2027-03-02', status: 'pending_dm' });
     const res = await enforceMasterWriteGuards(incoming, base, GM);
     ok(res.ok, `a GM's own leave must be accepted, got ${res.statusCode || ''} ${res.error || ''}`);
     const stored = res.ok ? res.payload.leaves.find((l) => l.id === 'lv-gm-auto') : null;

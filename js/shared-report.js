@@ -2837,7 +2837,16 @@ window.confirmImportPharmacies = confirmImportPharmacies;
 /**
  * Parse an Excel file (.xlsx, .xls) using SheetJS into normalized objects
  */
+const IMPORT_MAX_FILE_BYTES = 10 * 1024 * 1024;
+const IMPORT_MAX_ROWS = 20000;
+
 function parseExcelFile(file, callback, onDone) {
+  if (file && file.size > IMPORT_MAX_FILE_BYTES) {
+    const msg = 'Import file is too large (max 10 MB). Split it and retry.';
+    if (typeof showToast === 'function') showToast(msg, 'error');
+    if (typeof onDone === 'function') onDone();
+    return;
+  }
   const reader = new FileReader();
   reader.onerror = function () {
     const errMsg = 'Failed to read Excel file.';
@@ -2882,6 +2891,11 @@ function parseExcelFile(file, callback, onDone) {
       }
       const refStartRow = worksheet['!ref'] ? XLSX.utils.decode_range(worksheet['!ref']).s.r : 0;
       const rawJson = XLSX.utils.sheet_to_json(worksheet, { range: refStartRow + headerRowIdx, defval: '' });
+      if (rawJson.length > IMPORT_MAX_ROWS) {
+        const msg = `Import file has too many rows (${rawJson.length}; max ${IMPORT_MAX_ROWS}). Split it and retry.`;
+        if (typeof showToast === 'function') showToast(msg, 'error');
+        return;
+      }
       // Normalize object keys to lowercase alphanumeric (same as parseCSV)
       const normalizedRows = rawJson.map((row) => {
         const cleanObj = {};
