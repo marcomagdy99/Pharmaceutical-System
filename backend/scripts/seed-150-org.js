@@ -3,6 +3,7 @@
  * directly into Supabase PostgreSQL and app_state('master_data') — zero frontend hardcoding.
  */
 require('dotenv').config();
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const { pool } = require('../src/config/db');
 
@@ -45,7 +46,15 @@ function fullName(idx) {
 }
 
 async function run() {
-  const passwordHash = await bcrypt.hash('Pharma@2026', 10);
+  // This script writes ~150 accounts straight into whatever DATABASE_URL
+  // points at. Require an explicit opt-in so it can never run against
+  // production by accident, and never bake a known password into the repo.
+  if (process.env.SEED_CONFIRM !== 'yes-seed-150-org') {
+    throw new Error('Refusing to seed: set SEED_CONFIRM=yes-seed-150-org to confirm the target database.');
+  }
+  const seedPassword = process.env.SEED_PASSWORD || crypto.randomBytes(12).toString('base64url');
+  const passwordHash = await bcrypt.hash(seedPassword, 10);
+  console.log(`Seed accounts password (shown once, change on first login): ${seedPassword}`);
   const defaultLeave = { annual: 21, sick: 7, casual: 6, emergency: 6, unpaid: 0, maternity: 90 };
 
   const newUsers = [];
@@ -74,7 +83,7 @@ async function run() {
     phone: '+201009000001',
     hireDate: '2020-01-15',
     status: 'Active',
-    mustChangePassword: false,
+    mustChangePassword: true,
     leaveBalance: defaultLeave
   });
 
@@ -99,7 +108,7 @@ async function run() {
       phone: `+20100900000${bIdx + 2}`,
       hireDate: '2021-03-01',
       status: 'Active',
-      mustChangePassword: false,
+      mustChangePassword: true,
       leaveBalance: defaultLeave
     };
     newUsers.push(u);
@@ -142,7 +151,7 @@ async function run() {
       phone: `+2010090001${String(lIdx + 1).padStart(2, '0')}`,
       hireDate: '2022-01-10',
       status: 'Active',
-      mustChangePassword: false,
+      mustChangePassword: true,
       leaveBalance: defaultLeave
     };
     newUsers.push(u);
@@ -172,7 +181,7 @@ async function run() {
         phone: `+2010090002${String(dmSeq).padStart(2, '0')}`,
         hireDate: '2023-02-01',
         status: 'Active',
-        mustChangePassword: false,
+        mustChangePassword: true,
         leaveBalance: defaultLeave
       };
       newUsers.push(u);
@@ -223,7 +232,7 @@ async function run() {
         phone: `+20101${String(500000 + repSeq)}`,
         hireDate: '2024-06-01',
         status: 'Active',
-        mustChangePassword: false,
+        mustChangePassword: true,
         leaveBalance: defaultLeave
       });
       repSeq++;
@@ -250,7 +259,7 @@ async function run() {
       phone: `+20100900080${p}`,
       hireDate: '2023-05-01',
       status: 'Active',
-      mustChangePassword: false,
+      mustChangePassword: true,
       leaveBalance: defaultLeave
     });
   }
@@ -274,7 +283,7 @@ async function run() {
       phone: `+20100900090${h}`,
       hireDate: '2023-09-01',
       status: 'Active',
-      mustChangePassword: false,
+      mustChangePassword: true,
       leaveBalance: defaultLeave
     });
   }
