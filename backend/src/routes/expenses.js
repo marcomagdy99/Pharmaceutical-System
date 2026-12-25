@@ -184,7 +184,15 @@ router.patch('/:id', requireAuth, async (req, res) => {
     let nextExpenseStatus = prev.status;
     let nextExpenseApprovals = undefined;
     if (body.amount !== undefined && Number(candidate.amount) !== Number(prev.amount) && String(prev.status || '').toLowerCase().startsWith('pending')) {
-      const policies = await getCompanyPolicies().catch(() => ({}));
+      let policies = null;
+      try {
+        const cfgRes = await client.query(`SELECT settings FROM company_settings WHERE id = 'default' LIMIT 1`);
+        policies = (cfgRes.rows && cfgRes.rows[0] && cfgRes.rows[0].settings) || {};
+      } catch (err) {
+        console.warn('[Expenses] Failed to load company_settings for patch:', err && err.message ? err.message : err);
+        await client.query('ROLLBACK');
+        return res.status(503).json({ error: 'Unable to load approval workflow settings. Please retry.' });
+      }
       let ownerRole = prev.requesterRole || '';
       if (!ownerRole && prev.requesterId) {
         if (String(prev.requesterId) === String(req.user.id)) {
@@ -203,16 +211,18 @@ router.patch('/:id', requireAuth, async (req, res) => {
       if (prevChainStr !== nextChainStr) {
         const curStep = String(prev.status || '').toLowerCase().replace(/^pending_/, '');
         const curIdx = prevChain.indexOf(curStep);
-        const passedSteps = new Set(curIdx > 0 ? prevChain.slice(0, curIdx) : []);
-        const nextApprovals = {};
-        for (const step of nextChain) {
-          nextApprovals[step] = { status: passedSteps.has(step) ? 'approved' : 'pending' };
+        if (curIdx >= 0) {
+          const passedSteps = new Set(curIdx > 0 ? prevChain.slice(0, curIdx) : []);
+          const nextApprovals = {};
+          for (const step of nextChain) {
+            nextApprovals[step] = { status: passedSteps.has(step) ? 'approved' : 'pending' };
+          }
+          const firstPending = nextChain.find((step) => !passedSteps.has(step));
+          nextExpenseStatus = firstPending
+            ? `pending_${firstPending}`
+            : (nextChain.length > 0 ? 'approved' : (nextWf.initialStatus || 'pending_hr'));
+          nextExpenseApprovals = nextApprovals;
         }
-        const firstPending = nextChain.find((step) => !passedSteps.has(step));
-        nextExpenseStatus = firstPending
-          ? `pending_${firstPending}`
-          : (nextChain.length > 0 ? 'approved' : (nextWf.initialStatus || 'pending_hr'));
-        nextExpenseApprovals = nextApprovals;
       }
     }
 
@@ -342,6 +352,23 @@ router.post('/:id/decision', requireAuth, async (req, res) => {
     const mapped = mapExpenseRow(upd.rows[0]);
     await syncExpenseIntoMaster(client, mapped, updatedBy);
     await client.query('COMMIT');
+    if (typeof writeAuditLog === 'function') {
+      await writeAuditLog({
+        actorId: req.user.id,
+        actorEmail: updatedBy,
+        actorRole: role,
+        action: 'expense.decision',
+        targetType: 'expense',
+        targetId: id,
+        metadata: {
+          decision,
+          prevStatus,
+          nextStatus,
+          amount: Number(prev.amount)
+        },
+        ipAddress: req.ip || null
+      }).catch(() => {});
+    }
     return res.json({ ok: true, expense: mapped });
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
