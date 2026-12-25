@@ -182,11 +182,14 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
         continue;
       }
       if (actorRole === 'admin') continue;
-      if (['approved', 'disbursed'].includes(newStatus)) {
+      if (['approved', 'accepted', 'disbursed'].includes(newStatus)) {
         const allowBuSelfApprove = wfKey === 'services' && actorRole === 'business_unit';
         if (!allowBuSelfApprove) {
           return { blocked: true, error: `Security Policy Violation: Cannot create pre-approved ${wfKey} record.` };
         }
+      }
+      if (actorRole === 'medical_rep' && ['pending_lm', 'pending_bu', 'pending_hr', 'pending_admin'].includes(newStatus)) {
+        return { blocked: true, error: `Security Policy Violation: Cannot create ${wfKey} record at skipped step "${newStatus}".` };
       }
       continue;
     }

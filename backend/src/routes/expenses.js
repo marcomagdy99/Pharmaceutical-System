@@ -227,6 +227,14 @@ router.post('/:id/decision', requireAuth, async (req, res) => {
         : decision === 'disbursed'
           ? 'disburse'
           : 'approve';
+    if (['district_manager', 'line_manager', 'business_unit'].includes(role) && intent !== 'cancel') {
+      const subIds = await getSubordinateIds(req.user.id, client);
+      const subSet = new Set([String(req.user.id), ...subIds.map(String)]);
+      if (prev.requesterId && !subSet.has(String(prev.requesterId))) {
+        await client.query('ROLLBACK');
+        return res.status(403).json({ error: 'Access Denied: expense belongs outside your reporting hierarchy.' });
+      }
+    }
     const resolved = resolveTransition({
       wfKey: 'expenses',
       currentStatus: prevStatus,

@@ -237,6 +237,14 @@ router.post('/:id/decision', requireAuth, async (req, res) => {
         : decision === 'disbursed'
           ? 'disburse'
           : 'approve';
+    if (['district_manager', 'line_manager', 'business_unit'].includes(role) && intent !== 'cancel') {
+      const subIds = await getSubordinateIds(req.user.id, client);
+      const subSet = new Set([String(req.user.id), ...subIds.map(String)]);
+      if (prev.requesterId && !subSet.has(String(prev.requesterId))) {
+        await client.query('ROLLBACK');
+        return res.status(403).json({ error: 'Access Denied: service belongs outside your reporting hierarchy.' });
+      }
+    }
     const resolved = resolveTransition({
       wfKey: 'services',
       currentStatus: prevStatus,
@@ -313,20 +321,32 @@ router.post('/:id/shares/:shareId/decision', requireAuth, async (req, res) => {
       const svcRes = await client.query(`SELECT requester_id FROM services WHERE id = $1 LIMIT 1`, [id]);
       shareOwnerId = svcRes.rows[0] ? String(svcRes.rows[0].requester_id || '') : '';
     }
-    const stepCheck = assertStepAllowed('services', prevStatus, decision, role, req.user, {
+    const shareIntent = decision === 'rejected'
+      ? 'reject'
+      : (decision === 'cancelled' || decision === 'canceled')
+        ? 'cancel'
+        : 'approve';
+    const shareResolved = resolveTransition({
+      wfKey: 'services',
+      currentStatus: prevStatus,
+      role,
+      intent: shareIntent,
+      actorId: req.user.id,
       ownerId: shareOwnerId
     });
-    if (!stepCheck.allowed) {
+    const shareDecided = assertRequestedStatus(shareResolved, decision);
+    if (!shareDecided.ok) {
       await client.query('ROLLBACK');
-      return res.status(stepCheck.status || 403).json({ error: stepCheck.error });
+      return res.status(shareDecided.status || 403).json({ error: shareDecided.error, code: shareDecided.code });
     }
+    const nextShareStatus = shareDecided.nextStatus;
 
     const approvedBy = Array.isArray(share.approved_by) ? share.approved_by.slice() : [];
-    approvedBy.push({ by: req.user.id, role, decision, at: new Date().toISOString() });
+    approvedBy.push({ by: req.user.id, role, decision: nextShareStatus, at: new Date().toISOString() });
 
     const upd = await client.query(
       `UPDATE service_shares SET status = $1, approved_by = $2::jsonb WHERE id = $3 AND service_id = $4 RETURNING *`,
-      [decision, JSON.stringify(approvedBy), shareId, id]
+      [nextShareStatus, JSON.stringify(approvedBy), shareId, id]
     );
 
     const svcRes = await client.query(
@@ -338,7 +358,22 @@ router.post('/:id/shares/:shareId/decision', requireAuth, async (req, res) => {
       [id]
     );
     if (svcRes.rows.length > 0) {
-      await syncServiceIntoMaster(client, mapServiceRow(svcRes.rows[0]), updatedBy);
+      const svcRow = svcRes.rows[0];
+      const allShares = Array.isArray(svcRow.shares) ? svcRow.shares : [];
+      if (allShares.length > 0) {
+        const statuses = allShares.map((s) => String((s && s.status) || '').toLowerCase());
+        let parentStatus = String(svcRow.status || '').toLowerCase();
+        if (statuses.every((st) => st === 'rejected')) parentStatus = 'rejected';
+        else if (statuses.every((st) => st === 'approved' || st === 'accepted')) parentStatus = 'approved';
+        else if (statuses.some((st) => st === 'pending_bu')) parentStatus = 'pending_bu';
+        else if (statuses.some((st) => st === 'pending_lm')) parentStatus = 'pending_lm';
+        else if (statuses.some((st) => st === 'pending_dm')) parentStatus = 'pending_dm';
+        if (parentStatus && parentStatus !== String(svcRow.status || '').toLowerCase()) {
+          await client.query(`UPDATE services SET status = $1, updated_at = NOW() WHERE id = $2`, [parentStatus, id]);
+          svcRow.status = parentStatus;
+        }
+      }
+      await syncServiceIntoMaster(client, mapServiceRow(svcRow), updatedBy);
     }
     await client.query('COMMIT');
     return res.json({ ok: true, share: upd.rows[0] });

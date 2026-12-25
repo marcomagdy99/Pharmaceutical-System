@@ -49,7 +49,7 @@ require.cache[authMwPath] = {
   exports: {
     requireAuth: (req, _res, next) => next(),
     normalizeRole: (r) => String(r || '').toLowerCase(),
-    getSubordinateIds: async () => []
+    getSubordinateIds: async (mgrId) => (mgrId === 'u_dm1' || mgrId === 'u_lm1' ? ['u_rep1'] : [])
   }
 };
 require.cache[dbPath] = {
@@ -120,14 +120,31 @@ function call(handler, req) {
   });
   assert.strictEqual(selfSh.status, 403);
 
-  // 5. Valid LM share decision succeeds
-  const okSh = await call(shDecision, {
+  // 5. LM trying to skip BU (pending_lm -> approved) on a share is refused (409)
+  const skipSh = await call(shDecision, {
     user: { id: 'u_lm1', role: 'line_manager', email: 'lm@t.com' },
     params: { id: 'srv_1', shareId: 'sh_1' },
     body: { decision: 'approved', expectedStatus: 'pending_lm' }
   });
+  assert.strictEqual(skipSh.status, 409);
+
+  // 6. Valid LM share decision advances to pending_bu
+  const okSh = await call(shDecision, {
+    user: { id: 'u_lm1', role: 'line_manager', email: 'lm@t.com' },
+    params: { id: 'srv_1', shareId: 'sh_1' },
+    body: { decision: 'pending_bu', expectedStatus: 'pending_lm' }
+  });
   assert.strictEqual(okSh.status, 200);
-  assert.strictEqual(okSh.body.share.status, 'approved');
+  assert.strictEqual(okSh.body.share.status, 'pending_bu');
+
+  // 7. Out-of-hierarchy DM is refused (403)
+  mockExpRow.status = 'pending_dm';
+  const outsideDm = await call(expDecision, {
+    user: { id: 'u_dm_other', role: 'district_manager', email: 'other@t.com' },
+    params: { id: 'exp_1' },
+    body: { decision: 'pending_lm', expectedStatus: 'pending_dm' }
+  });
+  assert.strictEqual(outsideDm.status, 403);
 
   console.log('test_phase2_routes.js PASSED');
 })().catch((err) => {

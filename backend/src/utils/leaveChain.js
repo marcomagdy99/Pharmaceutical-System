@@ -71,7 +71,14 @@ function resolveLeaveInitialState({ requesterRole, policies, users, now } = {}) 
   }
 
   const codes = leaveStepCodes(policies);
-  const statuses = codes.map((code) => `pending_${code}`);
+  const skipByRole = {
+    district_manager: new Set(['dm']),
+    line_manager: new Set(['dm', 'lm']),
+    business_unit: new Set(['dm', 'lm', 'bu'])
+  };
+  const roleSkips = skipByRole[role] || null;
+  const scopedCodes = roleSkips ? codes.filter((code) => !roleSkips.has(code)) : codes;
+  const statuses = scopedCodes.map((code) => `pending_${code}`);
   const vacancies = applyVacancyRule('leaves', statuses, activeRoleSet(users));
 
   const approvals = {};
