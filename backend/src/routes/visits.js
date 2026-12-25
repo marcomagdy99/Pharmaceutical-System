@@ -99,8 +99,32 @@ router.post(
         return res.status(400).json({ error: 'date must be a real calendar day in YYYY-MM-DD form.' });
       }
 
+      // Look up authoritative target coordinates from DB so geofencing cannot be bypassed.
+      let dbTargetLat = null;
+      let dbTargetLng = null;
+      const targetId = body.doctorId ? String(body.doctorId).trim() : '';
+      const targetTypeRaw = String(body.targetType || 'doctor').toLowerCase();
+      if (targetId) {
+        const targetTable = targetTypeRaw === 'hospital'
+          ? 'hospitals'
+          : targetTypeRaw === 'pharmacy'
+            ? 'pharmacies'
+            : 'doctors';
+        const coordRes = await query(`SELECT lat, lng FROM ${targetTable} WHERE id = $1 LIMIT 1`, [targetId]).catch(() => ({ rows: [] }));
+        if (coordRes.rows && coordRes.rows[0]) {
+          if (coordRes.rows[0].lat != null) dbTargetLat = Number(coordRes.rows[0].lat);
+          if (coordRes.rows[0].lng != null) dbTargetLng = Number(coordRes.rows[0].lng);
+        }
+      }
+
       const policies = await getCompanyPolicies();
-      const policyCheck = validateVisitAgainstPolicies({ ...body, status }, req.user.role, policies);
+      const visitForPolicy = {
+        ...body,
+        status,
+        ...(dbTargetLat != null && Number.isFinite(dbTargetLat) ? { targetLat: dbTargetLat } : {}),
+        ...(dbTargetLng != null && Number.isFinite(dbTargetLng) ? { targetLng: dbTargetLng } : {})
+      };
+      const policyCheck = validateVisitAgainstPolicies(visitForPolicy, req.user.role, policies);
       if (!policyCheck.ok) {
         return res.status(policyCheck.statusCode || 422).json({ error: policyCheck.error });
       }

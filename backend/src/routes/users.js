@@ -1,7 +1,7 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
-const { query, writeAuditLog } = require('../config/db');
+const { pool, query, writeAuditLog } = require('../config/db');
 const { requireAuth, requireRoles, normalizeRole, getSubordinateIds } = require('../middleware/auth');
 const { resolveInitialPassword, generateRandomInitialPassword, isStrongPassword } = require('../utils/userInvite');
 const { canAdministerUser } = require('../utils/userAdmin');
@@ -380,13 +380,25 @@ router.post('/:id/reset-password', requireAuth, requireRoles(['admin']), async (
 
 async function syncUserIntoMaster(userRow, updatedBy) {
   if (!userRow || !userRow.id) return;
+  const client = pool && typeof pool.connect === 'function' ? await pool.connect() : null;
+  const exec = client ? client.query.bind(client) : query;
   try {
-    const mRes = await query(`SELECT payload FROM app_state WHERE key = 'master_data' LIMIT 1`);
-    if (mRes.rows.length === 0) return;
+    if (client) await exec('BEGIN');
+    const mRes = await exec(`SELECT payload FROM app_state WHERE key = 'master_data'${client ? ' FOR UPDATE' : ''}`);
+    if (mRes.rows.length === 0) {
+      if (client) await exec('ROLLBACK');
+      return;
+    }
     const payload = mRes.rows[0].payload && typeof mRes.rows[0].payload === 'object' ? mRes.rows[0].payload : {};
-    if (!Array.isArray(payload.users)) return;
+    if (!Array.isArray(payload.users)) {
+      if (client) await exec('ROLLBACK');
+      return;
+    }
     const idx = payload.users.findIndex((u) => u && String(u.id) === String(userRow.id));
-    if (idx < 0) return;
+    if (idx < 0) {
+      if (client) await exec('ROLLBACK');
+      return;
+    }
     const merged = { ...payload.users[idx] };
     if (userRow.name !== undefined) merged.name = userRow.name;
     if (userRow.phone !== undefined) merged.phone = userRow.phone;
@@ -402,12 +414,16 @@ async function syncUserIntoMaster(userRow, updatedBy) {
     if (userRow.lang !== undefined) merged.lang = userRow.lang;
     if (userRow.photo_url !== undefined) merged.photoURL = userRow.photo_url;
     payload.users[idx] = merged;
-    await query(
+    await exec(
       `UPDATE app_state SET payload = $1::jsonb, updated_at = NOW(), updated_by = $2 WHERE key = 'master_data'`,
       [JSON.stringify(payload), updatedBy]
     );
+    if (client) await exec('COMMIT');
   } catch (err) {
+    if (client) await exec('ROLLBACK').catch(() => {});
     console.warn('[Users] Failed to dual-write user to master_data:', err && err.message ? err.message : err);
+  } finally {
+    if (client) client.release();
   }
 }
 

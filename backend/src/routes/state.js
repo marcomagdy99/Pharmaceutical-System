@@ -470,6 +470,8 @@ async function enforceMasterWriteGuards(incomingPayload, existingPayload, actor,
   if (actorRole !== 'admin') {
     if (Array.isArray(base.visits)) next.visits = base.visits;
     else delete next.visits;
+  } else if (!Array.isArray(next.visits) && Array.isArray(base.visits)) {
+    next.visits = base.visits;
   }
 
   if (actorRole !== 'admin') {
