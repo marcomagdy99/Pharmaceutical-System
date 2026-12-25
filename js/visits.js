@@ -1196,18 +1196,26 @@ function populateManagerRepDropdown(selectedLineId = "") {
     }
 
     const assignedVacantIds = new Set();
+    const MAX_VACANT_TEAM_OPTS = 50;
+    const dmVacantMap = new Map();
+    const useDmAreaIndex = selectedLineId !== "all";
+    if (dms.length > 0 && useDmAreaIndex) {
+      const dmIdSet = new Set(dms.map((d) => d.id));
+      vacantAreas.forEach((a) => {
+        let mgrId = a.dmId || a.districtManagerId || null;
+        if (!mgrId && typeof getAreaManagerId === "function") mgrId = getAreaManagerId(a, allUsers);
+        if (mgrId && dmIdSet.has(mgrId)) {
+          assignedVacantIds.add(a.id);
+          if (!dmVacantMap.has(mgrId)) dmVacantMap.set(mgrId, []);
+          dmVacantMap.get(mgrId).push(a);
+        }
+      });
+    }
 
     if (dms.length > 0) {
       dms.forEach((dm) => {
         const dmReps = reps.filter((r) => r.managerId === dm.id || r.dmId === dm.id);
-        const dmVacantAreas = vacantAreas.filter((a) => {
-          if (typeof window.isAreaManagedByDm === "function") {
-            return window.isAreaManagedByDm(a, dm.id, allUsers);
-          }
-          const mgrId = typeof getAreaManagerId === "function" ? getAreaManagerId(a, allUsers) : null;
-          return mgrId === dm.id;
-        });
-        dmVacantAreas.forEach((a) => assignedVacantIds.add(a.id));
+        const dmVacantAreas = useDmAreaIndex ? (dmVacantMap.get(dm.id) || []) : [];
 
         if (dmReps.length > 0 || dmVacantAreas.length > 0) {
           const group = document.createElement("optgroup");
@@ -1219,7 +1227,7 @@ function populateManagerRepDropdown(selectedLineId = "") {
             opt.textContent = `🩺 ${rep.name || "Rep"}`;
             group.appendChild(opt);
           });
-          dmVacantAreas.forEach((area) => {
+          dmVacantAreas.slice(0, MAX_VACANT_TEAM_OPTS).forEach((area) => {
             const opt = document.createElement("option");
             opt.value = `vacant:${area.id}`;
             opt.className = "filter-opt-vacant";
@@ -1232,8 +1240,9 @@ function populateManagerRepDropdown(selectedLineId = "") {
       });
 
       // Reps or vacant areas without matching DM in this line
-      const directOrOtherReps = reps.filter((r) => !dms.some((dm) => dm.id === r.managerId || dm.id === r.dmId));
-      const unassignedVacant = vacantAreas.filter((a) => !assignedVacantIds.has(a.id));
+      const dmIdSet = new Set(dms.map((d) => d.id));
+      const directOrOtherReps = reps.filter((r) => !dmIdSet.has(r.managerId) && !dmIdSet.has(r.dmId));
+      const unassignedVacant = useDmAreaIndex ? vacantAreas.filter((a) => !assignedVacantIds.has(a.id)) : [];
       if (directOrOtherReps.length > 0 || unassignedVacant.length > 0) {
         const group = document.createElement("optgroup");
         group.label = "Other Reps & Vacant Areas";
@@ -1244,7 +1253,7 @@ function populateManagerRepDropdown(selectedLineId = "") {
           opt.textContent = `🩺 ${rep.name} (${rep.employeeCode || "Rep"})`;
           group.appendChild(opt);
         });
-        unassignedVacant.forEach((area) => {
+        unassignedVacant.slice(0, MAX_VACANT_TEAM_OPTS).forEach((area) => {
           const opt = document.createElement("option");
           opt.value = `vacant:${area.id}`;
           opt.className = "filter-opt-vacant";
@@ -1252,6 +1261,13 @@ function populateManagerRepDropdown(selectedLineId = "") {
           opt.textContent = `[Vacant] ${areaName}${area.code ? ' (' + area.code + ')' : ''}`;
           group.appendChild(opt);
         });
+        if (unassignedVacant.length > MAX_VACANT_TEAM_OPTS) {
+          const hint = document.createElement("option");
+          hint.value = "";
+          hint.disabled = true;
+          hint.textContent = `(+${unassignedVacant.length - MAX_VACANT_TEAM_OPTS} more vacant — pick Area filter)`;
+          group.appendChild(hint);
+        }
         filterRep.appendChild(group);
       }
     } else {
