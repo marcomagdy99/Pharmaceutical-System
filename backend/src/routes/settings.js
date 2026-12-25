@@ -37,6 +37,21 @@ router.put('/', requireAuth, requireRoles(['admin']), async (req, res) => {
     if (!nextSettings || typeof nextSettings !== 'object' || Array.isArray(nextSettings)) {
       return res.status(400).json({ error: 'settings must be a JSON object.' });
     }
+    const wf = nextSettings.approvalWorkflows;
+    if (wf && typeof wf === 'object') {
+      const chainKeys = {
+        expenses: ['requireDm', 'requireLm', 'requireBu', 'requireHr'],
+        commercialServices: ['requireDm', 'requireLm', 'requireBu'],
+        marketingServices: ['requirePm', 'requireDm', 'requireLm', 'requireBu'],
+        leaves: ['requireDm', 'requireLm', 'requireBu', 'requireHr']
+      };
+      for (const [k, flags] of Object.entries(chainKeys)) {
+        const cfg = wf[k];
+        if (cfg && typeof cfg === 'object' && flags.every((f) => cfg[f] === false)) {
+          return res.status(400).json({ error: `Approval workflow "${k}" must have at least one active step.` });
+        }
+      }
+    }
     const expectedVersion = body.version !== undefined ? Number(body.version) : null;
     if (expectedVersion !== null && (!Number.isInteger(expectedVersion) || expectedVersion < 1)) {
       return res.status(400).json({ error: 'version must be a positive integer.' });

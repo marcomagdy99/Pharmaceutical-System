@@ -139,7 +139,7 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
   );
   const incomingIds = new Set(incomingList.filter((i) => i && i.id != null).map((i) => String(i.id)));
 
-  // Non-admins cannot delete other users' workflow records via state snapshot overwrite
+  // Non-admins cannot delete other users' workflow records or their own decided records via snapshot overwrite
   if (actorRole !== 'admin') {
     for (const prev of existingArr) {
       if (!prev || prev.id == null) continue;
@@ -147,6 +147,10 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
         const prevOwner = String(prev.requesterId || prev.userId || prev.repId || '');
         if (prevOwner !== String(actor.id)) {
           return { blocked: true, error: `Access Denied: Cannot delete other users' records from ${wfKey}.` };
+        }
+        const prevSt = String(prev.status || '').toLowerCase();
+        if (prevSt && prevSt !== 'draft' && prevSt !== 'pending' && !prevSt.startsWith('pending_')) {
+          return { blocked: true, error: `Access Denied: Cannot delete ${wfKey} record with status "${prevSt}".` };
         }
       }
     }
@@ -164,6 +168,15 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
       // F: a leave's first status is the server's to write, not the browser's. The requester's
       // own role decides the chain, and the self-approval bypass covers HR, admin and GM.
       if (wfKey === 'leaves') {
+        const sDate = String(item.startDate || '').slice(0, 10);
+        const eDate = String(item.endDate || sDate).slice(0, 10);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(sDate) && /^\d{4}-\d{2}-\d{2}$/.test(eDate)) {
+          const msStart = Date.parse(`${sDate}T00:00:00Z`);
+          const msEnd = Date.parse(`${eDate}T00:00:00Z`);
+          if (Number.isFinite(msStart) && Number.isFinite(msEnd) && msEnd >= msStart) {
+            item.days = item.isHalfDay ? 0.5 : (Math.floor((msEnd - msStart) / 86400000) + 1);
+          }
+        }
         const directory = activeUsers.length > 0 ? activeUsers : existingUsers;
         const ownerUser = directory.find((u) => u && String(u.id) === newOwnerId);
         const requesterRole = String((ownerUser && ownerUser.role) || (newOwnerId === String(actor.id) ? actor.role : 'medical_rep'));
