@@ -465,23 +465,11 @@
             });
           };
 
-          let retriedConflict = false;
+          // No automatic 409 retry: resending the same stale payload with a
+          // fresh baseUpdatedAt would silently overwrite whoever saved in
+          // between. Fall through to the conflict path below instead, which
+          // preserves the local payload and asks the user to reload.
           let res = await sendMasterPut(baseUpdatedAt);
-          if (res.status === 409 && !retriedConflict) {
-            retriedConflict = true;
-            setMasterConflictLatched(false);
-            try {
-              const refreshRes = await apiFetch("/api/state/master");
-              if (refreshRes && refreshRes.ok) {
-                const refreshJson = await refreshRes.json().catch(() => null);
-                if (refreshJson && refreshJson.updatedAt) {
-                  setMasterUpdatedAtIso(refreshJson.updatedAt);
-                  baseUpdatedAt = refreshJson.updatedAt;
-                  res = await sendMasterPut(baseUpdatedAt);
-                }
-              }
-            } catch (_) {}
-          }
 
           if (res.status === 409) {
             setMasterConflictLatched(true);

@@ -91,4 +91,18 @@ assert.deepStrictEqual(omitMerged.gpsRequests, [{ id: 'g1', userId: 'u_rep2' }],
 assert.deepStrictEqual(omitMerged.workflowNotifications, [{ id: 'n1', userId: 'u_rep2' }], 'Omitted workflowNotifications preserved');
 assert.strictEqual(omitMerged.expenses.length, 2, 'Omitted expenses preserved');
 
+// 6. Sensitive keys scoped on read: budgets by line, targets hidden, quiz answers stripped
+const sensitiveBase = {
+  ...basePayload,
+  salesTargets: { L1: 100 },
+  monthlyTargets: { '2026-12': 50 },
+  quizzes: [{ id: 'q1', title: 'Quiz', questions: [{ text: 'Q?', correctAnswer: 'A', options: ['A', 'B'] }] }]
+};
+const repSensitive = scopeMasterPayload(sensitiveBase, repActor, 'medical_rep', repCtx);
+assert.deepStrictEqual(Object.keys(repSensitive.salesBudgets), ['L1'], 'Rep sees only own line budget');
+assert.strictEqual(repSensitive.salesTargets, undefined, 'Targets hidden from rep');
+assert.strictEqual(repSensitive.monthlyTargets, undefined, 'Monthly targets hidden from rep');
+assert.strictEqual(repSensitive.quizzes[0].questions[0].correctAnswer, undefined, 'Quiz answers stripped for rep');
+assert.strictEqual(repSensitive.quizzes[0].questions[0].text, 'Q?', 'Quiz question kept');
+
 console.log('test_master_scope.js PASSED');
