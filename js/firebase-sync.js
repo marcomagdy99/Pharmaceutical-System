@@ -534,6 +534,19 @@
           if (!res.ok) {
             const errJson = await res.json().catch(() => ({}));
             const errMsg = (errJson && errJson.error) ? String(errJson.error) : `HTTP ${res.status}`;
+            if (res.status >= 500) {
+              const delays = [5000, 30000, 120000];
+              const attempt = Number(window.__master5xxRetryCount || 0);
+              if (attempt < delays.length) {
+                window.__master5xxRetryCount = attempt + 1;
+                const delayMs = delays[attempt];
+                if (window.__master5xxRetryTimer) clearTimeout(window.__master5xxRetryTimer);
+                window.__master5xxRetryTimer = setTimeout(() => {
+                  window.__master5xxRetryTimer = null;
+                  if (typeof window.pushLocalToCloud === "function") window.pushLocalToCloud(true);
+                }, delayMs);
+              }
+            }
             window.__masterPushDirty = true;
             window.__saveFailed = { at: Date.now(), message: errMsg, status: res.status };
             if (typeof window.showSaveFailureBanner === "function") {
@@ -541,6 +554,11 @@
             }
             updateSyncStatusUI("error");
             return;
+          }
+          window.__master5xxRetryCount = 0;
+          if (window.__master5xxRetryTimer) {
+            clearTimeout(window.__master5xxRetryTimer);
+            window.__master5xxRetryTimer = null;
           }
           setMasterConflictLatched(false);
           window.__masterPushDirty = false;

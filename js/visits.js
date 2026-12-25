@@ -1270,6 +1270,13 @@ function populateManagerRepDropdown(selectedLineId = "") {
         }
         filterRep.appendChild(group);
       }
+      if (!useDmAreaIndex && vacantAreas.length > 0) {
+        const vacantHint = document.createElement("option");
+        vacantHint.value = "";
+        vacantHint.disabled = true;
+        vacantHint.textContent = "Select a Product Line to view vacant areas";
+        filterRep.appendChild(vacantHint);
+      }
     } else {
       const repGroup = document.createElement("optgroup");
       repGroup.label = "Medical Representatives & Vacant Areas";
