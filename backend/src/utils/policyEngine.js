@@ -186,7 +186,8 @@ function validateVisitAgainstPolicies(visit, userRole, policies, targetPoint = n
  */
 function resolveInitialWorkflowState(moduleKey, requesterRole, amountOrCost, policies) {
   const wfRoot = (policies && policies.approvalWorkflows) || {};
-  const cfg = wfRoot[moduleKey] || {};
+  const cfg = wfRoot[moduleKey]
+    || (['gpsRequests', 'accountLocationRequests', 'rescheduleRequests'].includes(moduleKey) ? (wfRoot.relocation || {}) : {});
   const smartSkip = (cfg.smartSkip !== undefined ? cfg.smartSkip : cfg.autoSkipSubmitterRole) !== false;
   const needDm = cfg.requireDM !== undefined ? cfg.requireDM : cfg.requireDm;
   const needLm = cfg.requireLM !== undefined ? cfg.requireLM : cfg.requireLm;
@@ -220,6 +221,13 @@ function resolveInitialWorkflowState(moduleKey, requesterRole, amountOrCost, pol
     if (needBu !== false && (buRule === 'all' || buRule === 'always' || !buRule || (buRule === 'threshold' && amount >= buThreshold))) {
       chain.push('bu');
     }
+  } else if (['gpsRequests', 'accountLocationRequests', 'rescheduleRequests'].includes(moduleKey)) {
+    // Admin-configurable in Settings (approvalWorkflows.relocation or the
+    // module's own key); DM by default, LM/BU only when switched on.
+    if (needDm !== false) chain.push('dm');
+    if (needLm === true) chain.push('lm');
+    if (needBu === true) chain.push('bu');
+    if (needHr === true) chain.push('hr');
   } else {
     // commercialServices (default)
     if (needDm !== false) chain.push('dm');
