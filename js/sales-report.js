@@ -1075,10 +1075,16 @@ async function renderSalesReport(keepPage = false) {
         }
         return;
       }
+      if (typeof showToast === 'function') {
+        showToast('Server report unavailable; showing cached local data.', 'warning');
+      }
     } catch (err) {
       if (err && err.name === 'AbortError') return;
       if (seq !== _pharmSalesFetchSeq) return;
       console.warn('[SalesReport] Server-side report fallback to local:', err);
+      if (typeof showToast === 'function') {
+        showToast('Server report unavailable; showing cached local data.', 'warning');
+      }
     }
     if (seq !== _pharmSalesFetchSeq) return;
   }

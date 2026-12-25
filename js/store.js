@@ -178,12 +178,27 @@
         }
         Promise.resolve(window.syncVisitToCloud(action, payload))
           .then((ok) => {
-            if (ok && payload && typeof payload === "object" && action !== "delete") {
-              payload.syncedToCloud = true;
-              payload.syncedAt = new Date().toISOString();
+            if (payload && typeof payload === "object" && action !== "delete") {
+              if (ok) {
+                payload.syncedToCloud = true;
+                payload.syncedAt = new Date().toISOString();
+                if (typeof window.store?.visits?._writeCache === "function") window.store.visits._writeCache();
+              } else {
+                payload.syncedToCloud = false;
+                if (typeof window.store?.visits?._writeCache === "function") window.store.visits._writeCache();
+                const isOnline = typeof navigator === "undefined" || navigator.onLine !== false;
+                if (isOnline && !payload.syncConflict && typeof window.showToast === "function") {
+                  window.showToast("Visit saved locally only — server did not accept it yet.", "warning");
+                }
+              }
             }
           })
-          .catch(() => {});
+          .catch(() => {
+            if (payload && typeof payload === "object" && action !== "delete") {
+              payload.syncedToCloud = false;
+              if (typeof window.store?.visits?._writeCache === "function") window.store.visits._writeCache();
+            }
+          });
       }
     } else {
       if (typeof window.saveDataToStorage === "function") {

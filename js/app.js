@@ -1208,8 +1208,10 @@ function saveDataToStorage() {
     const { distributorSales, ...cleanMasterData } = window.DEMO_DATA;
     const serialized = assertPayloadBudget(cleanMasterData);
     localStorage.setItem("pharma_master_data", serialized);
-    window.__saveFailed = null;
-    clearSaveFailureBanner();
+    if (!window.__masterPushDirty) {
+      window.__saveFailed = null;
+      clearSaveFailureBanner();
+    }
     if (typeof window.pushLocalToCloud === "function" && !window._suppressCloudPush) {
       window.pushLocalToCloud();
     }
@@ -1339,6 +1341,7 @@ if (typeof PharmaIDB !== "undefined" && PharmaIDB && typeof PharmaIDB.get === "f
 // Cross-tab synchronization: keep in-memory DEMO_DATA in sync across multiple tabs
 window.addEventListener("storage", (e) => {
   if (e.key === "pharma_master_data" && e.newValue) {
+    if (window.__masterPushDirty) return;
     try {
       const fresh = JSON.parse(e.newValue);
       if (window.DEMO_DATA && typeof fresh === "object") {

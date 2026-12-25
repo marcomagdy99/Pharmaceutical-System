@@ -950,7 +950,7 @@ window.toggleExpBuThreshold = function() {
   if (wrap) wrap.style.display = (chk && chk.checked) ? "inline-flex" : "none";
 };
 
-window.handleSaveApprovalWorkflows = function(e) {
+window.handleSaveApprovalWorkflows = async function(e) {
   if (e) e.preventDefault();
   const user = (window.checkAuth && window.checkAuth()) || {};
   const isUserAdmin = typeof window.isAdmin === "function" ? window.isAdmin(user) : (user && String(user.role).toLowerCase() === "admin");
@@ -1025,11 +1025,15 @@ window.handleSaveApprovalWorkflows = function(e) {
   }
 
   if (typeof window.pushLocalToCloud === "function") {
-    window.pushLocalToCloud(true);
+    await window.pushLocalToCloud(true);
   }
 
   const lang = (window.getCurrentLang && window.getCurrentLang()) || "en";
   const t = profileTranslations[lang] || profileTranslations.en;
+  if (window.__saveFailed || window.__masterPushDirty) {
+    showToast((window.__saveFailed && window.__saveFailed.message) || "Saved locally only — server sync failed.", "error");
+    return;
+  }
   const msg = t.approvalWorkflowsSaved || "Approval sequence workflows updated successfully!";
 
   showToast(msg, "success");
@@ -1051,7 +1055,7 @@ window.onSecondaryWeekendChange = function() {
   }
 };
 
-function handleSaveCompanySettings(e) {
+async function handleSaveCompanySettings(e) {
   if (e) e.preventDefault();
   const user = (window.checkAuth && window.checkAuth()) || {};
   const isUserAdmin = typeof window.isAdmin === "function" ? window.isAdmin(user) : (user && String(user.role).toLowerCase() === "admin");
@@ -1122,10 +1126,12 @@ function handleSaveCompanySettings(e) {
     } catch (_) {}
   }
   if (typeof window.pushLocalToCloud === "function") {
-    window.pushLocalToCloud(true);
+    await window.pushLocalToCloud(true);
   }
-
-  // Broadcast policy update notifications to active employees
+  if (window.__saveFailed || window.__masterPushDirty) {
+    showToast((window.__saveFailed && window.__saveFailed.message) || "Saved locally only — server sync failed.", "error");
+    return;
+  }
   function broadcastPolicyNotification(notifData) {
     if (typeof window.addWorkflowNotification !== "function") return;
     const userMap = new Map();
@@ -1432,7 +1438,7 @@ function onCustomGradientColorChange() {
   });
 }
 
-function handleSaveBrandingSettings(e) {
+async function handleSaveBrandingSettings(e) {
   if (e) e.preventDefault();
   const user = (window.checkAuth && window.checkAuth()) || {};
   const isUserAdmin = typeof window.isAdmin === "function" ? window.isAdmin(user) : (user && String(user.role).toLowerCase() === "admin");
@@ -1472,7 +1478,7 @@ function handleSaveBrandingSettings(e) {
   }
 
   if (typeof window.pushLocalToCloud === "function") {
-    window.pushLocalToCloud(true);
+    await window.pushLocalToCloud(true);
   }
   if (typeof window.applyBrandSettings === "function") {
     try { window.applyBrandSettings(); } catch (e) {}
@@ -1480,6 +1486,10 @@ function handleSaveBrandingSettings(e) {
 
   const lang = (window.getCurrentLang && window.getCurrentLang()) || "en";
   const t = profileTranslations[lang] || profileTranslations.en;
+  if (window.__saveFailed || window.__masterPushDirty) {
+    showToast((window.__saveFailed && window.__saveFailed.message) || "Saved locally only — server sync failed.", "error");
+    return;
+  }
   const msg = t.brandingSettingsSaved || "Company branding & login appearance saved successfully!";
 
   showToast(msg, "success");

@@ -272,9 +272,15 @@
         localStorage.removeItem("impersonating_admin_jwt");
         localStorage.removeItem("pharma_jwt");
         localStorage.removeItem("pharma_master_updated_at");
+        localStorage.removeItem("pharma_master_updated_at_iso");
         localStorage.removeItem("pharma_master_data");
         localStorage.removeItem("pharma_sales_data");
         localStorage.removeItem("pharma_distributor_sales");
+        localStorage.removeItem("pharma_expenses_data");
+        localStorage.removeItem("pharma_services_data");
+        localStorage.removeItem("pharma_sales_budgets");
+        localStorage.removeItem("pharma_quizzes");
+        localStorage.removeItem("pharma_user_photos");
         localStorage.removeItem("pharma_chat_messages_v1");
         // Cached visits are per user: leaving them behind showed the previous account's
         // visits to the next person who signed in on this device.
@@ -289,6 +295,7 @@
       }
       if (typeof window !== "undefined" && window.PharmaIDB && typeof window.PharmaIDB.set === "function") {
         window.PharmaIDB.set("distributor_sales_v1", null);
+        window.PharmaIDB.set("pharma_pending_master", null);
       }
     } catch (e) {}
     if (typeof window !== "undefined") {
@@ -544,9 +551,15 @@
         localStorage.removeItem("impersonating_admin");
         localStorage.removeItem("impersonating_admin_jwt");
         localStorage.removeItem("pharma_master_updated_at");
+        localStorage.removeItem("pharma_master_updated_at_iso");
         localStorage.removeItem("pharma_master_data");
         localStorage.removeItem("pharma_sales_data");
         localStorage.removeItem("pharma_distributor_sales");
+        localStorage.removeItem("pharma_expenses_data");
+        localStorage.removeItem("pharma_services_data");
+        localStorage.removeItem("pharma_sales_budgets");
+        localStorage.removeItem("pharma_quizzes");
+        localStorage.removeItem("pharma_user_photos");
         localStorage.removeItem("pharma_chat_messages_v1");
         // Cached visits are per user: leaving them behind showed the previous account's
         // visits to the next person who signed in on this device.
@@ -561,6 +574,7 @@
       }
       if (typeof window !== "undefined" && window.PharmaIDB && typeof window.PharmaIDB.set === "function") {
         window.PharmaIDB.set("distributor_sales_v1", null);
+        window.PharmaIDB.set("pharma_pending_master", null);
       }
     } catch (e) {}
     if (typeof window !== "undefined") {

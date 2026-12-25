@@ -103,7 +103,7 @@ function makeStore() {
     const res = await callRoute(router, 'post', '/visits', {
       user: { id: 'rep-1', role: 'medical_rep', email: 'rep@example.test' },
       body: {
-        id: 'v-1', doctorId: 'doc-1', doctorName: 'Dr. Older', date: '2026-12-22',
+        id: 'v-1', doctorId: 'doc-1', doctorName: 'Dr. Older', date: new Date().toISOString().slice(0, 10),
         status: 'completed', deviceLat: 30.01, deviceLng: 31.2,
         serverUpdatedAt: '2026-12-22T08:00:00.000Z'
       }

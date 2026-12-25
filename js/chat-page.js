@@ -349,7 +349,7 @@
             ${renderCardOrAttachment(m)}
             <div class="pharma-chat-time d-flex align-items-center justify-content-end gap-1">
               <span>${timeStr}</span>
-              ${isMe ? `<span class="pharma-chat-checkmarks ${m.status === "read" ? "read" : ""}">${m.status === "read" ? "✓✓" : "✓"}</span>` : ""}
+              ${isMe ? `<span class="pharma-chat-checkmarks ${m.status === "read" ? "read" : (m.status === "failed" ? "text-danger" : "")}"${m.status === "failed" ? ` title="Failed to send"` : ""}>${m.status === "read" ? "✓✓" : (m.status === "failed" ? "!" : "✓")}</span>` : ""}
             </div>
           </div>
         </div>

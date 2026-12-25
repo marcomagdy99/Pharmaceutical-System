@@ -572,7 +572,20 @@
             method: "POST",
             headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
             body: JSON.stringify(newMsg)
-          }).catch(() => {});
+          })
+            .then((res) => {
+              if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            })
+            .catch(() => {
+              newMsg.status = "failed";
+              const latest = this.getAllStoredMessages();
+              const idx = latest.findIndex((m) => m && m.id === newMsg.id);
+              if (idx >= 0) {
+                latest[idx].status = "failed";
+                this.saveAllMessages(latest);
+              }
+              this.dispatchChange(conversationId, newMsg);
+            });
         }
       }
 
