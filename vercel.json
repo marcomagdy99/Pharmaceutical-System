@@ -68,5 +68,11 @@
       "destination": "/reports.html?tab=pharmacies",
       "permanent": true
     }
+  ],
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://pharmacare-backend-iota.vercel.app/api/:path*"
+    }
   ]
 }
