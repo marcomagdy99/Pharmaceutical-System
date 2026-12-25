@@ -233,10 +233,6 @@ async function issueOneTimePasswordTokenEmail(targetUser, actorId, subject, intr
   const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
 
   await query(
-    `UPDATE password_reset_tokens SET used_at = NOW() WHERE user_id = $1 AND used_at IS NULL`,
-    [targetUser.id]
-  );
-  await query(
     `INSERT INTO password_reset_tokens (user_id, token_hash, created_by, expires_at)
      VALUES ($1, $2, $3, NOW() + INTERVAL '30 minutes')`,
     [targetUser.id, tokenHash, actorId]
@@ -263,6 +259,12 @@ async function issueOneTimePasswordTokenEmail(targetUser, actorId, subject, intr
     emailOk = false;
   }
 
+  if (emailOk) {
+    await query(
+      `UPDATE password_reset_tokens SET used_at = NOW() WHERE user_id = $1 AND used_at IS NULL AND token_hash <> $2`,
+      [targetUser.id, tokenHash]
+    ).catch(() => {});
+  }
   if (!emailOk) {
     await query(
       `DELETE FROM password_reset_tokens WHERE user_id = $1 AND token_hash = $2`,

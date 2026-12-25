@@ -701,7 +701,8 @@ function setupEventListeners() {
     const overlapping = (demoLeaves || []).find((lv) => {
       if (!lv || String(lv.userId || lv.requesterId || '') !== String(currentUser.id)) return false;
       const st = String(lv.status || '').toLowerCase();
-      if (['rejected', 'cancelled', 'canceled'].includes(st)) return false;
+      if (['rejected', 'cancelled', 'canceled', 'draft'].includes(st)) return false;
+      if (lv.isHalfDay && durationType === 'half' && lv.halfDaySide && requestedHalfSide && lv.halfDaySide !== requestedHalfSide) return false;
       const ls = String(lv.startDate || '').slice(0, 10);
       const le = String(lv.endDate || ls).slice(0, 10);
       return ls && le && effectiveReqStart <= le && ls <= effectiveReqEnd;

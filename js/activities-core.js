@@ -720,7 +720,7 @@
             srvObj.shares.forEach((sh) => {
               const prev = sh && beforeById.get(String(sh.id));
               if (!prev || prev.status === sh.status) return;
-              const decision = String(sh.status || "").toLowerCase() === "rejected" ? "rejected" : "approved";
+              const decision = String(sh.status || "").toLowerCase();
               Promise.resolve(window.ClaimsApi.decideServiceShare(srvObj.id, sh.id, decision, prev.status)).catch((err) => {
                 console.warn("[ClaimsApi] Failed to mirror decideServiceShare:", err && err.message ? err.message : err);
                 if (typeof window.showToast === "function") {
