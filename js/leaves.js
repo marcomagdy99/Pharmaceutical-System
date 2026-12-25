@@ -696,6 +696,20 @@ function setupEventListeners() {
       };
     }
 
+    // Mirror the server rule so the user is not told "submitted" for a leave
+    // the server will refuse as overlapping.
+    const overlapping = (demoLeaves || []).find((lv) => {
+      if (!lv || String(lv.userId || lv.requesterId || '') !== String(currentUser.id)) return false;
+      const st = String(lv.status || '').toLowerCase();
+      if (['rejected', 'cancelled', 'canceled'].includes(st)) return false;
+      const ls = String(lv.startDate || '').slice(0, 10);
+      const le = String(lv.endDate || ls).slice(0, 10);
+      return ls && le && effectiveReqStart <= le && ls <= effectiveReqEnd;
+    });
+    if (overlapping) {
+      return showToast('This leave overlaps an existing leave request.', 'warning');
+    }
+
     const newLeave = {
       id: (window.genId ? window.genId("l_") : "l_" + Date.now()),
       userId: currentUser.id,
