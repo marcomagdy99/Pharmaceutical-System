@@ -15,7 +15,7 @@ const { assertStepAllowed, deriveEffectiveLeavePrevStatus } = require('../utils/
 const { resolveLeaveInitialState, resolveLeaveTransition } = require('../utils/leaveChain');
 const { countLeaveWorkingDays } = require('../utils/leaveBalance');
 const { resolveTransition, assertRequestedStatus, chainFor } = require('../utils/workflowStatuses');
-const { resolveStoredChain } = require('../utils/policyEngine');
+const { resolveStoredChain, resolveInitialWorkflowState } = require('../utils/policyEngine');
 const { mapLeafRow, mapExpenseRow, mapServiceRow } = require('../utils/seedMappers');
 const { VALID_ROLES, JSONB_FIELDS, diffUserAuthRows } = require('../utils/userAuthSync');
 const { canAdministerUser } = require('../utils/userAdmin');
@@ -131,7 +131,7 @@ function hasVacantDmForUser(userId, existingUsers) {
   return String(mgr.status || 'Active').toLowerCase() === 'inactive';
 }
 
-function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet, actorLineSet, existingUsers = [], policies = null, activeUsers = []) {
+function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet, actorLineSet, existingUsers = [], policies = null, activeUsers = [], publicHolidays = []) {
   if (!Array.isArray(incomingList)) return { blocked: false };
   const actorRole = normalizeRole(actor.role);
   const existingArr = Array.isArray(existingList) ? existingList : [];
@@ -174,9 +174,8 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
         if (/^\d{4}-\d{2}-\d{2}$/.test(sDate) && /^\d{4}-\d{2}-\d{2}$/.test(eDate)) {
           if (eDate >= sDate) {
             const cal = {
-              secondaryWeekendDay: (policies && policies.secondaryWeekendDay) || 'none',
-              secondaryWeekendMode: (policies && policies.secondaryWeekendMode) || 'full_day',
-              publicHolidays: Array.isArray(policies && policies.publicHolidays) ? policies.publicHolidays : []
+              companySettings: policies || {},
+              publicHolidays: Array.isArray(publicHolidays) ? publicHolidays : []
             };
             item.days = item.isHalfDay ? 0.5 : countLeaveWorkingDays(sDate, eDate, cal);
           }
@@ -205,8 +204,18 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
           return { blocked: true, error: `Security Policy Violation: Cannot create pre-approved ${wfKey} record.` };
         }
       }
-      if (['pending_lm', 'pending_bu', 'pending_hr', 'pending_admin'].includes(newStatus)) {
-        return { blocked: true, error: `Security Policy Violation: Cannot create ${wfKey} record at skipped step "${newStatus}".` };
+      if (wfKey === 'expenses' || wfKey === 'services') {
+        if (actorRole === 'medical_rep' && ['pending_lm', 'pending_bu', 'pending_hr', 'pending_admin'].includes(newStatus)) {
+          return { blocked: true, error: `Security Policy Violation: Cannot create ${wfKey} record at skipped step "${newStatus}".` };
+        }
+        const srvDeptCreate = wfKey === 'services' ? String(item.department || '').trim().toLowerCase() : '';
+        const policyKeyCreate = wfKey === 'services' && srvDeptCreate === 'marketing' ? 'marketingServices' : wfKey;
+        const ownerUser = (activeUsers.length > 0 ? activeUsers : existingUsers).find((u) => u && String(u.id) === newOwnerId);
+        const requesterRole = String((ownerUser && ownerUser.role) || (newOwnerId === String(actor.id) ? actor.role : actorRole));
+        const initWf = resolveInitialWorkflowState(policyKeyCreate, requesterRole, item.amount || item.cost || 0, policies);
+        if (initWf && initWf.initialStatus && !(wfKey === 'services' && actorRole === 'business_unit' && newStatus === 'approved')) {
+          item.status = initWf.initialStatus;
+        }
       }
       continue;
     }
@@ -451,9 +460,10 @@ async function enforceMasterWriteGuards(incomingPayload, existingPayload, actor,
     console.error('[State] could not read active users for the approval chain:', e && e.message);
   }
 
+  const baseHolidays = Array.isArray(base.publicHolidays) ? base.publicHolidays : [];
   for (const wfKey of ['leaves', 'expenses', 'services', 'gpsRequests', 'accountLocationRequests', 'rescheduleRequests']) {
     if (wfKey in next) {
-      const checked = enforceWorkflowGuards(wfKey, next[wfKey], base[wfKey], actor, subSet, actorLineSet, baseUsers, settingsForChain, activeUsers);
+      const checked = enforceWorkflowGuards(wfKey, next[wfKey], base[wfKey], actor, subSet, actorLineSet, baseUsers, settingsForChain, activeUsers, baseHolidays);
       if (checked && checked.blocked) {
         return { statusCode: 403, error: checked.error };
       }
