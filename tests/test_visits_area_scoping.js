@@ -58,6 +58,7 @@ require("../js/core-persistence.js");
 require("../js/core-helpers.js");
 require("../js/core-engines.js");
 require("../js/core-nav.js");
+require("../js/core-shell.js");
 require("../js/app.js");
 require("../js/store.js");
 

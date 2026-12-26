@@ -832,7 +832,7 @@ function testGmAcrossActivitiesAndBulkPlanner() {
   assert.strictEqual(WE.isExpenseAuthorized({ id: 'e1', requesterId: 'rep1', status: 'approved' }, users[0], 'disburse_expense'), false, 'Only HR/Admin disburse expenses');
 
   // app, dashboard, plans-review, reschedule, expenses & services read-only / subtree scoping checks
-  const appJs = fs.readFileSync(path.resolve(__dirname, '../js/core-time.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-default-data.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-persistence.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-helpers.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-engines.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-nav.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/app.js'), 'utf8');
+  const appJs = fs.readFileSync(path.resolve(__dirname, '../js/core-time.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-default-data.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-persistence.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-helpers.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-engines.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-nav.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-shell.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/app.js'), 'utf8');
   const dashJs = fs.readFileSync(path.resolve(__dirname, '../js/dashboard.js'), 'utf8');
   const plansJs = fs.readFileSync(path.resolve(__dirname, '../js/plans-review.js'), 'utf8');
   const reschedJs = fs.readFileSync(path.resolve(__dirname, '../js/reschedule.js'), 'utf8');
