@@ -5,7 +5,7 @@ const path = require('path');
 
 console.log('=== Fix 25 (L3): Case-Insensitive Approved Leave Usage Counting ===');
 
-const src = fs.readFileSync(path.resolve(__dirname, '../js/leaves.js'), 'utf8');
+const src = fs.readFileSync(path.resolve(__dirname, '../js/leaves-core.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/leaves-hr.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/leaves.js'), 'utf8');
 
 // Must not have strict case-sensitive `l.userId === user.id && l.status === "approved"`
 assert.strictEqual(
