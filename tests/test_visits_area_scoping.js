@@ -91,7 +91,7 @@ global.MASTER_DATA = window.MASTER_DATA;
 
 global.checkAuth = () => global.currentUser;
 
-const visitsCode = fs.readFileSync("js/visits-core.js", "utf8") + fs.readFileSync("js/visits-data.js", "utf8") + fs.readFileSync("js/visits.js", "utf8");
+const visitsCode = fs.readFileSync("js/visits-core.js", "utf8") + fs.readFileSync("js/visits-data.js", "utf8") + fs.readFileSync("js/visits-export.js", "utf8") + fs.readFileSync("js/visits.js", "utf8");
 eval(visitsCode);
 
 // Setup users & areas in window.MASTER_DATA

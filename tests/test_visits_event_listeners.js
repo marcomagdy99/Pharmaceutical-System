@@ -129,7 +129,7 @@ function loadAppHelper(documentStub) {
 
   // 4. The visits page repaints its timeline when the set arrives.
   {
-    const src = fs.readFileSync(path.join(repoRoot, 'js/visits-core.js'), 'utf8') + fs.readFileSync(path.join(repoRoot, 'js/visits-data.js'), 'utf8') + fs.readFileSync(path.join(repoRoot, 'js/visits.js'), 'utf8');
+    const src = fs.readFileSync(path.join(repoRoot, 'js/visits-core.js'), 'utf8') + fs.readFileSync(path.join(repoRoot, 'js/visits-data.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/visits-export.js'), 'utf8') + fs.readFileSync(path.join(repoRoot, 'js/visits.js'), 'utf8');
     const start = src.indexOf('document.addEventListener("pharma:store:changed"');
     const block = src.slice(start, src.indexOf('});', src.indexOf('});', start)) + 3);
     assert.ok(/hasLoadedTimelineOnce/.test(block), 'the visits page re-renders once the timeline is loaded');
