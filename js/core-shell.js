@@ -759,7 +759,7 @@ function enforcePageRoleSecurity(precheckedUser) {
     "users.html": ["admin", "hr"],
     "distributors.html": ["admin"],
     "areas.html": ["admin"],
-    "products.html": ["admin", "product_manager"],
+    "products.html": ["admin"],
     "plans-review.html": ["admin", "general_manager", "district_manager", "line_manager", "business_unit"],
     "quizzes.html": ["admin", "general_manager", "business_unit", "line_manager", "district_manager", "medical_rep", "rep", "product_manager"],
     "reports.html": ["admin", "hr", "general_manager", "business_unit", "line_manager", "district_manager", "medical_rep", "rep", "product_manager"],
