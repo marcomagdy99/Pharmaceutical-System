@@ -25,8 +25,6 @@ const { diffEntity } = require('../utils/masterReconcile');
 
 const router = express.Router();
 
-const PRIVILEGED_CATALOG_ROLES = new Set(['admin', 'business_unit', 'line_manager', 'product_manager', 'hr']);
-
 function sanitizeMasterPayloadForRead(payload) {
   if (!payload || typeof payload !== 'object') return payload;
   if (!Array.isArray(payload.users)) return payload;
@@ -603,18 +601,17 @@ async function enforceMasterWriteGuards(incomingPayload, existingPayload, actor,
       else delete next[k];
     }
 
-    if (!PRIVILEGED_CATALOG_ROLES.has(actorRole)) {
-      for (const k of ['distributors', 'products']) {
-        if (base[k] !== undefined) next[k] = base[k];
-        else delete next[k];
-      }
+    // Areas, products and distributors are admin-only catalogs (Marco,
+    // 2026-12-26): every non-admin save restores the stored copy.
+    // publicHolidays stays HR-editable for leave management.
+    for (const k of ['distributors', 'products', 'areas']) {
+      if (base[k] !== undefined) next[k] = base[k];
+      else delete next[k];
     }
 
     if (actorRole !== 'hr') {
-      for (const k of ['publicHolidays', 'areas']) {
-        if (base[k] !== undefined) next[k] = base[k];
-        else delete next[k];
-      }
+      if (base.publicHolidays !== undefined) next.publicHolidays = base.publicHolidays;
+      else delete next.publicHolidays;
     }
 
     const existingUsers = Array.isArray(base.users) ? base.users : [];
