@@ -4,7 +4,7 @@
  */
 
 // Keep in sync with js/version.js (window.PHARMA_VERSION)
-const CACHE_VERSION = 'v2.0.5';
+const CACHE_VERSION = 'v2.0.6';
 const CACHE_NAME = `pharmacare-${CACHE_VERSION}`;
 const ASSETS_TO_CACHE = [
   './',
@@ -61,6 +61,13 @@ const ASSETS_TO_CACHE = [
   './js/visits-bulk-planner.js',
   './js/export-service.js',
   './js/app.js',
+  './js/core-time.js',
+  './js/core-default-data.js',
+  './js/core-persistence.js',
+  './js/core-helpers.js',
+  './js/core-engines.js',
+  './js/core-nav.js',
+  './js/core-shell.js',
   './js/store.js',
   './js/login.js',
   './js/dashboard.js',
@@ -69,18 +76,6 @@ const ASSETS_TO_CACHE = [
   './js/excel-templates-data.js',
   './js/chart.umd.min.js',
   './js/interactive-charts.js',
-  './js/shared-report.js',
-  './js/sales-report.js',
-  './js/sops-report.js',
-  './js/achievements-report.js',
-  './js/timeline-report.js',
-  './js/coverage-report.js',
-  './js/doctors-report.js',
-  './js/hospitals-report.js',
-  './js/pharmacies-report.js',
-  './js/missing-days-report.js',
-  './js/gps-tracing-report.js',
-  './js/accounts-costing-report.js',
   './js/distributors.js',
   './js/calendar.js',
   './js/plans-review.js',
@@ -89,7 +84,6 @@ const ASSETS_TO_CACHE = [
   './js/quizzes.js',
   './js/users.js',
   './js/areas.js',
-  './js/egypt-bricks-data.js',
   './js/activities-core.js',
   './js/activities-tab-daily.js',
   './js/activities-tab-expenses.js',
@@ -99,9 +93,11 @@ const ASSETS_TO_CACHE = [
   './js/activities-init.js',
   './js/announcements.js',
   './js/profile.js',
-  './manifest.json',
-  // Essential External CDN Libraries for complete offline UI/functionality
-  './js/xlsx.full.min.js'
+  './manifest.json'
+  // Heavy, rarely-first-needed files (xlsx, egypt-bricks-data, *-report.js) are
+  // deliberately NOT precached: the fetch handler runtime-caches them on first
+  // online use, so offline export/reports still work after one online visit
+  // without taxing every install/update with ~1.8MB.
 ];
 
 // The app cannot start without these. If one of them cannot be cached the install
@@ -112,6 +108,13 @@ const ESSENTIAL_ASSETS = [
   './login.html',
   './visits.html',
   './js/app.js',
+  './js/core-time.js',
+  './js/core-default-data.js',
+  './js/core-persistence.js',
+  './js/core-helpers.js',
+  './js/core-engines.js',
+  './js/core-nav.js',
+  './js/core-shell.js',
   './js/store.js',
   './js/auth-service.js',
   './js/firebase-sync.js',
@@ -128,7 +131,10 @@ self.addEventListener('install', (event) => {
       // fails closed; anything else is best-effort and reported.
       const results = await Promise.allSettled(
         ASSETS_TO_CACHE.map((url) =>
-          cache.add(url).catch((err) => {
+          // Precache JS/CSS under their versioned URL, the exact key pages
+          // request, so the fetch handler can match precisely (a ?v= from a
+          // newer release must never be answered by an older cached copy).
+          cache.add(/\.(js|css)$/.test(url) ? `${url}?v=${CACHE_VERSION}` : url).catch((err) => {
             console.warn(`PharmaCare SW: Pre-cache failed for ${url}:`, err);
             throw err;
           })
@@ -178,35 +184,56 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-First Strategy for same-origin static assets:
-  // Always fetch latest version from server first when online.
-  // Fall back to cache only when offline or network fails.
-  event.respondWith(
-    fetch(event.request)
-      .then((networkResponse) => {
-        const cacheControl = networkResponse && networkResponse.headers ? (networkResponse.headers.get('cache-control') || '') : '';
-        if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic' && !/no-store/i.test(cacheControl)) {
-          const clone = networkResponse.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-        }
-        return networkResponse;
-      })
-      .catch(() => {
-        // Network failed (offline) -> serve from cache
-        return caches.match(event.request, { ignoreSearch: true }).then((cachedResponse) => {
+  const isHtml = event.request.mode === 'navigate' ||
+    (event.request.headers.get('accept') || '').includes('text/html') ||
+    parsedUrl.pathname === '/' || parsedUrl.pathname.endsWith('.html');
+
+  const putInCache = (response) => {
+    const cacheControl = response && response.headers ? (response.headers.get('cache-control') || '') : '';
+    if (response && response.status === 200 && response.type === 'basic' && !/no-store/i.test(cacheControl)) {
+      const clone = response.clone();
+      return caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone)).catch(() => {});
+    }
+    return Promise.resolve();
+  };
+
+  if (isHtml) {
+    // HTML stays Network-First: a fresh page is how a new release (and its new
+    // ?v= asset URLs) is discovered. Cache is only the offline fallback.
+    event.respondWith(
+      fetch(event.request)
+        .then((networkResponse) => {
+          putInCache(networkResponse);
+          return networkResponse;
+        })
+        .catch(() => caches.match(event.request, { ignoreSearch: true }).then((cachedResponse) => {
           if (cachedResponse) return cachedResponse;
           // Only the app shell falls back to index.html: answering every offline page
           // with the dashboard shell hid the fact that the page itself was not cached.
-          if (event.request.headers.get('accept')?.includes('text/html')) {
-            if (parsedUrl.pathname === '/' || parsedUrl.pathname.endsWith('/index.html')) {
-              return caches.match('./index.html', { ignoreSearch: true });
-            }
-            return new Response('This page is not available offline.', {
-              status: 503,
-              headers: { 'Content-Type': 'text/plain; charset=utf-8' }
-            });
+          if (parsedUrl.pathname === '/' || parsedUrl.pathname.endsWith('/index.html')) {
+            return caches.match('./index.html', { ignoreSearch: true });
           }
-        });
-      })
+          return new Response('This page is not available offline.', {
+            status: 503,
+            headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+          });
+        }))
+    );
+    return;
+  }
+
+  // Static assets (JS/CSS/images/fonts, versioned with ?v= on release):
+  // Stale-While-Revalidate. A cached copy answers immediately instead of a
+  // network round-trip per asset; the network refresh happens in the
+  // background and lands in cache for the next load. A new release changes
+  // the ?v= URLs in the fresh HTML, so it never waits on this cache.
+  const networkFetch = fetch(event.request)
+    .then((networkResponse) => putInCache(networkResponse).then(() => networkResponse));
+  event.waitUntil(networkFetch.catch(() => {}));
+  event.respondWith(
+    caches.match(event.request).then((cachedResponse) => {
+      if (cachedResponse) return cachedResponse;
+      return networkFetch.catch(() => new Response('', { status: 504 }));
+    })
   );
 });

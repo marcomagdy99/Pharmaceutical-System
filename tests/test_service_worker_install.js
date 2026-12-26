@@ -72,7 +72,7 @@ async function runInstall(sw) {
     baseline = sw.cached.length;
     assert.ok(baseline > 50, `every asset is cached (${baseline})`);
     assert.ok(sw.cached.includes('./index.html'), 'the shell is cached');
-    assert.ok(sw.cached.includes('./js/app.js'), 'the app script is cached');
+    assert.ok(sw.cached.some((u) => u.startsWith('./js/app.js?v=')), 'the app script is cached under its versioned URL');
   }
   console.log('ok 1 - a clean install caches everything');
 
