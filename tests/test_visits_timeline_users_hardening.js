@@ -307,6 +307,7 @@ async function testUsersModule() {
   sandbox.window = sandbox;
   vm.createContext(sandbox);
   vm.runInContext(code, sandbox);
+  vm.runInContext(fs.readFileSync(path.resolve(__dirname, '../js/users-areas.js'), 'utf8'), sandbox);
 
   const mgmt = sandbox.userMgmt;
 
