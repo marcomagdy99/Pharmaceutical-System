@@ -5,7 +5,7 @@ const path = require('path');
 
 console.log('=== Phase 1 Step 5: distributors.js SalesApi.postBatch Integration Check ===');
 
-const src = fs.readFileSync(path.resolve(__dirname, '../js/distributors.js'), 'utf8');
+const src = fs.readFileSync(path.resolve(__dirname, '../js/distributors.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/distributors-sales.js'), 'utf8');
 assert.ok(
   src.includes('window.SalesApi.isEnabled()') && src.includes('window.SalesApi.postBatch(batchId,'),
   'distributors.js must gate chunked SalesApi.postBatch behind window.SalesApi.isEnabled()'
