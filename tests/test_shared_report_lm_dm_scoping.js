@@ -5,7 +5,7 @@ const path = require('path');
 
 console.log('=== Reports 11: the LM field holds a line manager, and the DM list stays scoped ===');
 
-const src = fs.readFileSync(path.resolve(__dirname, '../js/shared-report.js'), 'utf8');
+const src = fs.readFileSync(path.resolve(__dirname, '../js/shared-report.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/shared-report-import.js'), 'utf8');
 
 // 1. A rep with no line manager is not reported as being under their DM
 assert.ok(!/opt\.value = myLm \? myLm\.id : \(myDm \? myDm\.id : ''\);/.test(src),

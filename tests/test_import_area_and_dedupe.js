@@ -5,7 +5,7 @@ const path = require('path');
 
 console.log('=== Reports 13: imports take the row\'s area and dedupe rows with no rep and no contact detail ===');
 
-const src = fs.readFileSync(path.resolve(__dirname, '../js/shared-report.js'), 'utf8');
+const src = fs.readFileSync(path.resolve(__dirname, '../js/shared-report.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/shared-report-import.js'), 'utf8');
 
 function body(fnName) {
   const start = src.indexOf('function ' + fnName + '(');
