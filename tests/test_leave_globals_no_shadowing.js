@@ -79,7 +79,8 @@ function makeSandbox() {
 const sb = makeSandbox();
 vm.createContext(sb);
 vm.runInContext(fs.readFileSync(path.resolve(__dirname, '../js/core-time.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-default-data.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-persistence.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-helpers.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-engines.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-nav.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-shell.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/app.js'), 'utf8'), sb, { filename: 'js/app.js' });
-vm.runInContext(fs.readFileSync(path.resolve(__dirname, '../js/leaves.js'), 'utf8'), sb, { filename: 'js/leaves.js' });
+vm.runInContext(fs.readFileSync(path.resolve(__dirname, '../js/leaves-core.js'), 'utf8'), sb, { filename: 'js/leaves-core.js' });
+  vm.runInContext(fs.readFileSync(path.resolve(__dirname, '../js/leaves.js'), 'utf8'), sb, { filename: 'js/leaves.js' });
 
 // 1. The rules are reachable once and answer without recursing
 assert.ok(sb.PharmaLeaveRules && typeof sb.PharmaLeaveRules.daysInYear === 'function', 'app.js must expose the rules');
