@@ -55,6 +55,7 @@ global.escapeHtml = (s) => String(s || "");
 require("../js/core-time.js");
 require("../js/core-default-data.js");
 require("../js/core-persistence.js");
+require("../js/core-helpers.js");
 require("../js/app.js");
 require("../js/store.js");
 

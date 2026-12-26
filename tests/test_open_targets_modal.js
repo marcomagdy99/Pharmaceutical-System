@@ -81,6 +81,7 @@ global.showToast = (msg, type) => console.log(`[TOAST ${type}]: ${msg}`);
 require('../js/core-time.js');
 require('../js/core-default-data.js');
 require('../js/core-persistence.js');
+require('../js/core-helpers.js');
 require('../js/app.js');
 require('../js/store.js');
 require('../js/sales-report.js');
