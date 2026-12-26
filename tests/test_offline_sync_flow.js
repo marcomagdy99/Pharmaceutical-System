@@ -59,7 +59,7 @@ global.showToast = (msg, type) => {
 };
 
 // 1. Load visits badge logic
-const visitsCode = fs.readFileSync('js/visits-core.js', 'utf8') + fs.readFileSync('js/visits-data.js', 'utf8') + fs.readFileSync('js/visits.js', 'utf8');
+const visitsCode = fs.readFileSync('js/visits-core.js', 'utf8') + fs.readFileSync('js/visits-data.js', 'utf8') + fs.readFileSync('js/visits-export.js', 'utf8') + fs.readFileSync('js/visits.js', 'utf8');
 const badgeStart = visitsCode.indexOf('function renderOfflineBadge');
 const badgeEnd = visitsCode.indexOf('window.renderOfflineBadge = renderOfflineBadge;');
 eval(visitsCode.slice(badgeStart, badgeEnd));

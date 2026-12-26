@@ -386,7 +386,7 @@ async function testUsersModule() {
 // PART 3: visits.js Tests
 // =========================================================================
 function testVisitsModule() {
-  const code = fs.readFileSync(path.resolve(__dirname, '../js/visits-core.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/visits-data.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/visits.js'), 'utf8');
+  const code = fs.readFileSync(path.resolve(__dirname, '../js/visits-core.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/visits-data.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/visits-export.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/visits.js'), 'utf8');
 
   function runVisitsCtx(activeAuthUser) {
     const elements = {};
