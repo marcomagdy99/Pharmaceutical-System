@@ -43,7 +43,7 @@ const VALID_ROLES = new Set([
   'line_manager', 'district_manager', 'product_manager', 'medical_rep'
 ]);
 
-router.post('/', requireAuth, requireRoles(['admin', 'hr']), async (req, res) => {
+router.post('/', requireAuth, requireRoles(['admin']), async (req, res) => {
   try {
     const name = String(req.body?.name || '').trim();
     const email = String(req.body?.email || '').trim().toLowerCase();
@@ -119,7 +119,7 @@ router.post('/', requireAuth, requireRoles(['admin', 'hr']), async (req, res) =>
   }
 });
 
-router.put('/:id/password', requireAuth, requireRoles(['admin', 'hr']), async (req, res) => {
+router.put('/:id/password', requireAuth, requireRoles(['admin']), async (req, res) => {
   try {
     const targetId = String(req.params.id || '').trim();
     const targetEmail = String(req.body?.email || '').trim().toLowerCase();
@@ -174,7 +174,7 @@ router.put('/:id/password', requireAuth, requireRoles(['admin', 'hr']), async (r
   }
 });
 
-router.patch('/:id/status', requireAuth, requireRoles(['admin', 'hr']), async (req, res) => {
+router.patch('/:id/status', requireAuth, requireRoles(['admin']), async (req, res) => {
   try {
     const targetId = String(req.params.id || '').trim();
     const targetEmail = String(req.body?.email || '').trim().toLowerCase();
@@ -277,7 +277,7 @@ async function issueOneTimePasswordTokenEmail(targetUser, actorId, subject, intr
   return { ok: true };
 }
 
-router.post('/:id/invite', requireAuth, requireRoles(['admin', 'hr']), async (req, res) => {
+router.post('/:id/invite', requireAuth, requireRoles(['admin']), async (req, res) => {
   try {
     const targetId = String(req.params.id || '').trim();
     const targetEmail = String(req.body?.email || '').trim().toLowerCase();
@@ -485,8 +485,8 @@ router.patch('/:id', requireAuth, async (req, res) => {
     const targetId = String(req.params.id || '').trim();
     const actorRole = normalizeRole(req.user.role);
     const isAdmin = actorRole === 'admin';
-    const isHr = actorRole === 'hr';
-    if (!isAdmin && !isHr) {
+    const isHr = false;
+    if (!isAdmin) {
       return res.status(403).json({ error: 'Access Denied: Insufficient role permissions.' });
     }
 
