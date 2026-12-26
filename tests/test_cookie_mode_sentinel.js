@@ -16,7 +16,7 @@ assert.ok(
   'login stores sentinel in cookie mode'
 );
 
-const users = read('js/users.js');
+const users = read('js/users.js') + read('js/users-actions.js');
 assert.ok(users.includes('storedTarget'), 'impersonation stores sentinel in cookie mode');
 
 const auth = read('backend/src/middleware/auth.js');
