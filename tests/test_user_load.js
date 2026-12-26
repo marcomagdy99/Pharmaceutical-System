@@ -1,11 +1,11 @@
 const fs = require('fs');
 
-const app = fs.readFileSync('js/core-time.js', 'utf8') + fs.readFileSync('js/core-demo-data.js', 'utf8') + fs.readFileSync('js/app.js', 'utf8');
-const dataStr = app.substring(app.indexOf('DEFAULT_DEMO_DATA ='), app.indexOf('loadDataFromStorage'));
+const app = fs.readFileSync('js/core-time.js', 'utf8') + fs.readFileSync('js/core-default-data.js', 'utf8') + fs.readFileSync('js/app.js', 'utf8');
+const dataStr = app.substring(app.indexOf('DEFAULT_MASTER_DATA ='), app.indexOf('loadDataFromStorage'));
 const jsonStr = dataStr.substring(dataStr.indexOf('{'), dataStr.lastIndexOf('};') + 1);
 const data = eval('(' + jsonStr + ')');
 
-console.log('=== All Reps in DEFAULT_DEMO_DATA ===');
+console.log('=== All Reps in DEFAULT_MASTER_DATA ===');
 const reps = data.users.filter(u => u.role === 'medical_rep' || u.role === 'rep');
 reps.forEach(r => {
   console.log(`${r.id} | ${r.employeeCode} | ${r.name} | ${r.email}`);

@@ -21,7 +21,7 @@ const sandbox = {
 };
 sandbox.window = sandbox;
 
-const code = fs.readFileSync('js/core-time.js', 'utf8') + fs.readFileSync('js/core-demo-data.js', 'utf8') + fs.readFileSync('js/app.js', 'utf8');
+const code = fs.readFileSync('js/core-time.js', 'utf8') + fs.readFileSync('js/core-default-data.js', 'utf8') + fs.readFileSync('js/app.js', 'utf8');
 vm.createContext(sandbox);
 
 try {
