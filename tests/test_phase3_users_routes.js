@@ -98,21 +98,21 @@ function call(handler, req) {
   });
   assert.strictEqual(hrLmBlock.status, 403);
 
-  // 3. HR allowed to edit name on line_manager
+  // 3. HR cannot edit users at all (admin-only user management)
   const hrLmName = await call(patchId, {
     user: { id: 'u_hr', role: 'hr', email: 'hr@t.com' },
     params: { id: 'u_lm1' },
     body: { name: 'LM Renamed' }
   });
-  assert.strictEqual(hrLmName.status, 200);
+  assert.strictEqual(hrLmName.status, 403);
 
-  // 4. HR allowed to deactivate medical_rep
+  // 4. HR cannot deactivate medical_rep either
   const hrRepStatus = await call(patchId, {
     user: { id: 'u_hr', role: 'hr', email: 'hr@t.com' },
     params: { id: 'u_rep1' },
     body: { status: 'Inactive' }
   });
-  assert.strictEqual(hrRepStatus.status, 200);
+  assert.strictEqual(hrRepStatus.status, 403);
 
   // 5. Rep cannot edit another user (403)
   const repOther = await call(patchId, {
