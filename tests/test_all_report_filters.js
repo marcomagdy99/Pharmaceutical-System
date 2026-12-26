@@ -70,7 +70,7 @@ global.document = {
   readyState: 'loading'
 };
 
-vm.runInThisContext(fs.readFileSync('js/core-time.js', 'utf8') + fs.readFileSync('js/core-default-data.js', 'utf8') + fs.readFileSync('js/core-persistence.js', 'utf8') + fs.readFileSync('js/core-helpers.js', 'utf8') + fs.readFileSync('js/core-engines.js', 'utf8') + fs.readFileSync('js/app.js', 'utf8'));
+vm.runInThisContext(fs.readFileSync('js/core-time.js', 'utf8') + fs.readFileSync('js/core-default-data.js', 'utf8') + fs.readFileSync('js/core-persistence.js', 'utf8') + fs.readFileSync('js/core-helpers.js', 'utf8') + fs.readFileSync('js/core-engines.js', 'utf8') + fs.readFileSync('js/core-nav.js', 'utf8') + fs.readFileSync('js/app.js', 'utf8'));
 vm.runInThisContext(fs.readFileSync('js/store.js', 'utf8'));
 vm.runInThisContext(fs.readFileSync('js/shared-report.js', 'utf8'));
 vm.runInThisContext(fs.readFileSync('js/sales-report.js', 'utf8'));
