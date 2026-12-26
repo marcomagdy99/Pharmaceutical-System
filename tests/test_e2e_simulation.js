@@ -225,7 +225,7 @@ async function testUserMgmt() {
 // TEST SUITE 6: Visits Validation & Conflict Checks (visits.js)
 console.log("\n[6] Testing visits.js Governance & Conflict Checks...");
 async function testVisitsGovernance() {
-  const visitsCode = fs.readFileSync(path.join(jsDir, "visits.js"), "utf8");
+  const visitsCode = fs.readFileSync(path.join(jsDir, "visits-core.js"), "utf8") + fs.readFileSync(path.join(jsDir, "visits-data.js"), "utf8") + fs.readFileSync(path.join(jsDir, "visits.js"), "utf8");
   eval(visitsCode);
 
   // 1. Test duplicate visit on same day

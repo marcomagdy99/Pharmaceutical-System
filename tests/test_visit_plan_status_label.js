@@ -12,7 +12,7 @@ function extract(file, name) {
   return new Function(`${match[0]}\nreturn ${name};`)();
 }
 
-const label = extract('js/visits.js', 'getPlanStatusLabel');
+const label = extract('js/visits-data.js', 'getPlanStatusLabel');
 const badge = extract('js/timeline-report.js', 'getTimelinePlanBadge');
 
 // 1. Planned and executed reads as such, in the CSV and on the timeline
