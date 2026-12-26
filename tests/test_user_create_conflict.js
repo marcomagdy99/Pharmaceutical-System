@@ -88,6 +88,7 @@ function makeContext(fetchImpl) {
   sandbox.window.getSystemTodayStr = () => '2026-12-21';
   const context = vm.createContext(sandbox);
   vm.runInContext(src, context, { filename: 'js/users.js' });
+  vm.runInContext(fs.readFileSync(path.resolve(__dirname, '../js/users-areas.js'), 'utf8'), context, { filename: 'js/users-areas.js' });
   return { sandbox, toasts, saved };
 }
 
