@@ -1212,6 +1212,9 @@ document.addEventListener("DOMContentLoaded", () => {
 // Automatically ensure Chat Engine & Styles are available enterprise-wide
 (function ensureChatEngineLoaded() {
   if (typeof document === "undefined" || typeof document.querySelector !== "function") return;
+  // Chat needs a signed-in user; loading its CSS/JS on the login page only
+  // taxes first paint. It loads on the first authenticated page instead.
+  if (typeof window !== "undefined" && window.location && /login\.html$/i.test(window.location.pathname || "")) return;
   let v = "v338";
   try {
     const scriptEl = document.querySelector('script[src*="cache-bust.js"]') || document.querySelector('script[src*="app.js"]');
