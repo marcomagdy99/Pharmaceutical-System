@@ -756,7 +756,7 @@ function enforcePageRoleSecurity(precheckedUser) {
   const role = window.normalizeRole ? window.normalizeRole(user.role) : (user.role || "").toLowerCase();
 
   const restrictions = {
-    "users.html": ["admin", "hr"],
+    "users.html": ["admin"],
     "distributors.html": ["admin"],
     "areas.html": ["admin"],
     "products.html": ["admin"],
@@ -770,7 +770,7 @@ function enforcePageRoleSecurity(precheckedUser) {
     try {
       sessionStorage.setItem("pharma_rbac_denied", "true");
     } catch (e) {}
-    const targetRedirect = !user._unverified && role === "hr" ? "users.html" : "index.html";
+    const targetRedirect = "index.html";
     if (typeof window !== "undefined" && window.location && typeof window.location.replace === "function") {
       window.location.replace(targetRedirect);
     }
@@ -1062,7 +1062,7 @@ window.exitImpersonation = function () {
       return;
     }
     const curRole = window.normalizeRole ? window.normalizeRole(cur.role) : String(cur.role || "").toLowerCase();
-    window.location.replace(curRole === "admin" || curRole === "hr" ? "users.html" : "index.html");
+    window.location.replace(curRole === "admin" ? "users.html" : "index.html");
     return;
   }
 

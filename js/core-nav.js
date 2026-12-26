@@ -214,7 +214,7 @@ window.NAV_ICONS = NAV_ICONS;
 const NAV_CONFIG = [
   // Primary Navigation
   { id: "home", file: "index.html", icon: NAV_ICONS.home, i18n: "navHome", section: "primary" },
-  { id: "users", file: "users.html", icon: NAV_ICONS.users, i18n: "navUsers", section: "management", hrPrimary: true, roles: ["admin"] },
+  { id: "users", file: "users.html", icon: NAV_ICONS.users, i18n: "navUsers", section: "management", roles: ["admin"] },
   { id: "visits", file: "visits.html", icon: NAV_ICONS.visits, i18n: "navVisits", section: "primary" },
   { id: "calendar", file: "calendar.html", icon: NAV_ICONS.calendar, i18n: "navCalendar", section: "primary" },
   { id: "activities", file: "activities.html", icon: NAV_ICONS.activities, i18n: "navRequests", section: "primary" },
