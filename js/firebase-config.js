@@ -19,6 +19,10 @@ window.PHARMA_API_BASE = (typeof location !== "undefined" && location.hostname.e
   ? location.origin
   : "https://pharmacare-backend-iota.vercel.app";
 window.USE_SUPABASE_BACKEND = true;
+// Cookie mode: same-origin proxy hosts keep the session in an HttpOnly
+// cookie; the frontend stores only a sentinel, never the token itself.
+window.PHARMA_COOKIE_MODE = (typeof location !== "undefined" && location.hostname.endsWith(".vercel.app"));
+window.PHARMA_SESSION_SENTINEL = "cookie-session";
 window.PHARMA_ENTITY_API = true;
 window.PHARMA_SALES_API = true;
 window.PHARMA_CLAIMS_API = true;

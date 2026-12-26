@@ -551,6 +551,11 @@
    */
   function logout() {
     try {
+      if (window.PHARMA_COOKIE_MODE && window.PHARMA_API_BASE) {
+        fetch(`${window.PHARMA_API_BASE}/api/auth/logout`, { method: "POST", keepalive: true }).catch(() => {});
+      }
+    } catch (e) {}
+    try {
       if (typeof sessionStorage !== "undefined") {
         sessionStorage.clear();
         sessionStorage.setItem("pharma_logged_out", "true");
@@ -789,8 +794,17 @@
       }
     } catch (e) {}
 
-    if (typeof window !== "undefined" && window.location && typeof window.location.replace === "function") {
-      window.location.replace("users.html");
+    const finishExit = () => {
+      if (typeof window !== "undefined" && window.location && typeof window.location.replace === "function") {
+        window.location.replace("users.html");
+      }
+    };
+    if (typeof window !== "undefined" && window.PHARMA_COOKIE_MODE && window.PHARMA_API_BASE) {
+      fetch(`${window.PHARMA_API_BASE}/api/auth/stop-impersonation`, { method: "POST" })
+        .catch(() => {})
+        .finally(finishExit);
+    } else {
+      finishExit();
     }
   }
 

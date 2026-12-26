@@ -29,11 +29,14 @@ async function requireAuth(req, res, next) {
   }
   const authHeader = req.headers.authorization || '';
   const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  const token = bearerToken || sessionTokenFromCookie(req);
+  const cookieToken = sessionTokenFromCookie(req);
+  // Cookie wins when present: cookie-mode clients send only a sentinel
+  // Bearer value, which must never be treated as a real token.
+  const token = cookieToken || bearerToken;
   if (!token) {
     return res.status(401).json({ error: 'Session expired. Please sign in again.' });
   }
-  if (!bearerToken && !csrfOriginOk(req)) {
+  if (cookieToken && !csrfOriginOk(req)) {
     return res.status(403).json({ error: 'Request origin not allowed.' });
   }
   try {

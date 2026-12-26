@@ -4807,7 +4807,13 @@ window.exitImpersonation = function () {
   localStorage.removeItem("impersonating_admin");
   localStorage.removeItem("impersonating_admin_jwt");
   try { sessionStorage.removeItem("impersonating_admin_jwt"); } catch (e) {}
-  window.location.replace("users.html");
+  if (window.PHARMA_COOKIE_MODE && window.PHARMA_API_BASE) {
+    fetch(`${window.PHARMA_API_BASE}/api/auth/stop-impersonation`, { method: "POST" })
+      .catch(() => {})
+      .finally(() => window.location.replace("users.html"));
+  } else {
+    window.location.replace("users.html");
+  }
 };
 
 // T9: Warn once on load if non-DEMO_MODE accounts still use the default demo password hash

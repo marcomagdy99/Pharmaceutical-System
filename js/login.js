@@ -539,8 +539,9 @@ async function handleLogin() {
         try {
           localStorage.removeItem('pharma_jwt');
           sessionStorage.removeItem('pharma_jwt');
-          if (rememberMe) localStorage.setItem('pharma_jwt', data.token);
-          else sessionStorage.setItem('pharma_jwt', data.token);
+          const storedToken = window.PHARMA_COOKIE_MODE ? window.PHARMA_SESSION_SENTINEL : data.token;
+          if (rememberMe) localStorage.setItem('pharma_jwt', storedToken);
+          else sessionStorage.setItem('pharma_jwt', storedToken);
         } catch (e) {}
         apiLoginUser = data.user || null;
         try {

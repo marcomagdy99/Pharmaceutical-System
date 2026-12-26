@@ -322,6 +322,49 @@ router.post('/impersonate', requireAuth, requireRoles(['admin']), async (req, re
   }
 });
 
+router.post('/stop-impersonation', requireAuth, async (req, res) => {
+  try {
+    const adminId = req.user && req.user.impersonatedBy;
+    if (!adminId) {
+      return res.status(400).json({ error: 'Not impersonating.' });
+    }
+    const result = await query(
+      `SELECT id, name, name_ar, email, employee_code, role, title, manager_id,
+              line_id, line_ids, area_id, area_ids, product_ids, phone, hire_date,
+              daily_target, leave_balance, status, must_change_password, token_version
+       FROM users WHERE id = $1 AND deleted_at IS NULL LIMIT 1`,
+      [adminId]
+    );
+    const admin = result.rows[0];
+    if (!admin || normalizeRole(admin.role) !== 'admin') {
+      return res.status(403).json({ error: 'Original admin account unavailable.' });
+    }
+    const secret = process.env.JWT_SECRET;
+    if (!secret) return res.status(500).json({ error: 'Server JWT_SECRET not configured.' });
+    const token = jwt.sign(
+      { sub: admin.id, email: admin.email, role: 'admin', tv: Number(admin.token_version || 0) },
+      secret,
+      { expiresIn: process.env.JWT_EXPIRES_IN || '24h' }
+    );
+    await writeAuditLog({
+      actorId: admin.id,
+      actorEmail: admin.email,
+      actorRole: 'admin',
+      action: 'ADMIN_STOP_IMPERSONATE',
+      targetType: 'user',
+      targetId: req.user.id,
+      ipAddress: req.ip
+    });
+    const safeAdmin = sanitizeUser(admin);
+    safeAdmin.role = 'admin';
+    setSessionCookie(res, token, 24 * 60 * 60 * 1000);
+    return res.json({ token, user: safeAdmin });
+  } catch (err) {
+    console.error('[Auth] Stop impersonation error:', err);
+    return res.status(500).json({ error: 'Failed to restore admin session.' });
+  }
+});
+
 router.post('/logout', (req, res) => {
   clearSessionCookie(res);
   return res.json({ ok: true });
