@@ -2,7 +2,7 @@
 const path = require("path");
 const vm = require("vm");
 
-const appJs = fs.readFileSync(path.resolve(__dirname, "../js/core-time.js"), "utf8") + fs.readFileSync(path.resolve(__dirname, "../js/core-default-data.js"), "utf8") + fs.readFileSync(path.resolve(__dirname, "../js/app.js"), "utf8");
+const appJs = fs.readFileSync(path.resolve(__dirname, "../js/core-time.js"), "utf8") + fs.readFileSync(path.resolve(__dirname, "../js/core-default-data.js"), "utf8") + fs.readFileSync(path.resolve(__dirname, "../js/core-persistence.js"), "utf8") + fs.readFileSync(path.resolve(__dirname, "../js/app.js"), "utf8");
 const storeJs = fs.readFileSync(path.resolve(__dirname, "../js/store.js"), "utf8");
 
 let pass = 0, fail = 0;
