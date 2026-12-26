@@ -12,7 +12,7 @@ global.performance = {
 
 // Load app.js code
 const fs = require('fs');
-const appCode = fs.readFileSync('js/core-time.js', 'utf8') + fs.readFileSync('js/core-default-data.js', 'utf8') + fs.readFileSync('js/core-persistence.js', 'utf8') + fs.readFileSync('js/core-helpers.js', 'utf8') + fs.readFileSync('js/core-engines.js', 'utf8') + fs.readFileSync('js/app.js', 'utf8');
+const appCode = fs.readFileSync('js/core-time.js', 'utf8') + fs.readFileSync('js/core-default-data.js', 'utf8') + fs.readFileSync('js/core-persistence.js', 'utf8') + fs.readFileSync('js/core-helpers.js', 'utf8') + fs.readFileSync('js/core-engines.js', 'utf8') + fs.readFileSync('js/core-nav.js', 'utf8') + fs.readFileSync('js/app.js', 'utf8');
 
 // Test NetworkTime definition
 eval(appCode.slice(appCode.indexOf('const NetworkTime = {'), appCode.indexOf('window.NetworkTime = NetworkTime;') + 34));
