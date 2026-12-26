@@ -91,6 +91,7 @@ function makeContext(fetchImpl) {
   vm.runInContext(fs.readFileSync(path.resolve(__dirname, '../js/users-areas.js'), 'utf8'), context, { filename: 'js/users-areas.js' });
   vm.runInContext(fs.readFileSync(path.resolve(__dirname, '../js/users-render.js'), 'utf8'), context, { filename: 'js/users-render.js' });
   vm.runInContext(fs.readFileSync(path.resolve(__dirname, '../js/users-form.js'), 'utf8'), context, { filename: 'js/users-form.js' });
+  vm.runInContext(fs.readFileSync(path.resolve(__dirname, '../js/users-actions.js'), 'utf8'), context, { filename: 'js/users-actions.js' });
   return { sandbox, toasts, saved };
 }
 
