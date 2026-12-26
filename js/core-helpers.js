@@ -445,12 +445,6 @@ function formatVisitDateTime(dateStr, timeStr) {
 
 window.formatVisitDateTime = formatVisitDateTime;
 
-function getSpecialtyById(specialtyId) {
-  const specs = (window.MASTER_DATA && window.MASTER_DATA.specialties) || [];
-  return specs.find((s) => s.id === specialtyId) || null;
-}
-window.getSpecialtyById = getSpecialtyById;
-
 function getDoctorCallTarget(doc) {
   if (!doc) return 4;
   const docClass = (doc.class || "A").toUpperCase();
