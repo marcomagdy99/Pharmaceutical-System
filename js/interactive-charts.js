@@ -59,25 +59,15 @@
    * Ensures Chart.js is loaded, with dynamic fallback if script was blocked or delayed.
    */
   function ensureChartJs(callback) {
-    if (typeof Chart !== 'undefined') {
-      callback();
-      return;
-    }
-    const existing = document.querySelector('script[src*="chart.umd"]');
-    if (existing) {
-      existing.addEventListener('load', () => callback(), { once: true });
-      existing.addEventListener('error', (err) => {
-        console.error('Failed to load chart.umd.min.js:', err);
-      }, { once: true });
+    if (typeof Chart !== 'undefined') { callback(); return; }
+    if (window.PharmLazy) {
+      window.PharmLazy.loadChart().then(callback).catch((err) =>
+        console.error('Failed to load chart.umd.min.js:', err));
       return;
     }
     const script = document.createElement('script');
     script.src = 'js/chart.umd.min.js';
     script.addEventListener('load', () => callback(), { once: true });
-    script.addEventListener('error', (err) => {
-      console.error('Failed to dynamically load chart.umd.min.js:', err);
-      if (script.parentNode) script.parentNode.removeChild(script);
-    }, { once: true });
     document.head.appendChild(script);
   }
 
