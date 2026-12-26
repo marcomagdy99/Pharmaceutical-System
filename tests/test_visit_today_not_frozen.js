@@ -5,7 +5,7 @@ const path = require('path');
 
 console.log('=== Reports 5: the visits page does not freeze "today" at load ===');
 
-const src = fs.readFileSync(path.resolve(__dirname, '../js/visits.js'), 'utf8');
+const src = fs.readFileSync(path.resolve(__dirname, '../js/visits-core.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/visits.js'), 'utf8');
 
 // 1. The date is computed on demand, not captured once at load
 assert.ok(!/^const todayStr =/m.test(src), 'today must not be a module-level constant');
