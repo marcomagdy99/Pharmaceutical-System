@@ -70,6 +70,7 @@ const usersCode = fs.readFileSync('js/users.js', 'utf8');
 eval(usersCode);
 eval(fs.readFileSync('js/users-areas.js', 'utf8'));
 eval(fs.readFileSync('js/users-render.js', 'utf8'));
+eval(fs.readFileSync('js/users-form.js', 'utf8'));
 
 assert(window.userMgmt, 'userMgmt must be defined');
 console.log('✓ userMgmt loaded successfully');
