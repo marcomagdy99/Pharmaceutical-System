@@ -35,8 +35,9 @@ FIREBASE_API_KEY=... FIREBASE_ADMIN_EMAIL=admin@pharmacare.com FIREBASE_ADMIN_PA
 ## Active API Endpoints
 
 - `GET  /api/health` — Server and PostgreSQL health check.
-- `POST /api/auth/login` — Email/password login with bcrypt and rate limiting.
-- `GET  /api/auth/me` — Authoritative session user profile and role from JWT.
+- `POST /api/auth/login` — Email/password login with bcrypt and rate limiting (sets `HttpOnly` session cookie on Vercel).
+- `POST /api/auth/logout` — Clears the `HttpOnly` session cookie.
+- `GET  /api/auth/me` — Authoritative session user profile and role from cookie/JWT.
 - `GET  /api/auth/branding` — Public login-screen branding (`logoUrl`, `tagline`, `desc`, `gradient`) with strict URL and hex `linear-gradient(...)` sanitization.
 - `PUT  /api/auth/password` — Authenticated password change (blocked with `403` during `impersonatedBy` sessions).
 - `POST /api/auth/impersonate` — Admin-only 2-hour impersonation token with `ADMIN_IMPERSONATE` audit logging.
@@ -52,7 +53,7 @@ FIREBASE_API_KEY=... FIREBASE_ADMIN_EMAIL=admin@pharmacare.com FIREBASE_ADMIN_PA
 - `GET/PUT /api/state/distributor-sales` — Indexed `distributor_sales_records` ledger with synthetic summary row rejection (`sum_*`), empty-replace protection (`409 EMPTY_REPLACE_BLOCKED` unless `allowEmpty: true` as admin), staging-table atomic replacement (`distributor_sales_staging`), hierarchy-scoped `append` (`ON CONFLICT DO NOTHING`), and `LIMIT safeLimit + 1` pagination (`getFilteredSalesRowsPage`, default `20,000`, max `50,000`) with exact `truncated: true`.
 - `GET /api/state/audit` — Admin-only read-only reconciliation comparing `app_state.master_data` against normalized tables (`src/utils/masterReconcile.js`).
 - `GET /api/sales`, `POST /api/sales/batch`, `DELETE /api/sales/batch/:batchId` — Cursor-paginated sales read (`(sales_month, id)`), idempotent batch insert, and admin batch delete (client helper `js/sales-api.js`, gated behind `window.PHARMA_SALES_API`, default `false`).
-- `GET/POST /api/expenses`, `PATCH /api/expenses/:id`, `POST /api/expenses/:id/decision` — Per-row expenses API with `expectedStatus` optimistic concurrency (`409 STATUS_CONFLICT`), `assertStepAllowed`, `restoreLockedMoneyFields`, and dual-write to `master_data.expenses` (client helper `js/claims-api.js`, gated behind `window.PHARMA_CLAIMS_API`, default `false`).
+- `GET/POST /api/expenses`, `PATCH /api/expenses/:id`, `POST /api/expenses/:id/decision` — Per-row expenses API with `expectedStatus` optimistic concurrency (`409 STATUS_CONFLICT`), `assertStepAllowed`, `restoreLockedMoneyFields`, fail-closed `503` on `company_settings`/`pool.connect()` errors, step-preserving amount recalculation on `pending_*` updates, audit logging (`expense.patch` / `expense.decision`), and dual-write to `master_data.expenses` (client helper `js/claims-api.js`, gated behind `window.PHARMA_CLAIMS_API`, enabled in `js/firebase-config.js`).
 - `GET/POST /api/services`, `POST /api/services/:id/decision`, `POST /api/services/:id/shares/:shareId/decision` — Per-row services & shared-service shares API with `expectedStatus` (`409 STATUS_CONFLICT`), self-approval blocking inside `assertStepAllowed`, and dual-write to `master_data.services`.
 - `GET/PUT /api/settings` — Company settings with integer `version` optimistic concurrency (`409 VERSION_CONFLICT`, admin-only `PUT`) and dual-write to `master_data.companySettings`.
 - `GET /api/reference/:entity` — Allowlisted read-only reference directory (`productLines`, `areas`, `doctors`, `hospitals`, `pharmacies`).
@@ -63,7 +64,7 @@ FIREBASE_API_KEY=... FIREBASE_ADMIN_EMAIL=admin@pharmacare.com FIREBASE_ADMIN_PA
 
 > See `src/routes/README.md` for details on the live state write path. Legacy `leaves.js` remains unmounted and deleted; `expenses.js` and `services.js` are the Phase 2 guarded dual-write routes.
 
-## Security & Resource Protections (`v2.0.3`)
+## Security & Resource Protections (`v2.0.4`)
 
 - **Session Revocation & Password Policy:**
   - `users.token_version` (`supabase/migrations/2026-12-21-token-version.sql`) is embedded as `tv` in JWTs, verified on every `requireAuth` call, and incremented on password change/reset (deploying this column signs out pre-existing sessions once).
@@ -79,17 +80,23 @@ FIREBASE_API_KEY=... FIREBASE_ADMIN_EMAIL=admin@pharmacare.com FIREBASE_ADMIN_PA
 - **Server-Side Authorization & Concurrency (`src/routes/state.js`):** Locks `salesBudgets` per role/line/tier (overlay for admins too), locks claim money fields after first workflow decision, scopes `GET /api/state/master` PII and workflow records to the caller's hierarchy while merging out-of-scope records on write, and requires `baseUpdatedAt` preconditions.
 - **Workflow Settings Audit Note:** `resolveInitialWorkflowState` (`src/utils/policyEngine.js`) honours both `requireDM`/`requireDm` spellings and `buRule: 'all'` with `>=` threshold checks. Audit stored `companySettings.approvalWorkflows` to confirm every effective chain matches company policy.
 
-## Approval Workflow & Production Notes (`2026-12-25`)
+## Approval Workflow & Production Notes (`2026-12-26`)
 
 - **`APPROVAL_CHAIN_STRICT=true`** is enabled in Vercel Production (`pharmacare-backend`).
+- **Session & Deployment Architecture:**
+  - `HttpOnly` cookie-only session on Vercel (`src/utils/sessionCookie.js`) routed through the same-origin `/api/:path*` proxy in `vercel.json` (no JWT stored in browser storage).
+  - **Single Official Frontend:** `https://pharmacare-frontend-gray.vercel.app` (Firebase Hosting is retired and returns `404`).
+  - **Major Dependency Upgrades:** `express 5.3.0`, `bcryptjs 3.0.3`, `dotenv 18.0.10`, `express-rate-limit 8.7.6`, `helmet 9.0.0`.
 - **Single-Connection Pool Rule (`max: 1`):** Inside any `pool.connect()` transaction (e.g., `PUT /api/state/master`, `expenses.js`, `services.js`), pass `txClient` to helpers like `getSubordinateIds` and policy queries — calling `pool.query` inside an open transaction deadlocks after 10s (`HTTP 500`).
-- **Approval Guards:**
-  - `state.js` reads dynamic chains from `companySettings.approvalWorkflows` via `resolveStoredChain` (with `pending_admin` fallback), advances intermediate legacy leave decisions while preventing forged step approvals, returns `serverLeaves` on `PUT /api/state/master` for newly created or server-rewritten leaves, recomputes leave `days` on create, and blocks creating pre-approved/accepted/disbursed records or deleting decided records via snapshot overwrite.
+- **Approval Guards & Fail-Closed Behavior:**
+  - `state.js` reads dynamic chains from `companySettings.approvalWorkflows` via `resolveStoredChain` (with `pending_admin` fallback; `marketingServices` orders `pm` first), advances intermediate legacy leave decisions while preventing forged step approvals, returns `serverLeaves` on `PUT /api/state/master`, recomputes leave `days` on create, logs master writes with diff summary (`#49`), and blocks creating pre-approved/accepted/disbursed records or deleting decided records via snapshot overwrite.
+  - `validateApprovalChainConfig` (`src/utils/policyEngine.js`) is shared by `PUT /api/settings` and `PUT /api/state/master` and rejects all-disabled chains and threshold-only `BU` chains (`400`).
   - `leaveChain.js` skips steps at or below `requesterRole` (`dm`, `lm`, `bu`); `hr`, `admin`, and `general_manager` leaves auto-approve with `autoApproval.reason = 'self_approval_bypass'`.
-  - `expenses.js` and `services.js` enforce reporting hierarchy on `/decision` routes; `services.js` validates share decisions via `resolveTransition` and recomputes parent `services.status`.
-  - `moneyLock.js` locks `startDate`, `endDate`, `isHalfDay`, and `halfDaySide` alongside `days`; `settings.js` rejects all-disabled `approvalWorkflows` chains (`400`).
-- **Concurrency & Geofence:**
+  - `expenses.js` and `services.js` wrap `pool.connect()` inside `try/catch` and return fail-closed `503` when `company_settings` or the DB connection fails; `expenses.js` preserves already-approved steps on `pending_*` amount changes (resuming to `approved` when all remaining steps passed) and logs `expense.patch`/`expense.decision`; `services.js` validates share percentages sum to `100` after line-ownership checks (`403`), ignores client `share.status`, enforces reporting hierarchy on share decisions, and preserves existing `shares` on parent sync.
+  - `moneyLock.js` locks `startDate`, `endDate`, `isHalfDay`, and `halfDaySide` alongside `days`.
+- **Concurrency, Geofence & CI:**
   - `masterPayload.js` checks exact millisecond equality (`storedInfo.ms === baseInfo.ms`).
   - `users.js` `syncUserIntoMaster` runs inside a `FOR UPDATE` transaction on `app_state` (falling back to `query` when mocked without `pool`).
-  - `POST /api/visits` looks up target `lat`/`lng` from `doctors`/`hospitals`/`pharmacies` before running `validateVisitAgainstPolicies`.
+  - `POST /api/visits` looks up target `lat`/`lng` from `doctors`/`hospitals`/`pharmacies` before `validateVisitAgainstPolicies`, stores authoritative server coordinates (`target_lat`/`target_lng`), and returns `409 VISIT_REP_MISMATCH` on coworker ID collision.
+  - CI runs the full `test_*.js` suite including DB-backed `test_sales_batch_atomicity` against a PostgreSQL service (plus uptime monitoring workflow).
 - **Known Trade-off (Intentionally Kept):** `js/firebase-sync.js` keeps a single automatic `409` retry (`test_conflict_retry.js` / Fix 6 H1) so saves with a stale `baseUpdatedAt` refresh and succeed; concurrent edits to the same collection by two users can therefore overwrite each other.
