@@ -7,7 +7,7 @@ function getHospitalsData() {
   if (window.store && window.store.hospitals) {
     return window.store.hospitals.getAll();
   }
-  return (window.DEMO_DATA && window.DEMO_DATA.hospitals) || [];
+  return (window.MASTER_DATA && window.MASTER_DATA.hospitals) || [];
 }
 
 function sortBilingualHospitals(a, b) {
@@ -46,8 +46,8 @@ function getScopedHospitals(respectActiveFilters = true, opts = null) {
       (!h.areaId && !h.repId && h.area && repAreaNames.includes(h.area.toLowerCase().trim()) && (!h.lineId || repLineIds.size === 0 || repLineIds.has(h.lineId)))
     );
   } else {
-    const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
-    const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
+    const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
+    const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
     let allowedTeamIds = null;
     let allowedAreaIds = null;
     let allowedAreaNames = null;
@@ -306,7 +306,7 @@ function getScopedHospitals(respectActiveFilters = true, opts = null) {
     ? window.selectedReportLineId
     : (document.getElementById('reportLineFilter')?.value ?? 'all');
   if (selectedLineId !== 'all') {
-    const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
+    const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
     hosps = hosps.filter((h) => {
       if (h.areaId) {
         const a = allAreas.find((x) => x.id === h.areaId);
@@ -380,9 +380,9 @@ function renderHospitalsReport() {
   if (!currentUser) return;
   const normalizedRole = window.normalizeRole ? window.normalizeRole(currentUser.role) : (currentUser.role || '').toLowerCase();
   const isAdmin = normalizedRole === 'admin';
-  const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
-  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
-  const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.DEMO_DATA && window.DEMO_DATA.productLines)) || [];
+  const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
+  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
+  const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.MASTER_DATA && window.MASTER_DATA.productLines)) || [];
 
   const areaById = new Map(allAreas.map((a) => [a.id, a]));
   const userById = new Map(allUsers.map((u) => [u.id, u]));
@@ -557,8 +557,8 @@ function saveHospital() {
   if (window.store && window.store.areas) {
     areaObj = window.store.areas.getById(assignedAreaId);
   }
-  if (!areaObj && window.DEMO_DATA && window.DEMO_DATA.areas) {
-    areaObj = window.DEMO_DATA.areas.find((a) => a.id === assignedAreaId);
+  if (!areaObj && window.MASTER_DATA && window.MASTER_DATA.areas) {
+    areaObj = window.MASTER_DATA.areas.find((a) => a.id === assignedAreaId);
   }
 
   if (areaObj) {
@@ -570,7 +570,7 @@ function saveHospital() {
   const modalRepId = (repSelectEl && repSelectEl.value && repSelectEl.value !== "all") ? repSelectEl.value : null;
   const assignedRepId = modalRepId || (areaObj ? (areaObj.repId || null) : null);
 
-  const allUsersList = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
+  const allUsersList = (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
   let assignedDmId = null;
   let assignedLmId = null;
   if (assignedRepId) {
@@ -619,13 +619,13 @@ function saveHospital() {
       }
     }
     if (!assignedLmId && assignedLineId) {
-      const lines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.DEMO_DATA && window.DEMO_DATA.productLines)) || [];
+      const lines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.MASTER_DATA && window.MASTER_DATA.productLines)) || [];
       const lineObj = lines.find(l => l.id === assignedLineId);
       if (lineObj && lineObj.lineManagerId) assignedLmId = lineObj.lineManagerId;
     }
   }
 
-  const existingHosp = id ? ((window.store && window.store.hospitals ? window.store.hospitals.getById(id) : null) || (window.DEMO_DATA?.hospitals?.find((h) => h.id === id))) : null;
+  const existingHosp = id ? ((window.store && window.store.hospitals ? window.store.hospitals.getById(id) : null) || (window.MASTER_DATA?.hospitals?.find((h) => h.id === id))) : null;
 
   const hospitalObj = {
     ...(existingHosp || {}),
@@ -646,13 +646,13 @@ function saveHospital() {
   if (window.store && window.store.hospitals) {
     window.store.hospitals.save(hospitalObj);
   } else {
-    if (!window.DEMO_DATA) window.DEMO_DATA = {};
-    if (!Array.isArray(window.DEMO_DATA.hospitals)) window.DEMO_DATA.hospitals = [];
-    const idx = window.DEMO_DATA.hospitals.findIndex((h) => h.id === hospitalObj.id);
+    if (!window.MASTER_DATA) window.MASTER_DATA = {};
+    if (!Array.isArray(window.MASTER_DATA.hospitals)) window.MASTER_DATA.hospitals = [];
+    const idx = window.MASTER_DATA.hospitals.findIndex((h) => h.id === hospitalObj.id);
     if (idx >= 0) {
-      window.DEMO_DATA.hospitals[idx] = { ...window.DEMO_DATA.hospitals[idx], ...hospitalObj };
+      window.MASTER_DATA.hospitals[idx] = { ...window.MASTER_DATA.hospitals[idx], ...hospitalObj };
     } else {
-      window.DEMO_DATA.hospitals.unshift(hospitalObj);
+      window.MASTER_DATA.hospitals.unshift(hospitalObj);
     }
     if (typeof window.saveDataToStorage === "function") window.saveDataToStorage();
   }
@@ -706,8 +706,8 @@ function confirmDeleteHospital() {
 
   if (window.store && window.store.hospitals) {
     window.store.hospitals.delete(hospitalToDeleteId);
-  } else if (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.hospitals)) {
-    window.DEMO_DATA.hospitals = window.DEMO_DATA.hospitals.filter((h) => h.id !== hospitalToDeleteId);
+  } else if (window.MASTER_DATA && Array.isArray(window.MASTER_DATA.hospitals)) {
+    window.MASTER_DATA.hospitals = window.MASTER_DATA.hospitals.filter((h) => h.id !== hospitalToDeleteId);
     if (typeof window.saveDataToStorage === "function") window.saveDataToStorage();
   }
 
@@ -731,10 +731,10 @@ function exportHospitalsDirectory() {
     return;
   }
 
-  const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
-  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
+  const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
+  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
 
-  const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.DEMO_DATA && window.DEMO_DATA.productLines) || []);
+  const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.MASTER_DATA && window.MASTER_DATA.productLines) || []);
   const areaById = new Map(allAreas.map((a) => [a.id, a]));
   const userById = new Map(allUsers.map((u) => [u.id, u]));
   const lineById = new Map(allLines.map((l) => [l.id, l]));

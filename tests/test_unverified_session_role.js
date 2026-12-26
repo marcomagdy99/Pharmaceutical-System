@@ -47,7 +47,7 @@ function loadApp(sessionJson, users) {
     URLSearchParams,
     USE_SUPABASE_BACKEND: true,
     PHARMA_API_BASE: 'https://api.example.test',
-    DEMO_DATA: { users: users }
+    MASTER_DATA: { users: users }
   };
   sandbox.window = sandbox;
   sandbox.window.AuthService = null;

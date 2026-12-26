@@ -580,9 +580,9 @@ function showSaveFailureBanner(message) {
 
 function saveDataToStorage() {
   try {
-    if (!window.DEMO_DATA) return;
+    if (!window.MASTER_DATA) return;
     // Exclude distributorSales from pharma_master_data to keep it lightweight and under quota
-    const { distributorSales, ...cleanMasterData } = window.DEMO_DATA;
+    const { distributorSales, ...cleanMasterData } = window.MASTER_DATA;
     const serialized = assertPayloadBudget(cleanMasterData);
     localStorage.setItem("pharma_master_data", serialized);
     if (!window.__masterPushDirty) {
@@ -670,8 +670,8 @@ function isSyntheticSalesRowLocal(row) {
 }
 
 function saveSalesDataToStorage() {
-  if (!window.DEMO_DATA) return;
-  const sales = window.DEMO_DATA.distributorSales || [];
+  if (!window.MASTER_DATA) return;
+  const sales = window.MASTER_DATA.distributorSales || [];
   const syncMode = typeof window.getSalesSyncModeForPage === "function" ? window.getSalesSyncModeForPage() : "full";
   if (syncMode === "summary" || (Array.isArray(sales) && sales.some(isSyntheticSalesRowLocal))) {
     return;
@@ -697,8 +697,8 @@ function saveSalesDataToStorage() {
   }
 }
 
-const DEMO_DATA = loadDataFromStorage();
-window.DEMO_DATA = DEMO_DATA;
+const MASTER_DATA = loadDataFromStorage();
+window.MASTER_DATA = MASTER_DATA;
 window.saveDataToStorage = saveDataToStorage;
 window.saveSalesDataToStorage = saveSalesDataToStorage;
 window.loadDataFromStorage = loadDataFromStorage;
@@ -707,22 +707,22 @@ window.loadDataFromStorage = loadDataFromStorage;
 if (typeof PharmaIDB !== "undefined" && PharmaIDB && typeof PharmaIDB.get === "function") {
   PharmaIDB.get("distributor_sales_v1").then((cached) => {
     if (cached && Array.isArray(cached.payload) && cached.payload.length > 0 && !cached.payload.some(isSyntheticSalesRowLocal)) {
-      if (!DEMO_DATA.distributorSales || DEMO_DATA.distributorSales.length === 0) {
-        DEMO_DATA.distributorSales = cached.payload;
+      if (!MASTER_DATA.distributorSales || MASTER_DATA.distributorSales.length === 0) {
+        MASTER_DATA.distributorSales = cached.payload;
         document.dispatchEvent(new CustomEvent("pharma:storage:synced", { detail: { key: "pharma_sales_data", source: "idb" } }));
       }
     }
   }).catch(() => {});
 }
 
-// Cross-tab synchronization: keep in-memory DEMO_DATA in sync across multiple tabs
+// Cross-tab synchronization: keep in-memory MASTER_DATA in sync across multiple tabs
 window.addEventListener("storage", (e) => {
   if (e.key === "pharma_master_data" && e.newValue) {
     if (window.__masterPushDirty) return;
     try {
       const fresh = JSON.parse(e.newValue);
-      if (window.DEMO_DATA && typeof fresh === "object") {
-        Object.assign(window.DEMO_DATA, fresh);
+      if (window.MASTER_DATA && typeof fresh === "object") {
+        Object.assign(window.MASTER_DATA, fresh);
         document.dispatchEvent(new CustomEvent("pharma:storage:synced", { detail: { key: "pharma_master_data" } }));
         if (typeof window.updateWorkflowNotifUI === "function") {
           window.updateWorkflowNotifUI();
@@ -735,8 +735,8 @@ window.addEventListener("storage", (e) => {
   if (e.key === "pharma_sales_data" && e.newValue) {
     try {
       const freshSales = JSON.parse(e.newValue);
-      if (window.DEMO_DATA && Array.isArray(freshSales)) {
-        window.DEMO_DATA.distributorSales = freshSales;
+      if (window.MASTER_DATA && Array.isArray(freshSales)) {
+        window.MASTER_DATA.distributorSales = freshSales;
         document.dispatchEvent(new CustomEvent("pharma:storage:synced", { detail: { key: "pharma_sales_data" } }));
       }
     } catch (err) {
@@ -746,8 +746,8 @@ window.addEventListener("storage", (e) => {
   if (e.key === "pharma_company_settings" && e.newValue) {
     try {
       const freshCs = JSON.parse(e.newValue);
-      if (window.DEMO_DATA) {
-        window.DEMO_DATA.companySettings = freshCs;
+      if (window.MASTER_DATA) {
+        window.MASTER_DATA.companySettings = freshCs;
         document.dispatchEvent(new CustomEvent("pharma:storage:synced", { detail: { key: "pharma_company_settings" } }));
       }
     } catch (err) {}
@@ -757,8 +757,8 @@ window.addEventListener("storage", (e) => {
 function getDynamicYears() {
   const current = (window.getSystemDate ? window.getSystemDate() : new Date()).getFullYear();
   const years = new Set([2025, 2026, current - 1, current, current + 1]);
-  if (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.targets)) {
-    window.DEMO_DATA.targets.forEach((t) => {
+  if (window.MASTER_DATA && Array.isArray(window.MASTER_DATA.targets)) {
+    window.MASTER_DATA.targets.forEach((t) => {
       if (t.month && t.month.length >= 4) {
         const y = parseInt(t.month.slice(0, 4), 10);
         if (!isNaN(y) && y >= 2020 && y <= 2099) years.add(y);
@@ -772,7 +772,7 @@ window.getDynamicYears = getDynamicYears;
 function getVisitBacklogLimitDays() {
   const cs = (window.store && window.store.companySettings)
     ? window.store.companySettings.get()
-    : (window.DEMO_DATA && window.DEMO_DATA.companySettings) || {};
+    : (window.MASTER_DATA && window.MASTER_DATA.companySettings) || {};
   return typeof cs.visitBacklogLimitDays === "number" ? cs.visitBacklogLimitDays : 2;
 }
 window.getVisitBacklogLimitDays = getVisitBacklogLimitDays;
@@ -789,7 +789,7 @@ window.getVisitBacklogMinDateStr = getVisitBacklogMinDateStr;
 function getPlannedVisitExpiryDays() {
   const cs = (window.store && window.store.companySettings)
     ? window.store.companySettings.get()
-    : (window.DEMO_DATA && window.DEMO_DATA.companySettings) || {};
+    : (window.MASTER_DATA && window.MASTER_DATA.companySettings) || {};
   return typeof cs.plannedVisitExpiryDays === "number" ? cs.plannedVisitExpiryDays : 7;
 }
 window.getPlannedVisitExpiryDays = getPlannedVisitExpiryDays;
@@ -798,7 +798,7 @@ window.getPlannedVisitExpiryDays = getPlannedVisitExpiryDays;
 // Section 3: Recursive Hierarchy & Multi-Line Helpers
 // ============================================================================
 function getAllSubordinates(managerId, visited = new Set()) {
-  const users = (window.store && window.store.users ? window.store.users.getAll() : null) || (window.DEMO_DATA && window.DEMO_DATA.users) || [];
+  const users = (window.store && window.store.users ? window.store.users.getAll() : null) || (window.MASTER_DATA && window.MASTER_DATA.users) || [];
   const manager = users.find((u) => u.id === managerId);
   if (!manager) return [];
 
@@ -841,7 +841,7 @@ function parseTimeToMinutes(timeStr) {
 function checkVisitTimeConflict(repId, visitDate, visitTime, currentVisitId = null) {
   const companySettings = (window.store && window.store.companySettings)
     ? window.store.companySettings.get()
-    : (window.DEMO_DATA && window.DEMO_DATA.companySettings) || {};
+    : (window.MASTER_DATA && window.MASTER_DATA.companySettings) || {};
 
   if (companySettings && companySettings.enforceVisitTimeConflict === false) {
     return { hasConflict: false };
@@ -852,7 +852,7 @@ function checkVisitTimeConflict(repId, visitDate, visitTime, currentVisitId = nu
 
   const list = (window.store && window.store.visits && typeof window.store.visits.getAll === "function")
     ? window.store.visits.getAll()
-    : ((window.DEMO_DATA && window.DEMO_DATA.visits) || []);
+    : ((window.MASTER_DATA && window.MASTER_DATA.visits) || []);
 
   for (const v of list) {
     if (v.id === currentVisitId) continue;
@@ -884,7 +884,7 @@ function isDoctorAlreadyVisitedToday(doctorId, visitDate, repId, currentVisitId 
     ? window.store.visits.getAll()
     : (typeof demoVisits !== "undefined" && Array.isArray(demoVisits))
       ? demoVisits
-      : (window.DEMO_DATA && window.DEMO_DATA.visits) || [];
+      : (window.MASTER_DATA && window.MASTER_DATA.visits) || [];
 
   return list.some((v) =>
     String(v.id) !== String(currentVisitId) &&
@@ -905,7 +905,7 @@ function checkVisitDateAllowed(dateStr, repId, lang) {
     : [];
   const holidays = [
     ...storeHolidays,
-    ...((window.DEMO_DATA && Array.isArray(window.DEMO_DATA.publicHolidays)) ? window.DEMO_DATA.publicHolidays : [])
+    ...((window.MASTER_DATA && Array.isArray(window.MASTER_DATA.publicHolidays)) ? window.MASTER_DATA.publicHolidays : [])
   ];
   try {
     const cachedHolidays = localStorage.getItem("pharma_public_holidays");
@@ -925,7 +925,7 @@ function checkVisitDateAllowed(dateStr, repId, lang) {
   // 2. Employee leaves check
   const leaves = (window.store && window.store.leaves
     ? window.store.leaves.getAll()
-    : (window.DEMO_DATA && window.DEMO_DATA.leaves)) || [];
+    : (window.MASTER_DATA && window.MASTER_DATA.leaves)) || [];
 
   const matchedLeave = leaves.find((l) => {
     if (l.userId !== repId) return false;
@@ -967,8 +967,8 @@ window.isDoctorAlreadyVisitedToday = isDoctorAlreadyVisitedToday;
 window.MIN_MINUTES_BETWEEN_VISITS = MIN_MINUTES_BETWEEN_VISITS;
 
 function getUserLines(userId) {
-  const users = (window.store && window.store.users ? window.store.users.getAll() : null) || (window.DEMO_DATA && window.DEMO_DATA.users) || [];
-  const lines = (window.store && window.store.productLines ? window.store.productLines.getAll() : null) || (window.DEMO_DATA && window.DEMO_DATA.productLines) || [];
+  const users = (window.store && window.store.users ? window.store.users.getAll() : null) || (window.MASTER_DATA && window.MASTER_DATA.users) || [];
+  const lines = (window.store && window.store.productLines ? window.store.productLines.getAll() : null) || (window.MASTER_DATA && window.MASTER_DATA.productLines) || [];
   const user = users.find((u) => u.id === userId);
   if (!user) return [];
 
@@ -1005,7 +1005,7 @@ function getUserLines(userId) {
   }
 
   if (assignedLineIds.length === 0) {
-    const areas = (window.store && window.store.areas ? window.store.areas.getAll() : null) || (window.DEMO_DATA && window.DEMO_DATA.areas) || [];
+    const areas = (window.store && window.store.areas ? window.store.areas.getAll() : null) || (window.MASTER_DATA && window.MASTER_DATA.areas) || [];
     areas.forEach((a) => {
       const isAssigned = a.repId === userId || (user.areaIds && user.areaIds.includes(a.id));
       if (isAssigned && a.lineId && !assignedLineIds.includes(a.lineId)) {
@@ -1045,7 +1045,7 @@ function getScopedTeamForLine(lineIdOrUser, maybeUser) {
     user = lineIdOrUser;
     lineId = 'all';
   }
-  const users = (window.store && window.store.users ? window.store.users.getAll() : null) || (window.DEMO_DATA && window.DEMO_DATA.users) || [];
+  const users = (window.store && window.store.users ? window.store.users.getAll() : null) || (window.MASTER_DATA && window.MASTER_DATA.users) || [];
   if (!user) return [];
   const role = window.normalizeRole ? window.normalizeRole(user.role) : (user.role || '').toLowerCase();
 
@@ -1129,7 +1129,7 @@ window.getScopedTeamForLine = getScopedTeamForLine;
 function getManagerChain(userId) {
   const users = (window.store && window.store.users && typeof window.store.users.getAll === "function"
     ? window.store.users.getAll()
-    : (window.DEMO_DATA && window.DEMO_DATA.users)) || [];
+    : (window.MASTER_DATA && window.MASTER_DATA.users)) || [];
   const chain = [];
   const visited = new Set();
   if (userId) visited.add(userId);
@@ -1196,7 +1196,7 @@ function formatVisitDateTime(dateStr, timeStr) {
 window.formatVisitDateTime = formatVisitDateTime;
 
 function getSpecialtyById(specialtyId) {
-  const specs = (window.DEMO_DATA && window.DEMO_DATA.specialties) || [];
+  const specs = (window.MASTER_DATA && window.MASTER_DATA.specialties) || [];
   return specs.find((s) => s.id === specialtyId) || null;
 }
 window.getSpecialtyById = getSpecialtyById;
@@ -1210,7 +1210,7 @@ function getDoctorCallTarget(doc) {
 
   const allLines = (window.store && window.store.productLines && typeof window.store.productLines.getAll === "function"
     ? window.store.productLines.getAll()
-    : (window.DEMO_DATA && window.DEMO_DATA.productLines)) || [];
+    : (window.MASTER_DATA && window.MASTER_DATA.productLines)) || [];
   let targetFreq = null;
 
   // 1. Direct lineId on doctor
@@ -1218,7 +1218,7 @@ function getDoctorCallTarget(doc) {
 
   const allUsersForTarget = (window.store && window.store.users && typeof window.store.users.getAll === "function"
     ? window.store.users.getAll()
-    : (window.DEMO_DATA && window.DEMO_DATA.users)) || [];
+    : (window.MASTER_DATA && window.MASTER_DATA.users)) || [];
 
   // 2. Line via assigned rep
   if (!lineId && doc.repId) {
@@ -1232,7 +1232,7 @@ function getDoctorCallTarget(doc) {
   if (!lineId && (doc.areaId || doc.area)) {
     const allAreas = (window.store && window.store.areas && typeof window.store.areas.getAll === "function"
       ? window.store.areas.getAll()
-      : (window.DEMO_DATA && window.DEMO_DATA.areas)) || [];
+      : (window.MASTER_DATA && window.MASTER_DATA.areas)) || [];
     const area = allAreas.find((a) => a.id === doc.areaId || a.name === doc.area);
     if (area) {
       if (area.lineId) {
@@ -1393,7 +1393,7 @@ function getLeaveHalfDaySide(leave, settings) {
   // half-day setting, the same order a half holiday uses, and the afternoon after that.
   const cfg = settings || ((window.store && window.store.companySettings && typeof window.store.companySettings.get === 'function')
     ? window.store.companySettings.get()
-    : (window.DEMO_DATA && window.DEMO_DATA.companySettings)) || {};
+    : (window.MASTER_DATA && window.MASTER_DATA.companySettings)) || {};
   const fromCompany = normalize(cfg.halfDayPart || cfg.halfDayOffPart);
   if (fromCompany) return fromCompany;
   return 'pm';
@@ -1440,12 +1440,12 @@ function getLeaveDaysInRange(leave, fromStr, toStr) {
 function countLeaveWorkingDays(startStr, endStr) {
   const companySettings = (window.store && window.store.companySettings)
     ? window.store.companySettings.get()
-    : (window.DEMO_DATA && window.DEMO_DATA.companySettings) || {};
+    : (window.MASTER_DATA && window.MASTER_DATA.companySettings) || {};
   const secDay = companySettings.secondaryWeekendDay || (companySettings.isThursdayWeekend ? "thursday" : "none");
   const secMode = companySettings.secondaryWeekendMode || "full_day";
   let publicHolidays = (window.store && window.store.publicHolidays && typeof window.store.publicHolidays.getAll === "function")
     ? window.store.publicHolidays.getAll()
-    : (window.DEMO_DATA && window.DEMO_DATA.publicHolidays) || [];
+    : (window.MASTER_DATA && window.MASTER_DATA.publicHolidays) || [];
   if (!Array.isArray(publicHolidays)) publicHolidays = [];
 
   const cur = new Date(startStr + "T00:00:00");
@@ -1495,7 +1495,7 @@ function getLeaveDaysInYear(leave, year) {
 function getEmployeeLeaveRollover(userId, targetYear) {
   const companySettings = (window.store && window.store.companySettings)
     ? window.store.companySettings.get()
-    : (window.DEMO_DATA && window.DEMO_DATA.companySettings) || {};
+    : (window.MASTER_DATA && window.MASTER_DATA.companySettings) || {};
 
   if (companySettings.allowLeaveRollover === false) {
     return {
@@ -1514,7 +1514,7 @@ function getEmployeeLeaveRollover(userId, targetYear) {
 
   const allUsers = (window.store && window.store.users && typeof window.store.users.getAll === "function"
     ? window.store.users.getAll()
-    : (window.DEMO_DATA && window.DEMO_DATA.users)) || [];
+    : (window.MASTER_DATA && window.MASTER_DATA.users)) || [];
   const userObj = allUsers.find((u) => u.id === userId) || {};
   const userBalance = userObj.leaveBalance || {};
   const annualTotal = userBalance.annual !== undefined ? Number(userBalance.annual) : 21;
@@ -1529,7 +1529,7 @@ function getEmployeeLeaveRollover(userId, targetYear) {
 
   const allLeaves = (window.store && window.store.leaves
     ? window.store.leaves.getAll()
-    : (window.DEMO_DATA && window.DEMO_DATA.leaves)) || (typeof demoLeaves !== "undefined" ? demoLeaves : []) || [];
+    : (window.MASTER_DATA && window.MASTER_DATA.leaves)) || (typeof demoLeaves !== "undefined" ? demoLeaves : []) || [];
 
   let prevYearUsed = 0;
   allLeaves.forEach((l) => {
@@ -1604,7 +1604,7 @@ function getAreaManagerId(area, allUsers = []) {
 
     const userList = (Array.isArray(allUsers) && allUsers.length > 0)
       ? allUsers
-      : ((window.store && window.store.users ? window.store.users.getAll() : null) || (window.DEMO_DATA && window.DEMO_DATA.users) || []);
+      : ((window.store && window.store.users ? window.store.users.getAll() : null) || (window.MASTER_DATA && window.MASTER_DATA.users) || []);
 
     // Check if any DM directly has this area in their assigned areaIds or areaId
     const dmWithArea = userList.find((u) => {
@@ -1621,14 +1621,14 @@ function getAreaManagerId(area, allUsers = []) {
 
     const areaNameLower = String(area.name || "").toLowerCase().trim();
 
-    const allDocs = (window.DEMO_DATA && window.DEMO_DATA.doctors) || [];
+    const allDocs = (window.MASTER_DATA && window.MASTER_DATA.doctors) || [];
     const docWithRep = allDocs.find((d) => (d.areaId === area.id || (d.area && String(d.area).toLowerCase().trim() === areaNameLower)) && d.repId);
     if (docWithRep) {
       const docRep = userList.find((u) => u.id === docWithRep.repId);
       if (docRep && (docRep.dmId || docRep.managerId)) return docRep.dmId || docRep.managerId;
     }
 
-    const allSales = (window.store && window.store.distributorSales ? window.store.distributorSales.getAll() : (window.DEMO_DATA && window.DEMO_DATA.sales) || []);
+    const allSales = (window.store && window.store.distributorSales ? window.store.distributorSales.getAll() : (window.MASTER_DATA && window.MASTER_DATA.sales) || []);
     const saleWithDm = allSales.find((s) => (s.areaId === area.id || (s.area && String(s.area).toLowerCase().trim() === areaNameLower)) && s.dmId);
     if (saleWithDm) return saleWithDm.dmId;
 
@@ -1666,7 +1666,7 @@ function isAreaManagedByDm(area, dmId, allUsers = []) {
   if (area.dmId === dmId || area.districtManagerId === dmId) return true;
   const userList = (Array.isArray(allUsers) && allUsers.length > 0)
     ? allUsers
-    : ((window.store && window.store.users ? window.store.users.getAll() : null) || (window.DEMO_DATA && window.DEMO_DATA.users) || []);
+    : ((window.store && window.store.users ? window.store.users.getAll() : null) || (window.MASTER_DATA && window.MASTER_DATA.users) || []);
   const dm = userList.find((u) => u.id === dmId);
   if (dm) {
     if (Array.isArray(dm.areaIds) && dm.areaIds.includes(area.id)) return true;
@@ -1685,8 +1685,8 @@ window.isAreaManagedByDm = isAreaManagedByDm;
  */
 function getDmAccompanimentSchedule(dmId) {
   try {
-    const cloudMap = (window.DEMO_DATA && window.DEMO_DATA.dmAccompaniments && typeof window.DEMO_DATA.dmAccompaniments === "object")
-      ? window.DEMO_DATA.dmAccompaniments[dmId]
+    const cloudMap = (window.MASTER_DATA && window.MASTER_DATA.dmAccompaniments && typeof window.MASTER_DATA.dmAccompaniments === "object")
+      ? window.MASTER_DATA.dmAccompaniments[dmId]
       : null;
     const raw = localStorage.getItem("pharma_dm_accompaniments");
     const parsed = raw ? JSON.parse(raw) : null;
@@ -2547,20 +2547,20 @@ function getNavPendingCount(itemId, user) {
     if (role !== "district_manager" && role !== "line_manager" && role !== "business_unit" && role !== "admin") return 0;
     const allVisits = (window.store && window.store.visits && typeof window.store.visits.getAll === "function"
       ? window.store.visits.getAll()
-      : (window.DEMO_DATA && window.DEMO_DATA.visits)) || [];
+      : (window.MASTER_DATA && window.MASTER_DATA.visits)) || [];
     if (role === "admin") {
       return allVisits.filter((v) => v.status === "pending_approval").length;
     }
     const allUsers = (window.store && window.store.users && typeof window.store.users.getAll === "function"
       ? window.store.users.getAll()
-      : (window.DEMO_DATA && window.DEMO_DATA.users)) || [];
+      : (window.MASTER_DATA && window.MASTER_DATA.users)) || [];
     let subRepIds = [];
     if (role === "line_manager" || role === "business_unit") {
       const subs = typeof window.getAllSubordinates === "function" ? window.getAllSubordinates(user.id) : [];
       const subReps = subs.filter((s) => normalizeRole(s.role) === "medical_rep");
       const plansWf = (window.WorkflowEngine && typeof window.WorkflowEngine.getWorkflows === "function" && window.WorkflowEngine.getWorkflows().plans)
         || (window.store && window.store.companySettings && typeof window.store.companySettings.get === "function" && window.store.companySettings.get()?.approvalWorkflows?.plans)
-        || (window.DEMO_DATA && window.DEMO_DATA.companySettings && window.DEMO_DATA.companySettings.approvalWorkflows?.plans)
+        || (window.MASTER_DATA && window.MASTER_DATA.companySettings && window.MASTER_DATA.companySettings.approvalWorkflows?.plans)
         || {};
       const stageActive = role === "line_manager" ? Boolean(plansWf.requireLm) : Boolean(plansWf.requireBu);
 
@@ -2608,7 +2608,7 @@ function getNavPendingCount(itemId, user) {
     const allLeaves =
       (window.store && window.store.leaves
         ? window.store.leaves.getAll()
-        : (window.DEMO_DATA && window.DEMO_DATA.leaves)) || [];
+        : (window.MASTER_DATA && window.MASTER_DATA.leaves)) || [];
 
     if (role === "admin" || role === "hr") {
       return allLeaves.filter(
@@ -2624,7 +2624,7 @@ function getNavPendingCount(itemId, user) {
     if (role === "district_manager") {
       const allUsers = (window.store && window.store.users && typeof window.store.users.getAll === "function"
         ? window.store.users.getAll()
-        : (window.DEMO_DATA && window.DEMO_DATA.users)) || [];
+        : (window.MASTER_DATA && window.MASTER_DATA.users)) || [];
       const subReps = allUsers.filter(
         (u) =>
           normalizeRole(u.role) === "medical_rep" &&
@@ -2642,7 +2642,7 @@ function getNavPendingCount(itemId, user) {
     if (role === "line_manager") {
       const allUsers = (window.store && window.store.users && typeof window.store.users.getAll === "function"
         ? window.store.users.getAll()
-        : (window.DEMO_DATA && window.DEMO_DATA.users)) || [];
+        : (window.MASTER_DATA && window.MASTER_DATA.users)) || [];
       let subIds = [];
       if (typeof window.getAllSubordinates === "function") {
         subIds = window.getAllSubordinates(user.id).map((u) => u.id);
@@ -2833,7 +2833,7 @@ function renderTopbar(force = false) {
 
   const unreadNotifCount = (window.store && window.store.notifications)
     ? window.store.notifications.getUnreadCount(user.id)
-    : ((window.DEMO_DATA && window.DEMO_DATA.notifications) || []).filter(
+    : ((window.MASTER_DATA && window.MASTER_DATA.notifications) || []).filter(
         (n) => (n.userId === user.id || n.userId === "all") && !n.read && !(Array.isArray(n.readBy) && n.readBy.includes(user.id))
       ).length;
 
@@ -3156,8 +3156,8 @@ function resolveNotifIcon(item, defaultIconHtml) {
 
 function getSessionUserId() {
   let u = typeof window !== "undefined" && typeof window.checkAuth === "function" ? window.checkAuth() : null;
-  if (!u && typeof window !== "undefined" && window.DEMO_MODE === true && window.DEMO_DATA) {
-    u = window.DEMO_DATA.currentUser;
+  if (!u && typeof window !== "undefined" && window.DEMO_MODE === true && window.MASTER_DATA) {
+    u = window.MASTER_DATA.currentUser;
   }
   return u && u.id ? u.id : null;
 }
@@ -3169,7 +3169,7 @@ window.updateWorkflowNotifUI = function () {
     ? 0
     : (window.store && window.store.notifications)
       ? window.store.notifications.getUnreadCount(userId)
-      : ((window.DEMO_DATA && window.DEMO_DATA.notifications) || []).filter(
+      : ((window.MASTER_DATA && window.MASTER_DATA.notifications) || []).filter(
           (n) => (n.userId === userId || n.userId === "all") && !n.read && !(Array.isArray(n.readBy) && n.readBy.includes(userId))
         ).length;
 
@@ -3238,7 +3238,7 @@ window.renderWorkflowNotifContent = function (filter = "all") {
     ? []
     : (window.store && window.store.notifications)
       ? window.store.notifications.getForUser(userId)
-      : ((window.DEMO_DATA && window.DEMO_DATA.notifications) || []).filter(
+      : ((window.MASTER_DATA && window.MASTER_DATA.notifications) || []).filter(
           (n) => n.userId === userId || n.userId === "all"
         );
 
@@ -3396,8 +3396,8 @@ window.handleWorkflowNotifClick = function (notifId, link) {
     if (canRead) {
       window.store.notifications.markAsRead(notifId);
     }
-  } else if (userId && window.DEMO_DATA && window.DEMO_DATA.notifications) {
-    const n = window.DEMO_DATA.notifications.find(
+  } else if (userId && window.MASTER_DATA && window.MASTER_DATA.notifications) {
+    const n = window.MASTER_DATA.notifications.find(
       (item) => item.id === notifId && (item.userId === userId || item.userId === "all")
     );
     if (n) {
@@ -3440,8 +3440,8 @@ window.deleteWorkflowNotif = function (event, notifId) {
     if (target && (target.userId === userId || (isAdm && target.userId === "all"))) {
       window.store.notifications.remove(notifId);
     }
-  } else if (window.DEMO_DATA && window.DEMO_DATA.notifications) {
-    window.DEMO_DATA.notifications = window.DEMO_DATA.notifications.filter(
+  } else if (window.MASTER_DATA && window.MASTER_DATA.notifications) {
+    window.MASTER_DATA.notifications = window.MASTER_DATA.notifications.filter(
       (n) => !(n.id === notifId && (n.userId === userId || (isAdm && n.userId === "all")))
     );
     if (typeof window.saveDataToStorage === "function") window.saveDataToStorage();
@@ -3459,8 +3459,8 @@ window.markAllWorkflowNotifsRead = function (event) {
 
   if (window.store && window.store.notifications) {
     window.store.notifications.markAllAsRead(userId);
-  } else if (window.DEMO_DATA && window.DEMO_DATA.notifications) {
-    window.DEMO_DATA.notifications.forEach((n) => {
+  } else if (window.MASTER_DATA && window.MASTER_DATA.notifications) {
+    window.MASTER_DATA.notifications.forEach((n) => {
       if (n.userId === userId) {
         n.read = true;
       } else if (n.userId === "all") {
@@ -3485,8 +3485,8 @@ window.clearAllWorkflowNotifs = function (event) {
 
   if (window.store && window.store.notifications) {
     window.store.notifications.clearAll(userId);
-  } else if (window.DEMO_DATA && window.DEMO_DATA.notifications) {
-    window.DEMO_DATA.notifications = window.DEMO_DATA.notifications.filter(
+  } else if (window.MASTER_DATA && window.MASTER_DATA.notifications) {
+    window.MASTER_DATA.notifications = window.MASTER_DATA.notifications.filter(
       (n) => n.userId !== userId && !(isAdm && n.userId === "all")
     );
     if (typeof window.saveDataToStorage === "function") window.saveDataToStorage();
@@ -3512,8 +3512,8 @@ window.addWorkflowNotification = function (notif) {
   let created = null;
   if (window.store && window.store.notifications) {
     created = window.store.notifications.add(safeNotif);
-  } else if (window.DEMO_DATA) {
-    if (!window.DEMO_DATA.notifications) window.DEMO_DATA.notifications = [];
+  } else if (window.MASTER_DATA) {
+    if (!window.MASTER_DATA.notifications) window.MASTER_DATA.notifications = [];
     created = {
       id: genId("notif_"),
       createdAt: (typeof getSystemDate === "function" ? getSystemDate() : new Date()).toISOString(),
@@ -3529,7 +3529,7 @@ window.addWorkflowNotification = function (notif) {
       actorName: safeNotif.actorName || null,
       action: safeNotif.action || null,
     };
-    window.DEMO_DATA.notifications.unshift(created);
+    window.MASTER_DATA.notifications.unshift(created);
     if (typeof window.saveDataToStorage === "function") window.saveDataToStorage();
   }
 
@@ -3578,11 +3578,11 @@ if (!window._workflowNotifListenersAttached) {
 const DEFAULT_DEMO_PASSWORD_HASH = "9e3fb73091725b6689773b1bda8abe9e3db91c52a8c343fa074aaf8990e44f0f";
 
 function getRegisteredUsers() {
-  if (typeof DEMO_DATA !== "undefined" && Array.isArray(DEMO_DATA.users) && DEMO_DATA.users.length > 0) {
-    return DEMO_DATA.users;
+  if (typeof MASTER_DATA !== "undefined" && Array.isArray(MASTER_DATA.users) && MASTER_DATA.users.length > 0) {
+    return MASTER_DATA.users;
   }
-  if (typeof window !== "undefined" && window.DEMO_DATA && Array.isArray(window.DEMO_DATA.users) && window.DEMO_DATA.users.length > 0) {
-    return window.DEMO_DATA.users;
+  if (typeof window !== "undefined" && window.MASTER_DATA && Array.isArray(window.MASTER_DATA.users) && window.MASTER_DATA.users.length > 0) {
+    return window.MASTER_DATA.users;
   }
   if (typeof window !== "undefined" && window.store && window.store.users && typeof window.store.users.getAll === "function") {
     const storeUsers = window.store.users.getAll();
@@ -3682,7 +3682,7 @@ function checkAuth() {
       return null;
     }
 
-    // Authority Binding: Lookup against genuine company database (DEMO_DATA or store.users)
+    // Authority Binding: Lookup against genuine company database (MASTER_DATA or store.users)
     const registeredUsers = getRegisteredUsers();
 
     // If user store has not loaded yet, do NOT treat session as verified or elevate
@@ -3948,7 +3948,7 @@ window.showToast = showToast;
 function getVisitDisplayProducts(visit) {
   if (!visit) return [];
   if (Array.isArray(visit.productIds) && visit.productIds.length > 0) {
-    const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.DEMO_DATA && window.DEMO_DATA.productLines) || []);
+    const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.MASTER_DATA && window.MASTER_DATA.productLines) || []);
     const productMap = {};
     allLines.forEach((l) => {
       (l.products || []).forEach((p) => {

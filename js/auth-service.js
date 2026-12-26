@@ -42,11 +42,11 @@
   }
 
   function getRegisteredUsers() {
-    if (typeof DEMO_DATA !== "undefined" && Array.isArray(DEMO_DATA.users) && DEMO_DATA.users.length > 0) {
-      return DEMO_DATA.users;
+    if (typeof MASTER_DATA !== "undefined" && Array.isArray(MASTER_DATA.users) && MASTER_DATA.users.length > 0) {
+      return MASTER_DATA.users;
     }
-    if (typeof window !== "undefined" && window.DEMO_DATA && Array.isArray(window.DEMO_DATA.users) && window.DEMO_DATA.users.length > 0) {
-      return window.DEMO_DATA.users;
+    if (typeof window !== "undefined" && window.MASTER_DATA && Array.isArray(window.MASTER_DATA.users) && window.MASTER_DATA.users.length > 0) {
+      return window.MASTER_DATA.users;
     }
     if (typeof window !== "undefined" && window.store && window.store.users && typeof window.store.users.getAll === "function") {
       const storeUsers = window.store.users.getAll();
@@ -201,7 +201,7 @@
 
       setAuthoritativeServerUser(authFields);
 
-      // Repair in-memory DEMO_DATA.users entry if local cache was edited
+      // Repair in-memory MASTER_DATA.users entry if local cache was edited
       const users = getRegisteredUsers();
       const cachedUserRecord = users.find((u) => u && String(u.id) === authFields.id);
       if (cachedUserRecord && normalizeRole(cachedUserRecord.role) !== authFields.role) {
@@ -322,7 +322,7 @@
 
   /**
    * Validates active session from sessionStorage or localStorage.
-   * Enforces role integrity, authority binding against DEMO_DATA / store.users,
+   * Enforces role integrity, authority binding against MASTER_DATA / store.users,
    * and cryptographic session signature verification.
    * @returns {Object|null} Verified user object or null
    */

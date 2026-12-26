@@ -48,9 +48,9 @@ require('../js/core-default-data.js');
 require('../js/app.js');
 require('../js/store.js');
 
-const users = global.DEMO_DATA.users;
-const allLines = global.DEMO_DATA.productLines;
-const allAreas = global.DEMO_DATA.areas;
+const users = global.MASTER_DATA.users;
+const allLines = global.MASTER_DATA.productLines;
+const allAreas = global.MASTER_DATA.areas;
 
 const REPORT_TAB_CONFIGS = {
   sales: { lmId: 'pharmSalesLmSelect', dmId: 'pharmSalesDmSelect', repId: 'pharmSalesRepSelect', hasArea: true, areaId: 'pharmSalesAreaSelect' },

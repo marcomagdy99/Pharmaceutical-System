@@ -224,7 +224,7 @@ function populateAchAreas(filterUser) {
   const selectedRepVal = (repSelect && repSelect.value !== 'all') ? repSelect.value : ((dmSelect && dmSelect.value !== 'all') ? dmSelect.value : ((lmSelect && lmSelect.value !== 'all') ? lmSelect.value : 'all'));
   const selectedLineId = resolveAchSelectedLine();
 
-  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
+  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
   let areasToDisplay = [];
 
   if (isRep && curUser) {
@@ -246,7 +246,7 @@ function populateAchAreas(filterUser) {
     const vacantAreaId = selectedRepVal.split(':')[1];
     areasToDisplay = allAreas.filter((a) => a.id === vacantAreaId);
   } else if (selectedRepVal && selectedRepVal !== 'all' && selectedRepVal !== 'all_reps' && selectedRepVal !== 'all_dms') {
-    const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
+    const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
     const selUser = allUsers.find((u) => u.id === selectedRepVal);
     const selUserRole = selUser ? (window.normalizeRole ? window.normalizeRole(selUser.role) : String(selUser.role || '').toLowerCase()) : '';
     const isLM = selUserRole === 'line_manager' || selUserRole === 'lm';
@@ -287,7 +287,7 @@ function populateAchAreas(filterUser) {
       areasToDisplay = allAreas.filter((a) => a.repId === selectedRepVal || selAreaIds.includes(a.id) || histAreaIds.has(a.id));
     }
   } else {
-    const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
+    const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
     const curRole = curUser ? (window.normalizeRole ? window.normalizeRole(curUser.role) : (curUser.role || '').toLowerCase()) : '';
     const isAdminViewer = curRole === 'admin' || curRole === 'administrator';
     if (curUser && (curRole === 'district_manager' || curRole === 'dm')) {
@@ -343,7 +343,7 @@ function populateAchAreas(filterUser) {
 
   // Enforce viewer scope even when a specific rep/DM/LM is selected in dropdown
   if (curUser && !isRep && selectedRepVal && selectedRepVal !== 'all' && selectedRepVal !== 'all_reps' && selectedRepVal !== 'all_dms') {
-    const allUsersScope = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
+    const allUsersScope = (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
     const viewerRole = window.normalizeRole ? window.normalizeRole(curUser.role) : String(curUser.role || '').toLowerCase();
     const isAdminViewer = viewerRole === 'admin' || viewerRole === 'administrator';
     if (!isAdminViewer) {
@@ -425,7 +425,7 @@ function getAchievementsScopeRepIds(user) {
   const role = window.normalizeRole ? window.normalizeRole(user?.role) : (user?.role || '').toLowerCase();
   const allUsers = typeof getSharedReportUsers === 'function'
     ? getSharedReportUsers()
-    : ((window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []));
+    : ((window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []));
   const isRep = window.isRepRole ? window.isRepRole(user) : (user && (user.role === 'medical_rep' || user.role === 'rep'));
 
   let allowedRepIds = [];
@@ -525,8 +525,8 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
   const keysSet = new Set(keys);
   const selectedLineId = resolveAchSelectedLine();
 
-  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
-  const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
+  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
+  const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
   const allProducts = typeof getAllProductsFlat === 'function' ? getAllProductsFlat() : [];
   const productsMap = new Map(allProducts.map((p) => [p.id, p]));
   const usersMap = new Map(allUsers.map((u) => [u.id, u]));

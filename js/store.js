@@ -5,16 +5,16 @@
  */
 
 (function () {
-  if (!window.DEMO_DATA) {
+  if (!window.MASTER_DATA) {
     console.warn(
-      "store.js: window.DEMO_DATA not yet loaded, initializing empty container.",
+      "store.js: window.MASTER_DATA not yet loaded, initializing empty container.",
     );
-    window.DEMO_DATA = {};
+    window.MASTER_DATA = {};
   }
 
   // Ensure territory history table exists
-  if (!Array.isArray(window.DEMO_DATA.territoryHistory)) {
-    window.DEMO_DATA.territoryHistory = [];
+  if (!Array.isArray(window.MASTER_DATA.territoryHistory)) {
+    window.MASTER_DATA.territoryHistory = [];
   }
 
   const LEGACY_DIST_MAP = {
@@ -53,7 +53,7 @@
 
   function _isUserInSubtreeLocal(targetUserId, managerId, users) {
     if (!targetUserId || !managerId) return false;
-    const list = Array.isArray(users) ? users : (window.DEMO_DATA.users || []);
+    const list = Array.isArray(users) ? users : (window.MASTER_DATA.users || []);
     let curr = list.find((u) => u.id === targetUserId);
     const visited = new Set();
     let depth = 0;
@@ -89,7 +89,7 @@
   }
 
   function resolveRepHierarchyChain(repId, areaObj = null, lineId = null) {
-    const users = window.DEMO_DATA.users || [];
+    const users = window.MASTER_DATA.users || [];
     let dmId = null;
     let lmId = null;
 
@@ -150,7 +150,7 @@
 
     const effLineId = lineId || (areaObj ? areaObj.lineId : null);
     if (!lmId && effLineId) {
-      const lineObj = (window.DEMO_DATA.productLines || []).find((l) => l.id === effLineId);
+      const lineObj = (window.MASTER_DATA.productLines || []).find((l) => l.id === effLineId);
       if (lineObj && lineObj.lineManagerId) lmId = lineObj.lineManagerId;
     }
 
@@ -236,10 +236,10 @@
 
   // Helper for Territory Assignment History Logging (Pulpo CRM Architecture)
   function logTerritoryHistoryChange(areaId, oldRepId, newRepId) {
-    if (!window.DEMO_DATA.territoryHistory) {
-      window.DEMO_DATA.territoryHistory = [];
+    if (!window.MASTER_DATA.territoryHistory) {
+      window.MASTER_DATA.territoryHistory = [];
     }
-    const history = window.DEMO_DATA.territoryHistory;
+    const history = window.MASTER_DATA.territoryHistory;
     const now = getNowIso();
 
     // 1. Close previous active log if assigned to someone else
@@ -272,22 +272,22 @@
     // ==========================================
     users: {
       getAll() {
-        return window.DEMO_DATA.users || [];
+        return window.MASTER_DATA.users || [];
       },
       getById(id) {
-        return (window.DEMO_DATA.users || []).find((u) => u.id === id);
+        return (window.MASTER_DATA.users || []).find((u) => u.id === id);
       },
       getReps() {
-        return (window.DEMO_DATA.users || []).filter(
+        return (window.MASTER_DATA.users || []).filter(
           (u) => isRepUserLocal(u) && u.status !== "Inactive",
         );
       },
       save(userObj) {
-        if (!window.DEMO_DATA.users) window.DEMO_DATA.users = [];
+        if (!window.MASTER_DATA.users) window.MASTER_DATA.users = [];
         if (!userObj.id || typeof userObj.id !== "string" || !userObj.id.trim()) {
           userObj.id = nextStoreId("u_");
         }
-        const users = window.DEMO_DATA.users;
+        const users = window.MASTER_DATA.users;
         const idx = users.findIndex((u) => u.id === userObj.id);
         let savedUser;
         let shouldSyncAreas = false;
@@ -355,7 +355,7 @@
        * Returns every Area record currently assigned to this rep.
        */
       getAreas(userId) {
-        return (window.DEMO_DATA.areas || []).filter(
+        return (window.MASTER_DATA.areas || []).filter(
           (a) => a.repId === userId,
         );
       },
@@ -363,11 +363,11 @@
        * Recomputes each user's area fields from the Areas list.
        */
       syncAreasFromStore() {
-        const areas = window.DEMO_DATA.areas || [];
-        const users = window.DEMO_DATA.users || [];
-        const doctors = window.DEMO_DATA.doctors || [];
-        const pharmacies = window.DEMO_DATA.pharmacies || [];
-        const hospitals = window.DEMO_DATA.hospitals || [];
+        const areas = window.MASTER_DATA.areas || [];
+        const users = window.MASTER_DATA.users || [];
+        const doctors = window.MASTER_DATA.doctors || [];
+        const pharmacies = window.MASTER_DATA.pharmacies || [];
+        const hospitals = window.MASTER_DATA.hospitals || [];
 
         // 1. Clean up invalid/stale area assignments where rep was transferred or no longer in the area's line
         areas.forEach((a) => {
@@ -442,17 +442,17 @@
     // ==========================================
     areas: {
       getAll() {
-        return window.DEMO_DATA.areas || [];
+        return window.MASTER_DATA.areas || [];
       },
       getById(id) {
-        return (window.DEMO_DATA.areas || []).find((a) => a.id === id);
+        return (window.MASTER_DATA.areas || []).find((a) => a.id === id);
       },
       getNameById(id) {
         const a = this.getById(id);
         return a ? a.name : null;
       },
       getByRep(repId) {
-        return (window.DEMO_DATA.areas || []).filter(
+        return (window.MASTER_DATA.areas || []).filter(
           (a) => a.repId === repId,
         );
       },
@@ -462,7 +462,7 @@
        */
       getByLine(lineId) {
         if (!lineId) return this.getAll();
-        return (window.DEMO_DATA.areas || []).filter(
+        return (window.MASTER_DATA.areas || []).filter(
           (a) => a.lineId === lineId || (!a.lineId && lineId === this._defaultLineId()),
         );
       },
@@ -481,7 +481,7 @@
        * with areas that have no lineId assigned yet.
        */
       _defaultLineId() {
-        const lines = (window.DEMO_DATA.productLines || []);
+        const lines = (window.MASTER_DATA.productLines || []);
         return lines.length > 0 ? lines[0].id : null;
       },
       /**
@@ -494,7 +494,7 @@
         const defaultLine = this._defaultLineId();
         const legacyDistMap = { dist1: "dist_1790626000001", dist2: "dist_1790626000002", dist3: "dist_1790626000003" };
         const targetDist = legacyDistMap[distributorId] || distributorId;
-        return (window.DEMO_DATA.areas || []).find(
+        return (window.MASTER_DATA.areas || []).find(
           (a) => {
             // Line filter: match if area belongs to the given line
             if (lineId) {
@@ -529,7 +529,7 @@
         const targetDist = normalizeDistId(distributorId);
         const targetNameNormalized = normArabicKey(area.name);
 
-        const allAreas = window.DEMO_DATA && Array.isArray(window.DEMO_DATA.areas) ? window.DEMO_DATA.areas : [];
+        const allAreas = window.MASTER_DATA && Array.isArray(window.MASTER_DATA.areas) ? window.MASTER_DATA.areas : [];
         
         // 1. Remove this alias from any area with a different geographic name
         allAreas.forEach((otherArea) => {
@@ -569,7 +569,7 @@
         const targetDist = normalizeDistId(distributorId);
         const targetNameNormalized = normArabicKey(area.name);
 
-        const allAreas = window.DEMO_DATA && Array.isArray(window.DEMO_DATA.areas) ? window.DEMO_DATA.areas : [];
+        const allAreas = window.MASTER_DATA && Array.isArray(window.MASTER_DATA.areas) ? window.MASTER_DATA.areas : [];
         let anyRemoved = false;
 
         allAreas.forEach((matchingArea) => {
@@ -597,7 +597,7 @@
       getAllAliases() {
         const result = [];
         const seen = new Set();
-        (window.DEMO_DATA.areas || []).forEach((a) => {
+        (window.MASTER_DATA.areas || []).forEach((a) => {
           if (Array.isArray(a.aliases)) {
             a.aliases.forEach((al) => {
               const key = `${al.distributorId}||${String(al.rawText).trim().toLowerCase()}||${String(a.name).trim().toLowerCase()}`;
@@ -626,7 +626,7 @@
         const normalized = normArabicKey(rawText);
         const legacyDistMap = { dist1: "dist_1790626000001", dist2: "dist_1790626000002", dist3: "dist_1790626000003" };
         const targetDist = legacyDistMap[distributorId] || distributorId;
-        const matches = (window.DEMO_DATA.areas || []).filter(
+        const matches = (window.MASTER_DATA.areas || []).filter(
           (a) =>
             Array.isArray(a.aliases) &&
             a.aliases.some(
@@ -825,7 +825,7 @@
         if (!brickName) return null;
         const scored = [];
         const brickScoreCache = new Map();
-        for (const a of window.DEMO_DATA.areas || []) {
+        for (const a of window.MASTER_DATA.areas || []) {
           if (!Array.isArray(a.bricks)) continue;
           let maxS = 0;
           for (const b of a.bricks) {
@@ -854,7 +854,7 @@
         if (!brickName) return null;
         const defaultLine = this._defaultLineId();
         const scored = [];
-        for (const a of window.DEMO_DATA.areas || []) {
+        for (const a of window.MASTER_DATA.areas || []) {
           if (lineId) {
             const areaLine = a.lineId || defaultLine;
             if (areaLine !== lineId) continue;
@@ -895,7 +895,7 @@
         const rawTarget = String(nameOrCode).trim().toUpperCase();
         const defaultLine = this._defaultLineId();
 
-        const matches = (window.DEMO_DATA.areas || []).filter((a) => {
+        const matches = (window.MASTER_DATA.areas || []).filter((a) => {
           if (lineId) {
             const areaLine = a.lineId || defaultLine;
             if (areaLine !== lineId) return false;
@@ -913,8 +913,8 @@
         return matches.find((a) => a.repId) || matches[0];
       },
       save(areaObj) {
-        if (!window.DEMO_DATA.areas) window.DEMO_DATA.areas = [];
-        const areas = window.DEMO_DATA.areas;
+        if (!window.MASTER_DATA.areas) window.MASTER_DATA.areas = [];
+        const areas = window.MASTER_DATA.areas;
         const idx = areaObj.id ? areas.findIndex((a) => a.id === areaObj.id) : -1;
 
         let oldRepId = null;
@@ -958,8 +958,8 @@
           // Reassign all doctors, pharmacies, hospitals, and targets in this area if rep changed
           if (oldRepId !== newRepId) {
             this.reassignAreaCustomers(currentAreaId, newRepId, savedArea.name || null);
-            if (Array.isArray(window.DEMO_DATA && window.DEMO_DATA.targets)) {
-              window.DEMO_DATA.targets.forEach((t) => {
+            if (Array.isArray(window.MASTER_DATA && window.MASTER_DATA.targets)) {
+              window.MASTER_DATA.targets.forEach((t) => {
                 if (t && t.areaId === currentAreaId) {
                   t.repId = newRepId || null;
                   if (savedArea.name) t.area = savedArea.name;
@@ -1018,9 +1018,9 @@
           return count;
         };
 
-        const updatedDoctors = reassignList((window.DEMO_DATA && window.DEMO_DATA.doctors) || []);
-        const updatedPharmacies = reassignList((window.DEMO_DATA && window.DEMO_DATA.pharmacies) || []);
-        const updatedHospitals = reassignList((window.DEMO_DATA && window.DEMO_DATA.hospitals) || []);
+        const updatedDoctors = reassignList((window.MASTER_DATA && window.MASTER_DATA.doctors) || []);
+        const updatedPharmacies = reassignList((window.MASTER_DATA && window.MASTER_DATA.pharmacies) || []);
+        const updatedHospitals = reassignList((window.MASTER_DATA && window.MASTER_DATA.hospitals) || []);
 
         autoSave("areas", "reassignAreaCustomers", {
           areaId,
@@ -1060,14 +1060,14 @@
             store.distributorSales.rematchAreaSales(areaId, null);
           }
         }
-        if (Array.isArray(window.DEMO_DATA.bulkWeights)) {
-          window.DEMO_DATA.bulkWeights = window.DEMO_DATA.bulkWeights.filter((w) => w.areaId !== areaId);
+        if (Array.isArray(window.MASTER_DATA.bulkWeights)) {
+          window.MASTER_DATA.bulkWeights = window.MASTER_DATA.bulkWeights.filter((w) => w.areaId !== areaId);
         }
-        if (Array.isArray(window.DEMO_DATA.targets)) {
-          window.DEMO_DATA.targets = window.DEMO_DATA.targets.filter((t) => t.areaId !== areaId);
+        if (Array.isArray(window.MASTER_DATA.targets)) {
+          window.MASTER_DATA.targets = window.MASTER_DATA.targets.filter((t) => t.areaId !== areaId);
         }
-        if (Array.isArray(window.DEMO_DATA.pharmacyOverrides)) {
-          window.DEMO_DATA.pharmacyOverrides = window.DEMO_DATA.pharmacyOverrides
+        if (Array.isArray(window.MASTER_DATA.pharmacyOverrides)) {
+          window.MASTER_DATA.pharmacyOverrides = window.MASTER_DATA.pharmacyOverrides
             .filter((o) => o && (o.mode === "split" || Array.isArray(o.splits) || o.areaId !== areaId))
             .map((o) => {
               if (Array.isArray(o.splits)) {
@@ -1087,7 +1087,7 @@
             })
             .filter(Boolean);
         }
-        window.DEMO_DATA.areas = (window.DEMO_DATA.areas || []).filter(
+        window.MASTER_DATA.areas = (window.MASTER_DATA.areas || []).filter(
           (a) => a.id !== areaId,
         );
         store.users.syncAreasFromStore();
@@ -1112,8 +1112,8 @@
           return { added: 0, total: crmBricks.length };
         }
 
-        if (!Array.isArray(window.DEMO_DATA.areas)) window.DEMO_DATA.areas = [];
-        const allAreas = window.DEMO_DATA.areas;
+        if (!Array.isArray(window.MASTER_DATA.areas)) window.MASTER_DATA.areas = [];
+        const allAreas = window.MASTER_DATA.areas;
         const defaultLine = this._defaultLineId();
         const lineAreas = allAreas.filter(
           (a) => a.lineId === lineId || (!a.lineId && lineId === defaultLine),
@@ -1238,8 +1238,8 @@
           : [];
         if (crmBricks.length === 0) return 0;
 
-        const lines = (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.productLines))
-          ? window.DEMO_DATA.productLines
+        const lines = (window.MASTER_DATA && Array.isArray(window.MASTER_DATA.productLines))
+          ? window.MASTER_DATA.productLines
           : [];
         let totalAdded = 0;
         lines.forEach((l) => {
@@ -1257,16 +1257,16 @@
     // ==========================================
     territoryHistory: {
       getAll() {
-        return window.DEMO_DATA.territoryHistory || [];
+        return window.MASTER_DATA.territoryHistory || [];
       },
       getByUser(userId) {
-        return (window.DEMO_DATA.territoryHistory || []).filter((h) => h.repId === userId);
+        return (window.MASTER_DATA.territoryHistory || []).filter((h) => h.repId === userId);
       },
       getByArea(areaId) {
-        return (window.DEMO_DATA.territoryHistory || []).filter((h) => h.areaId === areaId);
+        return (window.MASTER_DATA.territoryHistory || []).filter((h) => h.areaId === areaId);
       },
       getActiveAssignment(areaId) {
-        return (window.DEMO_DATA.territoryHistory || []).find((h) => h.areaId === areaId && !h.endDate);
+        return (window.MASTER_DATA.territoryHistory || []).find((h) => h.areaId === areaId && !h.endDate);
       }
     },
 
@@ -1276,7 +1276,7 @@
     visits: {
       // Server-authoritative. GET /api/visits is the source of truth and the API
       // scopes it to the caller's subtree, so a manager sees their people and a rep
-      // sees their own. window.DEMO_DATA.visits holds only visits this device has
+      // sees their own. window.MASTER_DATA.visits holds only visits this device has
       // not managed to write yet, so an offline rep still sees their own work.
       _cache: [],
       _loaded: false,
@@ -1358,7 +1358,7 @@
         } catch (e) {}
       },
       getPending() {
-        return Array.isArray(window.DEMO_DATA.visits) ? window.DEMO_DATA.visits : [];
+        return Array.isArray(window.MASTER_DATA.visits) ? window.MASTER_DATA.visits : [];
       },
       isLoaded() {
         return this._loaded;
@@ -1527,10 +1527,10 @@
         // Keep the failed rows plus anything queued while the sends above
         // were in flight; assigning `still` alone would erase the latter.
         const pendingIds = new Set(pending.map((v) => String(v.id)));
-        const arrivedDuringFlush = (window.DEMO_DATA.visits || []).filter(
+        const arrivedDuringFlush = (window.MASTER_DATA.visits || []).filter(
           (v) => v && !pendingIds.has(String(v.id)) && !v.syncedToCloud
         );
-        window.DEMO_DATA.visits = [...still, ...arrivedDuringFlush];
+        window.MASTER_DATA.visits = [...still, ...arrivedDuringFlush];
         if (refused.length > 0) {
           try {
             if (typeof window.showToast === "function") {
@@ -1548,8 +1548,8 @@
         return this.getAll().find((v) => String(v.id) === String(id));
       },
       add(visitObj) {
-        if (!window.DEMO_DATA.visits) window.DEMO_DATA.visits = [];
-        window.DEMO_DATA.visits.unshift(visitObj);
+        if (!window.MASTER_DATA.visits) window.MASTER_DATA.visits = [];
+        window.MASTER_DATA.visits.unshift(visitObj);
         autoSave("visits", "create", visitObj);
         return visitObj;
       },
@@ -1562,7 +1562,7 @@
       },
       delete(visitId) {
         const targetId = String(visitId);
-        window.DEMO_DATA.visits = (window.DEMO_DATA.visits || []).filter(
+        window.MASTER_DATA.visits = (window.MASTER_DATA.visits || []).filter(
           (v) => v && String(v.id) !== targetId,
         );
         if (Array.isArray(this._cache)) {
@@ -1579,7 +1579,7 @@
     // ==========================================
     doctors: {
       getAll() {
-        const raw = window.DEMO_DATA.doctors || [];
+        const raw = window.MASTER_DATA.doctors || [];
         const sorter = window.sortBilingualByName || ((a, b) => {
           const nA = (a.name || a.nameAr || "").trim();
           const nB = (b.name || b.nameAr || "").trim();
@@ -1588,10 +1588,10 @@
         return raw.slice().sort(sorter);
       },
       getById(id) {
-        return (window.DEMO_DATA.doctors || []).find((d) => d.id === id);
+        return (window.MASTER_DATA.doctors || []).find((d) => d.id === id);
       },
       save(docObj) {
-        if (!window.DEMO_DATA.doctors) window.DEMO_DATA.doctors = [];
+        if (!window.MASTER_DATA.doctors) window.MASTER_DATA.doctors = [];
         let matchedArea = null;
         if (docObj.areaId && store.areas) {
           matchedArea = store.areas.getById(docObj.areaId);
@@ -1606,7 +1606,7 @@
           if (!docObj.dmId && dmId) docObj.dmId = dmId;
           if (!docObj.lmId && lmId) docObj.lmId = lmId;
         }
-        const docs = window.DEMO_DATA.doctors;
+        const docs = window.MASTER_DATA.doctors;
         const idx = docObj.id ? docs.findIndex((d) => d.id === docObj.id) : -1;
         let savedDoc;
         if (idx >= 0) {
@@ -1620,7 +1620,7 @@
         return savedDoc;
       },
       delete(docId) {
-        window.DEMO_DATA.doctors = (window.DEMO_DATA.doctors || []).filter(
+        window.MASTER_DATA.doctors = (window.MASTER_DATA.doctors || []).filter(
           (d) => d.id !== docId,
         );
         autoSave("doctors", "delete", { id: docId });
@@ -1632,7 +1632,7 @@
     // ==========================================
     pharmacies: {
       getAll() {
-        const raw = window.DEMO_DATA.pharmacies || [];
+        const raw = window.MASTER_DATA.pharmacies || [];
         const sorter = window.sortBilingualByName || ((a, b) => {
           const nA = (a.name || a.nameAr || "").trim();
           const nB = (b.name || b.nameAr || "").trim();
@@ -1641,10 +1641,10 @@
         return raw.slice().sort(sorter);
       },
       getById(id) {
-        return (window.DEMO_DATA.pharmacies || []).find((p) => p.id === id);
+        return (window.MASTER_DATA.pharmacies || []).find((p) => p.id === id);
       },
       save(pharmObj) {
-        if (!window.DEMO_DATA.pharmacies) window.DEMO_DATA.pharmacies = [];
+        if (!window.MASTER_DATA.pharmacies) window.MASTER_DATA.pharmacies = [];
         let matchedArea = null;
         if (pharmObj.areaId && store.areas) {
           matchedArea = store.areas.getById(pharmObj.areaId);
@@ -1659,7 +1659,7 @@
           if (!pharmObj.dmId && dmId) pharmObj.dmId = dmId;
           if (!pharmObj.lmId && lmId) pharmObj.lmId = lmId;
         }
-        const pharms = window.DEMO_DATA.pharmacies;
+        const pharms = window.MASTER_DATA.pharmacies;
         const idx = pharmObj.id ? pharms.findIndex((p) => p.id === pharmObj.id) : -1;
         let savedPharm;
         if (idx >= 0) {
@@ -1673,8 +1673,8 @@
         return savedPharm;
       },
       delete(pharmId) {
-        window.DEMO_DATA.pharmacies = (
-          window.DEMO_DATA.pharmacies || []
+        window.MASTER_DATA.pharmacies = (
+          window.MASTER_DATA.pharmacies || []
         ).filter((p) => p.id !== pharmId);
         autoSave("pharmacies", "delete", { id: pharmId });
       },
@@ -1687,10 +1687,10 @@
     // ==========================================
     pharmacyOverrides: {
       getAll() {
-        return window.DEMO_DATA.pharmacyOverrides || [];
+        return window.MASTER_DATA.pharmacyOverrides || [];
       },
       getById(id) {
-        return (window.DEMO_DATA.pharmacyOverrides || []).find((o) => o.id === id);
+        return (window.MASTER_DATA.pharmacyOverrides || []).find((o) => o.id === id);
       },
       findMatch(distributorId, pharmacyCode, pharmacyName, month = null, lineId = null) {
         if (!distributorId) return null;
@@ -1701,7 +1701,7 @@
         const legacyDistMap = { dist1: "dist_1790626000001", dist2: "dist_1790626000002", dist3: "dist_1790626000003" };
         const targetDist = legacyDistMap[distributorId] || distributorId;
 
-        return (window.DEMO_DATA.pharmacyOverrides || []).find((o) => {
+        return (window.MASTER_DATA.pharmacyOverrides || []).find((o) => {
           const oDist = legacyDistMap[o.distributorId] || o.distributorId;
           if (oDist !== targetDist && o.distributorId !== distributorId) return false;
 
@@ -1759,8 +1759,8 @@
         return o;
       },
       save(overrideObj) {
-        if (!window.DEMO_DATA.pharmacyOverrides) window.DEMO_DATA.pharmacyOverrides = [];
-        const list = window.DEMO_DATA.pharmacyOverrides;
+        if (!window.MASTER_DATA.pharmacyOverrides) window.MASTER_DATA.pharmacyOverrides = [];
+        const list = window.MASTER_DATA.pharmacyOverrides;
         const idx = overrideObj.id ? list.findIndex((o) => o.id === overrideObj.id) : -1;
         const item = {
           ...overrideObj,
@@ -1792,8 +1792,8 @@
       },
       delete(id) {
         const item = this.getById(id);
-        window.DEMO_DATA.pharmacyOverrides = (
-          window.DEMO_DATA.pharmacyOverrides || []
+        window.MASTER_DATA.pharmacyOverrides = (
+          window.MASTER_DATA.pharmacyOverrides || []
         ).filter((o) => o.id !== id);
         autoSave("pharmacyOverrides", "delete", { id });
         return item;
@@ -1807,10 +1807,10 @@
     // ==========================================
     accountLocationRequests: {
       getAll() {
-        if (!window.DEMO_DATA.accountLocationRequests) {
-          window.DEMO_DATA.accountLocationRequests = [];
+        if (!window.MASTER_DATA.accountLocationRequests) {
+          window.MASTER_DATA.accountLocationRequests = [];
         }
-        return window.DEMO_DATA.accountLocationRequests;
+        return window.MASTER_DATA.accountLocationRequests;
       },
       getPending() {
         return this.getAll().filter((r) => r.status && r.status !== "approved" && r.status !== "rejected");
@@ -1819,8 +1819,8 @@
         return this.getAll().find((r) => r.id === id);
       },
       submit(req) {
-        if (!window.DEMO_DATA.accountLocationRequests) {
-          window.DEMO_DATA.accountLocationRequests = [];
+        if (!window.MASTER_DATA.accountLocationRequests) {
+          window.MASTER_DATA.accountLocationRequests = [];
         }
         const wf = (store.companySettings && store.companySettings.get().approvalWorkflows && store.companySettings.get().approvalWorkflows.relocation) || {
           enabled: true,
@@ -1838,7 +1838,7 @@
           return null;
         }
 
-        const allUsersLoc = (store.users ? store.users.getAll() : (window.DEMO_DATA.users || []));
+        const allUsersLoc = (store.users ? store.users.getAll() : (window.MASTER_DATA.users || []));
         const repUserLoc = allUsersLoc.find((u) => u.id === req.repId);
         const repMgrLoc = repUserLoc && repUserLoc.managerId ? allUsersLoc.find((u) => u.id === repUserLoc.managerId) : null;
         const repDmLoc = repUserLoc && repUserLoc.dmId ? allUsersLoc.find((u) => u.id === repUserLoc.dmId) : null;
@@ -1896,11 +1896,11 @@
           this._applyCoordinates(item);
         }
 
-        window.DEMO_DATA.accountLocationRequests.unshift(item);
+        window.MASTER_DATA.accountLocationRequests.unshift(item);
         autoSave("accountLocationRequests", "create", item);
 
         if (typeof window.addWorkflowNotification === "function" && initialStatus !== "approved") {
-          const allUsers = (store.users ? store.users.getAll() : (window.DEMO_DATA.users || []));
+          const allUsers = (store.users ? store.users.getAll() : (window.MASTER_DATA.users || []));
           const repUser = allUsers.find((u) => u.id === item.repId);
           const fallbackAdmin = allUsers.find((u) => normalizeRoleLocal(u.role) === "admin");
           let recipientId = null;
@@ -1974,7 +1974,7 @@
         }
 
         // Retroactively update past visits matching this approved target
-        if (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.visits)) {
+        if (window.MASTER_DATA && Array.isArray(window.MASTER_DATA.visits)) {
           const calcDist = (lat1, lon1, lat2, lon2) => {
             if (lat1 == null || lon1 == null || lat2 == null || lon2 == null) return null;
             const R = 6371e3;
@@ -1990,7 +1990,7 @@
           const targetNameNorm = targetName.trim().toLowerCase();
 
           const updatedVisits = [];
-          window.DEMO_DATA.visits.forEach((v) => {
+          window.MASTER_DATA.visits.forEach((v) => {
             const vDocName = (v.doctorName || "").trim().toLowerCase();
             const isMatch = (targetType === "doctor" && (v.doctorId === targetId || (!v.doctorId && targetNameNorm && vDocName === targetNameNorm))) ||
                             (targetType === "hospital" && (v.hospitalId === targetId || v.doctorId === targetId || (!v.hospitalId && !v.doctorId && targetNameNorm && (vDocName === targetNameNorm || (v.hospitalName && v.hospitalName.trim().toLowerCase() === targetNameNorm))))) ||
@@ -2032,7 +2032,7 @@
         if (role === "admin") return true;
         if (!["business_unit", "line_manager", "district_manager"].includes(role)) return false;
 
-        const allU = (store.users ? store.users.getAll() : (window.DEMO_DATA.users || []));
+        const allU = (store.users ? store.users.getAll() : (window.MASTER_DATA.users || []));
         // Enforce reporting subtree (fail-closed with local fallback if global helper not loaded)
         if (reqRepId) {
           const inSubtree = typeof window.isUserInSubtree === "function"
@@ -2172,13 +2172,13 @@
     // ==========================================
     hospitals: {
       getAll() {
-        return window.DEMO_DATA.hospitals || [];
+        return window.MASTER_DATA.hospitals || [];
       },
       getById(id) {
-        return (window.DEMO_DATA.hospitals || []).find((h) => h.id === id);
+        return (window.MASTER_DATA.hospitals || []).find((h) => h.id === id);
       },
       save(hospObj) {
-        if (!window.DEMO_DATA.hospitals) window.DEMO_DATA.hospitals = [];
+        if (!window.MASTER_DATA.hospitals) window.MASTER_DATA.hospitals = [];
         let matchedArea = null;
         if (hospObj.areaId && store.areas) {
           matchedArea = store.areas.getById(hospObj.areaId);
@@ -2193,7 +2193,7 @@
           if (!hospObj.dmId && dmId) hospObj.dmId = dmId;
           if (!hospObj.lmId && lmId) hospObj.lmId = lmId;
         }
-        const hosps = window.DEMO_DATA.hospitals;
+        const hosps = window.MASTER_DATA.hospitals;
         const idx = hospObj.id ? hosps.findIndex((h) => h.id === hospObj.id) : -1;
         let savedHosp;
         if (idx >= 0) {
@@ -2207,8 +2207,8 @@
         return savedHosp;
       },
       delete(hospId) {
-        window.DEMO_DATA.hospitals = (
-          window.DEMO_DATA.hospitals || []
+        window.MASTER_DATA.hospitals = (
+          window.MASTER_DATA.hospitals || []
         ).filter((h) => h.id !== hospId);
         autoSave("hospitals", "delete", { id: hospId });
       },
@@ -2219,10 +2219,10 @@
     // ==========================================
     productLines: {
       getAll() {
-        return window.DEMO_DATA.productLines || [];
+        return window.MASTER_DATA.productLines || [];
       },
       getById(id) {
-        return (window.DEMO_DATA.productLines || []).find((l) => l.id === id);
+        return (window.MASTER_DATA.productLines || []).find((l) => l.id === id);
       },
       findProductById(productId) {
         if (!productId) return null;
@@ -2287,7 +2287,7 @@
        */
       getAllProductAliases() {
         const result = [];
-        (window.DEMO_DATA.productLines || []).forEach((line) => {
+        (window.MASTER_DATA.productLines || []).forEach((line) => {
           if (Array.isArray(line.products)) {
             line.products.forEach((prod) => {
               if (Array.isArray(prod.aliases)) {
@@ -2316,7 +2316,7 @@
         const normalized = normArabicKey(rawText);
         const legacyDistMap = { dist1: "dist_1790626000001", dist2: "dist_1790626000002", dist3: "dist_1790626000003" };
         const targetDist = legacyDistMap[distributorId] || distributorId;
-        const lines = window.DEMO_DATA.productLines || [];
+        const lines = window.MASTER_DATA.productLines || [];
         for (const line of lines) {
           if (!Array.isArray(line.products)) continue;
           const prod = line.products.find(
@@ -2337,8 +2337,8 @@
         return null;
       },
       save(lineObj) {
-        if (!window.DEMO_DATA.productLines) window.DEMO_DATA.productLines = [];
-        const lines = window.DEMO_DATA.productLines;
+        if (!window.MASTER_DATA.productLines) window.MASTER_DATA.productLines = [];
+        const lines = window.MASTER_DATA.productLines;
         const idx = lineObj.id ? lines.findIndex((l) => l.id === lineObj.id) : -1;
         let savedLine;
         if (idx >= 0) {
@@ -2352,8 +2352,8 @@
         return savedLine;
       },
       delete(lineId) {
-        window.DEMO_DATA.productLines = (
-          window.DEMO_DATA.productLines || []
+        window.MASTER_DATA.productLines = (
+          window.MASTER_DATA.productLines || []
         ).filter((l) => l.id !== lineId);
         autoSave("productLines", "delete", { id: lineId });
       },
@@ -2371,7 +2371,7 @@
     // ==========================================
     bulkWeights: {
       getAll() {
-        return window.DEMO_DATA.bulkWeights || [];
+        return window.MASTER_DATA.bulkWeights || [];
       },
       getByProduct(productId) {
         return this.getAll().filter((w) => w.productId === productId);
@@ -2385,8 +2385,8 @@
         );
       },
       save(weightObj) {
-        if (!window.DEMO_DATA.bulkWeights) window.DEMO_DATA.bulkWeights = [];
-        const weights = window.DEMO_DATA.bulkWeights;
+        if (!window.MASTER_DATA.bulkWeights) window.MASTER_DATA.bulkWeights = [];
+        const weights = window.MASTER_DATA.bulkWeights;
         const idx = weightObj.id ? weights.findIndex((w) => w.id === weightObj.id) : -1;
         let savedWeight;
         if (idx >= 0) {
@@ -2401,15 +2401,15 @@
       },
       saveAll(productId, entries) {
         // entries = [{ areaId, weight, lineId }]
-        if (!window.DEMO_DATA.bulkWeights) window.DEMO_DATA.bulkWeights = [];
+        if (!window.MASTER_DATA.bulkWeights) window.MASTER_DATA.bulkWeights = [];
         // Remove existing weights for this product
-        window.DEMO_DATA.bulkWeights = window.DEMO_DATA.bulkWeights.filter(
+        window.MASTER_DATA.bulkWeights = window.MASTER_DATA.bulkWeights.filter(
           (w) => w.productId !== productId,
         );
         // Add new weights
         entries.forEach((e) => {
           if (e.weight > 0) {
-            window.DEMO_DATA.bulkWeights.push({
+            window.MASTER_DATA.bulkWeights.push({
               id: nextStoreId("bw_"),
               productId: productId,
               areaId: e.areaId,
@@ -2421,10 +2421,10 @@
         autoSave("bulkWeights", "saveAll", { productId, count: entries.length });
       },
       delete(id) {
-        if (!window.DEMO_DATA.bulkWeights) return false;
-        const before = window.DEMO_DATA.bulkWeights.length;
-        window.DEMO_DATA.bulkWeights = window.DEMO_DATA.bulkWeights.filter((w) => w.id !== id);
-        const changed = window.DEMO_DATA.bulkWeights.length !== before;
+        if (!window.MASTER_DATA.bulkWeights) return false;
+        const before = window.MASTER_DATA.bulkWeights.length;
+        window.MASTER_DATA.bulkWeights = window.MASTER_DATA.bulkWeights.filter((w) => w.id !== id);
+        const changed = window.MASTER_DATA.bulkWeights.length !== before;
         if (changed) autoSave("bulkWeights", "delete", { id });
         return changed;
       },
@@ -2435,14 +2435,14 @@
     // ==========================================
     specialties: {
       getAll() {
-        return window.DEMO_DATA.specialties || [];
+        return window.MASTER_DATA.specialties || [];
       },
       getById(id) {
-        return (window.DEMO_DATA.specialties || []).find((s) => s.id === id);
+        return (window.MASTER_DATA.specialties || []).find((s) => s.id === id);
       },
       save(specObj) {
-        if (!window.DEMO_DATA.specialties) window.DEMO_DATA.specialties = [];
-        const specs = window.DEMO_DATA.specialties;
+        if (!window.MASTER_DATA.specialties) window.MASTER_DATA.specialties = [];
+        const specs = window.MASTER_DATA.specialties;
         const idx = specObj.id ? specs.findIndex((s) => s.id === specObj.id) : -1;
         let savedSpec;
         if (idx >= 0) {
@@ -2456,8 +2456,8 @@
         return savedSpec;
       },
       delete(id) {
-        window.DEMO_DATA.specialties = (
-          window.DEMO_DATA.specialties || []
+        window.MASTER_DATA.specialties = (
+          window.MASTER_DATA.specialties || []
         ).filter((s) => s.id !== id);
         autoSave("specialties", "delete", { id });
       },
@@ -2478,14 +2478,14 @@
     // ==========================================
     distributors: {
       getAll() {
-        return window.DEMO_DATA.distributors || [];
+        return window.MASTER_DATA.distributors || [];
       },
       resolve(id) {
         if (!id) return null;
         const legacyDistMap = { dist1: "dist_1790626000001", dist2: "dist_1790626000002", dist3: "dist_1790626000003" };
         const resolvedId = legacyDistMap[id] || id;
         return (
-          (window.DEMO_DATA.distributors || []).find(
+          (window.MASTER_DATA.distributors || []).find(
             (d) => d.id === resolvedId || d.id === id,
           ) || null
         );
@@ -2507,8 +2507,8 @@
         return d && d.type === "tender" ? "tender" : "commercial";
       },
       save(distObj) {
-        if (!window.DEMO_DATA.distributors) window.DEMO_DATA.distributors = [];
-        const dists = window.DEMO_DATA.distributors;
+        if (!window.MASTER_DATA.distributors) window.MASTER_DATA.distributors = [];
+        const dists = window.MASTER_DATA.distributors;
         const idx = distObj.id ? dists.findIndex((d) => d.id === distObj.id) : -1;
         let savedDist;
         if (idx >= 0) {
@@ -2522,8 +2522,8 @@
         return savedDist;
       },
       delete(distId) {
-        window.DEMO_DATA.distributors = (
-          window.DEMO_DATA.distributors || []
+        window.MASTER_DATA.distributors = (
+          window.MASTER_DATA.distributors || []
         ).filter((d) => d.id !== distId);
         autoSave("distributors", "delete", { id: distId });
       },
@@ -2541,7 +2541,7 @@
     // ==========================================
     targets: {
       getAll() {
-        return window.DEMO_DATA.targets || [];
+        return window.MASTER_DATA.targets || [];
       },
       getById(id) {
         return this.getAll().find((t) => t.id === id);
@@ -2572,17 +2572,17 @@
        * creating a duplicate row. Supports legacy repId resolution.
        */
       save(targetObj) {
-        if (!window.DEMO_DATA.targets) window.DEMO_DATA.targets = [];
-        const list = window.DEMO_DATA.targets;
+        if (!window.MASTER_DATA.targets) window.MASTER_DATA.targets = [];
+        const list = window.MASTER_DATA.targets;
 
         // Auto-resolve repId from area if areaId provided
-        if (targetObj.areaId && targetObj.repId === undefined && window.DEMO_DATA.areas) {
-          const matchedArea = window.DEMO_DATA.areas.find((a) => a.id === targetObj.areaId);
+        if (targetObj.areaId && targetObj.repId === undefined && window.MASTER_DATA.areas) {
+          const matchedArea = window.MASTER_DATA.areas.find((a) => a.id === targetObj.areaId);
           if (matchedArea) {
             targetObj.repId = matchedArea.repId || null;
           }
-        } else if (targetObj.repId && !targetObj.areaId && window.DEMO_DATA.areas) {
-          const matchedArea = window.DEMO_DATA.areas.find((a) => a.repId === targetObj.repId);
+        } else if (targetObj.repId && !targetObj.areaId && window.MASTER_DATA.areas) {
+          const matchedArea = window.MASTER_DATA.areas.find((a) => a.repId === targetObj.repId);
           if (matchedArea) {
             targetObj.areaId = matchedArea.id;
           }
@@ -2618,7 +2618,7 @@
         return savedTarget;
       },
       delete(id) {
-        window.DEMO_DATA.targets = (window.DEMO_DATA.targets || []).filter((t) => t.id !== id);
+        window.MASTER_DATA.targets = (window.MASTER_DATA.targets || []).filter((t) => t.id !== id);
         autoSave("targets", "delete", { id });
       },
     },
@@ -2631,7 +2631,7 @@
     // ==========================================
     importBatches: {
       getAll() {
-        return window.DEMO_DATA.importBatches || [];
+        return window.MASTER_DATA.importBatches || [];
       },
       getById(id) {
         return this.getAll().find((b) => b.id === id);
@@ -2647,8 +2647,8 @@
         );
       },
       save(batchObj) {
-        if (!window.DEMO_DATA.importBatches) window.DEMO_DATA.importBatches = [];
-        const list = window.DEMO_DATA.importBatches;
+        if (!window.MASTER_DATA.importBatches) window.MASTER_DATA.importBatches = [];
+        const list = window.MASTER_DATA.importBatches;
         const idx = batchObj.id ? list.findIndex((b) => b.id === batchObj.id) : -1;
         let savedBatch;
         if (idx >= 0) {
@@ -2662,7 +2662,7 @@
         return savedBatch;
       },
       delete(id) {
-        window.DEMO_DATA.importBatches = (window.DEMO_DATA.importBatches || []).filter(
+        window.MASTER_DATA.importBatches = (window.MASTER_DATA.importBatches || []).filter(
           (b) => b.id !== id,
         );
         autoSave("importBatches", "delete", { id });
@@ -2679,12 +2679,12 @@
     // null); applyAreaMatching() below fills those in once an alias
     // exists for their (distributorId, areaRaw) pair via
     // areas.addAlias(). This table is still separate from the rep-based
-    // Sales report (REPORTS_DATA.sales / DEMO_DATA.sales) -- matching a
+    // Sales report (REPORTS_DATA.sales / MASTER_DATA.sales) -- matching a
     // row to a rep doesn't yet make it appear there.
     // ==========================================
     distributorSales: {
       getAll() {
-        const sales = window.DEMO_DATA.distributorSales || [];
+        const sales = window.MASTER_DATA.distributorSales || [];
         const legacyDistMap = { dist1: "dist_1790626000001", dist2: "dist_1790626000002", dist3: "dist_1790626000003" };
         let hasLegacy = false;
         sales.forEach((s) => {
@@ -2718,7 +2718,7 @@
        */
       deleteByBatch(batchId) {
         const before = this.getAll().length;
-        window.DEMO_DATA.distributorSales = this.getAll().filter(
+        window.MASTER_DATA.distributorSales = this.getAll().filter(
           (s) => s.batchId !== batchId,
         );
         this.applyCutPointAndBulk(false);
@@ -2726,8 +2726,8 @@
         return before - this.getAll().length;
       },
       addBatch(rows) {
-        if (!window.DEMO_DATA.distributorSales) window.DEMO_DATA.distributorSales = [];
-        window.DEMO_DATA.distributorSales.push(...rows);
+        if (!window.MASTER_DATA.distributorSales) window.MASTER_DATA.distributorSales = [];
+        window.MASTER_DATA.distributorSales.push(...rows);
         this.applyProductMatching(false);
         this.applyAreaMatching(false, false);
         // Apply Bulk/Ceiling distribution after matching (saved cleanly via importBatch autoSave below)
@@ -2786,7 +2786,7 @@
         let cleanedCount = 0;
 
         // Per-invocation O(1) caches for 50k+ row sheets
-        const areaByIdCache = new Map((window.DEMO_DATA.areas || []).map((a) => [a.id, a]));
+        const areaByIdCache = new Map((window.MASTER_DATA.areas || []).map((a) => [a.id, a]));
         const productLineCache = new Map();
         const areaTextCache = new Map();
         const chainCache = new Map();
@@ -3170,7 +3170,7 @@
         let matchedCount = 0;
         let cleanedCount = 0;
         const productCache = new Map();
-        const areaByIdCache = new Map((window.DEMO_DATA.areas || []).map((a) => [a.id, a]));
+        const areaByIdCache = new Map((window.MASTER_DATA.areas || []).map((a) => [a.id, a]));
         rows.forEach((row) => {
           const cacheKey = `${row.distributorId}||${normArabicKey(row.product)}`;
           let match = productCache.get(cacheKey);
@@ -3205,13 +3205,13 @@
        * recalculated cleanly. Bulk rows are identified by salesType === "bulk".
        */
       removeBulkRows() {
-        if (!window.DEMO_DATA.distributorSales) return 0;
-        const before = window.DEMO_DATA.distributorSales.length;
-        window.DEMO_DATA.distributorSales = window.DEMO_DATA.distributorSales.filter(
+        if (!window.MASTER_DATA.distributorSales) return 0;
+        const before = window.MASTER_DATA.distributorSales.length;
+        window.MASTER_DATA.distributorSales = window.MASTER_DATA.distributorSales.filter(
           (s) => s.salesType !== "bulk",
         );
         // Restore capped quantities/values, then reset markers on remaining rows
-        window.DEMO_DATA.distributorSales.forEach((s) => {
+        window.MASTER_DATA.distributorSales.forEach((s) => {
           if ("cappedOrigValue" in s || "cappedOrigQuantity" in s) {
             if ("cappedOrigQuantity" in s) s.quantity = s.cappedOrigQuantity;
             if ("cappedOrigValue" in s) s.value = s.cappedOrigValue;
@@ -3234,7 +3234,7 @@
           delete s.forcedBulk;
           delete s.zeroedByBulk;
         });
-        return before - window.DEMO_DATA.distributorSales.length;
+        return before - window.MASTER_DATA.distributorSales.length;
       },
 
       /**
@@ -3242,12 +3242,12 @@
        * original quantity/value on the parent rows.
        */
       removeSplitRows() {
-        if (!window.DEMO_DATA.distributorSales) return 0;
-        const before = window.DEMO_DATA.distributorSales.length;
-        window.DEMO_DATA.distributorSales = window.DEMO_DATA.distributorSales.filter(
+        if (!window.MASTER_DATA.distributorSales) return 0;
+        const before = window.MASTER_DATA.distributorSales.length;
+        window.MASTER_DATA.distributorSales = window.MASTER_DATA.distributorSales.filter(
           (s) => !s.splitParentId,
         );
-        window.DEMO_DATA.distributorSales.forEach((s) => {
+        window.MASTER_DATA.distributorSales.forEach((s) => {
           if (s.isSplitParent) {
             s.quantity = s.splitOrigQuantity;
             s.value = s.splitOrigValue;
@@ -3257,7 +3257,7 @@
             delete s.splitPercent;
           }
         });
-        return before - window.DEMO_DATA.distributorSales.length;
+        return before - window.MASTER_DATA.distributorSales.length;
       },
 
       /**
@@ -3349,8 +3349,8 @@
         });
 
         if (children.length) {
-          if (!window.DEMO_DATA.distributorSales) window.DEMO_DATA.distributorSales = [];
-          window.DEMO_DATA.distributorSales.push(...children);
+          if (!window.MASTER_DATA.distributorSales) window.MASTER_DATA.distributorSales = [];
+          window.MASTER_DATA.distributorSales.push(...children);
         }
         return children.length;
       },
@@ -3560,8 +3560,8 @@
 
         // 5. Append all generated Bulk rows
         if (newBulkRows.length > 0) {
-          if (!window.DEMO_DATA.distributorSales) window.DEMO_DATA.distributorSales = [];
-          window.DEMO_DATA.distributorSales.push(...newBulkRows);
+          if (!window.MASTER_DATA.distributorSales) window.MASTER_DATA.distributorSales = [];
+          window.MASTER_DATA.distributorSales.push(...newBulkRows);
 
           // Resolve DM/LM hierarchy for all bulk rows (including vacant bricks)
           newBulkRows.forEach((r) => {
@@ -3591,14 +3591,14 @@
     // ==========================================
     leaves: {
       getAll() {
-        return window.DEMO_DATA.leaves || [];
+        return window.MASTER_DATA.leaves || [];
       },
       getById(id) {
-        return (window.DEMO_DATA.leaves || []).find((l) => l.id === id);
+        return (window.MASTER_DATA.leaves || []).find((l) => l.id === id);
       },
       add(leaveObj) {
-        if (!window.DEMO_DATA.leaves) window.DEMO_DATA.leaves = [];
-        window.DEMO_DATA.leaves.unshift(leaveObj);
+        if (!window.MASTER_DATA.leaves) window.MASTER_DATA.leaves = [];
+        window.MASTER_DATA.leaves.unshift(leaveObj);
         autoSave("leaves", "create", leaveObj);
         return leaveObj;
       },
@@ -3611,8 +3611,8 @@
       },
       save(leaveObj) {
         if (!leaveObj) return null;
-        if (!window.DEMO_DATA.leaves) window.DEMO_DATA.leaves = [];
-        const leaves = window.DEMO_DATA.leaves;
+        if (!window.MASTER_DATA.leaves) window.MASTER_DATA.leaves = [];
+        const leaves = window.MASTER_DATA.leaves;
         const idx = leaveObj.id ? leaves.findIndex((l) => l.id === leaveObj.id) : -1;
         let savedLeave;
         if (idx >= 0) {
@@ -3626,10 +3626,10 @@
         return savedLeave;
       },
       delete(id) {
-        if (!window.DEMO_DATA.leaves) return false;
-        const before = window.DEMO_DATA.leaves.length;
-        window.DEMO_DATA.leaves = window.DEMO_DATA.leaves.filter((l) => l.id !== id);
-        const changed = window.DEMO_DATA.leaves.length !== before;
+        if (!window.MASTER_DATA.leaves) return false;
+        const before = window.MASTER_DATA.leaves.length;
+        window.MASTER_DATA.leaves = window.MASTER_DATA.leaves.filter((l) => l.id !== id);
+        const changed = window.MASTER_DATA.leaves.length !== before;
         if (changed) autoSave("leaves", "delete", { id });
         return changed;
       },
@@ -3640,16 +3640,16 @@
     // ==========================================
     companySettings: {
       get() {
-        if (!window.DEMO_DATA.companySettings) {
+        if (!window.MASTER_DATA.companySettings) {
           try {
             const cached = localStorage.getItem("pharma_company_settings");
             if (cached) {
-              window.DEMO_DATA.companySettings = JSON.parse(cached);
+              window.MASTER_DATA.companySettings = JSON.parse(cached);
             }
           } catch (e) {}
         }
-        if (!window.DEMO_DATA.companySettings) {
-          window.DEMO_DATA.companySettings = {
+        if (!window.MASTER_DATA.companySettings) {
+          window.MASTER_DATA.companySettings = {
             requireGpsValidation: true,
             gpsMaxDistanceMeters: 200,
             defaultDailyVisitsTarget: 8.0,
@@ -3716,38 +3716,38 @@
             }
           };
         } else {
-          if (window.DEMO_DATA.companySettings.requireGpsValidation === undefined) {
-            window.DEMO_DATA.companySettings.requireGpsValidation = true;
+          if (window.MASTER_DATA.companySettings.requireGpsValidation === undefined) {
+            window.MASTER_DATA.companySettings.requireGpsValidation = true;
           }
-          if (window.DEMO_DATA.companySettings.gpsMaxDistanceMeters === undefined) {
-            window.DEMO_DATA.companySettings.gpsMaxDistanceMeters = 200;
+          if (window.MASTER_DATA.companySettings.gpsMaxDistanceMeters === undefined) {
+            window.MASTER_DATA.companySettings.gpsMaxDistanceMeters = 200;
           }
-          if (window.DEMO_DATA.companySettings.defaultDailyVisitsTarget === undefined) {
-            window.DEMO_DATA.companySettings.defaultDailyVisitsTarget = 8.0;
+          if (window.MASTER_DATA.companySettings.defaultDailyVisitsTarget === undefined) {
+            window.MASTER_DATA.companySettings.defaultDailyVisitsTarget = 8.0;
           }
-          if (window.DEMO_DATA.companySettings.minPmVisitsPerDay === undefined) {
-            window.DEMO_DATA.companySettings.minPmVisitsPerDay = 4;
+          if (window.MASTER_DATA.companySettings.minPmVisitsPerDay === undefined) {
+            window.MASTER_DATA.companySettings.minPmVisitsPerDay = 4;
           }
-          if (window.DEMO_DATA.companySettings.allowLeaveRollover === undefined) {
-            window.DEMO_DATA.companySettings.allowLeaveRollover = true;
+          if (window.MASTER_DATA.companySettings.allowLeaveRollover === undefined) {
+            window.MASTER_DATA.companySettings.allowLeaveRollover = true;
           }
-          if (window.DEMO_DATA.companySettings.leaveRolloverGraceMonths === undefined) {
-            window.DEMO_DATA.companySettings.leaveRolloverGraceMonths = 3;
+          if (window.MASTER_DATA.companySettings.leaveRolloverGraceMonths === undefined) {
+            window.MASTER_DATA.companySettings.leaveRolloverGraceMonths = 3;
           }
-          if (window.DEMO_DATA.companySettings.leaveRolloverMaxDays === undefined) {
-            window.DEMO_DATA.companySettings.leaveRolloverMaxDays = 5;
+          if (window.MASTER_DATA.companySettings.leaveRolloverMaxDays === undefined) {
+            window.MASTER_DATA.companySettings.leaveRolloverMaxDays = 5;
           }
-          if (window.DEMO_DATA.companySettings.isThursdayWeekend === undefined) {
-            window.DEMO_DATA.companySettings.isThursdayWeekend = false;
+          if (window.MASTER_DATA.companySettings.isThursdayWeekend === undefined) {
+            window.MASTER_DATA.companySettings.isThursdayWeekend = false;
           }
-          if (window.DEMO_DATA.companySettings.visitBacklogLimitDays === undefined) {
-            window.DEMO_DATA.companySettings.visitBacklogLimitDays = 2;
+          if (window.MASTER_DATA.companySettings.visitBacklogLimitDays === undefined) {
+            window.MASTER_DATA.companySettings.visitBacklogLimitDays = 2;
           }
-          if (window.DEMO_DATA.companySettings.plannedVisitExpiryDays === undefined) {
-            window.DEMO_DATA.companySettings.plannedVisitExpiryDays = 7;
+          if (window.MASTER_DATA.companySettings.plannedVisitExpiryDays === undefined) {
+            window.MASTER_DATA.companySettings.plannedVisitExpiryDays = 7;
           }
-          if (!window.DEMO_DATA.companySettings.approvalWorkflows) {
-            window.DEMO_DATA.companySettings.approvalWorkflows = {
+          if (!window.MASTER_DATA.companySettings.approvalWorkflows) {
+            window.MASTER_DATA.companySettings.approvalWorkflows = {
               commercialServices: {
                 requireDm: true,
                 requireLm: true,
@@ -3794,8 +3794,8 @@
               }
             };
           }
-          if (!window.DEMO_DATA.companySettings.branding) {
-            window.DEMO_DATA.companySettings.branding = {
+          if (!window.MASTER_DATA.companySettings.branding) {
+            window.MASTER_DATA.companySettings.branding = {
               logoUrl: "images/pharma-icon-192.png",
               taglineEn: "Empowering Medical Representatives",
               taglineAr: "Empowering Medical Representatives",
@@ -3805,7 +3805,7 @@
             };
           }
         }
-        return window.DEMO_DATA.companySettings;
+        return window.MASTER_DATA.companySettings;
       },
       update(updates) {
         const current = this.get();
@@ -3833,11 +3833,11 @@
     // ==========================================
     notifications: {
       getAll() {
-        return window.DEMO_DATA.notifications || [];
+        return window.MASTER_DATA.notifications || [];
       },
       getForUser(userId) {
-        if (!window.DEMO_DATA.notifications) window.DEMO_DATA.notifications = [];
-        return window.DEMO_DATA.notifications.filter(
+        if (!window.MASTER_DATA.notifications) window.MASTER_DATA.notifications = [];
+        return window.MASTER_DATA.notifications.filter(
           (n) => n.userId === userId || n.userId === "all"
         );
       },
@@ -3848,7 +3848,7 @@
         ).length;
       },
       add(notif) {
-        if (!window.DEMO_DATA.notifications) window.DEMO_DATA.notifications = [];
+        if (!window.MASTER_DATA.notifications) window.MASTER_DATA.notifications = [];
         const fullNotif = {
           id: notif.id || nextStoreId("notif_"),
           userId: notif.userId || null,
@@ -3864,9 +3864,9 @@
           actorName: notif.actorName || null,
           action: notif.action || null,
         };
-        window.DEMO_DATA.notifications.unshift(fullNotif);
-        if (window.DEMO_DATA.notifications.length > 200) {
-          window.DEMO_DATA.notifications.length = 200;
+        window.MASTER_DATA.notifications.unshift(fullNotif);
+        if (window.MASTER_DATA.notifications.length > 200) {
+          window.MASTER_DATA.notifications.length = 200;
         }
         autoSave("notifications", "create", fullNotif);
         if (typeof window.updateWorkflowNotifUI === "function") {
@@ -3875,7 +3875,7 @@
         return fullNotif;
       },
       markAsRead(notifId, userId = null) {
-        const notif = (window.DEMO_DATA.notifications || []).find((n) => n.id === notifId);
+        const notif = (window.MASTER_DATA.notifications || []).find((n) => n.id === notifId);
         if (notif) {
           if (notif.userId === "all") {
             const effUid = userId || (typeof window.checkAuth === "function" ? window.checkAuth()?.id : null);
@@ -3896,7 +3896,7 @@
       markAllAsRead(userId) {
         if (!userId) return;
         let modified = false;
-        (window.DEMO_DATA.notifications || []).forEach((n) => {
+        (window.MASTER_DATA.notifications || []).forEach((n) => {
           if (n.userId === userId && !n.read) {
             n.read = true;
             modified = true;
@@ -3916,12 +3916,12 @@
         }
       },
       remove(notifId) {
-        if (!window.DEMO_DATA.notifications) return false;
-        const initialLen = window.DEMO_DATA.notifications.length;
-        window.DEMO_DATA.notifications = window.DEMO_DATA.notifications.filter(
+        if (!window.MASTER_DATA.notifications) return false;
+        const initialLen = window.MASTER_DATA.notifications.length;
+        window.MASTER_DATA.notifications = window.MASTER_DATA.notifications.filter(
           (n) => n.id !== notifId
         );
-        if (window.DEMO_DATA.notifications.length < initialLen) {
+        if (window.MASTER_DATA.notifications.length < initialLen) {
           autoSave("notifications", "delete", { id: notifId });
           if (typeof window.updateWorkflowNotifUI === "function") {
             window.updateWorkflowNotifUI();
@@ -3931,8 +3931,8 @@
         return false;
       },
       clearAll(userId, allowBroadcasts = false) {
-        if (!userId || !window.DEMO_DATA.notifications) return;
-        window.DEMO_DATA.notifications = window.DEMO_DATA.notifications
+        if (!userId || !window.MASTER_DATA.notifications) return;
+        window.MASTER_DATA.notifications = window.MASTER_DATA.notifications
           .map((n) => {
             if (n.userId === "all" && !allowBroadcasts) {
               if (!Array.isArray(n.readBy)) n.readBy = [];
@@ -3961,19 +3961,19 @@
       },
       getAllForUser(userId) {
         if (!userId) return {};
-        if (!window.DEMO_DATA._activitiesByUser) {
-          window.DEMO_DATA._activitiesByUser = {};
+        if (!window.MASTER_DATA._activitiesByUser) {
+          window.MASTER_DATA._activitiesByUser = {};
         }
-        if (!window.DEMO_DATA._activitiesByUser[userId]) {
+        if (!window.MASTER_DATA._activitiesByUser[userId]) {
           try {
             const key = this.getStorageKey(userId);
             const raw = key ? localStorage.getItem(key) : null;
-            window.DEMO_DATA._activitiesByUser[userId] = raw ? JSON.parse(raw) : {};
+            window.MASTER_DATA._activitiesByUser[userId] = raw ? JSON.parse(raw) : {};
           } catch (e) {
-            window.DEMO_DATA._activitiesByUser[userId] = {};
+            window.MASTER_DATA._activitiesByUser[userId] = {};
           }
         }
-        return window.DEMO_DATA._activitiesByUser[userId];
+        return window.MASTER_DATA._activitiesByUser[userId];
       },
       get(userId, dateStr) {
         if (!userId) return {};
@@ -4019,15 +4019,15 @@
     expenses: {
       STORAGE_KEY: "pharma_expenses_data",
       getAll() {
-        if (!Array.isArray(window.DEMO_DATA.expenses)) {
+        if (!Array.isArray(window.MASTER_DATA.expenses)) {
           try {
             const raw = localStorage.getItem(this.STORAGE_KEY);
-            window.DEMO_DATA.expenses = raw ? JSON.parse(raw) : [];
+            window.MASTER_DATA.expenses = raw ? JSON.parse(raw) : [];
           } catch (e) {
-            window.DEMO_DATA.expenses = [];
+            window.MASTER_DATA.expenses = [];
           }
         }
-        return window.DEMO_DATA.expenses;
+        return window.MASTER_DATA.expenses;
       },
       getById(id) {
         return this.getAll().find((e) => e.id === id);
@@ -4083,15 +4083,15 @@
     services: {
       STORAGE_KEY: "pharma_services_data",
       getAll() {
-        if (!Array.isArray(window.DEMO_DATA.services)) {
+        if (!Array.isArray(window.MASTER_DATA.services)) {
           try {
             const raw = localStorage.getItem(this.STORAGE_KEY);
-            window.DEMO_DATA.services = raw ? JSON.parse(raw) : [];
+            window.MASTER_DATA.services = raw ? JSON.parse(raw) : [];
           } catch (e) {
-            window.DEMO_DATA.services = [];
+            window.MASTER_DATA.services = [];
           }
         }
-        return window.DEMO_DATA.services;
+        return window.MASTER_DATA.services;
       },
       getById(id) {
         return this.getAll().find((s) => s.id === id);
@@ -4147,22 +4147,22 @@
     budgets: {
       STORAGE_KEY: "pharma_sales_budgets",
       getAll() {
-        if (!window.DEMO_DATA.salesBudgets) {
+        if (!window.MASTER_DATA.salesBudgets) {
           try {
             const raw = localStorage.getItem(this.STORAGE_KEY);
-            window.DEMO_DATA.salesBudgets = raw ? JSON.parse(raw) : null;
+            window.MASTER_DATA.salesBudgets = raw ? JSON.parse(raw) : null;
           } catch (e) {
-            window.DEMO_DATA.salesBudgets = null;
+            window.MASTER_DATA.salesBudgets = null;
           }
         }
-        return window.DEMO_DATA.salesBudgets;
+        return window.MASTER_DATA.salesBudgets;
       },
       getByLine(lineId) {
         const all = this.getAll();
         return all ? all[lineId] : null;
       },
       saveAll(budgetsObj) {
-        window.DEMO_DATA.salesBudgets = budgetsObj;
+        window.MASTER_DATA.salesBudgets = budgetsObj;
         try {
           localStorage.setItem(this.STORAGE_KEY, JSON.stringify(budgetsObj));
         } catch (e) {}
@@ -4187,7 +4187,7 @@ window.getVisits = function getVisits() {
       return window.store.visits.getAll();
     }
   } catch (e) {}
-  return Array.isArray(window.DEMO_DATA && window.DEMO_DATA.visits) ? window.DEMO_DATA.visits : [];
+  return Array.isArray(window.MASTER_DATA && window.MASTER_DATA.visits) ? window.MASTER_DATA.visits : [];
 };
 
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {

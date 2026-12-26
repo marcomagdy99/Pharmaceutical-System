@@ -172,9 +172,9 @@
     } catch (e) {}
   }
 
-  // Deep entity merger from Cloud into local window.DEMO_DATA
+  // Deep entity merger from Cloud into local window.MASTER_DATA
   function mergeCloudIntoLocal(cloudData, isInitialSync = false) {
-    if (!window.DEMO_DATA || !cloudData) return false;
+    if (!window.MASTER_DATA || !cloudData) return false;
     let hasChanges = false;
 
     // List of collection arrays to sync
@@ -205,8 +205,8 @@
 
     arrayCollections.forEach((collKey) => {
       if (Array.isArray(cloudData[collKey])) {
-        if (!Array.isArray(window.DEMO_DATA[collKey])) {
-          window.DEMO_DATA[collKey] = [];
+        if (!Array.isArray(window.MASTER_DATA[collKey])) {
+          window.MASTER_DATA[collKey] = [];
         }
         const isMock = (it) => {
           if (!it || !it.id) return false;
@@ -222,8 +222,8 @@
         };
 
         // Filter local list of any legacy mock records
-        window.DEMO_DATA[collKey] = window.DEMO_DATA[collKey].filter((it) => !isMock(it));
-        const localList = window.DEMO_DATA[collKey];
+        window.MASTER_DATA[collKey] = window.MASTER_DATA[collKey].filter((it) => !isMock(it));
+        const localList = window.MASTER_DATA[collKey];
 
         const newIncomingNotifs = [];
 
@@ -272,24 +272,24 @@
         const validCloudItems = cloudData[collKey].filter((it) => it && !isMock(it));
         if (Array.isArray(cloudData[collKey]) && !window.__masterPushDirty && !window.__masterPendingOffline && !pushQueuedWhileBusy) {
           const cloudIds = new Set(validCloudItems.map((it) => String(it.id)));
-          const beforeLen = window.DEMO_DATA[collKey].length;
-          window.DEMO_DATA[collKey] = window.DEMO_DATA[collKey].filter((it) => {
+          const beforeLen = window.MASTER_DATA[collKey].length;
+          window.MASTER_DATA[collKey] = window.MASTER_DATA[collKey].filter((it) => {
             if (!it || !it.id) return false;
             // Never prune locally-created offline items waiting to sync
             if (it.isOffline && !it.syncedToCloud) return true;
             return cloudIds.has(String(it.id));
           });
-          if (window.DEMO_DATA[collKey].length !== beforeLen) {
+          if (window.MASTER_DATA[collKey].length !== beforeLen) {
             hasChanges = true;
           }
         }
 
         // Ensure notifications are sorted newest first
-        if (collKey === "notifications" && Array.isArray(window.DEMO_DATA.notifications)) {
-          window.DEMO_DATA.notifications.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+        if (collKey === "notifications" && Array.isArray(window.MASTER_DATA.notifications)) {
+          window.MASTER_DATA.notifications.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
 
           // Toast prompt strictly for live newly arrived notifications (never on initial page load / navigation)
-          const authUser = (window.checkAuth ? window.checkAuth() : null) || (window.DEMO_DATA && window.DEMO_DATA.currentUser);
+          const authUser = (window.checkAuth ? window.checkAuth() : null) || (window.MASTER_DATA && window.MASTER_DATA.currentUser);
           const currentUid = authUser ? authUser.id : null;
           if (!isInitialSync && currentUid && newIncomingNotifs.length > 0 && typeof window.showToast === "function") {
             newIncomingNotifs.forEach((n) => {
@@ -307,7 +307,7 @@
         if (collKey === "users") {
           const seenIds = new Set();
           const seenEmails = new Set();
-          window.DEMO_DATA.users = window.DEMO_DATA[collKey].filter((u) => {
+          window.MASTER_DATA.users = window.MASTER_DATA[collKey].filter((u) => {
             if (!u) return false;
             const idKey = String(u.id);
             const emailKey = (u.email || "").toLowerCase().trim();
@@ -322,7 +322,7 @@
         }
 
         // If cloud collection has more items than local, mark changes
-        if (cloudData[collKey].length > window.DEMO_DATA[collKey].length) {
+        if (cloudData[collKey].length > window.MASTER_DATA[collKey].length) {
           hasChanges = true;
         }
       }
@@ -330,42 +330,42 @@
 
     // Object singletons (e.g. companySettings)
     if (cloudData.companySettings && typeof cloudData.companySettings === "object") {
-      const curSettingsStr = JSON.stringify(window.DEMO_DATA.companySettings || {});
+      const curSettingsStr = JSON.stringify(window.MASTER_DATA.companySettings || {});
       const newSettingsStr = JSON.stringify(cloudData.companySettings);
       if (curSettingsStr !== newSettingsStr) {
-        window.DEMO_DATA.companySettings = Object.assign(
+        window.MASTER_DATA.companySettings = Object.assign(
           {},
-          window.DEMO_DATA.companySettings || {},
+          window.MASTER_DATA.companySettings || {},
           cloudData.companySettings
         );
         hasChanges = true;
       }
       try {
-        localStorage.setItem("pharma_company_settings", JSON.stringify(window.DEMO_DATA.companySettings));
+        localStorage.setItem("pharma_company_settings", JSON.stringify(window.MASTER_DATA.companySettings));
       } catch (e) {}
     }
 
     // Sync Object maps (salesBudgets & _activitiesByUser & publicHolidays)
     if (cloudData.salesBudgets && typeof cloudData.salesBudgets === "object") {
-      const curBudgetsStr = JSON.stringify(window.DEMO_DATA.salesBudgets || {});
+      const curBudgetsStr = JSON.stringify(window.MASTER_DATA.salesBudgets || {});
       const newBudgetsStr = JSON.stringify(cloudData.salesBudgets);
       if (curBudgetsStr !== newBudgetsStr) {
-        window.DEMO_DATA.salesBudgets = Object.assign({}, cloudData.salesBudgets);
+        window.MASTER_DATA.salesBudgets = Object.assign({}, cloudData.salesBudgets);
         try {
-          localStorage.setItem("pharma_sales_budgets", JSON.stringify(window.DEMO_DATA.salesBudgets));
+          localStorage.setItem("pharma_sales_budgets", JSON.stringify(window.MASTER_DATA.salesBudgets));
         } catch (e) {}
         hasChanges = true;
       }
     }
 
     if (cloudData._activitiesByUser && typeof cloudData._activitiesByUser === "object") {
-      const curActsStr = JSON.stringify(window.DEMO_DATA._activitiesByUser || {});
+      const curActsStr = JSON.stringify(window.MASTER_DATA._activitiesByUser || {});
       const newActsStr = JSON.stringify(cloudData._activitiesByUser);
       if (curActsStr !== newActsStr) {
-        window.DEMO_DATA._activitiesByUser = Object.assign({}, cloudData._activitiesByUser);
-        Object.keys(window.DEMO_DATA._activitiesByUser).forEach((uid) => {
+        window.MASTER_DATA._activitiesByUser = Object.assign({}, cloudData._activitiesByUser);
+        Object.keys(window.MASTER_DATA._activitiesByUser).forEach((uid) => {
           try {
-            localStorage.setItem(`pharma_activities_data_${uid}`, JSON.stringify(window.DEMO_DATA._activitiesByUser[uid]));
+            localStorage.setItem(`pharma_activities_data_${uid}`, JSON.stringify(window.MASTER_DATA._activitiesByUser[uid]));
           } catch (e) {}
         });
         hasChanges = true;
@@ -373,24 +373,24 @@
     }
 
     if (Array.isArray(cloudData.publicHolidays)) {
-      const curHolidaysStr = JSON.stringify(window.DEMO_DATA.publicHolidays || []);
+      const curHolidaysStr = JSON.stringify(window.MASTER_DATA.publicHolidays || []);
       const newHolidaysStr = JSON.stringify(cloudData.publicHolidays);
       if (curHolidaysStr !== newHolidaysStr) {
-        window.DEMO_DATA.publicHolidays = cloudData.publicHolidays;
+        window.MASTER_DATA.publicHolidays = cloudData.publicHolidays;
         try {
-          localStorage.setItem("pharma_public_holidays", JSON.stringify(window.DEMO_DATA.publicHolidays));
+          localStorage.setItem("pharma_public_holidays", JSON.stringify(window.MASTER_DATA.publicHolidays));
         } catch (e) {}
         hasChanges = true;
       }
     }
 
     if (cloudData.dmAccompaniments && typeof cloudData.dmAccompaniments === "object" && !Array.isArray(cloudData.dmAccompaniments)) {
-      const curAccStr = JSON.stringify(window.DEMO_DATA.dmAccompaniments || {});
+      const curAccStr = JSON.stringify(window.MASTER_DATA.dmAccompaniments || {});
       const newAccStr = JSON.stringify(cloudData.dmAccompaniments);
       if (curAccStr !== newAccStr) {
-        window.DEMO_DATA.dmAccompaniments = Object.assign({}, cloudData.dmAccompaniments);
+        window.MASTER_DATA.dmAccompaniments = Object.assign({}, cloudData.dmAccompaniments);
         try {
-          localStorage.setItem("pharma_dm_accompaniments", JSON.stringify(window.DEMO_DATA.dmAccompaniments));
+          localStorage.setItem("pharma_dm_accompaniments", JSON.stringify(window.MASTER_DATA.dmAccompaniments));
         } catch (e) {}
         hasChanges = true;
       }
@@ -414,7 +414,7 @@
       }
     }
     if (!hasFirebaseAuthUser()) return false;
-    if (!window.DEMO_DATA) return;
+    if (!window.MASTER_DATA) return;
 
     clearTimeout(pushDebounceTimer);
 
@@ -431,7 +431,7 @@
         window.__masterPushTransportError = null;
         updateSyncStatusUI("syncing");
 
-        const { distributorSales, visits, ...cleanMasterData } = window.DEMO_DATA;
+        const { distributorSales, visits, ...cleanMasterData } = window.MASTER_DATA;
         if (typeof window.assertPayloadBudget === "function") {
           try {
             window.assertPayloadBudget(cleanMasterData);
@@ -571,9 +571,9 @@
               const parsedTs = Date.parse(j.updatedAt);
               if (!isNaN(parsedTs)) serverMasterTs = parsedTs;
             }
-            if (j && Array.isArray(j.serverLeaves) && j.serverLeaves.length > 0 && window.DEMO_DATA && Array.isArray(window.DEMO_DATA.leaves)) {
+            if (j && Array.isArray(j.serverLeaves) && j.serverLeaves.length > 0 && window.MASTER_DATA && Array.isArray(window.MASTER_DATA.leaves)) {
               const byId = new Map(j.serverLeaves.map((l) => [String(l.id), l]));
-              window.DEMO_DATA.leaves = window.DEMO_DATA.leaves.map((l) => (l && byId.has(String(l.id)) ? byId.get(String(l.id)) : l));
+              window.MASTER_DATA.leaves = window.MASTER_DATA.leaves.map((l) => (l && byId.has(String(l.id)) ? byId.get(String(l.id)) : l));
               try {
                 const rawCached = localStorage.getItem("pharma_master_data");
                 if (rawCached) {
@@ -795,12 +795,12 @@
       }
     }
     if (!hasFirebaseAuthUser()) return false;
-    if (!window.DEMO_DATA) return;
+    if (!window.MASTER_DATA) return;
 
     clearTimeout(salesPushDebounceTimer);
 
     const executeSalesPush = async () => {
-      const candidateSales = (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.distributorSales)) ? window.DEMO_DATA.distributorSales : [];
+      const candidateSales = (window.MASTER_DATA && Array.isArray(window.MASTER_DATA.distributorSales)) ? window.MASTER_DATA.distributorSales : [];
       if (candidateSales.length === 0) {
         window.__salesPushBlocked = { at: Date.now(), reason: "empty" };
         if (typeof window.showSaveFailureBanner === "function") {
@@ -827,7 +827,7 @@
         isLocalSalesPushInProgress = true;
         updateSyncStatusUI("syncing");
 
-        const sales = window.DEMO_DATA.distributorSales || [];
+        const sales = window.MASTER_DATA.distributorSales || [];
         let serverUpdatedAt = null;
         if (useApiBackend()) {
           const CHUNK_SIZE = 1500;
@@ -946,7 +946,7 @@
       db.collection("app_state").doc("distributor_sales").onSnapshot((snapshot) => {
         if (!snapshot.exists) {
           // If cloud has no sales yet, but local laptop has sales, push local to cloud!
-          if (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.distributorSales) && window.DEMO_DATA.distributorSales.length > 0) {
+          if (window.MASTER_DATA && Array.isArray(window.MASTER_DATA.distributorSales) && window.MASTER_DATA.distributorSales.length > 0) {
             console.info("[FirebaseSync] Cloud distributor_sales empty. Pushing local sales to cloud...");
             pushSalesToCloud(true);
           }
@@ -968,8 +968,8 @@
           let parsed = typeof data.payload === "string" ? JSON.parse(data.payload) : data.payload;
           if (Array.isArray(parsed)) {
             parsed = parsed.filter((s) => s && s.id && !s.id.startsWith("ds_s"));
-            if (!window.DEMO_DATA) window.DEMO_DATA = {};
-            const localCount = (window.DEMO_DATA.distributorSales || []).length;
+            if (!window.MASTER_DATA) window.MASTER_DATA = {};
+            const localCount = (window.MASTER_DATA.distributorSales || []).length;
 
             if (parsed.length === 0 && localCount > 0) {
               console.info("[FirebaseSync] Local sales exist but cloud is empty. Uploading local sales to cloud...");
@@ -977,8 +977,8 @@
               return;
             }
 
-            if (JSON.stringify(window.DEMO_DATA.distributorSales) !== JSON.stringify(parsed)) {
-              window.DEMO_DATA.distributorSales = parsed;
+            if (JSON.stringify(window.MASTER_DATA.distributorSales) !== JSON.stringify(parsed)) {
+              window.MASTER_DATA.distributorSales = parsed;
               if (parsed.length <= 5000) {
                 try { localStorage.setItem("pharma_sales_data", JSON.stringify(parsed)); } catch (lsErr) {}
               }
@@ -1065,9 +1065,9 @@
     try {
       db.collection("visits").onSnapshot((snapshot) => {
         let hasChanges = false;
-        if (!window.DEMO_DATA) window.DEMO_DATA = {};
-        if (!Array.isArray(window.DEMO_DATA.visits)) window.DEMO_DATA.visits = [];
-        const localVisits = window.DEMO_DATA.visits;
+        if (!window.MASTER_DATA) window.MASTER_DATA = {};
+        if (!Array.isArray(window.MASTER_DATA.visits)) window.MASTER_DATA.visits = [];
+        const localVisits = window.MASTER_DATA.visits;
 
         snapshot.docChanges().forEach((change) => {
           const v = change.doc.data();
@@ -1109,7 +1109,7 @@
             if (typeof window.saveDataToStorage === "function") {
               window.saveDataToStorage();
             } else {
-              const { distributorSales, ...cleanData } = window.DEMO_DATA || {};
+              const { distributorSales, ...cleanData } = window.MASTER_DATA || {};
               localStorage.setItem("pharma_master_data", JSON.stringify(cleanData));
             }
           } catch (e) {
@@ -1140,7 +1140,7 @@
         };
         if (!snapshot.exists) {
           console.info("[FirebaseSync] Cloud master_data not found. Initializing seed upload...");
-          if (window.DEMO_DATA) {
+          if (window.MASTER_DATA) {
             pushLocalToCloud(true);
           }
           markCloudReady();
@@ -1257,10 +1257,10 @@
         if (salesSyncMode === "full" && !isManual && lastCloudSalesTimestamp === 0 && window.PharmaIDB && typeof window.PharmaIDB.get === "function") {
           const cached = await window.PharmaIDB.get("distributor_sales_v1");
           if (cached && Array.isArray(cached.payload) && cached.updatedAtMs) {
-            if (!window.DEMO_DATA) window.DEMO_DATA = {};
-            const curLen = Array.isArray(window.DEMO_DATA.distributorSales) ? window.DEMO_DATA.distributorSales.length : -1;
+            if (!window.MASTER_DATA) window.MASTER_DATA = {};
+            const curLen = Array.isArray(window.MASTER_DATA.distributorSales) ? window.MASTER_DATA.distributorSales.length : -1;
             if (curLen !== cached.payload.length) {
-              window.DEMO_DATA.distributorSales = cached.payload;
+              window.MASTER_DATA.distributorSales = cached.payload;
               notifyDistributorViews();
             }
             lastCloudSalesTimestamp = cached.updatedAtMs;
@@ -1309,8 +1309,8 @@
             }
             hasNewChanges = mergeCloudIntoLocal(parsed, !window._pharmaCloudInitialSyncDone);
             if (Array.isArray(parsed.visits)) {
-              if (!window.DEMO_DATA) window.DEMO_DATA = {};
-              const localVisits = Array.isArray(window.DEMO_DATA.visits) ? window.DEMO_DATA.visits : [];
+              if (!window.MASTER_DATA) window.MASTER_DATA = {};
+              const localVisits = Array.isArray(window.MASTER_DATA.visits) ? window.MASTER_DATA.visits : [];
               const vMap = new Map();
               // Keep only locally created offline visits waiting to sync; cloud list is authoritative for everything else
               localVisits.forEach((v) => {
@@ -1321,7 +1321,7 @@
               });
               const mergedVisits = Array.from(vMap.values());
               if (JSON.stringify(localVisits) !== JSON.stringify(mergedVisits)) {
-                window.DEMO_DATA.visits = mergedVisits;
+                window.MASTER_DATA.visits = mergedVisits;
                 hasNewChanges = true;
               }
             }
@@ -1336,7 +1336,7 @@
               lastCloudSalesTimestamp = Date.parse(sJson.updatedAt) || lastCloudSalesTimestamp;
             }
           } else if (Array.isArray(sJson && sJson.payload)) {
-            if (!window.DEMO_DATA) window.DEMO_DATA = {};
+            if (!window.MASTER_DATA) window.MASTER_DATA = {};
             const MAX_CLIENT_SALES_ROWS = 50000;
             let incoming = sJson.payload.slice();
             let isTruncated = Boolean(sJson.truncated === true);
@@ -1373,13 +1373,13 @@
                 }
               }
             }
-            const current = Array.isArray(window.DEMO_DATA.distributorSales) ? window.DEMO_DATA.distributorSales : [];
+            const current = Array.isArray(window.MASTER_DATA.distributorSales) ? window.MASTER_DATA.distributorSales : [];
             const isDifferent =
               incoming.length !== current.length ||
               incomingTs > lastCloudSalesTimestamp ||
               (incoming.length > 0 && current.length > 0 && incoming[0].id !== current[0].id);
             if (isDifferent && !salesPushQueuedWhileBusy && !window.__salesPushBlocked) {
-              window.DEMO_DATA.distributorSales = incoming;
+              window.MASTER_DATA.distributorSales = incoming;
               if (salesSyncMode === "full" && !isTruncated) {
                 if (incoming.length <= 5000) {
                   try { localStorage.setItem("pharma_sales_data", JSON.stringify(incoming)); } catch (e) {}
@@ -1408,7 +1408,7 @@
           if (window.__masterPushDirty || window.__masterPendingOffline || window.__saveFailed) {
             window.showToast("Cloud sync could not upload your pending local changes. Please check the banner above.", "warning");
           } else {
-            const count = window.DEMO_DATA && window.DEMO_DATA.users ? window.DEMO_DATA.users.length : 0;
+            const count = window.MASTER_DATA && window.MASTER_DATA.users ? window.MASTER_DATA.users.length : 0;
             window.showToast(`Synced successfully! Total users: ${count}`, "success");
           }
         }
@@ -1475,7 +1475,7 @@
             updateSyncStatusUI("synced");
 
             if (isManual && typeof window.showToast === "function") {
-              const count = window.DEMO_DATA && window.DEMO_DATA.users ? window.DEMO_DATA.users.length : 0;
+              const count = window.MASTER_DATA && window.MASTER_DATA.users ? window.MASTER_DATA.users.length : 0;
               window.showToast(`Synced successfully! Total users: ${count}`, "success");
             }
           }
@@ -1497,8 +1497,8 @@
             if (v && v.id) cloudVisits.push(v);
           });
           if (cloudVisits.length > 0) {
-            if (!window.DEMO_DATA) window.DEMO_DATA = {};
-            const localVisits = window.DEMO_DATA.visits || [];
+            if (!window.MASTER_DATA) window.MASTER_DATA = {};
+            const localVisits = window.MASTER_DATA.visits || [];
             cloudVisits.forEach((cv) => {
               const idx = localVisits.findIndex((lv) => String(lv.id) === String(cv.id));
               if (idx >= 0) {
@@ -1507,13 +1507,13 @@
                 localVisits.unshift(cv);
               }
             });
-            window.DEMO_DATA.visits = localVisits;
+            window.MASTER_DATA.visits = localVisits;
             window._suppressCloudPush = true;
             try {
               if (typeof window.saveDataToStorage === "function") {
                 window.saveDataToStorage();
               } else {
-                const { distributorSales, ...cleanData } = window.DEMO_DATA || {};
+                const { distributorSales, ...cleanData } = window.MASTER_DATA || {};
                 localStorage.setItem("pharma_master_data", JSON.stringify(cleanData));
               }
             } catch (e) {
@@ -1524,7 +1524,7 @@
           }
         } else {
           // If cloud visits collection is empty, seed existing local visits to cloud
-          const currentVisits = (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.visits)) ? window.DEMO_DATA.visits : [];
+          const currentVisits = (window.MASTER_DATA && Array.isArray(window.MASTER_DATA.visits)) ? window.MASTER_DATA.visits : [];
           if (currentVisits.length > 0) {
             console.info(`[FirebaseSync] Seeding ${currentVisits.length} visits to Cloud collection...`);
             const batch = db.batch();
@@ -1550,11 +1550,11 @@
             let parsedSales = typeof sData.payload === "string" ? JSON.parse(sData.payload) : sData.payload;
             if (Array.isArray(parsedSales)) {
               parsedSales = parsedSales.filter((s) => s && s.id && !s.id.startsWith("ds_s"));
-              if (!window.DEMO_DATA) window.DEMO_DATA = {};
-              const currentLocalSales = (window.DEMO_DATA.distributorSales || []).filter((s) => s && s.id && !s.id.startsWith("ds_s"));
-              window.DEMO_DATA.distributorSales = parsedSales.length > 0 ? parsedSales : currentLocalSales;
-              if (window.DEMO_DATA.distributorSales.length <= 5000) {
-                try { localStorage.setItem("pharma_sales_data", JSON.stringify(window.DEMO_DATA.distributorSales)); } catch (lsErr) {}
+              if (!window.MASTER_DATA) window.MASTER_DATA = {};
+              const currentLocalSales = (window.MASTER_DATA.distributorSales || []).filter((s) => s && s.id && !s.id.startsWith("ds_s"));
+              window.MASTER_DATA.distributorSales = parsedSales.length > 0 ? parsedSales : currentLocalSales;
+              if (window.MASTER_DATA.distributorSales.length <= 5000) {
+                try { localStorage.setItem("pharma_sales_data", JSON.stringify(window.MASTER_DATA.distributorSales)); } catch (lsErr) {}
               }
               if (parsedSales.length > 0) {
                 lastCloudSalesTimestamp = sData.updatedAtMs || Date.now();
@@ -1567,9 +1567,9 @@
           }
         } else {
           // Cloud distributor_sales doc doesn't exist yet: push local sales if we have any
-          if (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.distributorSales)) {
-            window.DEMO_DATA.distributorSales = window.DEMO_DATA.distributorSales.filter((s) => s && s.id && !s.id.startsWith("ds_s"));
-            if (window.DEMO_DATA.distributorSales.length > 0) {
+          if (window.MASTER_DATA && Array.isArray(window.MASTER_DATA.distributorSales)) {
+            window.MASTER_DATA.distributorSales = window.MASTER_DATA.distributorSales.filter((s) => s && s.id && !s.id.startsWith("ds_s"));
+            if (window.MASTER_DATA.distributorSales.length > 0) {
               console.info("[FirebaseSync] Pushing local sales to cloud...");
               pushSalesToCloud(true);
             }
@@ -1593,8 +1593,8 @@
 
   // Offline Auto-Sync: detects offline visits and syncs each to Cloud Firestore upon network recovery
   async function syncPendingOfflineVisits() {
-    if (!window.DEMO_DATA || !Array.isArray(window.DEMO_DATA.visits)) return;
-    const pending = window.DEMO_DATA.visits.filter((v) => v && v.isOffline && !v.syncedToCloud);
+    if (!window.MASTER_DATA || !Array.isArray(window.MASTER_DATA.visits)) return;
+    const pending = window.MASTER_DATA.visits.filter((v) => v && v.isOffline && !v.syncedToCloud);
     if (pending.length === 0) return;
 
     let syncedCount = 0;
@@ -1628,7 +1628,7 @@
       window.showToast(msg, "success");
     }
 
-    notifyActiveViews(window.DEMO_DATA);
+    notifyActiveViews(window.MASTER_DATA);
   }
 
   // Hook into global scope

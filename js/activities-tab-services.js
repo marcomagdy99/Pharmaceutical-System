@@ -543,12 +543,12 @@
         let targetName = srv.targetName;
         if (!targetName || targetName === srv.targetId || String(targetName).startsWith("doc_") || String(targetName).startsWith("hosp_")) {
           const docObj = (window.store && window.store.doctors && window.store.doctors.getById && window.store.doctors.getById(srv.targetId)) ||
-                         (window.DEMO_DATA && window.DEMO_DATA.doctors && window.DEMO_DATA.doctors.find && window.DEMO_DATA.doctors.find(d => d.id === srv.targetId));
+                         (window.MASTER_DATA && window.MASTER_DATA.doctors && window.MASTER_DATA.doctors.find && window.MASTER_DATA.doctors.find(d => d.id === srv.targetId));
           if (docObj) {
             targetName = docObj.name;
           } else {
             const hospObj = (window.store && window.store.hospitals && window.store.hospitals.getById && window.store.hospitals.getById(srv.targetId)) ||
-                            (window.DEMO_DATA && window.DEMO_DATA.hospitals && window.DEMO_DATA.hospitals.find && window.DEMO_DATA.hospitals.find(h => h.id === srv.targetId));
+                            (window.MASTER_DATA && window.MASTER_DATA.hospitals && window.MASTER_DATA.hospitals.find && window.MASTER_DATA.hospitals.find(h => h.id === srv.targetId));
             if (hospObj) targetName = hospObj.name;
           }
         }
@@ -892,8 +892,8 @@
     const hospSelect = document.getElementById("serviceFormHospitalSelect");
     const docSelect = document.getElementById("serviceFormDoctorSelect");
 
-    const hospitals = (window.store && window.store.hospitals && window.store.hospitals.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.hospitals) || [];
-    const doctors = (window.store && window.store.doctors && window.store.doctors.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.doctors) || [];
+    const hospitals = (window.store && window.store.hospitals && window.store.hospitals.getAll()) || (window.MASTER_DATA && window.MASTER_DATA.hospitals) || [];
+    const doctors = (window.store && window.store.doctors && window.store.doctors.getAll()) || (window.MASTER_DATA && window.MASTER_DATA.doctors) || [];
 
     if (hospSelect) {
       if (!areaId) {
@@ -1123,7 +1123,7 @@
     const initialLine = allLines.find(l => l.id !== primaryLineId) || allLines[0];
     const initialLineId = initialLine ? initialLine.id : "";
 
-    const allAreas = (window.store && window.store.areas && window.store.areas.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.areas) || [];
+    const allAreas = (window.store && window.store.areas && window.store.areas.getAll()) || (window.MASTER_DATA && window.MASTER_DATA.areas) || [];
     const areasForLine = allAreas.filter(a => !initialLineId || a.lineId === initialLineId);
     let initialAreaId = "";
     if (initialLineId === primaryLineId && areasForLine.length > 1) {
@@ -1192,7 +1192,7 @@
     container.innerHTML = "";
 
     const allLines = Core.getAllProductLines();
-    const allAreas = (window.store && window.store.areas && window.store.areas.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.areas) || [];
+    const allAreas = (window.store && window.store.areas && window.store.areas.getAll()) || (window.MASTER_DATA && window.MASTER_DATA.areas) || [];
 
     Core._state.sharedLines.forEach((row, idx) => {
       const rowDiv = document.createElement("div");
@@ -1249,7 +1249,7 @@
   function onSharedLineChange(index, lineId) {
     if (!Core._state.sharedLines[index]) return;
     Core._state.sharedLines[index].lineId = lineId;
-    const allAreas = (window.store && window.store.areas && window.store.areas.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.areas) || [];
+    const allAreas = (window.store && window.store.areas && window.store.areas.getAll()) || (window.MASTER_DATA && window.MASTER_DATA.areas) || [];
     const areasForLine = allAreas.filter(a => !lineId || a.lineId === lineId);
     const newAreaId = areasForLine[0] ? areasForLine[0].id : "";
     Core._state.sharedLines[index].areaId = newAreaId;

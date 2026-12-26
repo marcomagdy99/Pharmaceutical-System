@@ -167,7 +167,7 @@
 
     _isInHierarchyChain(approverUser, targetUserId) {
       if (!approverUser || !approverUser.id || !targetUserId) return false;
-      const allUsers = (window.store && window.store.users && window.store.users.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.users) || [];
+      const allUsers = (window.store && window.store.users && window.store.users.getAll()) || (window.MASTER_DATA && window.MASTER_DATA.users) || [];
       const visited = new Set();
       let curr = allUsers.find((u) => u && u.id === targetUserId);
       while (curr) {
@@ -184,8 +184,8 @@
      * Resolves hierarchy users (rep, dm, lm, bu, pm) for a specific line, area, and rep.
      */
     resolveHierarchy(lineId, areaId, repId) {
-      const allUsers = (window.store && window.store.users && window.store.users.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.users) || [];
-      const allAreas = (window.store && window.store.areas && typeof window.store.areas.getAll === "function" ? window.store.areas.getAll() : null) || (window.DEMO_DATA && window.DEMO_DATA.areas) || [];
+      const allUsers = (window.store && window.store.users && window.store.users.getAll()) || (window.MASTER_DATA && window.MASTER_DATA.users) || [];
+      const allAreas = (window.store && window.store.areas && typeof window.store.areas.getAll === "function" ? window.store.areas.getAll() : null) || (window.MASTER_DATA && window.MASTER_DATA.areas) || [];
       const rep = repId ? allUsers.find((u) => u.id === repId) : null;
 
       let dmUser = null;
@@ -314,7 +314,7 @@
       }
 
       const routeToAdmin = () => {
-        const allUsers = (window.store && window.store.users && window.store.users.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.users) || [];
+        const allUsers = (window.store && window.store.users && window.store.users.getAll()) || (window.MASTER_DATA && window.MASTER_DATA.users) || [];
         const adminUser = allUsers.find((u) => this.getUserBaseRole(u) === "admin" && _isUserActive(u) && (!submitterUser || u.id !== submitterUser.id)) || null;
         return {
           status: "pending_admin",
@@ -534,7 +534,7 @@
       const amount = Number(expense.amount || 0);
       const currentStatus = String(expense.status || "").toLowerCase();
 
-      const allUsers = (window.store && window.store.users && window.store.users.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.users) || [];
+      const allUsers = (window.store && window.store.users && window.store.users.getAll()) || (window.MASTER_DATA && window.MASTER_DATA.users) || [];
       const requester = allUsers.find((u) => u.id === expense.requesterId);
       const reqLineId = expense.lineId || (requester ? (requester.lineId || (Array.isArray(requester.lineIds) ? requester.lineIds[0] : null)) : null);
       const hierarchy = this.resolveHierarchy(reqLineId, expense.areaId, expense.requesterId);

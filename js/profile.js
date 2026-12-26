@@ -499,10 +499,10 @@ function loadUserProfile() {
   const user = (window.requireAuth ? window.requireAuth() : (window.checkAuth && window.checkAuth())) || {};
   if (!user || !user.id) return;
 
-  const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users)) || [];
-  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas)) || [];
-  const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.DEMO_DATA && window.DEMO_DATA.productLines)) || [];
-  const allLeaves = (window.store && window.store.leaves ? window.store.leaves.getAll() : (window.DEMO_DATA && window.DEMO_DATA.leaves)) || [];
+  const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users)) || [];
+  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas)) || [];
+  const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.MASTER_DATA && window.MASTER_DATA.productLines)) || [];
+  const allLeaves = (window.store && window.store.leaves ? window.store.leaves.getAll() : (window.MASTER_DATA && window.MASTER_DATA.leaves)) || [];
 
   const freshUser = allUsers.find((u) => u.id === user.id) || user;
   const lang = (window.getCurrentLang && window.getCurrentLang()) || "en";
@@ -1100,7 +1100,7 @@ async function handleSaveCompanySettings(e) {
 
   const rawPrev = ((window.store && window.store.companySettings)
     ? window.store.companySettings.get()
-    : (window.DEMO_DATA && window.DEMO_DATA.companySettings)) || {};
+    : (window.MASTER_DATA && window.MASTER_DATA.companySettings)) || {};
   const prevSettings = JSON.parse(JSON.stringify(rawPrev));
 
   if (window.store && window.store.companySettings) {
@@ -1137,10 +1137,10 @@ async function handleSaveCompanySettings(e) {
     const userMap = new Map();
     const sourceUsers = (window.store && window.store.users)
       ? window.store.users.getAll()
-      : (window.DEMO_DATA && window.DEMO_DATA.users) || [];
+      : (window.MASTER_DATA && window.MASTER_DATA.users) || [];
     sourceUsers.forEach((u) => { if (u && u.id) userMap.set(u.id, u); });
-    if (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.users)) {
-      window.DEMO_DATA.users.forEach((u) => { if (u && u.id) userMap.set(u.id, u); });
+    if (window.MASTER_DATA && Array.isArray(window.MASTER_DATA.users)) {
+      window.MASTER_DATA.users.forEach((u) => { if (u && u.id) userMap.set(u.id, u); });
     }
     userMap.forEach((u) => {
       if (String(u.status || "").toLowerCase() === "inactive" || u.isActive === false) return;
@@ -1512,7 +1512,7 @@ function renderSystemManagementCard() {
 
   const currentSettings = ((window.store && window.store.companySettings)
     ? window.store.companySettings.get()
-    : (window.DEMO_DATA && window.DEMO_DATA.companySettings)) || {};
+    : (window.MASTER_DATA && window.MASTER_DATA.companySettings)) || {};
 
   const isLaunched = Boolean(currentSettings.isProductionLaunched);
   const launchDate = currentSettings.productionLaunchDate
@@ -1602,7 +1602,7 @@ window.exportDatabaseBackup = function () {
   if (!requireAdminProfileAction()) return null;
   try {
     const isAr = (localStorage.getItem("pharmaLang") || "en") === "ar";
-    const masterData = window.DEMO_DATA ? JSON.parse(JSON.stringify(window.DEMO_DATA)) : {};
+    const masterData = window.MASTER_DATA ? JSON.parse(JSON.stringify(window.MASTER_DATA)) : {};
     let salesData = [];
     if (window.store && window.store.distributorSales && typeof window.store.distributorSales.getAll === "function") {
       salesData = window.store.distributorSales.getAll();
@@ -1742,7 +1742,7 @@ window.handleDatabaseRestore = function (event) {
       }
 
       // Preserve existing tables absent from partial/older backups instead of zeroing them
-      const currentDemo = (window.DEMO_DATA && typeof window.DEMO_DATA === "object") ? window.DEMO_DATA : {};
+      const currentDemo = (window.MASTER_DATA && typeof window.MASTER_DATA === "object") ? window.MASTER_DATA : {};
       const mergedMaster = Object.assign({}, currentDemo, restoredMaster);
       const keptTables = [];
       allArrayTables.forEach((tbl) => {
@@ -1757,8 +1757,8 @@ window.handleDatabaseRestore = function (event) {
       if (!mergedMaster._activitiesByUser || typeof mergedMaster._activitiesByUser !== "object" || Array.isArray(mergedMaster._activitiesByUser)) mergedMaster._activitiesByUser = (currentDemo._activitiesByUser && typeof currentDemo._activitiesByUser === "object" && !Array.isArray(currentDemo._activitiesByUser)) ? currentDemo._activitiesByUser : {};
       if (!mergedMaster.dmAccompaniments || typeof mergedMaster.dmAccompaniments !== "object" || Array.isArray(mergedMaster.dmAccompaniments)) mergedMaster.dmAccompaniments = (currentDemo.dmAccompaniments && typeof currentDemo.dmAccompaniments === "object" && !Array.isArray(currentDemo.dmAccompaniments)) ? currentDemo.dmAccompaniments : {};
       if (!mergedMaster.salesBudgets || typeof mergedMaster.salesBudgets !== "object" || Array.isArray(mergedMaster.salesBudgets)) mergedMaster.salesBudgets = (currentDemo.salesBudgets && typeof currentDemo.salesBudgets === "object" && !Array.isArray(currentDemo.salesBudgets)) ? currentDemo.salesBudgets : {};
-      window.DEMO_DATA = mergedMaster;
-      window.DEMO_DATA.distributorSales = restoredSales.length > 0 || Array.isArray(parsed.salesData)
+      window.MASTER_DATA = mergedMaster;
+      window.MASTER_DATA.distributorSales = restoredSales.length > 0 || Array.isArray(parsed.salesData)
         ? restoredSales
         : (Array.isArray(currentDemo.distributorSales) ? currentDemo.distributorSales : []);
 
@@ -1771,21 +1771,21 @@ window.handleDatabaseRestore = function (event) {
 
       try {
         localStorage.setItem("pharma_sales_data", JSON.stringify(restoredSales));
-        localStorage.setItem("pharma_expenses_data", JSON.stringify(window.DEMO_DATA.expenses.length ? window.DEMO_DATA.expenses : window.DEMO_DATA.requestExpenses));
-        localStorage.setItem("pharma_services_data", JSON.stringify(window.DEMO_DATA.services.length ? window.DEMO_DATA.services : window.DEMO_DATA.requestServices));
-        localStorage.setItem("pharma_sales_budgets", JSON.stringify(window.DEMO_DATA.salesBudgets));
-        localStorage.setItem("pharma_quizzes", JSON.stringify(window.DEMO_DATA.quizzes));
-        localStorage.setItem("pharma_quiz_scores", JSON.stringify(window.DEMO_DATA.quizScores));
-        localStorage.setItem("pharma_dm_accompaniments", JSON.stringify(window.DEMO_DATA.dmAccompaniments));
+        localStorage.setItem("pharma_expenses_data", JSON.stringify(window.MASTER_DATA.expenses.length ? window.MASTER_DATA.expenses : window.MASTER_DATA.requestExpenses));
+        localStorage.setItem("pharma_services_data", JSON.stringify(window.MASTER_DATA.services.length ? window.MASTER_DATA.services : window.MASTER_DATA.requestServices));
+        localStorage.setItem("pharma_sales_budgets", JSON.stringify(window.MASTER_DATA.salesBudgets));
+        localStorage.setItem("pharma_quizzes", JSON.stringify(window.MASTER_DATA.quizzes));
+        localStorage.setItem("pharma_quiz_scores", JSON.stringify(window.MASTER_DATA.quizScores));
+        localStorage.setItem("pharma_dm_accompaniments", JSON.stringify(window.MASTER_DATA.dmAccompaniments));
         for (let i = localStorage.length - 1; i >= 0; i--) {
           const k = localStorage.key(i);
           if (k && k.startsWith("pharma_activities_data_")) localStorage.removeItem(k);
         }
-        Object.keys(window.DEMO_DATA._activitiesByUser).forEach((uid) => {
-          localStorage.setItem(`pharma_activities_data_${uid}`, JSON.stringify(window.DEMO_DATA._activitiesByUser[uid]));
+        Object.keys(window.MASTER_DATA._activitiesByUser).forEach((uid) => {
+          localStorage.setItem(`pharma_activities_data_${uid}`, JSON.stringify(window.MASTER_DATA._activitiesByUser[uid]));
         });
-        if (window.DEMO_DATA.companySettings) {
-          localStorage.setItem("pharma_company_settings", JSON.stringify(window.DEMO_DATA.companySettings));
+        if (window.MASTER_DATA.companySettings) {
+          localStorage.setItem("pharma_company_settings", JSON.stringify(window.MASTER_DATA.companySettings));
         }
       } catch (err) {}
 
@@ -1843,7 +1843,7 @@ window.openGoLiveModal = function () {
   if (!requireAdminProfileAction()) return;
   const currentSettings = ((window.store && window.store.companySettings && typeof window.store.companySettings.get === "function")
     ? window.store.companySettings.get()
-    : (window.DEMO_DATA && window.DEMO_DATA.companySettings)) || {};
+    : (window.MASTER_DATA && window.MASTER_DATA.companySettings)) || {};
   if (currentSettings.isProductionLaunched) {
     if (typeof showToast === "function") showToast("System is already in Active Production mode.", "warning");
     return;
@@ -1899,7 +1899,7 @@ window.confirmAndExecuteGoLive = async function () {
   if (!requireAdminProfileAction()) return;
   const preCheckSettings = ((window.store && window.store.companySettings && typeof window.store.companySettings.get === "function")
     ? window.store.companySettings.get()
-    : (window.DEMO_DATA && window.DEMO_DATA.companySettings)) || {};
+    : (window.MASTER_DATA && window.MASTER_DATA.companySettings)) || {};
   if (preCheckSettings.isProductionLaunched) {
     if (typeof showToast === "function") showToast("Go-Live blocked: Production is already active and locked.", "error");
     return;
@@ -1919,7 +1919,7 @@ window.confirmAndExecuteGoLive = async function () {
       const authUser = (window.checkAuth && window.checkAuth()) || window.currentUser || {};
       const storeUsersList = (window.store && window.store.users && typeof window.store.users.getAll === "function")
         ? window.store.users.getAll()
-        : ((window.DEMO_DATA && Array.isArray(window.DEMO_DATA.users)) ? window.DEMO_DATA.users : []);
+        : ((window.MASTER_DATA && Array.isArray(window.MASTER_DATA.users)) ? window.MASTER_DATA.users : []);
       activeAdminForBlankSlate = storeUsersList.find((u) => u.id === authUser.id);
       if (!activeAdminForBlankSlate) {
         activeAdminForBlankSlate = storeUsersList.find((u) => {
@@ -1942,29 +1942,29 @@ window.confirmAndExecuteGoLive = async function () {
     }
 
     // 2. Wipe transactional records
-    if (!window.DEMO_DATA) window.DEMO_DATA = {};
-    window.DEMO_DATA.visits = [];
-    window.DEMO_DATA.leaves = [];
-    window.DEMO_DATA.sales = [];
-    window.DEMO_DATA.notifications = [];
-    window.DEMO_DATA.workflowNotifications = [];
-    window.DEMO_DATA.announcements = [];
-    window.DEMO_DATA.dailyActivities = [];
-    window.DEMO_DATA.activities = {};
-    window.DEMO_DATA._activitiesByUser = {};
-    window.DEMO_DATA.requestExpenses = [];
-    window.DEMO_DATA.expenses = [];
-    window.DEMO_DATA.requestServices = [];
-    window.DEMO_DATA.services = [];
-    window.DEMO_DATA.salesBudgets = {};
-    window.DEMO_DATA.accountLocationRequests = [];
-    window.DEMO_DATA.importBatches = [];
-    window.DEMO_DATA.quizzes = [];
-    window.DEMO_DATA.quizScores = [];
-    window.DEMO_DATA.dmAccompaniments = {};
+    if (!window.MASTER_DATA) window.MASTER_DATA = {};
+    window.MASTER_DATA.visits = [];
+    window.MASTER_DATA.leaves = [];
+    window.MASTER_DATA.sales = [];
+    window.MASTER_DATA.notifications = [];
+    window.MASTER_DATA.workflowNotifications = [];
+    window.MASTER_DATA.announcements = [];
+    window.MASTER_DATA.dailyActivities = [];
+    window.MASTER_DATA.activities = {};
+    window.MASTER_DATA._activitiesByUser = {};
+    window.MASTER_DATA.requestExpenses = [];
+    window.MASTER_DATA.expenses = [];
+    window.MASTER_DATA.requestServices = [];
+    window.MASTER_DATA.services = [];
+    window.MASTER_DATA.salesBudgets = {};
+    window.MASTER_DATA.accountLocationRequests = [];
+    window.MASTER_DATA.importBatches = [];
+    window.MASTER_DATA.quizzes = [];
+    window.MASTER_DATA.quizScores = [];
+    window.MASTER_DATA.dmAccompaniments = {};
 
     // Wipe distributor sales, IndexedDB, and auxiliary localStorage caches
-    window.DEMO_DATA.distributorSales = [];
+    window.MASTER_DATA.distributorSales = [];
     if (window.PharmaIDB && typeof window.PharmaIDB.set === "function") {
       try { await window.PharmaIDB.set("distributor_sales_v1", null); } catch (_) {}
     }
@@ -1987,8 +1987,8 @@ window.confirmAndExecuteGoLive = async function () {
 
     if (selectedMode === "keep_setup") {
       // Reset each user's leave balance to clean yearly balance
-      if (Array.isArray(window.DEMO_DATA.users)) {
-        window.DEMO_DATA.users.forEach((u) => {
+      if (Array.isArray(window.MASTER_DATA.users)) {
+        window.MASTER_DATA.users.forEach((u) => {
           u.leaveBalance = {
             annual: 21,
             sick: 7,
@@ -2008,7 +2008,7 @@ window.confirmAndExecuteGoLive = async function () {
       activeAdmin.lineId = null;
       activeAdmin.leaveBalance = { annual: 21, sick: 7, emergency: 6, unpaid: 0, maternity: 90 };
 
-      window.DEMO_DATA.users = [activeAdmin];
+      window.MASTER_DATA.users = [activeAdmin];
       [sessionStorage, localStorage].forEach((st) => {
         try {
           const rawU = st.getItem("pharmaUser");
@@ -2026,22 +2026,22 @@ window.confirmAndExecuteGoLive = async function () {
           }
         } catch (e) {}
       });
-      window.DEMO_DATA.doctors = [];
-      window.DEMO_DATA.pharmacies = [];
-      window.DEMO_DATA.hospitals = [];
-      window.DEMO_DATA.areas = [];
-      window.DEMO_DATA.territoryHistory = [];
-      window.DEMO_DATA.productLines = [];
-      window.DEMO_DATA.distributors = [];
-      window.DEMO_DATA.bulkWeights = [];
-      window.DEMO_DATA.pharmacyOverrides = [];
-      window.DEMO_DATA.targets = [];
+      window.MASTER_DATA.doctors = [];
+      window.MASTER_DATA.pharmacies = [];
+      window.MASTER_DATA.hospitals = [];
+      window.MASTER_DATA.areas = [];
+      window.MASTER_DATA.territoryHistory = [];
+      window.MASTER_DATA.productLines = [];
+      window.MASTER_DATA.distributors = [];
+      window.MASTER_DATA.bulkWeights = [];
+      window.MASTER_DATA.pharmacyOverrides = [];
+      window.MASTER_DATA.targets = [];
     }
 
     // 3. Mark production launch in company settings
     const currentSettings = ((window.store && window.store.companySettings && typeof window.store.companySettings.get === "function")
       ? window.store.companySettings.get()
-      : (window.DEMO_DATA && window.DEMO_DATA.companySettings)) || {};
+      : (window.MASTER_DATA && window.MASTER_DATA.companySettings)) || {};
 
     currentSettings.isProductionLaunched = true;
     currentSettings.productionLaunchDate = new Date().toISOString();
@@ -2050,7 +2050,7 @@ window.confirmAndExecuteGoLive = async function () {
     if (window.store && window.store.companySettings && typeof window.store.companySettings.update === "function") {
       window.store.companySettings.update(currentSettings);
     } else {
-      window.DEMO_DATA.companySettings = currentSettings;
+      window.MASTER_DATA.companySettings = currentSettings;
       try {
         localStorage.setItem("pharma_company_settings", JSON.stringify(currentSettings));
       } catch (e) {}

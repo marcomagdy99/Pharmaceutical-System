@@ -288,8 +288,8 @@ window.populatePharmSalesAreas = function (filterUser) {
   const effLineId = window.selectedReportLineId || document.getElementById('reportLineFilter')?.value || 'all';
   const allowedLineIds = getPharmSalesAllowedLineIds(curUser);
 
-  const allAreasRaw = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
-  const allUsersForScope = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
+  const allAreasRaw = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
+  const allUsersForScope = (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
   const curRole = curUser ? (window.normalizeRole ? window.normalizeRole(curUser.role) : (curUser.role || '').toLowerCase()) : '';
   const isOpenRoleScope = curRole === 'admin' || curRole === 'administrator' || curRole === 'hr';
   let allAreas = allAreasRaw;
@@ -326,7 +326,7 @@ window.populatePharmSalesAreas = function (filterUser) {
     const vacantAreaId = selectedRepVal.split(':')[1];
     areasToDisplay = allAreas.filter((a) => a.id === vacantAreaId);
   } else if (selectedRepVal && selectedRepVal !== 'all' && selectedRepVal !== 'all_reps' && selectedRepVal !== 'all_dms') {
-    const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
+    const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
     const selUser = allUsers.find((u) => u.id === selectedRepVal);
     const selRole = selUser ? (window.normalizeRole ? window.normalizeRole(selUser.role) : (selUser.role || '').toLowerCase()) : '';
     const isLM = selRole === 'line_manager' || selRole === 'lm';
@@ -550,7 +550,7 @@ function getFilteredPharmSalesRows() {
   const allProdsList = typeof getAllProductsFlat === 'function' ? getAllProductsFlat() : [];
   const prodLineIdMap = new Map(allProdsList.map((p) => [p.id, p.lineId]));
   const prodNameLineIdMap = new Map(allProdsList.map((p) => [p.name.trim().toLowerCase(), p.lineId]));
-  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
+  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
   const areaByIdMap = new Map(allAreas.map((a) => [a.id, a]));
 
   const getEffectiveRowLineId = (r) => {
@@ -597,7 +597,7 @@ function getFilteredPharmSalesRows() {
   const isOpenRole = role === 'admin' || role === 'hr';
   const allUsers = typeof getSharedReportUsers === 'function'
     ? getSharedReportUsers()
-    : ((window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []));
+    : ((window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []));
 
   if (isRep) {
     const repAreas = (window.store && window.store.areas ? window.store.areas.getByRep(user.id) : []);
@@ -1593,7 +1593,7 @@ async function exportSalesReport() {
 let targetsModalEl = null;
 
 function getAllProductsFlat() {
-  const lines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.DEMO_DATA && window.DEMO_DATA.productLines) || []);
+  const lines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.MASTER_DATA && window.MASTER_DATA.productLines) || []);
   const out = [];
   lines.forEach((line) => {
     (line.products || []).forEach((p) => {
@@ -1617,7 +1617,7 @@ window.populateTargetLineFilter = function () {
   optAll.textContent = 'All Product Lines';
   lineSelect.appendChild(optAll);
 
-  const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.DEMO_DATA && window.DEMO_DATA.productLines) || []);
+  const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.MASTER_DATA && window.MASTER_DATA.productLines) || []);
   allLines.forEach((l) => {
     const opt = document.createElement('option');
     opt.value = l.id;
@@ -1646,7 +1646,7 @@ function updateTargetProductSelect(filterLineId = 'all') {
   const prevVal = productSelect.value;
   productSelect.replaceChildren();
 
-  const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.DEMO_DATA && window.DEMO_DATA.productLines) || []);
+  const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.MASTER_DATA && window.MASTER_DATA.productLines) || []);
   let lines = allLines;
   if (filterLineId && filterLineId !== 'all') {
     lines = allLines.filter((l) => l.id === filterLineId);
@@ -1676,7 +1676,7 @@ function updateTargetProductSelectForArea(selectedAreaId) {
   const lineSelect = document.getElementById('targetLineFilterSelect');
   let filterLineId = lineSelect ? lineSelect.value : 'all';
   if (filterLineId === 'all' && selectedAreaId) {
-    const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
+    const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
     const areaObj = allAreas.find((a) => a.id === selectedAreaId);
     if (areaObj && areaObj.lineId) filterLineId = areaObj.lineId;
   }
@@ -1686,9 +1686,9 @@ function updateTargetProductSelectForArea(selectedAreaId) {
 function populateTargetAreaSelect(filterLineId = 'all') {
   const areaSelect = document.getElementById('targetAreaSelect') || document.getElementById('targetRepSelect');
   if (!areaSelect) return;
-  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
+  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
   const allUsers = (window.store && window.store.users ? window.store.users.getAll() : []);
-  const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.DEMO_DATA && window.DEMO_DATA.productLines) || []);
+  const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.MASTER_DATA && window.MASTER_DATA.productLines) || []);
 
   let areasToDisplay = allAreas;
   if (filterLineId && filterLineId !== 'all') {
@@ -1770,7 +1770,7 @@ function renderTargetsTable(filterLineId) {
     .sort((a, b) => (b.month || '').localeCompare(a.month || ''));
   const allProducts = getAllProductsFlat();
   const allUsers = (window.store && window.store.users ? window.store.users.getAll() : []);
-  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
+  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
 
   if (effLineId && effLineId !== 'all') {
     targets = targets.filter((t) => {
@@ -1916,7 +1916,7 @@ function editTarget(id) {
   }
   const t = window.store && window.store.targets ? window.store.targets.getById(id) : null;
   if (!t) return;
-  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
+  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
   let areaId = t.areaId;
   if (!areaId && t.repId) {
     const a = allAreas.find((ar) => ar.repId === t.repId);
@@ -1980,7 +1980,7 @@ function saveTarget() {
     return;
   }
 
-  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
+  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
   const area = allAreas.find((a) => a.id === areaId);
   const repId = area ? (area.repId || null) : null;
 

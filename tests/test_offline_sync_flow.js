@@ -101,7 +101,7 @@ assert(pendingBadge.includes('Offline Pending'), 'Must display "Offline Pending"
 console.log('✓ Badge renders correctly while offline: [ ' + pendingBadge.replace(/<[^>]+>/g, '').trim() + ' ]');
 
 // 4. Test Auto-Sync Trigger
-window.DEMO_DATA = {
+window.MASTER_DATA = {
   visits: [mockVisit]
 };
 
@@ -110,7 +110,7 @@ let cloudPayload = null;
 let visitSyncedViaApi = false;
 window.pushLocalToCloud = (immediate) => {
   cloudPushed = true;
-  cloudPayload = JSON.parse(JSON.stringify(window.DEMO_DATA));
+  cloudPayload = JSON.parse(JSON.stringify(window.MASTER_DATA));
 };
 window.syncVisitToCloud = async (action, v) => {
   visitSyncedViaApi = true;

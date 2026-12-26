@@ -44,7 +44,7 @@ function canManageVisitReschedule(user, visit) {
   }
   const repUser = (window.store && window.store.users)
     ? window.store.users.getById(visit.repId)
-    : ((window.DEMO_DATA && Array.isArray(window.DEMO_DATA.users)) ? window.DEMO_DATA.users.find((u) => u.id === visit.repId) : null);
+    : ((window.MASTER_DATA && Array.isArray(window.MASTER_DATA.users)) ? window.MASTER_DATA.users.find((u) => u.id === visit.repId) : null);
   if (repUser && (repUser.managerId === user.id || repUser.dmId === user.id)) return true;
   return false;
 }
@@ -58,7 +58,7 @@ function isVisitReschedulable(visit) {
 function getDailyRescheduleCount(userId, dateStr) {
   const allVisits = (window.store && window.store.visits)
     ? window.store.visits.getAll()
-    : (window.DEMO_DATA && window.DEMO_DATA.visits) || [];
+    : (window.MASTER_DATA && window.MASTER_DATA.visits) || [];
 
   let count = 0;
   allVisits.forEach((v) => {
@@ -295,8 +295,8 @@ function releaseAccompanimentForDate(targetRepId, dateStr, allVisits) {
 
     if (changed) {
       localStorage.setItem(storageKey, JSON.stringify(cached));
-      if (window.DEMO_DATA) {
-        window.DEMO_DATA.dmAccompaniments = cached;
+      if (window.MASTER_DATA) {
+        window.MASTER_DATA.dmAccompaniments = cached;
         if (typeof window.saveDataToStorage === "function") window.saveDataToStorage();
       }
     }
@@ -315,7 +315,7 @@ function openRescheduleModal(visitId) {
   // 1. Fetch Visit & Validate Ownership / Status
   const allVisits = (window.store && window.store.visits)
     ? window.store.visits.getAll()
-    : (window.DEMO_DATA && window.DEMO_DATA.visits) || [];
+    : (window.MASTER_DATA && window.MASTER_DATA.visits) || [];
   const visit = allVisits.find((v) => String(v.id) === String(visitId));
   if (!visit) {
     if (typeof showToast === "function") showToast("Visit not found.", "error");
@@ -416,7 +416,7 @@ function notifyManagerOnRescheduleOrMissed(options) {
   const { action, visit, oldDate, newDate, reason, targetRepId, user, wasAccompanied, prevDoubleUserIds } = options;
   const repObj = (window.store && window.store.users)
     ? window.store.users.getById(targetRepId)
-    : ((window.DEMO_DATA && Array.isArray(window.DEMO_DATA.users)) ? window.DEMO_DATA.users.find((u) => u.id === targetRepId) : null);
+    : ((window.MASTER_DATA && Array.isArray(window.MASTER_DATA.users)) ? window.MASTER_DATA.users.find((u) => u.id === targetRepId) : null);
   const recipientDmId = (repObj && (repObj.dmId || repObj.managerId)) || null;
   const companionIds = Array.isArray(prevDoubleUserIds)
     ? prevDoubleUserIds
@@ -534,7 +534,7 @@ function handleRescheduleSubmit(e) {
 
   const allVisits = (window.store && window.store.visits)
     ? window.store.visits.getAll()
-    : (window.DEMO_DATA && window.DEMO_DATA.visits) || [];
+    : (window.MASTER_DATA && window.MASTER_DATA.visits) || [];
   const visit = allVisits.find((v) => String(v.id) === String(visitId));
   if (!visit) return;
 
@@ -599,7 +599,7 @@ function handleRescheduleSubmit(e) {
     const oldDate = visit.date;
     const repObjForNotif = (window.store && window.store.users)
       ? window.store.users.getById(targetRepId)
-      : ((window.DEMO_DATA && Array.isArray(window.DEMO_DATA.users)) ? window.DEMO_DATA.users.find((u) => u.id === targetRepId) : null);
+      : ((window.MASTER_DATA && Array.isArray(window.MASTER_DATA.users)) ? window.MASTER_DATA.users.find((u) => u.id === targetRepId) : null);
     const recipientDmId = (repObjForNotif && (repObjForNotif.dmId || repObjForNotif.managerId)) || user.dmId || user.managerId || null;
     const wasAccompanied = checkVisitWasAccompanied(visit, targetRepId, oldDate, recipientDmId);
     const prevDoubleUserIds = Array.from(new Set([
@@ -673,7 +673,7 @@ function handleRescheduleSubmit(e) {
     const targetRepId = visit.repId || user.id;
     const repObjForNotif = (window.store && window.store.users)
       ? window.store.users.getById(targetRepId)
-      : ((window.DEMO_DATA && Array.isArray(window.DEMO_DATA.users)) ? window.DEMO_DATA.users.find((u) => u.id === targetRepId) : null);
+      : ((window.MASTER_DATA && Array.isArray(window.MASTER_DATA.users)) ? window.MASTER_DATA.users.find((u) => u.id === targetRepId) : null);
     const recipientDmId = (repObjForNotif && (repObjForNotif.dmId || repObjForNotif.managerId)) || user.dmId || user.managerId || null;
     const wasAccompanied = checkVisitWasAccompanied(visit, targetRepId, visit.date, recipientDmId);
     const nowIso = getRescheduleNowIso();

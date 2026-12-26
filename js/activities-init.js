@@ -243,10 +243,10 @@
     const r = Core.getNormalizedRole ? Core.getNormalizedRole(user) : (user.role || "").toLowerCase();
     if (r !== "admin" && r !== Core.ROLES.ADMIN) return;
     if (!window.confirm("Delete this location request?")) return;
-    if (!window.DEMO_DATA || !Array.isArray(window.DEMO_DATA.accountLocationRequests)) return;
-    const before = window.DEMO_DATA.accountLocationRequests.length;
-    window.DEMO_DATA.accountLocationRequests = window.DEMO_DATA.accountLocationRequests.filter((x) => x && String(x.id) !== String(id));
-    if (window.DEMO_DATA.accountLocationRequests.length === before) return;
+    if (!window.MASTER_DATA || !Array.isArray(window.MASTER_DATA.accountLocationRequests)) return;
+    const before = window.MASTER_DATA.accountLocationRequests.length;
+    window.MASTER_DATA.accountLocationRequests = window.MASTER_DATA.accountLocationRequests.filter((x) => x && String(x.id) !== String(id));
+    if (window.MASTER_DATA.accountLocationRequests.length === before) return;
     if (typeof window.saveDataToStorage === "function") window.saveDataToStorage();
     if (typeof window.pushLocalToCloud === "function") await window.pushLocalToCloud(true);
     renderLocationRequestsTable();

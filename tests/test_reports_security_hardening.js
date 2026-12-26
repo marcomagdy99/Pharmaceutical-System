@@ -153,7 +153,7 @@ function buildSandbox() {
         if (this.onload) this.onload({ target: { result: file._text } });
       };
     },
-    DEMO_DATA: {
+    MASTER_DATA: {
       users,
       productLines,
       areas,
@@ -234,7 +234,7 @@ function buildSandbox() {
       distributorSales: { getAll: () => distributorSales },
       leaves: { getAll: () => leaves },
       visits: { getAll: () => visits },
-      companySettings: { get: () => sandbox.DEMO_DATA.companySettings },
+      companySettings: { get: () => sandbox.MASTER_DATA.companySettings },
       publicHolidays: { getAll: () => [] },
       targets: {
         getAll: () => targets,
@@ -289,13 +289,13 @@ assert.strictEqual(ctx.getFilteredPharmSalesRows().length, 0, 'Unauthenticated s
 assert.strictEqual(ctx.buildSopsData(2026, ['11']).repRows.length, 0, 'Unauthenticated SOPs build must return 0 rows');
 
 // 2. Non-admin with 0 assigned lines must NOT get allLines (Fail-Closed)
-const dmNoLine = ctx.DEMO_DATA.users.find((u) => u.id === 'dm_noline');
+const dmNoLine = ctx.MASTER_DATA.users.find((u) => u.id === 'dm_noline');
 setUser(dmNoLine);
 ctx.populateReportLineFilter(dmNoLine);
 assert.strictEqual(ctx.selectedReportLineId, '', 'User with 0 assigned lines must not get allLines');
 
 // 3. general_manager gets strictly subordinate line & rep access (no cross-team l2/rep2 leak)
-const gmUser = ctx.DEMO_DATA.users.find((u) => u.id === 'gm1');
+const gmUser = ctx.MASTER_DATA.users.find((u) => u.id === 'gm1');
 setUser(gmUser);
 ctx.populateReportLineFilter(gmUser);
 assert(getEl('reportLineFilter').options.some((o) => o.value === 'l1'), 'GM must see subordinate line l1');
@@ -305,7 +305,7 @@ assert(gmScope.allowedReps.some((r) => r.id === 'rep1'), 'GM must see subordinat
 assert(!gmScope.allowedReps.some((r) => r.id === 'rep2'), 'GM must NOT see unrelated rep2');
 
 // 4. product_manager restricted to own line, and sales bypass via selectedLine fails closed
-const pmUser = ctx.DEMO_DATA.users.find((u) => u.id === 'pm1');
+const pmUser = ctx.MASTER_DATA.users.find((u) => u.id === 'pm1');
 setUser(pmUser);
 ctx.initAllFilters(pmUser);
 ctx.selectedReportLineId = 'l2'; // Attempted bypass to Line 2
@@ -337,7 +337,7 @@ assert.strictEqual(ctx.getReportHierarchyFilterScope('sops').allowedReps.length,
 assert.strictEqual(ctx.getFilteredPharmSalesRows().length, 0, 'Unknown role fails closed in sales rows');
 
 // 6. Line Manager sees direct rep (managerId === lm1) AND DM-team rep
-const lmUser = ctx.DEMO_DATA.users.find((u) => u.id === 'lm1');
+const lmUser = ctx.MASTER_DATA.users.find((u) => u.id === 'lm1');
 setUser(lmUser);
 ctx.selectedReportLineId = 'all';
 ctx.initAllFilters(lmUser);
@@ -361,7 +361,7 @@ assert.strictEqual(sopsRendered, true, 'refreshActiveReportIfVisible must re-ren
 ctx.renderSopsReport = origRenderSops;
 
 // 8. Arabic CSV import headers preserved & unmatched rep -> null (not u1790626000001)
-setUser(ctx.DEMO_DATA.users.find((u) => u.id === 'admin1'));
+setUser(ctx.MASTER_DATA.users.find((u) => u.id === 'admin1'));
 getEl('importDoctorsRepSelect').value = '';
 ctx.handleDoctorsFileSelected({
   target: {
@@ -377,7 +377,7 @@ assert(docPreviewHtml.includes('Unassigned'), 'Unmatched rep should display Unas
 assert(!docPreviewHtml.includes('u1790626000001'), 'Must not fall back to u1790626000001');
 
 // 9. SOPs Report: productLines fixed, half-day leaves, executed visits only, no name collision
-setUser(ctx.DEMO_DATA.users.find((u) => u.id === 'rep1'));
+setUser(ctx.MASTER_DATA.users.find((u) => u.id === 'rep1'));
 const sopsData = ctx.buildSopsData(2026, ['11']);
 assert.strictEqual(sopsData.repRows.length, 1, 'Rep sees self in SOPs');
 const r1 = sopsData.repRows[0];
@@ -396,11 +396,11 @@ assert(!sopsRows[0].innerHTML.includes('onclick='), 'SOPs table must not use inl
 assert(sopsRows[0].innerHTML.includes('data-action="view-sops-visits"'), 'SOPs table uses data-action delegation');
 
 // 11. Targets modal: Admin only, duplicate prevention, cross-line editTarget
-setUser(ctx.DEMO_DATA.users.find((u) => u.id === 'bu_not_admin') || { id: 'bu1', role: 'business_unit' });
+setUser(ctx.MASTER_DATA.users.find((u) => u.id === 'bu_not_admin') || { id: 'bu1', role: 'business_unit' });
 ctx.openTargetsModal();
 assert.strictEqual(getEl('targetsModal').style.display, '', 'Non-admin must be denied openTargetsModal');
 
-setUser(ctx.DEMO_DATA.users.find((u) => u.id === 'admin1'));
+setUser(ctx.MASTER_DATA.users.find((u) => u.id === 'admin1'));
 ctx.openTargetsModal();
 getEl('targetEditId').value = '';
 getEl('targetAreaSelect').value = 'a1';
@@ -434,13 +434,13 @@ ctx.viewSopsRepVisits('rep1');
 assert.strictEqual(dailyTimelineCalled, true, 'viewSopsRepVisits must call renderDailyTimeline');
 
 // 13. Non-admin handleExcelUpload blocked + clears file input
-setUser(ctx.DEMO_DATA.users.find((u) => u.id === 'rep1'));
+setUser(ctx.MASTER_DATA.users.find((u) => u.id === 'rep1'));
 const fakeEvent = { target: { files: [{ name: 'evil.xlsx' }], value: 'C:\\evil.xlsx' } };
 ctx.handleExcelUpload(fakeEvent);
 assert.strictEqual(fakeEvent.target.value, '', 'Unauthorized handleExcelUpload must clear input and abort');
 
 // 14. saveTarget duplicate check also blocks edits colliding with another existing target
-setUser(ctx.DEMO_DATA.users.find((u) => u.id === 'admin1'));
+setUser(ctx.MASTER_DATA.users.find((u) => u.id === 'admin1'));
 getEl('targetEditId').value = '';
 getEl('targetAreaSelect').value = 'a1';
 getEl('targetProductSelect').value = 'p1';
@@ -496,7 +496,7 @@ assert(syncedHosp, 'syncReportsData must read from store.hospitals');
 assert.strictEqual(syncedHosp.area, '', 'syncReportsData must not hardcode Nasr City fallback');
 
 // 17. SOPs weekend default aligns to 'none' (Friday only) & fallback lineName is 'Unassigned'
-ctx.DEMO_DATA.companySettings = { defaultDailyVisitsTarget: 8 };
+ctx.MASTER_DATA.companySettings = { defaultDailyVisitsTarget: 8 };
 const calDefault = ctx.computeMonthWorkingDays(2026, 11);
 assert.strictEqual(calDefault.secDay, 'none', 'computeMonthWorkingDays must default secondaryWeekendDay to none');
 assert.strictEqual(calDefault.statutoryWorkingDays, 26, 'Nov 2026 Friday-only has 26 statutory working days');
@@ -506,7 +506,7 @@ const noLineSops = ctx.buildSopsData(2026, ['11']);
 assert.strictEqual(noLineSops.repRows[0].lineName, 'Unassigned', 'SOPs missing line fallback must be Unassigned');
 
 // 18. Export CSV formula injection neutralization (Sales + SOPs fallback)
-setUser(ctx.DEMO_DATA.users.find((u) => u.id === 'admin1'));
+setUser(ctx.MASTER_DATA.users.find((u) => u.id === 'admin1'));
 ctx.selectedReportLineId = 'all';
 getEl('pharmSalesProductSelect').value = 'all';
 getEl('pharmSalesDistributorSelect').value = 'all';

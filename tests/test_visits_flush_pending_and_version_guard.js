@@ -56,7 +56,7 @@ function makeStore() {
     JSON,
     USE_SUPABASE_BACKEND: true,
     PHARMA_API_BASE: 'https://api.example.test',
-    DEMO_DATA: { visits: [] }
+    MASTER_DATA: { visits: [] }
   };
   sandbox.window = sandbox;
   const context = vm.createContext(sandbox);
@@ -75,7 +75,7 @@ function makeStore() {
     { id: 'v-synced-3', repId: 'rep-1', date: '2026-12-20', syncedToCloud: true }
   ];
   const unsynced = { id: 'v-pending-1', repId: 'rep-1', date: '2026-12-22', syncedToCloud: false };
-  client.sandbox.DEMO_DATA.visits = [...syncedRows, unsynced];
+  client.sandbox.MASTER_DATA.visits = [...syncedRows, unsynced];
 
   const uploaded = [];
   client.sandbox.syncVisitToCloud = async (action, visit) => { uploaded.push(visit.id); return true; };
@@ -94,7 +94,7 @@ function makeStore() {
 
   // A row whose upload fails stays queued and is the only thing retried.
   const stuck = makeStore();
-  stuck.sandbox.DEMO_DATA.visits = [
+  stuck.sandbox.MASTER_DATA.visits = [
     { id: 'v-synced-9', repId: 'rep-1', date: '2026-12-01', syncedToCloud: true },
     { id: 'v-stuck', repId: 'rep-1', date: '2026-12-02', syncedToCloud: false }
   ];
@@ -103,8 +103,8 @@ function makeStore() {
   const stuckResult = await stuck.store.visits.flush();
   assert.strictEqual(JSON.stringify(retried), JSON.stringify(['v-stuck']));
   assert.strictEqual(stuckResult.remaining, 1);
-  assert.strictEqual(stuck.sandbox.DEMO_DATA.visits.length, 1, 'only the failed row stays queued');
-  assert.strictEqual(stuck.sandbox.DEMO_DATA.visits[0].id, 'v-stuck');
+  assert.strictEqual(stuck.sandbox.MASTER_DATA.visits.length, 1, 'only the failed row stays queued');
+  assert.strictEqual(stuck.sandbox.MASTER_DATA.visits[0].id, 'v-stuck');
   console.log('ok 1 - flush uploads only the rows that have not synced yet');
 
   // -------------------------------------------------------------------------

@@ -77,7 +77,7 @@ function run(filters) {
       productLines: { getAll: () => [{ id: 'l1', name: 'Line One' }] },
       hospitals: { getAll: () => [] },
     },
-    DEMO_DATA: {},
+    MASTER_DATA: {},
     checkAuth: () => ({ id: 'admin1', role: 'admin', name: 'Admin' }),
     normalizeRole: (r) => String(r || '').toLowerCase(),
     isAdmin: (u) => String(u && u.role || '').toLowerCase() === 'admin',

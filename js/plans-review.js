@@ -77,8 +77,8 @@ function readDmAccompanimentsMap() {
     const raw = localStorage.getItem("pharma_dm_accompaniments");
     if (raw) localMap = JSON.parse(raw) || {};
   } catch (e) {}
-  const cloudMap = (window.DEMO_DATA && window.DEMO_DATA.dmAccompaniments && typeof window.DEMO_DATA.dmAccompaniments === "object")
-    ? window.DEMO_DATA.dmAccompaniments
+  const cloudMap = (window.MASTER_DATA && window.MASTER_DATA.dmAccompaniments && typeof window.MASTER_DATA.dmAccompaniments === "object")
+    ? window.MASTER_DATA.dmAccompaniments
     : {};
   const merged = Object.assign({}, localMap);
   Object.keys(cloudMap).forEach((dmId) => {
@@ -91,8 +91,8 @@ function saveDmAccompanimentsMap(map) {
   try {
     localStorage.setItem("pharma_dm_accompaniments", JSON.stringify(map || {}));
   } catch (e) {}
-  if (window.DEMO_DATA) {
-    window.DEMO_DATA.dmAccompaniments = map || {};
+  if (window.MASTER_DATA) {
+    window.MASTER_DATA.dmAccompaniments = map || {};
     if (typeof window.saveDataToStorage === "function") {
       window.saveDataToStorage();
     }
@@ -111,15 +111,15 @@ function getAuthenticatedPlanUser() {
 }
 
 function getPlanStoreUsers() {
-  return (window.store && window.store.users ? window.store.users.getAll() : null) || (window.DEMO_DATA && window.DEMO_DATA.users) || [];
+  return (window.store && window.store.users ? window.store.users.getAll() : null) || (window.MASTER_DATA && window.MASTER_DATA.users) || [];
 }
 
 function getPlanStoreAreas() {
-  return (window.store && window.store.areas ? window.store.areas.getAll() : null) || (window.DEMO_DATA && window.DEMO_DATA.areas) || [];
+  return (window.store && window.store.areas ? window.store.areas.getAll() : null) || (window.MASTER_DATA && window.MASTER_DATA.areas) || [];
 }
 
 function getPlanStoreDoctors() {
-  return (window.store && window.store.doctors ? window.store.doctors.getAll() : null) || (window.DEMO_DATA && window.DEMO_DATA.doctors) || [];
+  return (window.store && window.store.doctors ? window.store.doctors.getAll() : null) || (window.MASTER_DATA && window.MASTER_DATA.doctors) || [];
 }
 
 function escapePlanHtml(val) {
@@ -136,8 +136,8 @@ function getMasterVisits() {
   if (window.store && window.store.visits && typeof window.store.visits.getAll === "function") {
     return window.store.visits.getAll();
   }
-  if (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.visits)) {
-    return window.DEMO_DATA.visits;
+  if (window.MASTER_DATA && Array.isArray(window.MASTER_DATA.visits)) {
+    return window.MASTER_DATA.visits;
   }
   try {
     const cached = localStorage.getItem("pharma_master_data");
@@ -161,8 +161,8 @@ function saveMasterVisits(visits, modifiedVisits = []) {
       }
     });
   }
-  if (window.DEMO_DATA) {
-    window.DEMO_DATA.visits = visits;
+  if (window.MASTER_DATA) {
+    window.MASTER_DATA.visits = visits;
   }
   if (window.store && window.store.visits && typeof window.store.visits.update === "function" && Array.isArray(modifiedVisits) && modifiedVisits.length > 0) {
     modifiedVisits.forEach((v) => {
@@ -239,7 +239,7 @@ function getScopedSubordinateReps(currentUser) {
 
 function getRepDirectDm(rep, allUsers) {
   if (!rep) return null;
-  const users = allUsers || (window.store && window.store.users ? window.store.users.getAll() : null) || (window.DEMO_DATA && window.DEMO_DATA.users) || [];
+  const users = allUsers || (window.store && window.store.users ? window.store.users.getAll() : null) || (window.MASTER_DATA && window.MASTER_DATA.users) || [];
   const dmId = rep.dmId || rep.managerId;
   if (!dmId) return null;
   return users.find((u) => {
@@ -366,7 +366,7 @@ function canUserApproveForRep(currentUser, rep, allUsers, visit = null) {
   // 2. Medical Reps never have approval authority
   if (role === "medical_rep" || role === "rep") return false;
 
-  const users = allUsers || (window.store && window.store.users ? window.store.users.getAll() : null) || (window.DEMO_DATA && window.DEMO_DATA.users) || [];
+  const users = allUsers || (window.store && window.store.users ? window.store.users.getAll() : null) || (window.MASTER_DATA && window.MASTER_DATA.users) || [];
   const plansWf = getPlansWfConfig();
   const stage = visit ? getEffectivePlanStage(visit) : null;
 
@@ -467,7 +467,7 @@ function populatePlansLineFilter(currentUser) {
   const isFullAdmin = role === "admin" || role === "hr";
   const allActiveLines = window.store && window.store.productLines
     ? window.store.productLines.getAll().filter((l) => (l.status || "Active") === "Active")
-    : ((window.DEMO_DATA && window.DEMO_DATA.productLines) || []);
+    : ((window.MASTER_DATA && window.MASTER_DATA.productLines) || []);
   const userLines = isFullAdmin
     ? allActiveLines
     : (window.getUserLines ? window.getUserLines(currentUser.id) : []);

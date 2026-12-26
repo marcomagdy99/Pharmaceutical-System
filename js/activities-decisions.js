@@ -314,7 +314,7 @@
             const hr = Core.getHrUser();
             nextApproverId = hr ? hr.id : null;
           } else if (exp.status === Core.REQUEST_STATUS.PENDING_DM) {
-            const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users)) || [];
+            const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users)) || [];
             const requester = allUsers.find((u) => u.id === exp.requesterId);
             const reqMgrId = requester && (requester.managerId || requester.dmId);
             const dm = reqMgrId ? allUsers.find((u) => u.id === reqMgrId) : Core._state.currentUser;

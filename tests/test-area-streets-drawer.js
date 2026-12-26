@@ -132,7 +132,7 @@ assert.strictEqual(btnEl._chevronEl.style.transform, 'rotate(0deg)');
 console.log('✓ 5. toggleAreaStreetsDrawer smoothly toggles display, label, and chevron rotation');
 
 // 6. Test migrateLegacyAreaNames
-sandbox.DEMO_DATA = {
+sandbox.MASTER_DATA = {
   areas: [
     { id: 'a1', name: 'Bolak El Dakror', code: 'GIZ-N009', bricks: [] },
     { id: 'a2', name: 'Dokki', code: 'GIZ-N002', bricks: [] },
@@ -141,15 +141,15 @@ sandbox.DEMO_DATA = {
 };
 sandbox.store = {
   areas: {
-    getAll: () => sandbox.DEMO_DATA.areas,
+    getAll: () => sandbox.MASTER_DATA.areas,
     _defaultLineId: () => 'line1'
   }
 };
 sandbox.migrateLegacyAreaNames();
-assert.strictEqual(sandbox.DEMO_DATA.areas[0].name, 'Giza V - Brick 2', 'Bolak El Dakror migrated to Giza V - Brick 2');
-assert.strictEqual(sandbox.DEMO_DATA.areas[0].code, 'GZA-B50', 'Code updated to GZA-B50');
-assert.strictEqual(sandbox.DEMO_DATA.areas[1].name, 'Giza II - Brick 1', 'Dokki migrated to Giza II - Brick 1');
-assert.strictEqual(sandbox.DEMO_DATA.areas[2].name, 'Giza V - Brick 1', 'Mohndseen migrated to Giza V - Brick 1');
+assert.strictEqual(sandbox.MASTER_DATA.areas[0].name, 'Giza V - Brick 2', 'Bolak El Dakror migrated to Giza V - Brick 2');
+assert.strictEqual(sandbox.MASTER_DATA.areas[0].code, 'GZA-B50', 'Code updated to GZA-B50');
+assert.strictEqual(sandbox.MASTER_DATA.areas[1].name, 'Giza II - Brick 1', 'Dokki migrated to Giza II - Brick 1');
+assert.strictEqual(sandbox.MASTER_DATA.areas[2].name, 'Giza V - Brick 1', 'Mohndseen migrated to Giza V - Brick 1');
 console.log('✓ 6. migrateLegacyAreaNames seamlessly migrates legacy area names and adds Giza IV - Brick 1');
 
 console.log('=== ALL AREA STREETS DRAWER TESTS PASSED! ===');

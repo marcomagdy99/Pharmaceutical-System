@@ -7,7 +7,7 @@ function getPharmaciesData() {
   if (window.store && window.store.pharmacies) {
     return window.store.pharmacies.getAll();
   }
-  return (window.DEMO_DATA && window.DEMO_DATA.pharmacies) || [];
+  return (window.MASTER_DATA && window.MASTER_DATA.pharmacies) || [];
 }
 
 function sortBilingualPharmacies(a, b) {
@@ -41,8 +41,8 @@ function getScopedPharmacies(respectActiveFilters = true) {
       (!p.areaId && !p.repId && p.area && repAreaNames.includes(p.area.toLowerCase().trim()) && (!p.lineId || repLineIds.size === 0 || repLineIds.has(p.lineId)))
     );
   } else if (isMgr) {
-    const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
-    const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
+    const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
+    const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
     let allowedTeamIds = null;
     let allowedAreaIds = null;
     let allowedAreaNames = null;
@@ -307,7 +307,7 @@ function getScopedPharmacies(respectActiveFilters = true) {
     ? window.selectedReportLineId
     : (document.getElementById('reportLineFilter')?.value ?? 'all');
   if (selectedLineId !== 'all') {
-    const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
+    const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
     pharms = pharms.filter((p) => {
       if (p.areaId) {
         const a = allAreas.find((x) => x.id === p.areaId);
@@ -381,9 +381,9 @@ function renderPharmaciesReport() {
   if (!currentUser) return;
   const normalizedRole = window.normalizeRole ? window.normalizeRole(currentUser.role) : (currentUser.role || '').toLowerCase();
   const isAdmin = normalizedRole === 'admin';
-  const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
-  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
-  const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.DEMO_DATA && window.DEMO_DATA.productLines)) || [];
+  const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
+  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
+  const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.MASTER_DATA && window.MASTER_DATA.productLines)) || [];
   const lang = (window.getCurrentLang && window.getCurrentLang()) || "en";
 
   const areaById = new Map(allAreas.map((a) => [a.id, a]));
@@ -561,8 +561,8 @@ function savePharmacy() {
   if (window.store && window.store.areas) {
     areaObj = window.store.areas.getById(assignedAreaId);
   }
-  if (!areaObj && window.DEMO_DATA && window.DEMO_DATA.areas) {
-    areaObj = window.DEMO_DATA.areas.find((a) => a.id === assignedAreaId);
+  if (!areaObj && window.MASTER_DATA && window.MASTER_DATA.areas) {
+    areaObj = window.MASTER_DATA.areas.find((a) => a.id === assignedAreaId);
   }
 
   if (areaObj) {
@@ -574,7 +574,7 @@ function savePharmacy() {
   const modalRepId = (repSelectEl && repSelectEl.value && repSelectEl.value !== "all") ? repSelectEl.value : null;
   const assignedRepId = modalRepId || (areaObj ? (areaObj.repId || null) : null);
 
-  const allUsersList = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
+  const allUsersList = (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
   let assignedDmId = null;
   let assignedLmId = null;
   if (assignedRepId) {
@@ -622,13 +622,13 @@ function savePharmacy() {
       }
     }
     if (!assignedLmId && assignedLineId) {
-      const lines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.DEMO_DATA && window.DEMO_DATA.productLines)) || [];
+      const lines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.MASTER_DATA && window.MASTER_DATA.productLines)) || [];
       const lineObj = lines.find(l => l.id === assignedLineId);
       if (lineObj && lineObj.lineManagerId) assignedLmId = lineObj.lineManagerId;
     }
   }
 
-  const existingPharm = id ? ((window.store && window.store.pharmacies ? window.store.pharmacies.getById(id) : null) || (window.DEMO_DATA?.pharmacies?.find((p) => p.id === id))) : null;
+  const existingPharm = id ? ((window.store && window.store.pharmacies ? window.store.pharmacies.getById(id) : null) || (window.MASTER_DATA?.pharmacies?.find((p) => p.id === id))) : null;
 
   const pharmacyObj = {
     ...(existingPharm || {}),
@@ -648,13 +648,13 @@ function savePharmacy() {
   if (window.store && window.store.pharmacies) {
     window.store.pharmacies.save(pharmacyObj);
   } else {
-    if (!window.DEMO_DATA) window.DEMO_DATA = {};
-    if (!Array.isArray(window.DEMO_DATA.pharmacies)) window.DEMO_DATA.pharmacies = [];
-    const idx = window.DEMO_DATA.pharmacies.findIndex((p) => p.id === pharmacyObj.id);
+    if (!window.MASTER_DATA) window.MASTER_DATA = {};
+    if (!Array.isArray(window.MASTER_DATA.pharmacies)) window.MASTER_DATA.pharmacies = [];
+    const idx = window.MASTER_DATA.pharmacies.findIndex((p) => p.id === pharmacyObj.id);
     if (idx >= 0) {
-      window.DEMO_DATA.pharmacies[idx] = { ...window.DEMO_DATA.pharmacies[idx], ...pharmacyObj };
+      window.MASTER_DATA.pharmacies[idx] = { ...window.MASTER_DATA.pharmacies[idx], ...pharmacyObj };
     } else {
-      window.DEMO_DATA.pharmacies.unshift(pharmacyObj);
+      window.MASTER_DATA.pharmacies.unshift(pharmacyObj);
     }
     if (typeof window.saveDataToStorage === "function") window.saveDataToStorage();
   }
@@ -707,8 +707,8 @@ function confirmDeletePharmacy() {
 
   if (window.store && window.store.pharmacies) {
     window.store.pharmacies.delete(pharmacyToDeleteId);
-  } else if (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.pharmacies)) {
-    window.DEMO_DATA.pharmacies = window.DEMO_DATA.pharmacies.filter((p) => p.id !== pharmacyToDeleteId);
+  } else if (window.MASTER_DATA && Array.isArray(window.MASTER_DATA.pharmacies)) {
+    window.MASTER_DATA.pharmacies = window.MASTER_DATA.pharmacies.filter((p) => p.id !== pharmacyToDeleteId);
     if (typeof window.saveDataToStorage === "function") window.saveDataToStorage();
   }
 
@@ -751,9 +751,9 @@ function exportPharmaciesDirectory() {
     return;
   }
 
-  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
-  const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
-  const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.DEMO_DATA && window.DEMO_DATA.productLines) || []);
+  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
+  const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
+  const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.MASTER_DATA && window.MASTER_DATA.productLines) || []);
   const areaById = new Map(allAreas.map((a) => [a.id, a]));
   const userById = new Map(allUsers.map((u) => [u.id, u]));
   const lineById = new Map(allLines.map((l) => [l.id, l]));

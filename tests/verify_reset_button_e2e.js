@@ -29,8 +29,8 @@ global.hashPassword = async (pwd) => {
   return crypto.createHash('sha256').update(pwd).digest('hex');
 };
 
-// Mock user in DEMO_DATA
-window.DEMO_DATA = {
+// Mock user in MASTER_DATA
+window.MASTER_DATA = {
   users: [
     {
       id: 'u1790626000001',

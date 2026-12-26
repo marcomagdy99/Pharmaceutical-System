@@ -114,7 +114,7 @@ const sandbox = {
     querySelectorAll() { return []; },
     addEventListener() {}
   },
-  DEMO_DATA: {
+  MASTER_DATA: {
     users,
     productLines: [{ id: 'L1', name: 'Line 1' }, { id: 'L2', name: 'Line 2' }],
     areas: [],

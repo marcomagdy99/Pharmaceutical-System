@@ -383,12 +383,12 @@
       } catch (e) {}
     }
 
-    const allDoctors = (window.store && window.store.doctors ? window.store.doctors.getAll() : (window.DEMO_DATA && window.DEMO_DATA.doctors) || []);
+    const allDoctors = (window.store && window.store.doctors ? window.store.doctors.getAll() : (window.MASTER_DATA && window.MASTER_DATA.doctors) || []);
     if (!user || !user.id) return [];
 
     const role = window.normalizeRole ? window.normalizeRole(user.role) : (user.role || "").toLowerCase();
-    const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
-    const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
+    const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
+    const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
 
     // Full access roles (Admin / HR only)
     if (["admin", "hr"].includes(role)) {

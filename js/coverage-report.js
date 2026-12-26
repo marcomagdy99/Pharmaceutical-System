@@ -295,13 +295,13 @@ function buildCoverageDataset() {
     ? getSharedReportUsers()
     : ((window.store && window.store.users && typeof window.store.users.getAll === 'function'
       ? window.store.users.getAll()
-      : (window.DEMO_DATA && window.DEMO_DATA.users)) || []);
+      : (window.MASTER_DATA && window.MASTER_DATA.users)) || []);
   const allAreas = (window.store && window.store.areas && typeof window.store.areas.getAll === 'function'
     ? window.store.areas.getAll()
-    : (window.DEMO_DATA && window.DEMO_DATA.areas)) || [];
+    : (window.MASTER_DATA && window.MASTER_DATA.areas)) || [];
   const allLines = (window.store && window.store.productLines && typeof window.store.productLines.getAll === 'function'
     ? window.store.productLines.getAll()
-    : (window.DEMO_DATA && window.DEMO_DATA.productLines)) || [];
+    : (window.MASTER_DATA && window.MASTER_DATA.productLines)) || [];
 
   const diffDays = _covDiffDays(startDate, endDate);
   const numMonths = Math.max(1, Math.round((diffDays / 30.4375) * 10) / 10);
@@ -329,7 +329,7 @@ function buildCoverageDataset() {
   const freqA = lineObj && lineObj.callFrequency && lineObj.callFrequency.classA !== undefined ? Number(lineObj.callFrequency.classA) : 4;
   const freqB = lineObj && lineObj.callFrequency && lineObj.callFrequency.classB !== undefined ? Number(lineObj.callFrequency.classB) : 3;
 
-  const reportsData = (typeof REPORTS_DATA !== 'undefined' && REPORTS_DATA) ? REPORTS_DATA : (window.DEMO_DATA || {});
+  const reportsData = (typeof REPORTS_DATA !== 'undefined' && REPORTS_DATA) ? REPORTS_DATA : (window.MASTER_DATA || {});
 
   // 1. Filter raw doctors list by Doctor Class Filter
   let targetList = (Array.isArray(reportsData.doctors) ? reportsData.doctors : []).filter(Boolean).slice();

@@ -106,7 +106,7 @@ const sandbox = {
     querySelectorAll() { return []; },
     addEventListener() {}
   },
-  DEMO_DATA: { users, doctors, hospitals: [], areas, productLines, services, salesBudgets: budgets },
+  MASTER_DATA: { users, doctors, hospitals: [], areas, productLines, services, salesBudgets: budgets },
   checkAuth: () => lmUser,
   requireAuth: () => lmUser,
   store: {

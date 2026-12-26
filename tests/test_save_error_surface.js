@@ -57,7 +57,7 @@ const sandbox = {
     dispatchEvent() {}
   },
   CustomEvent: function (t, o) { this.type = t; this.detail = o && o.detail; },
-  DEMO_DATA: { users: [{ id: 'u1' }], expenses: [{ id: 'e1' }] },
+  MASTER_DATA: { users: [{ id: 'u1' }], expenses: [{ id: 'e1' }] },
   showSaveFailureBanner: (msg) => { bannerMessages.push(msg); },
   fetch: async (_url, opts = {}) => {
     if ((opts.method || 'GET').toUpperCase() === 'PUT') {

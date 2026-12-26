@@ -31,8 +31,8 @@
       ? window.store[storeTable].getAll()
       : null;
     if (Array.isArray(fromStore) && fromStore.length > 0) return fromStore;
-    if (window.IS_DEMO_MODE === true && window.DEMO_DATA && Array.isArray(window.DEMO_DATA[demoKey])) {
-      return window.DEMO_DATA[demoKey];
+    if (window.IS_DEMO_MODE === true && window.MASTER_DATA && Array.isArray(window.MASTER_DATA[demoKey])) {
+      return window.MASTER_DATA[demoKey];
     }
     return Array.isArray(fromStore) ? fromStore : [];
   }

@@ -23,7 +23,7 @@ const allAreas = [
   { id: 'area_3', name: 'Nasr City', lineId: 'line2', repId: 'rep1' },
   { id: 'area_4', name: 'Maadi', lineId: 'line1', repId: 'rep99' }
 ];
-window.DEMO_DATA.areas = allAreas;
+window.MASTER_DATA.areas = allAreas;
 
 const repUser = {
   id: 'rep1',

@@ -151,11 +151,11 @@ if (typeof window !== "undefined") {
 // ============================================================================
 // Section 0.5: Unified System Date Synchronizer
 // Ensures visits, calendar, activities, and dashboard stay synchronized.
-// If DEMO_DATA.systemDate is configured, it takes priority; otherwise uses NetworkTime.
+// If MASTER_DATA.systemDate is configured, it takes priority; otherwise uses NetworkTime.
 // ============================================================================
 function getSystemDate() {
-  if (typeof window !== "undefined" && window.DEMO_DATA && window.DEMO_DATA.systemDate) {
-    const d = new Date(window.DEMO_DATA.systemDate);
+  if (typeof window !== "undefined" && window.MASTER_DATA && window.MASTER_DATA.systemDate) {
+    const d = new Date(window.MASTER_DATA.systemDate);
     if (!isNaN(d.getTime())) return d;
   }
   if (typeof window !== "undefined" && window.NetworkTime && typeof window.NetworkTime.now === "function") {

@@ -79,13 +79,13 @@ const REPORTS_DATA = {
 };
 
 // ============================================================================
-// Section 1.5: Automatic Data Synchronization with Master Store (DEMO_DATA)
+// Section 1.5: Automatic Data Synchronization with Master Store (MASTER_DATA)
 // ============================================================================
 function syncReportsData() {
-  if (typeof window.DEMO_DATA !== 'undefined' && window.DEMO_DATA) {
+  if (typeof window.MASTER_DATA !== 'undefined' && window.MASTER_DATA) {
     // 1. Sync Doctors & Hospitals (rebuild cleanly so deleted records never persist as ghosts)
-    const syncDoctors = (window.store && window.store.doctors ? window.store.doctors.getAll() : (window.DEMO_DATA && window.DEMO_DATA.doctors)) || [];
-    const syncHospitals = (window.store && window.store.hospitals ? window.store.hospitals.getAll() : (window.DEMO_DATA && window.DEMO_DATA.hospitals)) || [];
+    const syncDoctors = (window.store && window.store.doctors ? window.store.doctors.getAll() : (window.MASTER_DATA && window.MASTER_DATA.doctors)) || [];
+    const syncHospitals = (window.store && window.store.hospitals ? window.store.hospitals.getAll() : (window.MASTER_DATA && window.MASTER_DATA.hospitals)) || [];
     const nextDoctors = [];
     const seenDocKeys = new Map();
 
@@ -142,7 +142,7 @@ function syncReportsData() {
                          window.getVisits() || [];
     const nextVisits = [];
     if (Array.isArray(sourceVisits) && sourceVisits.length > 0) {
-      const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users)) || [];
+      const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users)) || [];
       const userById = new Map(allUsers.map((u) => [u.id, u]));
       const docById = new Map();
       syncDoctors.forEach((d) => { if (d && d.id) docById.set(d.id, d); });
@@ -216,24 +216,24 @@ function syncReportsData() {
     });
 
     // 3. Purge any legacy mock distributor sales (ds_s...) if present
-    if (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.distributorSales)) {
-      const initialCount = window.DEMO_DATA.distributorSales.length;
-      window.DEMO_DATA.distributorSales = window.DEMO_DATA.distributorSales.filter((s) => {
+    if (window.MASTER_DATA && Array.isArray(window.MASTER_DATA.distributorSales)) {
+      const initialCount = window.MASTER_DATA.distributorSales.length;
+      window.MASTER_DATA.distributorSales = window.MASTER_DATA.distributorSales.filter((s) => {
         return s && s.id && !s.id.startsWith('ds_s');
       });
-      if (window.DEMO_DATA.distributorSales.length !== initialCount) {
+      if (window.MASTER_DATA.distributorSales.length !== initialCount) {
         if (typeof window.saveSalesDataToStorage === 'function') {
           window.saveSalesDataToStorage();
         }
       }
     }
     // 4. Purge any legacy mock targets (target_s...) if present
-    if (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.targets)) {
-      const initialTargetCount = window.DEMO_DATA.targets.length;
-      window.DEMO_DATA.targets = window.DEMO_DATA.targets.filter((t) => {
+    if (window.MASTER_DATA && Array.isArray(window.MASTER_DATA.targets)) {
+      const initialTargetCount = window.MASTER_DATA.targets.length;
+      window.MASTER_DATA.targets = window.MASTER_DATA.targets.filter((t) => {
         return t && t.id && !t.id.startsWith('target_s');
       });
-      if (window.DEMO_DATA.targets.length !== initialTargetCount) {
+      if (window.MASTER_DATA.targets.length !== initialTargetCount) {
         if (typeof window.saveDataToStorage === 'function') {
           window.saveDataToStorage();
         }
@@ -642,7 +642,7 @@ window.MONTH_NAMES = MONTH_NAMES;
 window.MONTH_NAMES_AR = MONTH_NAMES_AR;
 
 function getSharedReportUsers() {
-  return (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
+  return (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
 }
 
 function initAllFilters(user) {
@@ -675,7 +675,7 @@ function populateReportLineFilter(user) {
 
   const role = window.normalizeRole ? window.normalizeRole(currentUser.role) : (currentUser.role || '').toLowerCase();
   const isRep = window.isRepRole ? window.isRepRole(currentUser) : (role === 'medical_rep' || role === 'rep');
-  const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : null) || (window.DEMO_DATA && window.DEMO_DATA.productLines) || [];
+  const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : null) || (window.MASTER_DATA && window.MASTER_DATA.productLines) || [];
   const userLines = window.getUserLines ? window.getUserLines(currentUser.id) : [];
   const curVal = lineSelect.value;
 
@@ -981,7 +981,7 @@ function populateTabLmOptions(tabKey, user, lineId) {
   const isPM = window.isPMRole ? window.isPMRole(effectiveUser) : (role === 'product_manager' || role === 'pm');
   const isOpenRole = role === 'admin' || role === 'hr';
 
-  const allUsers = typeof getSharedReportUsers === 'function' ? getSharedReportUsers() : ((window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []));
+  const allUsers = typeof getSharedReportUsers === 'function' ? getSharedReportUsers() : ((window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []));
   const allLms = allUsers.filter(u => {
     const r = window.normalizeRole ? window.normalizeRole(u.role) : (u.role || '').toLowerCase();
     return r === 'line_manager' || r === 'lm';
@@ -1099,7 +1099,7 @@ function populateTabDmOptions(tabKey, user, lineId) {
   const isPM = window.isPMRole ? window.isPMRole(effectiveUser) : (role === 'product_manager' || role === 'pm');
   const isOpenRole = role === 'admin' || role === 'hr';
 
-  const allUsers = typeof getSharedReportUsers === 'function' ? getSharedReportUsers() : ((window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []));
+  const allUsers = typeof getSharedReportUsers === 'function' ? getSharedReportUsers() : ((window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []));
   const allDms = allUsers.filter(u => {
     const r = window.normalizeRole ? window.normalizeRole(u.role) : (u.role || '').toLowerCase();
     return r === 'district_manager' || r === 'dm';
@@ -1202,8 +1202,8 @@ function populateTabRepOptions(tabKey, user, lineId) {
   const isPM = window.isPMRole ? window.isPMRole(effectiveUser) : (role === 'product_manager' || role === 'pm');
   const isOpenRole = role === 'admin' || role === 'hr';
 
-  const allUsers = typeof getSharedReportUsers === 'function' ? getSharedReportUsers() : ((window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []));
-  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
+  const allUsers = typeof getSharedReportUsers === 'function' ? getSharedReportUsers() : ((window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []));
+  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
   const allReps = allUsers.filter(u => {
     if (isInactiveReportUser(u)) return false;
     return window.isRepRole ? window.isRepRole(u) : (u.role === 'medical_rep' || u.role === 'rep');
@@ -1485,7 +1485,7 @@ window.getReportHierarchyFilterScope = function (tabKey) {
   }
 
   const role = window.normalizeRole ? window.normalizeRole(user.role) : (user.role || '').toLowerCase();
-  const allUsers = typeof getSharedReportUsers === 'function' ? getSharedReportUsers() : ((window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []));
+  const allUsers = typeof getSharedReportUsers === 'function' ? getSharedReportUsers() : ((window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []));
 
   const isRep = window.isRepRole ? window.isRepRole(user) : (role === 'medical_rep' || role === 'rep');
   const isDM = role === 'district_manager' || role === 'dm';
@@ -1531,7 +1531,7 @@ window.getReportHierarchyFilterScope = function (tabKey) {
   const isVacant = Boolean(repId && repId.startsWith('vacant:'));
   let vacantAreaId = isVacant ? repId.split(':')[1] : null;
   if (vacantAreaId && !isOpenRole) {
-    const allAreasScope = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
+    const allAreasScope = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
     const targetVacant = allAreasScope.find(a => a && a.id === vacantAreaId);
     let canAccessVacant = false;
     if (targetVacant && !isRep) {
@@ -1583,7 +1583,7 @@ function populateLinesFilter(lineSelect, user = null) {
   const currentUser = user || (typeof checkAuth === 'function' ? checkAuth() : null);
   if (!currentUser) return;
 
-  const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : null) || (window.DEMO_DATA && window.DEMO_DATA.productLines) || [];
+  const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : null) || (window.MASTER_DATA && window.MASTER_DATA.productLines) || [];
   const allUsers = getSharedReportUsers();
   const role = window.normalizeRole ? window.normalizeRole(currentUser.role) : (currentUser.role || '').toLowerCase();
   const isOpenRole = role === 'admin' || role === 'hr';
@@ -1688,8 +1688,8 @@ function printCurrentReport() {
 // ============================================================================
 function populateModalHierarchy(lmSelectId, dmSelectId, repSelectId, targetRepId = null, areaSelectId = null, targetAreaId = null) {
   const allUsers = getSharedReportUsers();
-  const lines = (window.store && window.store.productLines ? window.store.productLines.getAll() : null) || (window.DEMO_DATA && window.DEMO_DATA.productLines) || [];
-  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
+  const lines = (window.store && window.store.productLines ? window.store.productLines.getAll() : null) || (window.MASTER_DATA && window.MASTER_DATA.productLines) || [];
+  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
   const lmSelect = document.getElementById(lmSelectId);
   if (!lmSelect) return;
 
@@ -1740,7 +1740,7 @@ function populateModalHierarchy(lmSelectId, dmSelectId, repSelectId, targetRepId
 
 function updateModalDMs(lmSelectId, dmSelectId, repSelectId, selectedDmId = null, targetRepId = null, areaSelectId = null, targetAreaId = null) {
   const allUsers = getSharedReportUsers();
-  const lines = (window.store && window.store.productLines ? window.store.productLines.getAll() : null) || (window.DEMO_DATA && window.DEMO_DATA.productLines) || [];
+  const lines = (window.store && window.store.productLines ? window.store.productLines.getAll() : null) || (window.MASTER_DATA && window.MASTER_DATA.productLines) || [];
   const lmSelect = document.getElementById(lmSelectId);
   const dmSelect = document.getElementById(dmSelectId);
   if (!dmSelect) return;
@@ -1806,7 +1806,7 @@ function updateModalAreas(repSelectId, areaSelectId, targetAreaId = null, curren
   const repSelect = document.getElementById(repSelectId);
   const repId = repSelect ? repSelect.value : null;
 
-  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
+  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
 
   let matchingAreas = [];
   if (repId) {
@@ -2453,10 +2453,10 @@ async function confirmImportDoctors() {
     return;
   }
 
-  const allSpecs = (window.store && window.store.specialties ? window.store.specialties.getAll() : (window.DEMO_DATA && window.DEMO_DATA.specialties)) || [];
-  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas)) || [];
+  const allSpecs = (window.store && window.store.specialties ? window.store.specialties.getAll() : (window.MASTER_DATA && window.MASTER_DATA.specialties)) || [];
+  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas)) || [];
   const allUsers = getSharedReportUsers();
-  const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.DEMO_DATA && window.DEMO_DATA.productLines)) || [];
+  const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.MASTER_DATA && window.MASTER_DATA.productLines)) || [];
 
   let importedCount = 0;
   const skippedRows = [];
@@ -2472,7 +2472,7 @@ async function confirmImportDoctors() {
     const specialty = foundSpec ? foundSpec.name : (item.specialty || 'Other');
     const specialtyAr = foundSpec ? (foundSpec.nameAr || foundSpec.name) : specialty;
 
-    const existingDocs = (window.store && window.store.doctors ? window.store.doctors.getAll() : (window.DEMO_DATA && window.DEMO_DATA.doctors)) || [];
+    const existingDocs = (window.store && window.store.doctors ? window.store.doctors.getAll() : (window.MASTER_DATA && window.MASTER_DATA.doctors)) || [];
     const rowAreaName = String(item.area || item.areaName || item.brick || '').trim().toLowerCase();
     // A row with neither a rep nor a phone is matched by name, and by name plus area
     // when it names an area; without any fallback every re-import added the row again.
@@ -2519,9 +2519,9 @@ async function confirmImportDoctors() {
     if (window.store && window.store.doctors && typeof window.store.doctors.save === 'function') {
       window.store.doctors.save(doctorObj);
     } else {
-      if (!window.DEMO_DATA) window.DEMO_DATA = {};
-      if (!Array.isArray(window.DEMO_DATA.doctors)) window.DEMO_DATA.doctors = [];
-      window.DEMO_DATA.doctors.unshift(doctorObj);
+      if (!window.MASTER_DATA) window.MASTER_DATA = {};
+      if (!Array.isArray(window.MASTER_DATA.doctors)) window.MASTER_DATA.doctors = [];
+      window.MASTER_DATA.doctors.unshift(doctorObj);
     }
     importedCount++;
   });
@@ -2773,11 +2773,11 @@ async function confirmImportPharmacies() {
     return;
   }
 
-  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas)) || [];
+  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas)) || [];
   const allUsers = getSharedReportUsers();
-  const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.DEMO_DATA && window.DEMO_DATA.productLines)) || [];
+  const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.MASTER_DATA && window.MASTER_DATA.productLines)) || [];
 
-  const existingPharms = (window.store && window.store.pharmacies ? window.store.pharmacies.getAll() : (window.DEMO_DATA && window.DEMO_DATA.pharmacies)) || [];
+  const existingPharms = (window.store && window.store.pharmacies ? window.store.pharmacies.getAll() : (window.MASTER_DATA && window.MASTER_DATA.pharmacies)) || [];
   const seenPharmKeys = new Set();
   existingPharms.forEach((p) => {
     if (!String(p.name || '').trim()) return;
@@ -2824,9 +2824,9 @@ async function confirmImportPharmacies() {
     if (window.store && window.store.pharmacies && typeof window.store.pharmacies.save === 'function') {
       window.store.pharmacies.save(pharmacyObj);
     } else {
-      if (!window.DEMO_DATA) window.DEMO_DATA = {};
-      if (!Array.isArray(window.DEMO_DATA.pharmacies)) window.DEMO_DATA.pharmacies = [];
-      window.DEMO_DATA.pharmacies.unshift(pharmacyObj);
+      if (!window.MASTER_DATA) window.MASTER_DATA = {};
+      if (!Array.isArray(window.MASTER_DATA.pharmacies)) window.MASTER_DATA.pharmacies = [];
+      window.MASTER_DATA.pharmacies.unshift(pharmacyObj);
     }
   });
 

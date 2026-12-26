@@ -72,7 +72,7 @@ const sandbox = {
   },
   Blob: class Blob {},
   URL: { createObjectURL() { return 'blob:test'; }, revokeObjectURL() {} },
-  DEMO_DATA: {
+  MASTER_DATA: {
     users: [{ id: 'u_admin', role: 'admin' }],
     doctors: [{ id: 'd_old' }],
     expenses: [{ id: 'exp_keep_me', amount: 500 }],
@@ -97,11 +97,11 @@ nextFileText = JSON.stringify({
 });
 sandbox.handleDatabaseRestore({ target: { files: [{ name: 'backup.json' }], value: 'backup.json' } });
 
-assert.strictEqual(sandbox.DEMO_DATA.users.length, 2, 'Present table users must be replaced');
-assert.strictEqual(sandbox.DEMO_DATA.doctors[0].id, 'd_new', 'Present table doctors must be replaced');
-assert.strictEqual(sandbox.DEMO_DATA.expenses.length, 1, 'Absent table expenses must be preserved');
-assert.strictEqual(sandbox.DEMO_DATA.expenses[0].id, 'exp_keep_me', 'Existing expense must remain intact');
-assert.strictEqual(sandbox.DEMO_DATA.services[0].id, 'srv_keep_me', 'Existing service must remain intact');
+assert.strictEqual(sandbox.MASTER_DATA.users.length, 2, 'Present table users must be replaced');
+assert.strictEqual(sandbox.MASTER_DATA.doctors[0].id, 'd_new', 'Present table doctors must be replaced');
+assert.strictEqual(sandbox.MASTER_DATA.expenses.length, 1, 'Absent table expenses must be preserved');
+assert.strictEqual(sandbox.MASTER_DATA.expenses[0].id, 'exp_keep_me', 'Existing expense must remain intact');
+assert.strictEqual(sandbox.MASTER_DATA.services[0].id, 'srv_keep_me', 'Existing service must remain intact');
 assert.ok(
   confirmPrompts.some((p) => p.includes('users (2)') && p.includes('doctors (1)')),
   'Confirm prompt must list replaced tables with row counts'
@@ -117,7 +117,7 @@ nextFileText = JSON.stringify({
 });
 sandbox.handleDatabaseRestore({ target: { files: [{ name: 'tiny.json' }], value: 'tiny.json' } });
 
-assert.strictEqual(sandbox.DEMO_DATA.users.length, 2, 'Refused 2-table backup must not overwrite users');
+assert.strictEqual(sandbox.MASTER_DATA.users.length, 2, 'Refused 2-table backup must not overwrite users');
 assert.ok(
   toasts.some((t) => t.type === 'error' && t.msg.toLowerCase().includes('incomplete')),
   'Refused 2-table backup must show an error toast mentioning incomplete backup'

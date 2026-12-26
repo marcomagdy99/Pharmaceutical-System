@@ -134,11 +134,11 @@ function normalizeAnnouncementItem(a) {
 /* --- END SECURITY & SANITIZATION HELPERS --- */
 /* --- START STORAGE HELPERS --- */
 function loadAnnouncements() {
-  // Prefer cloud-synced DEMO_DATA.announcements (including intentionally empty [] when synced) over localStorage
+  // Prefer cloud-synced MASTER_DATA.announcements (including intentionally empty [] when synced) over localStorage
   try {
-    if (typeof window !== "undefined" && window.DEMO_DATA && Array.isArray(window.DEMO_DATA.announcements) && (window.DEMO_DATA.announcements.length > 0 || window._pharmaCloudInitialSyncDone)) {
-      const normalized = window.DEMO_DATA.announcements.map(normalizeAnnouncementItem).filter(Boolean);
-      window.DEMO_DATA.announcements = normalized;
+    if (typeof window !== "undefined" && window.MASTER_DATA && Array.isArray(window.MASTER_DATA.announcements) && (window.MASTER_DATA.announcements.length > 0 || window._pharmaCloudInitialSyncDone)) {
+      const normalized = window.MASTER_DATA.announcements.map(normalizeAnnouncementItem).filter(Boolean);
+      window.MASTER_DATA.announcements = normalized;
       try {
         localStorage.setItem("pharmaAnnouncements", JSON.stringify(normalized));
       } catch (e) {}
@@ -149,7 +149,7 @@ function loadAnnouncements() {
       const parsed = JSON.parse(saved);
       if (Array.isArray(parsed)) {
         const normalized = parsed.map(normalizeAnnouncementItem).filter(Boolean);
-        if (window.DEMO_DATA) window.DEMO_DATA.announcements = normalized;
+        if (window.MASTER_DATA) window.MASTER_DATA.announcements = normalized;
         return normalized;
       }
     }
@@ -157,8 +157,8 @@ function loadAnnouncements() {
     console.error("Failed to load announcements from storage:", e);
   }
   const fallback = demoAnnouncements.map(normalizeAnnouncementItem).filter(Boolean);
-  if (window.DEMO_DATA && !Array.isArray(window.DEMO_DATA.announcements)) {
-    window.DEMO_DATA.announcements = fallback;
+  if (window.MASTER_DATA && !Array.isArray(window.MASTER_DATA.announcements)) {
+    window.MASTER_DATA.announcements = fallback;
   }
   return fallback;
 }
@@ -166,8 +166,8 @@ function loadAnnouncements() {
 function saveAnnouncementsToStorage() {
   try {
     localStorage.setItem("pharmaAnnouncements", JSON.stringify(announcements));
-    if (window.DEMO_DATA) {
-      window.DEMO_DATA.announcements = announcements;
+    if (window.MASTER_DATA) {
+      window.MASTER_DATA.announcements = announcements;
     }
     if (typeof window.saveDataToStorage === "function") {
       window.saveDataToStorage();
@@ -217,7 +217,7 @@ function getAllProductLines() {
   if (window.store && window.store.productLines && typeof window.store.productLines.getAll === "function") {
     return window.store.productLines.getAll();
   }
-  const demoLines = window.DEMO_DATA && (window.DEMO_DATA.productLines || window.DEMO_DATA.lines);
+  const demoLines = window.MASTER_DATA && (window.MASTER_DATA.productLines || window.MASTER_DATA.lines);
   if (Array.isArray(demoLines)) {
     return demoLines;
   }
@@ -252,7 +252,7 @@ function getUserLineIds(user) {
   // If rep or manager with assigned areas, check the lines linked to those areas
   const allAreas = (window.store && window.store.areas && typeof window.store.areas.getAll === "function")
     ? window.store.areas.getAll()
-    : ((window.DEMO_DATA && window.DEMO_DATA.areas) || []);
+    : ((window.MASTER_DATA && window.MASTER_DATA.areas) || []);
   const areaIds = Array.isArray(user.areaIds) ? user.areaIds : (user.areaId ? [user.areaId] : []);
   areaIds.forEach((aId) => {
     const areaObj = allAreas.find((a) => a.id === aId);
@@ -264,7 +264,7 @@ function getUserLineIds(user) {
   if (isGMUser(user) && lines.size === 0 && user.id) {
     const allUsers = (window.store && window.store.users && typeof window.store.users.getAll === "function")
       ? window.store.users.getAll()
-      : ((window.DEMO_DATA && window.DEMO_DATA.users) || []);
+      : ((window.MASTER_DATA && window.MASTER_DATA.users) || []);
     const subIds = new Set();
     const queue = [user.id];
     while (queue.length > 0) {
@@ -1320,7 +1320,7 @@ function saveAnnouncement() {
 
   if (!saveAnnouncementsToStorage()) {
     announcements = prevAnnouncements;
-    if (window.DEMO_DATA) window.DEMO_DATA.announcements = prevAnnouncements;
+    if (window.MASTER_DATA) window.MASTER_DATA.announcements = prevAnnouncements;
     try { localStorage.setItem("pharmaAnnouncements", JSON.stringify(prevAnnouncements)); } catch (e) {}
     return;
   }
@@ -1376,7 +1376,7 @@ function confirmDelete() {
     announcements = announcements.filter((a) => a.id !== editAnnouncementId);
     if (!saveAnnouncementsToStorage()) {
       announcements = prevAnnouncements;
-      if (window.DEMO_DATA) window.DEMO_DATA.announcements = prevAnnouncements;
+      if (window.MASTER_DATA) window.MASTER_DATA.announcements = prevAnnouncements;
       try { localStorage.setItem("pharmaAnnouncements", JSON.stringify(prevAnnouncements)); } catch (e) {}
       return;
     }
@@ -1389,8 +1389,8 @@ function confirmDelete() {
 /* --- END ACTION FUNCTIONS --- */
 document.addEventListener("pharma:storage:synced", () => {
   if (!announcementsInitialized) return;
-  if (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.announcements)) {
-    announcements = window.DEMO_DATA.announcements.map(normalizeAnnouncementItem).filter(Boolean);
+  if (window.MASTER_DATA && Array.isArray(window.MASTER_DATA.announcements)) {
+    announcements = window.MASTER_DATA.announcements.map(normalizeAnnouncementItem).filter(Boolean);
     try {
       localStorage.setItem("pharmaAnnouncements", JSON.stringify(announcements));
     } catch (e) {}

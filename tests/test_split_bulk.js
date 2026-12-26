@@ -29,7 +29,7 @@ function mkEnv() {
     Date, Math, String, Array, Object, Set, RegExp, JSON, Number, parseFloat, isNaN,
   };
   sb.window = sb;
-  sb.DEMO_DATA = {
+  sb.MASTER_DATA = {
     users: [
       { id: "lm1", role: "line_manager", managerId: null },
       { id: "dm1", role: "district_manager", managerId: "lm1" },
@@ -67,10 +67,10 @@ function mkEnv() {
 function load() {
   const sb = mkEnv();
   vm.createContext(sb);
-  const data = sb.DEMO_DATA;
+  const data = sb.MASTER_DATA;
   vm.runInContext(appJs, sb);
   vm.runInContext(storeJs, sb);
-  sb.DEMO_DATA = data; sb.window.DEMO_DATA = data;
+  sb.MASTER_DATA = data; sb.window.MASTER_DATA = data;
   return sb;
 }
 let n = 0;
@@ -96,7 +96,7 @@ function byRep(store, filter = () => true) {
 console.log("== Split 60/40 ==");
 {
   const sb = load(); const store = sb.store || vm.runInContext("store", sb);
-  const D = sb.DEMO_DATA;
+  const D = sb.MASTER_DATA;
   D.distributorSales.push(
     sale({ product: "ProdC", productId: "pC", lineId: "L1", quantity: 10, value: 333.33 }),
     sale({ product: "ProdC", productId: "pC", lineId: "L1", quantity: 7, value: 100 }),
@@ -173,7 +173,7 @@ console.log("== Split 60/40 ==");
 console.log("== Split future_only ==");
 {
   const sb = load(); const store = vm.runInContext("store", sb);
-  const D = sb.DEMO_DATA;
+  const D = sb.MASTER_DATA;
   const old = sale({ product: "ProdC", productId: "pC", lineId: "L1", quantity: 10, value: 100 });
   old.id = "dsale_1000000000000_1";
   D.distributorSales.push(old);
@@ -192,7 +192,7 @@ console.log("== Split future_only ==");
 console.log("== All Bulk ==");
 {
   const sb = load(); const store = vm.runInContext("store", sb);
-  const D = sb.DEMO_DATA;
+  const D = sb.MASTER_DATA;
   D.distributorSales.push(
     sale({ product: "ProdA", productId: "pA", lineId: "L1", quantity: 100, value: 1000 }),
     sale({ product: "ProdA", productId: "pA", lineId: "L1", quantity: 50, value: 500, areaRaw: "Dokki" }),
@@ -242,7 +242,7 @@ console.log("== All Bulk ==");
 console.log("== CutPoint re-run ==");
 {
   const sb = load(); const store = vm.runInContext("store", sb);
-  const D = sb.DEMO_DATA;
+  const D = sb.MASTER_DATA;
   D.distributorSales.push(
     sale({ product: "ProdB", productId: "pB", lineId: "L1", quantity: 150, value: 1500 }),
     sale({ product: "ProdB", productId: "pB", lineId: "L1", quantity: 50, value: 500, areaRaw: "Dokki" }),
@@ -271,7 +271,7 @@ console.log("== CutPoint re-run ==");
 console.log("== Legacy single override ==");
 {
   const sb = load(); const store = vm.runInContext("store", sb);
-  const D = sb.DEMO_DATA;
+  const D = sb.MASTER_DATA;
   D.distributorSales.push(sale({ product: "ProdC", productId: "pC", lineId: "L1", quantity: 10, value: 100 }));
   D.pharmacyOverrides.push({ id: "old1", distributorId: "d1", pharmacyCode: "PH1", pharmacyName: "Big Pharmacy", areaId: "a3", effectiveScope: "all_history", createdMonth: "2026-01" });
   store.distributorSales.applyAreaMatching(true, false);

@@ -77,7 +77,7 @@ eval(fs.readFileSync('js/hospitals-report.js', 'utf8'));
 eval(fs.readFileSync('js/pharmacies-report.js', 'utf8'));
 
 console.log('=== PRODUCT LINES IN DEMO DATA ===');
-const lines = DEMO_DATA.productLines || [];
+const lines = MASTER_DATA.productLines || [];
 lines.forEach(l => console.log(`- ${l.name} (${l.id})`));
 
 const cardioLine = lines.find(l => (l.name || '').toLowerCase().includes('cardio') || l.id === 'line_1790626000001');
@@ -86,7 +86,7 @@ const neuroLine = lines.find(l => (l.name || '').toLowerCase().includes('neuro')
 console.log('\nCardio Line:', cardioLine ? `${cardioLine.name} (${cardioLine.id})` : 'None');
 console.log('Neuro Line:', neuroLine ? `${neuroLine.name} (${neuroLine.id})` : 'None');
 
-const adminUser = DEMO_DATA.users.find(u => u.role === 'admin') || { role: 'admin', id: 'u1790626000010' };
+const adminUser = MASTER_DATA.users.find(u => u.role === 'admin') || { role: 'admin', id: 'u1790626000010' };
 
 // 1. Check getUserLines and getScopedTeamForLine
 console.log('\n=== TESTING USER LINES & SCOPED TEAMS ===');
@@ -155,8 +155,8 @@ if (cardioLine) {
   window.selectedReportLineId = cardioLine.id;
   const filteredSales = getFilteredPharmSalesRows(false);
   console.log(`Cardio Sales Rows count: ${filteredSales.length}`);
-  const allProds = (store.products ? store.products.getAll() : DEMO_DATA.products) || [];
-  const allAreas = (store.areas ? store.areas.getAll() : DEMO_DATA.areas) || [];
+  const allProds = (store.products ? store.products.getAll() : MASTER_DATA.products) || [];
+  const allAreas = (store.areas ? store.areas.getAll() : MASTER_DATA.areas) || [];
   let leakedRows = 0;
   filteredSales.forEach(row => {
     const p = allProds.find(x => x.id === row.productId);

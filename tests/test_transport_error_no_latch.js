@@ -63,7 +63,7 @@ function createHarness(fetchImpl) {
       dispatchEvent() {}
     },
     CustomEvent: function (t, o) { this.type = t; this.detail = o && o.detail; },
-    DEMO_DATA: { users: [{ id: 'u1' }], expenses: [], services: [], leaves: [] },
+    MASTER_DATA: { users: [{ id: 'u1' }], expenses: [], services: [], leaves: [] },
     fetch: fetchImpl
   };
   sandbox.window = sandbox;

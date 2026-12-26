@@ -77,7 +77,7 @@ function runCostingWithServices(services) {
       querySelectorAll() { return []; },
       addEventListener() {}
     },
-    DEMO_DATA: { users, doctors, hospitals: [], areas, productLines, services },
+    MASTER_DATA: { users, doctors, hospitals: [], areas, productLines, services },
     checkAuth: () => adminUser,
     requireAuth: () => adminUser,
     store: {

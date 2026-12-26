@@ -75,7 +75,7 @@
   window.checkGpsTracingVisibility = function () {
     const companySettings = ((window.store && window.store.companySettings)
       ? window.store.companySettings.get()
-      : (window.DEMO_DATA && window.DEMO_DATA.companySettings)) || {};
+      : (window.MASTER_DATA && window.MASTER_DATA.companySettings)) || {};
 
     const curUser = typeof checkAuth === "function" ? checkAuth() : null;
     const curRole = curUser ? (window.normalizeRole ? window.normalizeRole(curUser.role) : String(curUser.role || "").toLowerCase()) : "";
@@ -218,8 +218,8 @@
     const dmSelect = document.getElementById("gpsDmSelect");
     const repSelect = document.getElementById("gpsRepSelect");
 
-    const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
-    const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.DEMO_DATA && window.DEMO_DATA.productLines) || []);
+    const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
+    const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.MASTER_DATA && window.MASTER_DATA.productLines) || []);
 
     // 1. Line Filter
     if (lineSelect) {
@@ -308,7 +308,7 @@
     const dmSelect = document.getElementById("gpsDmSelect");
     const selectedLineId = resolveGpsSelectedLine(lineSelect);
 
-    const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
+    const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
 
     if (dmSelect) {
       dmSelect.replaceChildren();
@@ -390,7 +390,7 @@
     const selectedLineId = resolveGpsSelectedLine(lineSelect);
     const selectedDmId = dmSelect ? dmSelect.value : "all";
 
-    const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
+    const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
 
     if (repSelect) {
       repSelect.replaceChildren();
@@ -508,10 +508,10 @@
     const selectedDm = dmSelect ? dmSelect.value : "all";
     const selectedRep = repSelect ? repSelect.value : (isRep ? user.id : "all");
 
-    const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
-    const allDoctors = (window.store && window.store.doctors ? window.store.doctors.getAll() : (window.DEMO_DATA && window.DEMO_DATA.doctors) || []);
-    const allHospitals = (window.store && window.store.hospitals ? window.store.hospitals.getAll() : (window.DEMO_DATA && window.DEMO_DATA.hospitals)) || [];
-    const allPharmacies = (window.store && window.store.pharmacies ? window.store.pharmacies.getAll() : (window.DEMO_DATA && window.DEMO_DATA.pharmacies) || []);
+    const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
+    const allDoctors = (window.store && window.store.doctors ? window.store.doctors.getAll() : (window.MASTER_DATA && window.MASTER_DATA.doctors) || []);
+    const allHospitals = (window.store && window.store.hospitals ? window.store.hospitals.getAll() : (window.MASTER_DATA && window.MASTER_DATA.hospitals)) || [];
+    const allPharmacies = (window.store && window.store.pharmacies ? window.store.pharmacies.getAll() : (window.MASTER_DATA && window.MASTER_DATA.pharmacies) || []);
 
     const companySettings = ((window.store && window.store.companySettings)
       ? window.store.companySettings.get()
@@ -883,7 +883,7 @@
   window.exportGpsTracingReport = function () {
     if (!currentFilteredGpsVisits || currentFilteredGpsVisits.length === 0) return;
     const lang = "en";
-    const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
+    const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
 
     const headers = [
       "#", "Time", "Medical Rep", "Account Name", "Target Type", "Territory",

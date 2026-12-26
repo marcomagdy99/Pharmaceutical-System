@@ -451,19 +451,19 @@
         localStorage.removeItem("pharma_activities_data_rep1");
       } catch (e) {}
 
-      if (window.DEMO_DATA) {
-        if (Array.isArray(window.DEMO_DATA.services)) {
-          window.DEMO_DATA.services = window.DEMO_DATA.services.filter(
+      if (window.MASTER_DATA) {
+        if (Array.isArray(window.MASTER_DATA.services)) {
+          window.MASTER_DATA.services = window.MASTER_DATA.services.filter(
             s => !String(s.id).startsWith("test_") && !String(s.id).startsWith("srv_sim_")
           );
         }
-        if (Array.isArray(window.DEMO_DATA.doctors)) {
-          window.DEMO_DATA.doctors = window.DEMO_DATA.doctors.filter(
+        if (Array.isArray(window.MASTER_DATA.doctors)) {
+          window.MASTER_DATA.doctors = window.MASTER_DATA.doctors.filter(
             d => !String(d.id).startsWith("doc_test_") && !String(d.id).startsWith("doc_secret_") && d.id !== "doc_test_1"
           );
         }
-        if (window.DEMO_DATA._activitiesByUser) {
-          delete window.DEMO_DATA._activitiesByUser["u1790626000001"];
+        if (window.MASTER_DATA._activitiesByUser) {
+          delete window.MASTER_DATA._activitiesByUser["u1790626000001"];
         }
       }
 
@@ -483,20 +483,20 @@
       if (window.store && window.store.services && typeof window.store.services.getAll === "function") {
         const cur = window.store.services.getAll();
         const clean = cur.filter(s => !String(s.id).startsWith("test_") && !String(s.id).startsWith("srv_sim_"));
-        if (window.DEMO_DATA) window.DEMO_DATA.services = clean;
+        if (window.MASTER_DATA) window.MASTER_DATA.services = clean;
       }
     }
 
     function setupTestFixtures() {
       cleanupTestData();
 
-      // Ensure DEMO_DATA structure
-      window.DEMO_DATA = window.DEMO_DATA || {};
-      if (!Array.isArray(window.DEMO_DATA.users)) window.DEMO_DATA.users = [];
-      if (!Array.isArray(window.DEMO_DATA.doctors)) window.DEMO_DATA.doctors = [];
-      if (!Array.isArray(window.DEMO_DATA.areas)) window.DEMO_DATA.areas = [];
-      if (!Array.isArray(window.DEMO_DATA.productLines)) window.DEMO_DATA.productLines = [];
-      if (!Array.isArray(window.DEMO_DATA.services)) window.DEMO_DATA.services = [];
+      // Ensure MASTER_DATA structure
+      window.MASTER_DATA = window.MASTER_DATA || {};
+      if (!Array.isArray(window.MASTER_DATA.users)) window.MASTER_DATA.users = [];
+      if (!Array.isArray(window.MASTER_DATA.doctors)) window.MASTER_DATA.doctors = [];
+      if (!Array.isArray(window.MASTER_DATA.areas)) window.MASTER_DATA.areas = [];
+      if (!Array.isArray(window.MASTER_DATA.productLines)) window.MASTER_DATA.productLines = [];
+      if (!Array.isArray(window.MASTER_DATA.services)) window.MASTER_DATA.services = [];
 
       // Test Lines
       const lines = [
@@ -504,8 +504,8 @@
         { id: 'line_1790626000002', name: 'Dermatology Line' }
       ];
       lines.forEach(l => {
-        if (!window.DEMO_DATA.productLines.find(x => x.id === l.id)) {
-          window.DEMO_DATA.productLines.push(l);
+        if (!window.MASTER_DATA.productLines.find(x => x.id === l.id)) {
+          window.MASTER_DATA.productLines.push(l);
         }
       });
 
@@ -518,11 +518,11 @@
         { id: 'u1790626000003', name: 'Rep Tarek', role: 'medical_rep', lineId: 'line_1790626000001', lineIds: ['line_1790626000001'], areaId: 'area_1790626000003', areaIds: ['area_1790626000003'], managerId: 'u1790626000014' }
       ];
       users.forEach(u => {
-        const existing = window.DEMO_DATA.users.find(x => x.id === u.id);
+        const existing = window.MASTER_DATA.users.find(x => x.id === u.id);
         if (existing) {
           Object.assign(existing, u);
         } else {
-          window.DEMO_DATA.users.push(u);
+          window.MASTER_DATA.users.push(u);
         }
       });
 
@@ -533,11 +533,11 @@
         { id: 'area_1790626000003', name: 'Mohandessin', lineId: 'line_1790626000001', repId: 'u1790626000003' }
       ];
       areas.forEach(a => {
-        const existing = window.DEMO_DATA.areas.find(x => x.id === a.id);
+        const existing = window.MASTER_DATA.areas.find(x => x.id === a.id);
         if (existing) {
           Object.assign(existing, a);
         } else {
-          window.DEMO_DATA.areas.push(a);
+          window.MASTER_DATA.areas.push(a);
         }
       });
 
@@ -552,18 +552,18 @@
         areaId: 'area_1790626000001',
         repId: 'u1790626000001'
       };
-      const docIdx = window.DEMO_DATA.doctors.findIndex(x => x.id === testDoc.id);
+      const docIdx = window.MASTER_DATA.doctors.findIndex(x => x.id === testDoc.id);
       if (docIdx >= 0) {
-        window.DEMO_DATA.doctors[docIdx] = testDoc;
+        window.MASTER_DATA.doctors[docIdx] = testDoc;
       } else {
-        window.DEMO_DATA.doctors.unshift(testDoc);
+        window.MASTER_DATA.doctors.unshift(testDoc);
       }
     }
 
     function initSimulatorDoctors() {
       setupTestFixtures();
       const docSelect = document.getElementById('simDoctorSelect');
-      const docs = (window.store && window.store.doctors && window.store.doctors.getAll()) || window.DEMO_DATA.doctors || [];
+      const docs = (window.store && window.store.doctors && window.store.doctors.getAll()) || window.MASTER_DATA.doctors || [];
       if (docSelect && docs.length > 0) {
         docSelect.innerHTML = docs.map(d => `<option value="${d.id}">${d.name} (${d.specialty || 'General'})</option>`).join('');
       }
@@ -764,7 +764,7 @@
       try {
         // Create an unassigned private doctor for rep2 in line2
         const secretDoc = { id: 'doc_secret_999', name: 'Dr. Secret Unassigned', lineId: 'line_1790626000002', areaId: 'area_1790626000002', repId: 'u1790626000002' };
-        window.DEMO_DATA.doctors.push(secretDoc);
+        window.MASTER_DATA.doctors.push(secretDoc);
 
         window.checkAuth = () => ({ id: 'u1790626000001', role: 'medical_rep', lineId: 'line_1790626000001', areaId: 'area_1790626000001', managerId: 'u1790626000014' });
         window.initAccountsCostingTab();

@@ -26,10 +26,10 @@ for (const rel of SCREENS) {
 
   // No screen may fall back to the blob as a data source
   lines.forEach((line, idx) => {
-    if (!line.includes('DEMO_DATA.visits')) return;
-    const isAssignment = /window\.DEMO_DATA\.visits\s*=[^=]/.test(line);
-    const isExistenceCheck = /!\s*window\.DEMO_DATA\.visits/.test(line) || /Array\.isArray\(\s*window\.DEMO_DATA\.visits/.test(line);
-    const isWrite = /window\.DEMO_DATA\.visits\.(push|unshift|splice|forEach|filter|map)/.test(line);
+    if (!line.includes('MASTER_DATA.visits')) return;
+    const isAssignment = /window\.MASTER_DATA\.visits\s*=[^=]/.test(line);
+    const isExistenceCheck = /!\s*window\.MASTER_DATA\.visits/.test(line) || /Array\.isArray\(\s*window\.MASTER_DATA\.visits/.test(line);
+    const isWrite = /window\.MASTER_DATA\.visits\.(push|unshift|splice|forEach|filter|map)/.test(line);
     assert.ok(
       isAssignment || isExistenceCheck || isWrite,
       `${rel}:${idx + 1} still reads the blob as a data source: ${line.trim()}`

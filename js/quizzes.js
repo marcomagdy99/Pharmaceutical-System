@@ -22,8 +22,8 @@ function getQuizUsersList() {
   if (typeof window !== "undefined" && window.store && window.store.users && typeof window.store.users.getAll === "function") {
     return window.store.users.getAll();
   }
-  return (typeof window !== "undefined" && window.DEMO_DATA && Array.isArray(window.DEMO_DATA.users))
-    ? window.DEMO_DATA.users
+  return (typeof window !== "undefined" && window.MASTER_DATA && Array.isArray(window.MASTER_DATA.users))
+    ? window.MASTER_DATA.users
     : [];
 }
 
@@ -68,8 +68,8 @@ function resolveQuizUserName(userId, fallback) {
     const u = window.store.users.getById(userId);
     if (u && u.name) return u.name;
   }
-  if (typeof window !== "undefined" && window.DEMO_DATA && window.DEMO_DATA.users && userId) {
-    const u = window.DEMO_DATA.users.find(x => x.id === userId);
+  if (typeof window !== "undefined" && window.MASTER_DATA && window.MASTER_DATA.users && userId) {
+    const u = window.MASTER_DATA.users.find(x => x.id === userId);
     if (u && u.name) return u.name;
   }
   return fallback;
@@ -123,8 +123,8 @@ const quizTranslations = {
 // ============================================================================
 
 function getStoredQuizzes() {
-  if (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.quizzes)) {
-    return window.DEMO_DATA.quizzes;
+  if (window.MASTER_DATA && Array.isArray(window.MASTER_DATA.quizzes)) {
+    return window.MASTER_DATA.quizzes;
   }
   try {
     const raw = localStorage.getItem('pharma_quizzes');
@@ -141,7 +141,7 @@ function getStoredQuizzes() {
 function saveStoredQuizzes(quizzes) {
   try {
     localStorage.setItem('pharma_quizzes', JSON.stringify(quizzes));
-    if (window.DEMO_DATA) window.DEMO_DATA.quizzes = quizzes;
+    if (window.MASTER_DATA) window.MASTER_DATA.quizzes = quizzes;
     if (typeof window.saveDataToStorage === 'function') window.saveDataToStorage();
     if (typeof document !== 'undefined' && typeof CustomEvent === 'function') {
       document.dispatchEvent(new CustomEvent('pharma:store:changed', { detail: { entity: 'quizzes', action: 'save', payload: quizzes } }));
@@ -155,8 +155,8 @@ function saveStoredQuizzes(quizzes) {
 
 function getStoredScores() {
   let list = [];
-  if (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.quizScores)) {
-    list = window.DEMO_DATA.quizScores;
+  if (window.MASTER_DATA && Array.isArray(window.MASTER_DATA.quizScores)) {
+    list = window.MASTER_DATA.quizScores;
   } else {
     let foundInStorage = false;
     try {
@@ -186,7 +186,7 @@ function saveStoredScores(scores) {
       id: s.id || (s.quizId && s.userId ? `${s.quizId}_${s.userId}` : `qscore_${Date.now()}_${idx}`)
     }));
     localStorage.setItem('pharma_quiz_scores', JSON.stringify(normalized));
-    if (window.DEMO_DATA) window.DEMO_DATA.quizScores = normalized;
+    if (window.MASTER_DATA) window.MASTER_DATA.quizScores = normalized;
     if (typeof window.saveDataToStorage === 'function') window.saveDataToStorage();
     if (typeof document !== 'undefined' && typeof CustomEvent === 'function') {
       document.dispatchEvent(new CustomEvent('pharma:store:changed', { detail: { entity: 'quizScores', action: 'save', payload: normalized } }));
