@@ -120,10 +120,10 @@ window.isAreasAuthorized = isAreasAuthorized;
 function isAreasAuthorized(user) {
   if (!user || !user.id) return false;
   if (typeof window.hasAnyRole === "function") {
-    return window.hasAnyRole(["admin", "business_unit", "hr"], user);
+    return window.hasAnyRole(["admin"], user);
   }
   const role = getNormalizedUserRole(user);
-  return role === "admin" || role === "business_unit" || role === "bu" || role === "hr";
+  return role === "admin";
 }
 
 function isLineWithinUserScope(lineId, user) {
@@ -168,11 +168,9 @@ function getAreasList() {
   // Filter areas by selected product line
   if (currentSelectedLineId && window.store && window.store.areas) {
     rawAreas = window.store.areas.getByLine(currentSelectedLineId);
-  } else if (isBuRole(user)) {
-    // Fail-closed for BU with zero active lines: never fall back to all company areas
-    rawAreas = [];
   } else {
-    rawAreas = (window.store && window.store.areas && window.store.areas.getAll()) || [];
+    // No line selected yet: show nothing until the admin picks one.
+    rawAreas = [];
   }
 
   if (isBuRole(user)) {
@@ -470,7 +468,7 @@ function populateLineSelector() {
     allLines = allLines.filter((l) => buLineIds.has(l.id));
   }
 
-  let html = "";
+  let html = `<option value="">Select a line</option>`;
   allLines.forEach((line) => {
     if (line.status && String(line.status).toLowerCase() !== "active") return;
     const sel = line.id === currentSelectedLineId ? "selected" : "";
@@ -479,13 +477,11 @@ function populateLineSelector() {
   });
   select.innerHTML = html;
 
-  // If no line was pre-selected or previously selected line not in allowed lines, pick the first option
+  // No line is chosen for the admin: areas stay hidden until they pick one.
   const optionValues = Array.from(select.options).map((o) => o.value);
-  if ((!currentSelectedLineId || !optionValues.includes(currentSelectedLineId)) && select.options.length > 0) {
-    currentSelectedLineId = select.options[0].value;
-    select.value = currentSelectedLineId;
-  } else if (select.options.length === 0) {
+  if (!currentSelectedLineId || !optionValues.includes(currentSelectedLineId)) {
     currentSelectedLineId = null;
+    select.value = "";
   }
 }
 
@@ -551,11 +547,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const currentUser = (user && user.id)
     ? user
     : ((window.DEMO_MODE === true && window.MASTER_DATA && window.MASTER_DATA.currentUser) || {});
-  if (currentUser.lineId) {
-    currentSelectedLineId = currentUser.lineId;
-  } else if (Array.isArray(currentUser.lineIds) && currentUser.lineIds.length > 0) {
-    currentSelectedLineId = currentUser.lineIds[0];
-  }
+  currentSelectedLineId = null;
   if (window.store && window.store.areas && typeof window.store.areas.ensureAllLinesSeeded === "function") {
     window.store.areas.ensureAllLinesSeeded();
   }

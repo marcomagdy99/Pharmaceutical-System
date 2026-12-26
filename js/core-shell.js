@@ -758,7 +758,7 @@ function enforcePageRoleSecurity(precheckedUser) {
   const restrictions = {
     "users.html": ["admin", "hr"],
     "distributors.html": ["admin"],
-    "areas.html": ["admin", "hr", "business_unit"],
+    "areas.html": ["admin"],
     "products.html": ["admin", "product_manager"],
     "plans-review.html": ["admin", "general_manager", "district_manager", "line_manager", "business_unit"],
     "quizzes.html": ["admin", "general_manager", "business_unit", "line_manager", "district_manager", "medical_rep", "rep", "product_manager"],
