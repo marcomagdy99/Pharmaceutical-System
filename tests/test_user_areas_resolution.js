@@ -5,6 +5,8 @@ global.document = { addEventListener: () => {}, dispatchEvent: () => {} };
 global.addEventListener = () => {};
 global.localStorage = { getItem: () => null, setItem: () => {} };
 global.sessionStorage = { getItem: () => null, setItem: () => {} };
+require('../js/core-time.js');
+require('../js/core-demo-data.js');
 require('../js/app.js');
 require('../js/store.js');
 

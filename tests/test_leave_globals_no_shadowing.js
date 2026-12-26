@@ -78,7 +78,7 @@ function makeSandbox() {
 
 const sb = makeSandbox();
 vm.createContext(sb);
-vm.runInContext(fs.readFileSync(path.resolve(__dirname, '../js/app.js'), 'utf8'), sb, { filename: 'js/app.js' });
+vm.runInContext(fs.readFileSync(path.resolve(__dirname, '../js/core-time.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-demo-data.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/app.js'), 'utf8'), sb, { filename: 'js/app.js' });
 vm.runInContext(fs.readFileSync(path.resolve(__dirname, '../js/leaves.js'), 'utf8'), sb, { filename: 'js/leaves.js' });
 
 // 1. The rules are reachable once and answer without recursing
@@ -122,7 +122,7 @@ const clash = sb.findLeaveOverlap({ startDate: '2026-06-03', endDate: '2026-06-0
 assert.strictEqual(clash, null, 'a pm request beside an am leave is allowed');
 
 // 6. No page script may declare a name that app.js also declares as a top-level function
-const appSrc = fs.readFileSync(path.resolve(__dirname, '../js/app.js'), 'utf8');
+const appSrc = fs.readFileSync(path.resolve(__dirname, '../js/core-time.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-demo-data.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/app.js'), 'utf8');
 const leavesSrc = fs.readFileSync(path.resolve(__dirname, '../js/leaves.js'), 'utf8');
 const topLevelFns = (src) => {
   const names = new Set();

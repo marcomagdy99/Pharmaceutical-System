@@ -78,6 +78,8 @@ global.checkAuth = () => ({ role: 'admin' });
 global.isAdmin = () => true;
 global.showToast = (msg, type) => console.log(`[TOAST ${type}]: ${msg}`);
 
+require('../js/core-time.js');
+require('../js/core-demo-data.js');
 require('../js/app.js');
 require('../js/store.js');
 require('../js/sales-report.js');

@@ -116,7 +116,7 @@ global.sessionStorage = win.sessionStorage;
 global.crypto = win.crypto;
 
 // Execute app.js code
-const appCode = fs.readFileSync(path.join(jsDir, "app.js"), "utf8");
+const appCode = fs.readFileSync(path.join(jsDir, "core-time.js"), "utf8") + fs.readFileSync(path.join(jsDir, "core-demo-data.js"), "utf8") + fs.readFileSync(path.join(jsDir, "app.js"), "utf8");
 eval(appCode);
 
 // Verify exports

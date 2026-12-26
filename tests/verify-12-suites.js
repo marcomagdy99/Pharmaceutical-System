@@ -63,6 +63,8 @@ global.XLSX = {
 
 // Load app.js, store.js and accounts-costing-report.js
 global.window.addEventListener = () => {};
+require("../js/core-time.js");
+require("../js/core-demo-data.js");
 require("../js/app.js");
 require("../js/store.js");
 require("../js/accounts-costing-report.js");

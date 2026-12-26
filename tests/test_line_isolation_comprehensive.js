@@ -66,7 +66,7 @@ global.localStorage = {
 global.sessionStorage = global.localStorage;
 
 // First load app.js, then store.js, shared-report.js, sales-report.js
-eval(fs.readFileSync('js/app.js', 'utf8'));
+eval(fs.readFileSync('js/core-time.js', 'utf8') + fs.readFileSync('js/core-demo-data.js', 'utf8') + fs.readFileSync('js/app.js', 'utf8'));
 if (fs.existsSync('js/egypt-bricks-data.js')) eval(fs.readFileSync('js/egypt-bricks-data.js', 'utf8'));
 eval(fs.readFileSync('js/store.js', 'utf8'));
 eval(fs.readFileSync('js/shared-report.js', 'utf8'));
