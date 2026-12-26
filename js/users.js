@@ -2529,13 +2529,15 @@ if (typeof renderSidebar === "function") {
             if (typeof showToast === "function") showToast(data.error || "Failed to switch session on server.", "error");
             return;
           }
+          const storedAdmin = window.PHARMA_COOKIE_MODE ? window.PHARMA_SESSION_SENTINEL : adminJwt;
+          const storedTarget = window.PHARMA_COOKIE_MODE ? window.PHARMA_SESSION_SENTINEL : data.token;
           if (!sessionStorage.getItem("impersonating_admin_jwt")) {
-            sessionStorage.setItem("impersonating_admin_jwt", adminJwt);
-            localStorage.setItem("impersonating_admin_jwt", adminJwt);
+            sessionStorage.setItem("impersonating_admin_jwt", storedAdmin);
+            localStorage.setItem("impersonating_admin_jwt", storedAdmin);
           }
-          sessionStorage.setItem("pharma_jwt", data.token);
+          sessionStorage.setItem("pharma_jwt", storedTarget);
           if (localStorage.getItem("pharma_jwt") !== null) {
-            localStorage.setItem("pharma_jwt", data.token);
+            localStorage.setItem("pharma_jwt", storedTarget);
           }
         } catch (err) {
           if (typeof showToast === "function") showToast("Network error while switching user session.", "error");
