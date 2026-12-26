@@ -36,7 +36,7 @@ if (jsProducts.includes('Please enter Dosage.')) {
 console.log("js/products.js OK.");
 
 console.log("Checking js/app.js auto-migration...");
-const jsApp = fs.readFileSync(path.join(__dirname, '../js/core-persistence.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-helpers.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-engines.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-nav.js'), 'utf8') + fs.readFileSync(path.join(__dirname, '../js/app.js'), 'utf8');
+const jsApp = fs.readFileSync(path.join(__dirname, '../js/core-persistence.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-helpers.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-engines.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-nav.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-shell.js'), 'utf8') + fs.readFileSync(path.join(__dirname, '../js/app.js'), 'utf8');
 if (!jsApp.includes('p.dosage && p.name && !p.name.toLowerCase().includes(p.dosage.toLowerCase())')) {
   throw new Error("FAIL: auto-migration rule missing in app.js!");
 }

@@ -37,7 +37,7 @@ function makeDocument(visibleIds) {
 }
 
 function loadAppHelper(documentStub) {
-  const src = fs.readFileSync(path.join(repoRoot, 'js/core-time.js'), 'utf8') + fs.readFileSync(path.join(repoRoot, 'js/core-default-data.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-persistence.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-helpers.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-engines.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-nav.js'), 'utf8') + fs.readFileSync(path.join(repoRoot, 'js/app.js'), 'utf8');
+  const src = fs.readFileSync(path.join(repoRoot, 'js/core-time.js'), 'utf8') + fs.readFileSync(path.join(repoRoot, 'js/core-default-data.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-persistence.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-helpers.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-engines.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-nav.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-shell.js'), 'utf8') + fs.readFileSync(path.join(repoRoot, 'js/app.js'), 'utf8');
   const start = src.indexOf('window.onVisitsStoreChanged = function onVisitsStoreChanged(handler) {');
   assert.ok(start > 0, 'the helper exists in app.js');
   const end = src.indexOf('};', src.indexOf('});', start)) + 2;
