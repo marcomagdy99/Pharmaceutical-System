@@ -229,6 +229,7 @@ console.log('✓ Test 8: Budget & Services shared commitment double-counting pro
 console.log('9. Testing notification escaping and icon sanitization in app.js...');
 require('../js/core-time.js');
 require('../js/core-default-data.js');
+require('../js/core-persistence.js');
 require('../js/app.js');
 
 const rawXssMessage = 'Approval by Dr. <script>alert("xss")</script> & Associates';

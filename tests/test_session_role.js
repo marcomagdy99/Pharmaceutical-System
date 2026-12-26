@@ -48,7 +48,7 @@ assert.strictEqual(merged.status, 'Active');
 
 // 2. Verify top-of-file security boundary comment and removal of SESSION_SIGNATURE_SALT from client bundle
 const authServiceSrc = fs.readFileSync(path.resolve(__dirname, '../js/auth-service.js'), 'utf8');
-const appSrc = fs.readFileSync(path.resolve(__dirname, '../js/core-time.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-default-data.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/app.js'), 'utf8');
+const appSrc = fs.readFileSync(path.resolve(__dirname, '../js/core-time.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-default-data.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-persistence.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/app.js'), 'utf8');
 
 assert.ok(
   authServiceSrc.startsWith('// Role checks here are UX. The security boundary is backend/src/routes/state.js.'),

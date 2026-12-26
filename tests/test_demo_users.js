@@ -1,5 +1,5 @@
 const fs = require('fs');
-const appJs = fs.readFileSync('js/core-time.js', 'utf8') + fs.readFileSync('js/core-default-data.js', 'utf8') + fs.readFileSync('js/app.js', 'utf8');
+const appJs = fs.readFileSync('js/core-time.js', 'utf8') + fs.readFileSync('js/core-default-data.js', 'utf8') + fs.readFileSync('js/core-persistence.js', 'utf8') + fs.readFileSync('js/app.js', 'utf8');
 
 // Find users array in DEFAULT_MASTER_DATA
 const usersMatch = appJs.match(/users:\s*\[([\s\S]*?)\n\s*\],\s*\n\s*\w+:/);

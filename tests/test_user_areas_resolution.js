@@ -7,6 +7,7 @@ global.localStorage = { getItem: () => null, setItem: () => {} };
 global.sessionStorage = { getItem: () => null, setItem: () => {} };
 require('../js/core-time.js');
 require('../js/core-default-data.js');
+require('../js/core-persistence.js');
 require('../js/app.js');
 require('../js/store.js');
 
