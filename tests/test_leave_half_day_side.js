@@ -6,7 +6,7 @@ const path = require('path');
 console.log('=== Leaves: a half day carries a side, am or pm, and two halves on one date are a full day ===');
 
 const leavesSrc = fs.readFileSync(path.resolve(__dirname, '../js/leaves.js'), 'utf8');
-const appSrc = fs.readFileSync(path.resolve(__dirname, '../js/app.js'), 'utf8');
+const appSrc = fs.readFileSync(path.resolve(__dirname, '../js/core-time.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-demo-data.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/app.js'), 'utf8');
 const html = fs.readFileSync(path.resolve(__dirname, '../leaves.html'), 'utf8');
 
 function grab(src, name) {

@@ -52,6 +52,8 @@ global.sessionStorage = {
 };
 global.escapeHtml = (s) => String(s || "");
 
+require("../js/core-time.js");
+require("../js/core-demo-data.js");
 require("../js/app.js");
 require("../js/store.js");
 

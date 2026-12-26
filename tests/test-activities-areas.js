@@ -11,6 +11,8 @@ global.localStorage = {
   setItem: () => {}
 };
 
+require("../js/core-time.js");
+require("../js/core-demo-data.js");
 require("../js/app.js");
 require("../js/store.js");
 require("../js/activities-core.js");

@@ -7,7 +7,7 @@ const { computeLeaveBalance, leaveDaysInYear } = require('../backend/src/utils/l
 
 console.log('=== Leaves: two halves on one date are one day, and a visit inside a leave does not count ===');
 
-const appSrc = fs.readFileSync(path.resolve(__dirname, '../js/app.js'), 'utf8');
+const appSrc = fs.readFileSync(path.resolve(__dirname, '../js/core-time.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-demo-data.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/app.js'), 'utf8');
 const sopsSrc = fs.readFileSync(path.resolve(__dirname, '../js/sops-report.js'), 'utf8');
 const missingSrc = fs.readFileSync(path.resolve(__dirname, '../js/missing-days-report.js'), 'utf8');
 
