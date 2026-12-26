@@ -89,6 +89,7 @@ function makeContext(fetchImpl) {
   const context = vm.createContext(sandbox);
   vm.runInContext(src, context, { filename: 'js/users.js' });
   vm.runInContext(fs.readFileSync(path.resolve(__dirname, '../js/users-areas.js'), 'utf8'), context, { filename: 'js/users-areas.js' });
+  vm.runInContext(fs.readFileSync(path.resolve(__dirname, '../js/users-render.js'), 'utf8'), context, { filename: 'js/users-render.js' });
   return { sandbox, toasts, saved };
 }
 
