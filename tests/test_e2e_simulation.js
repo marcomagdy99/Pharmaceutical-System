@@ -301,7 +301,7 @@ async function testDashboard() {
 // TEST SUITE 8: Leave Rollover Calculation (leaves.js & profile.js)
 console.log("\n[8] Testing Leave Rollover calculation parity in app.js, leaves.js & profile.js...");
 async function testLeaveRollover() {
-  const leavesCode = fs.readFileSync(path.join(jsDir, "leaves.js"), "utf8");
+  const leavesCode = fs.readFileSync(path.join(jsDir, "leaves-core.js"), "utf8") + fs.readFileSync(path.join(jsDir, "leaves.js"), "utf8");
   eval(leavesCode);
 
   win.MASTER_DATA = {
