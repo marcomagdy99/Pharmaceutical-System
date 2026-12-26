@@ -2369,10 +2369,10 @@ function renderHRDashboard(userName) {
         <div class="welcome-subtitle">Human Resources & People Operations</div>
       </div>
       <div class="stat-grid">
-        <a href="users.html" class="stat-card stat-card-link-card"><div class="stat-label">${t.total_employees}</div><div class="stat-value primary counter" data-target="${totalEmployees}">${totalEmployees}</div></a>
+        <div class="stat-card"><div class="stat-label">${t.total_employees}</div><div class="stat-value primary counter" data-target="${totalEmployees}">${totalEmployees}</div></div>
         <a href="leaves.html#managerSection" class="stat-card stat-card-link-card"><div class="stat-label">${t.pending_leaves}</div><div class="stat-value danger counter" data-target="${pendingLeavesCount}">${pendingLeavesCount}</div></a>
         <a href="announcements.html" class="stat-card stat-card-link-card"><div class="stat-label">${t.published_announcements}</div><div class="stat-value success counter" data-target="${announcementsCount}">${announcementsCount}</div></a>
-        <a href="users.html" class="stat-card stat-card-link-card"><div class="stat-label">${t.departments}</div><div class="stat-value purple counter" data-target="${departmentsCount}">${departmentsCount}</div></a>
+        <div class="stat-card"><div class="stat-label">${t.departments}</div><div class="stat-value purple counter" data-target="${departmentsCount}">${departmentsCount}</div></div>
       </div>
     </div>
   `;
