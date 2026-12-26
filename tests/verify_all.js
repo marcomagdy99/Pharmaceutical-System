@@ -41,7 +41,7 @@ if (alertFiles.length === 0) {
 }
 
 console.log("\n=== 3. Function Deduplication Check ===");
-const appJs = fs.readFileSync(path.join(jsDir, "core-time.js"), "utf8") + fs.readFileSync(path.join(jsDir, "core-default-data.js"), "utf8") + fs.readFileSync(path.resolve(__dirname, "../js/core-persistence.js"), "utf8") + fs.readFileSync(path.resolve(__dirname, "../js/core-helpers.js"), "utf8") + fs.readFileSync(path.join(jsDir, "app.js"), "utf8");
+const appJs = fs.readFileSync(path.join(jsDir, "core-time.js"), "utf8") + fs.readFileSync(path.join(jsDir, "core-default-data.js"), "utf8") + fs.readFileSync(path.resolve(__dirname, "../js/core-persistence.js"), "utf8") + fs.readFileSync(path.resolve(__dirname, "../js/core-helpers.js"), "utf8") + fs.readFileSync(path.resolve(__dirname, "../js/core-engines.js"), "utf8") + fs.readFileSync(path.join(jsDir, "app.js"), "utf8");
 
 const requiredInAppJs = [
   "window.hashPassword",
