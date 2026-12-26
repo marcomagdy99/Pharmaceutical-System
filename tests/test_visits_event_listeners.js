@@ -89,7 +89,7 @@ function loadAppHelper(documentStub) {
         Promise,
         Math,
         CustomEvent: function () {},
-        DEMO_DATA: { visits: [], users: [] }
+        MASTER_DATA: { visits: [], users: [] }
       };
       sandbox.window = sandbox;
       sandbox.renderCoverageReportView = function () { sandbox.__rendered = (sandbox.__rendered || 0) + 1; };

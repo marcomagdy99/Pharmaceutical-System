@@ -59,7 +59,7 @@ const sandbox = {
 sandbox.window = sandbox;
 sandbox.window.translations = {};
 sandbox.window.AuthService = null;
-sandbox.window.DEMO_DATA = { users: [] };
+sandbox.window.MASTER_DATA = { users: [] };
 
 const context = vm.createContext(sandbox);
 vm.runInContext(src, context, { filename: 'js/login.js' });

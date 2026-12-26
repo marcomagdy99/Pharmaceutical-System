@@ -117,7 +117,7 @@ assert.throws(
 );
 
 // 3. saveDataToStorage surfaces failure via window.__saveFailed + banner, does not swallow error, and clears on retry
-sandbox.DEMO_DATA = { users: [{ id: 'u1' }], expenses: [] };
+sandbox.MASTER_DATA = { users: [{ id: 'u1' }], expenses: [] };
 quotaMustThrow = true;
 assert.throws(() => sandbox.saveDataToStorage(), /QuotaExceededError/);
 assert.ok(sandbox.__saveFailed && sandbox.__saveFailed.message.includes('QuotaExceededError'), '__saveFailed must be populated');

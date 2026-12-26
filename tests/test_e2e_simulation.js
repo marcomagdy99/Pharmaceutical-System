@@ -229,8 +229,8 @@ async function testVisitsGovernance() {
   eval(visitsCode);
 
   // 1. Test duplicate visit on same day
-  win.DEMO_DATA = win.DEMO_DATA || {};
-  win.DEMO_DATA.visits = [
+  win.MASTER_DATA = win.MASTER_DATA || {};
+  win.MASTER_DATA.visits = [
     { id: "v1", repId: "rep1", doctorId: "doc101", date: "2026-10-04", time: "10:00", status: "completed" },
     { id: "v2", repId: "rep1", doctorId: "doc102", date: "2026-10-04", time: "11:00", status: "completed" }
   ];
@@ -255,7 +255,7 @@ async function testVisitsGovernance() {
   assert.strictEqual(noConflict.hasConflict, false, "10:25 should NOT conflict with 10:00 (25 min gap >= 10)");
 
   // 3. Test Public Holiday blocking
-  win.DEMO_DATA.publicHolidays = [
+  win.MASTER_DATA.publicHolidays = [
     { date: "2026-10-06", title: "Armed Forces Day" }
   ];
   const holidayCheck = win.checkVisitDateAllowed("2026-10-06", "rep1", "ar");
@@ -304,7 +304,7 @@ async function testLeaveRollover() {
   const leavesCode = fs.readFileSync(path.join(jsDir, "leaves.js"), "utf8");
   eval(leavesCode);
 
-  win.DEMO_DATA = {
+  win.MASTER_DATA = {
     companySettings: { allowLeaveRollover: true, leaveRolloverMaxDays: 5, leaveRolloverGraceMonths: 3 },
     users: [{ id: "rep_test", leaveBalance: { annual: 21 } }],
     leaves: [

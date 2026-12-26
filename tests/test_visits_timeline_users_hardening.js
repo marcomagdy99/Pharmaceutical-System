@@ -287,7 +287,7 @@ async function testUsersModule() {
     getSystemDate: () => new Date('2026-11-24T10:00:00Z'),
     getSystemTodayStr: () => '2026-11-24',
     DEMO_MODE: false,
-    DEMO_DATA: { users: storedUsers, productLines: storedLines, areas: storedAreas },
+    MASTER_DATA: { users: storedUsers, productLines: storedLines, areas: storedAreas },
     store: {
       companySettings: { get: () => savedCompanySettings },
       users: {
@@ -480,7 +480,7 @@ function testVisitsModule() {
       showToast: (m, t) => { sandbox._toasts.push({ m, t }); },
       _toasts: [],
       saveDataToStorage: () => {},
-      DEMO_DATA: {
+      MASTER_DATA: {
         users, areas, doctors, hospitals, pharmacies, visits,
         publicHolidays,
         productLines: [{ id: 'line1', name: 'L1' }, { id: 'line2', name: 'L2' }],
@@ -522,7 +522,7 @@ function testVisitsModule() {
     const { sandbox, publicHolidays } = runVisitsCtx({ id: 'rep_dm', name: 'Rep', role: 'medical_rep' });
     sandbox.isWorkdayExemptFromMinVisits('2026-11-24', 'rep_dm');
     sandbox.isWorkdayExemptFromMinVisits('2026-11-24', 'rep_dm');
-    assert.strictEqual(publicHolidays.length, 1, 'DEMO_DATA.publicHolidays must NOT be mutated');
+    assert.strictEqual(publicHolidays.length, 1, 'MASTER_DATA.publicHolidays must NOT be mutated');
   }
 
   // 2. Unauthenticated user fail-closed
@@ -652,7 +652,7 @@ function testGmAcrossActivitiesAndBulkPlanner() {
     checkAuth: () => users[0],
     safeShowToast: () => {},
     showToast: () => {},
-    DEMO_DATA: { users, productLines: lines, areas: [], budgets: savedBudgets, services: [] },
+    MASTER_DATA: { users, productLines: lines, areas: [], budgets: savedBudgets, services: [] },
     store: {
       users: { getAll: () => users },
       productLines: { getAll: () => lines },
@@ -742,7 +742,7 @@ function testGmAcrossActivitiesAndBulkPlanner() {
       getSystemDate: () => new Date('2026-11-25T10:00:00Z'),
       getSystemTodayStr: () => '2026-11-25',
       showToast: () => {},
-      DEMO_DATA: { users: bulkUsers, areas: bulkAreas, visits: addedVisits },
+      MASTER_DATA: { users: bulkUsers, areas: bulkAreas, visits: addedVisits },
       store: {
         users: { getAll: () => bulkUsers },
         areas: { getAll: () => bulkAreas, getByRep: (uid) => bulkAreas.filter((a) => a.repId === uid) },
@@ -817,7 +817,7 @@ function testGmAcrossActivitiesAndBulkPlanner() {
   const weJs = fs.readFileSync(path.resolve(__dirname, '../js/workflow-engine.js'), 'utf8');
   const weSandbox = {
     window: {},
-    DEMO_DATA: { users, productLines: lines, areas: [], companySettings: {} },
+    MASTER_DATA: { users, productLines: lines, areas: [], companySettings: {} },
     store: { users: { getAll: () => users }, productLines: { getAll: () => lines }, areas: { getAll: () => [] }, companySettings: { get: () => ({}) } }
   };
   weSandbox.window = weSandbox;
@@ -862,7 +862,7 @@ function testGmAcrossActivitiesAndBulkPlanner() {
     navigator: {},
     addEventListener: () => {},
     console,
-    DEMO_DATA: { users, productLines: lines, areas: [], visits: [{ id: 'v1', repId: 'rep1', status: 'pending_approval' }] },
+    MASTER_DATA: { users, productLines: lines, areas: [], visits: [{ id: 'v1', repId: 'rep1', status: 'pending_approval' }] },
     store: {
       users: { getAll: () => users },
       productLines: { getAll: () => lines },
@@ -893,7 +893,7 @@ function testGmAcrossActivitiesAndBulkPlanner() {
     getUserLines: appSandbox.window.getUserLines,
     checkAuth: () => users[0],
     showToast: () => {},
-    DEMO_DATA: { users, productLines: lines },
+    MASTER_DATA: { users, productLines: lines },
     store: { users: { getAll: () => users }, productLines: { getAll: () => lines } }
   };
   prSandbox.window = prSandbox;
@@ -911,7 +911,7 @@ function testGmAcrossActivitiesAndBulkPlanner() {
     normalizeRole: normalizeRoleFn,
     getAllSubordinates: appSandbox.window.getAllSubordinates,
     checkAuth: () => users[0],
-    DEMO_DATA: { users },
+    MASTER_DATA: { users },
     store: { users: { getAll: () => users } }
   };
   rsSandbox.window = rsSandbox;

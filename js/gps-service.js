@@ -64,7 +64,7 @@
      * @param {Function} callback - Callback invoked with the location payload.
      */
     captureVisitLocation(callback) {
-      const companySettings = ((window.store && window.store.companySettings && window.store.companySettings.get()) || (window.DEMO_DATA && window.DEMO_DATA.companySettings) || { requireGpsValidation: true, gpsMaxDistanceMeters: 200 });
+      const companySettings = ((window.store && window.store.companySettings && window.store.companySettings.get()) || (window.MASTER_DATA && window.MASTER_DATA.companySettings) || { requireGpsValidation: true, gpsMaxDistanceMeters: 200 });
 
       const isGpsRequired = companySettings.requireGpsValidation !== undefined
         ? Boolean(companySettings.requireGpsValidation)
@@ -150,7 +150,7 @@
       if (v.targetType === "pharmacy" || v.period === "pharmacy" || (v.doctorId && String(v.doctorId).startsWith("pharm"))) {
         return "";
       }
-      const companySettings = ((window.store && window.store.companySettings && window.store.companySettings.get()) || (window.DEMO_DATA && window.DEMO_DATA.companySettings) || { requireGpsValidation: true, gpsMaxDistanceMeters: 200 });
+      const companySettings = ((window.store && window.store.companySettings && window.store.companySettings.get()) || (window.MASTER_DATA && window.MASTER_DATA.companySettings) || { requireGpsValidation: true, gpsMaxDistanceMeters: 200 });
 
       const isGpsRequired = companySettings.requireGpsValidation !== undefined
         ? Boolean(companySettings.requireGpsValidation)
@@ -186,17 +186,17 @@
 
         // Prioritize production store first, DEMO mock fallback only if DEMO_MODE active
         if (window.store) {
-          allDocs = (window.store.doctors && window.store.doctors.getAll) ? window.store.doctors.getAll() : (window.DEMO_DATA?.doctors || []);
-          allHosps = (window.store.hospitals && window.store.hospitals.getAll) ? window.store.hospitals.getAll() : (window.DEMO_DATA?.hospitals || []);
-          allPharms = (window.store.pharmacies && window.store.pharmacies.getAll) ? window.store.pharmacies.getAll() : (window.DEMO_DATA?.pharmacies || []);
+          allDocs = (window.store.doctors && window.store.doctors.getAll) ? window.store.doctors.getAll() : (window.MASTER_DATA?.doctors || []);
+          allHosps = (window.store.hospitals && window.store.hospitals.getAll) ? window.store.hospitals.getAll() : (window.MASTER_DATA?.hospitals || []);
+          allPharms = (window.store.pharmacies && window.store.pharmacies.getAll) ? window.store.pharmacies.getAll() : (window.MASTER_DATA?.pharmacies || []);
         } else if (window.IS_DEMO_MODE === true && typeof window.getMockDoctors === "function") {
           allDocs = window.getMockDoctors() || [];
           allHosps = typeof window.getMockHospitals === "function" ? window.getMockHospitals() || [] : [];
           allPharms = typeof window.getMockPharmacies === "function" ? window.getMockPharmacies() || [] : [];
-        } else if (window.DEMO_DATA) {
-          allDocs = window.DEMO_DATA.doctors || [];
-          allHosps = window.DEMO_DATA.hospitals || [];
-          allPharms = window.DEMO_DATA.pharmacies || [];
+        } else if (window.MASTER_DATA) {
+          allDocs = window.MASTER_DATA.doctors || [];
+          allHosps = window.MASTER_DATA.hospitals || [];
+          allPharms = window.MASTER_DATA.pharmacies || [];
         }
 
         const vDocName = (v.doctorName || "").trim().toLowerCase();

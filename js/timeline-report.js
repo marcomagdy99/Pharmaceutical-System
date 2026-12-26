@@ -77,7 +77,7 @@ function renderDailyTimeline() {
   const isOpenRole = role === 'admin' || role === 'hr';
   const allUsers = typeof getSharedReportUsers === 'function'
     ? getSharedReportUsers()
-    : ((window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []));
+    : ((window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []));
 
   const getUserEffectiveLinesSet = (uObj) => {
     if (typeof getEffectiveLineIdsForUser === 'function') return getEffectiveLineIdsForUser(uObj);
@@ -146,7 +146,7 @@ function renderDailyTimeline() {
   const isVacantSelected = Boolean(selectedRep && selectedRep.startsWith('vacant:'));
   if (isVacantSelected) {
     const vacantAreaId = selectedRep.split(':')[1];
-    const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
+    const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
     const vacantArea = allAreas.find((a) => a.id === vacantAreaId);
     let canViewVacant = false;
     if (!isRep && vacantArea) {

@@ -4,8 +4,8 @@ console.log('--- START AUDIT OF ALL 10 REPORT TABS ---');
 
 // Check 1: Coverage Report has allAreas defined at top
 const covReport = fs.readFileSync('js/coverage-report.js', 'utf8');
-const covRenderHasAllAreas = covReport.includes('const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);');
-const covExportHasAllAreas = covReport.includes('const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);');
+const covRenderHasAllAreas = covReport.includes('const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);');
+const covExportHasAllAreas = covReport.includes('const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);');
 console.log('Coverage report allAreas defined:', covRenderHasAllAreas && covExportHasAllAreas ? 'PASS' : 'FAIL');
 
 // Check 2: Shared report caching and effectiveUser

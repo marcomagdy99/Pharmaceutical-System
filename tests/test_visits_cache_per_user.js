@@ -51,7 +51,7 @@ function makeStore({ storage = {}, currentUser = null, jwt = 'fake_jwt' } = {}) 
     JSON,
     USE_SUPABASE_BACKEND: true,
     PHARMA_API_BASE: 'https://api.example.test',
-    DEMO_DATA: { visits: [] }
+    MASTER_DATA: { visits: [] }
   };
   if (currentUser) sandbox.currentUser = currentUser;
   sandbox.window = sandbox;

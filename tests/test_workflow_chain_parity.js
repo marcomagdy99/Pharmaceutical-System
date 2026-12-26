@@ -20,7 +20,7 @@ const sandbox = {
   String,
   Number,
   Boolean,
-  DEMO_DATA: { companySettings: {} }
+  MASTER_DATA: { companySettings: {} }
 };
 sandbox.window = sandbox;
 vm.createContext(sandbox);

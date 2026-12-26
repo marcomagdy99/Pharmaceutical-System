@@ -862,7 +862,7 @@
   // ============================================================================
   function getAllUsers() {
     return (window.store && window.store.users && window.store.users.getAll()) ||
-           (window.DEMO_DATA && window.DEMO_DATA.users) || [];
+           (window.MASTER_DATA && window.MASTER_DATA.users) || [];
   }
 
   function getUserById(id) {
@@ -1258,7 +1258,7 @@
     const storeLines = window.store && window.store.productLines && typeof window.store.productLines.getAll === "function"
       ? window.store.productLines.getAll()
       : null;
-    return storeLines || (window.DEMO_DATA && window.DEMO_DATA.productLines) || [];
+    return storeLines || (window.MASTER_DATA && window.MASTER_DATA.productLines) || [];
   }
 
   function getProductLineById(lineId) {
@@ -1289,7 +1289,7 @@
   function getLiveAreaById(areaId) {
     if (!areaId) return null;
     const allAreas = (window.store && window.store.areas && window.store.areas.getAll()) ||
-                     (window.DEMO_DATA && window.DEMO_DATA.areas) || [];
+                     (window.MASTER_DATA && window.MASTER_DATA.areas) || [];
     return allAreas.find((a) => a.id === areaId) || null;
   }
 
@@ -1408,7 +1408,7 @@
   }
 
   function getAreasForLine(lineId, user) {
-    const allAreas = (window.store && window.store.areas && window.store.areas.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.areas) || [];
+    const allAreas = (window.store && window.store.areas && window.store.areas.getAll()) || (window.MASTER_DATA && window.MASTER_DATA.areas) || [];
     let areas = allAreas.filter((a) => !lineId || !a.lineId || a.lineId === lineId);
     if (!user) return [];
 

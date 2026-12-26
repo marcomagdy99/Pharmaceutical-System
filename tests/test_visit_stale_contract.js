@@ -75,7 +75,7 @@ function makeStore() {
     showToast: (msg, type) => toasts.push({ msg, type }),
     USE_SUPABASE_BACKEND: true,
     PHARMA_API_BASE: 'https://api.example.test',
-    DEMO_DATA: { visits: [] }
+    MASTER_DATA: { visits: [] }
   };
   sandbox.window = sandbox;
   const context = vm.createContext(sandbox);
@@ -144,7 +144,7 @@ function makeStore() {
   {
     const { store, sandbox, toasts } = makeStore();
     const conflicted = { id: 'v_conflict', repId: 'rep-1', date: '2026-12-22', doctorName: 'Dr. Local Edit', syncedToCloud: false };
-    sandbox.DEMO_DATA.visits = [conflicted];
+    sandbox.MASTER_DATA.visits = [conflicted];
     let posts = 0;
     sandbox.syncVisitToCloud = async (action, visit) => {
       posts++;
@@ -161,7 +161,7 @@ function makeStore() {
     assert.strictEqual(result.refused.length, 1, 'the refusal is reported');
     assert.strictEqual(result.ok, false, 'the flush did not fully succeed');
     assert.ok(!conflicted.syncedToCloud, 'the row is never marked synced');
-    assert.strictEqual(sandbox.DEMO_DATA.visits.length, 0, 'the row leaves the queue once the conflict is known');
+    assert.strictEqual(sandbox.MASTER_DATA.visits.length, 0, 'the row leaves the queue once the conflict is known');
     assert.strictEqual(refreshed, 1, 'the server copy is pulled in');
     assert.strictEqual(toasts.length, 1, 'the user is told');
     assert.ok(/could not be saved/i.test(toasts[0].msg), toasts[0].msg);
@@ -181,7 +181,7 @@ function makeStore() {
   // -------------------------------------------------------------------------
   {
     const { store, sandbox } = makeStore();
-    sandbox.DEMO_DATA.visits = [
+    sandbox.MASTER_DATA.visits = [
       { id: 'v_legacy', repId: 'rep-1', date: '2026-12-01', updated_at: '2026-12-01T08:00:00.000Z' },
       { id: 'v_offline', repId: 'rep-1', date: '2026-12-02' }
     ];

@@ -7,7 +7,7 @@ function getDoctorsData() {
   if (window.store && window.store.doctors) {
     return window.store.doctors.getAll();
   }
-  return (window.DEMO_DATA && window.DEMO_DATA.doctors) || [];
+  return (window.MASTER_DATA && window.MASTER_DATA.doctors) || [];
 }
 
 function populateDoctorSpecialtyFilter() {
@@ -20,7 +20,7 @@ function populateDoctorSpecialtyFilter() {
   const allSpecs =
     (window.store && window.store.specialties
       ? window.store.specialties.getAll()
-      : (window.DEMO_DATA && window.DEMO_DATA.specialties)) || [];
+      : (window.MASTER_DATA && window.MASTER_DATA.specialties)) || [];
 
   const allLabel = "All Specialties";
 
@@ -73,8 +73,8 @@ function getScopedDoctors(respectActiveFilters = true) {
       (!d.areaId && !d.repId && d.area && repAreaNames.includes(d.area.toLowerCase().trim()) && (!d.lineId || repLineIds.size === 0 || repLineIds.has(d.lineId)))
     );
   } else {
-    const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
-    const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
+    const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
+    const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
     let allowedTeamIds = null;
     let allowedAreaIds = null;
     let allowedAreaNames = null;
@@ -329,7 +329,7 @@ function getScopedDoctors(respectActiveFilters = true) {
     ? window.selectedReportLineId
     : (document.getElementById('reportLineFilter')?.value ?? 'all');
   if (selectedLineId !== 'all') {
-    const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
+    const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
     docs = docs.filter((d) => {
       if (d.areaId) {
         const a = allAreas.find((x) => x.id === d.areaId);
@@ -370,7 +370,7 @@ function getScopedDoctors(respectActiveFilters = true) {
   const allSpecs =
     (window.store && window.store.specialties
       ? window.store.specialties.getAll()
-      : (window.DEMO_DATA && window.DEMO_DATA.specialties)) || [];
+      : (window.MASTER_DATA && window.MASTER_DATA.specialties)) || [];
   const selectedSpecObj = allSpecs.find(
     (s) => s.name === specialty || s.id === specialty,
   );
@@ -443,7 +443,7 @@ function renderDoctorsReport() {
       if (typeof window.getScopedHospitals === "function") {
         scopedHospitals = window.getScopedHospitals(false, { ignoreTabFilters: true }) || [];
       } else {
-        const rawHospitals = (window.store && window.store.hospitals ? window.store.hospitals.getAll() : (window.DEMO_DATA && window.DEMO_DATA.hospitals)) || [];
+        const rawHospitals = (window.store && window.store.hospitals ? window.store.hospitals.getAll() : (window.MASTER_DATA && window.MASTER_DATA.hospitals)) || [];
         scopedHospitals = rawHospitals;
       }
 
@@ -451,7 +451,7 @@ function renderDoctorsReport() {
         ? window.selectedReportLineId
         : (document.getElementById('reportLineFilter')?.value ?? 'all');
       if (currentSelectedLine !== 'all') {
-        const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
+        const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
         scopedHospitals = scopedHospitals.filter((h) => {
           if (h.lineId) return h.lineId === currentSelectedLine;
           if (h.areaId) {
@@ -468,7 +468,7 @@ function renderDoctorsReport() {
       const repVal = (repFilter && repFilter.value) ? repFilter.value : "all";
       const lmVal = (lmFilter && lmFilter.value) ? lmFilter.value : "all";
       const dmVal = (dmFilter && dmFilter.value) ? dmFilter.value : "all";
-      const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
+      const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
       let hospitalsCount = scopedHospitals.length;
       if (repVal && repVal !== "all") {
         if (repVal.startsWith("vacant:")) {
@@ -515,9 +515,9 @@ function renderDoctorsReport() {
   const currentUser = typeof window.checkAuth === 'function' ? window.checkAuth() : null;
   const normalizedRole = currentUser ? (window.normalizeRole ? window.normalizeRole(currentUser.role) : (currentUser.role || '').toLowerCase()) : '';
   const isAdmin = currentUser && (typeof window.isAdmin === 'function' ? window.isAdmin(currentUser) : normalizedRole === 'admin');
-  const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
-  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
-  const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.DEMO_DATA && window.DEMO_DATA.productLines)) || [];
+  const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
+  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
+  const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.MASTER_DATA && window.MASTER_DATA.productLines)) || [];
   const lang = (window.getCurrentLang && window.getCurrentLang()) || "en";
 
   const areaById = new Map(allAreas.map((a) => [a.id, a]));
@@ -623,7 +623,7 @@ function openDoctorModal(docId = null) {
   }
 
   if (specialtyInput) {
-    const specs = (window.store && window.store.specialties ? window.store.specialties.getAll() : (window.DEMO_DATA && window.DEMO_DATA.specialties)) || [];
+    const specs = (window.store && window.store.specialties ? window.store.specialties.getAll() : (window.MASTER_DATA && window.MASTER_DATA.specialties)) || [];
     if (specs.length > 0) {
       specialtyInput.innerHTML = specs.map((s) => `<option value="${window.escapeHtml(s.id)}">${window.escapeHtml(s.name)}</option>`).join("");
     }
@@ -694,7 +694,7 @@ function saveDoctor() {
   const name = nameInput.value.trim();
   const selectedSpecVal = specialtyInput ? specialtyInput.value : "spec_im";
   
-  const allSpecs = (window.store && window.store.specialties ? window.store.specialties.getAll() : (window.DEMO_DATA && window.DEMO_DATA.specialties)) || [];
+  const allSpecs = (window.store && window.store.specialties ? window.store.specialties.getAll() : (window.MASTER_DATA && window.MASTER_DATA.specialties)) || [];
   const foundSpec = allSpecs.find((s) => s.id === selectedSpecVal || s.name === selectedSpecVal);
   const specialtyId = foundSpec ? foundSpec.id : (selectedSpecVal.startsWith("spec_") ? selectedSpecVal : "spec_other");
   const specialty = foundSpec ? foundSpec.name : (specialtyInput?.options[specialtyInput.selectedIndex]?.text || "Internal Medicine");
@@ -724,8 +724,8 @@ function saveDoctor() {
   if (window.store && window.store.areas) {
     areaObj = window.store.areas.getById(assignedAreaId);
   }
-  if (!areaObj && window.DEMO_DATA && window.DEMO_DATA.areas) {
-    areaObj = window.DEMO_DATA.areas.find((a) => a.id === assignedAreaId);
+  if (!areaObj && window.MASTER_DATA && window.MASTER_DATA.areas) {
+    areaObj = window.MASTER_DATA.areas.find((a) => a.id === assignedAreaId);
   }
 
   if (areaObj) {
@@ -738,7 +738,7 @@ function saveDoctor() {
   const modalRepId = (repSelectEl && repSelectEl.value && repSelectEl.value !== "all") ? repSelectEl.value : null;
   const assignedRepId = modalRepId || (areaObj ? (areaObj.repId || null) : null);
 
-  const allUsersList = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
+  const allUsersList = (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
   let assignedDmId = null;
   let assignedLmId = null;
   if (assignedRepId) {
@@ -787,7 +787,7 @@ function saveDoctor() {
       }
     }
     if (!assignedLmId && assignedLineId) {
-      const lines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.DEMO_DATA && window.DEMO_DATA.productLines)) || [];
+      const lines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.MASTER_DATA && window.MASTER_DATA.productLines)) || [];
       const lineObj = lines.find(l => l.id === assignedLineId);
       if (lineObj && lineObj.lineManagerId) assignedLmId = lineObj.lineManagerId;
     }
@@ -818,13 +818,13 @@ function saveDoctor() {
   if (window.store && window.store.doctors) {
     window.store.doctors.save(doctorObj);
   } else {
-    if (!window.DEMO_DATA) window.DEMO_DATA = {};
-    if (!Array.isArray(window.DEMO_DATA.doctors)) window.DEMO_DATA.doctors = [];
-    const idx = window.DEMO_DATA.doctors.findIndex((d) => d.id === doctorObj.id);
+    if (!window.MASTER_DATA) window.MASTER_DATA = {};
+    if (!Array.isArray(window.MASTER_DATA.doctors)) window.MASTER_DATA.doctors = [];
+    const idx = window.MASTER_DATA.doctors.findIndex((d) => d.id === doctorObj.id);
     if (idx >= 0) {
-      window.DEMO_DATA.doctors[idx] = { ...window.DEMO_DATA.doctors[idx], ...doctorObj };
+      window.MASTER_DATA.doctors[idx] = { ...window.MASTER_DATA.doctors[idx], ...doctorObj };
     } else {
-      window.DEMO_DATA.doctors.unshift(doctorObj);
+      window.MASTER_DATA.doctors.unshift(doctorObj);
     }
     if (typeof window.saveDataToStorage === "function") window.saveDataToStorage();
   }
@@ -878,8 +878,8 @@ function confirmDeleteDoctor() {
 
   if (window.store && window.store.doctors) {
     window.store.doctors.delete(doctorToDeleteId);
-  } else if (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.doctors)) {
-    window.DEMO_DATA.doctors = window.DEMO_DATA.doctors.filter((d) => d.id !== doctorToDeleteId);
+  } else if (window.MASTER_DATA && Array.isArray(window.MASTER_DATA.doctors)) {
+    window.MASTER_DATA.doctors = window.MASTER_DATA.doctors.filter((d) => d.id !== doctorToDeleteId);
     if (typeof window.saveDataToStorage === "function") window.saveDataToStorage();
   }
 
@@ -935,8 +935,8 @@ function exportDoctorsDirectory() {
     return;
   }
 
-  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
-  const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
+  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
+  const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
 
   const headers = [
       "Doctor Name",

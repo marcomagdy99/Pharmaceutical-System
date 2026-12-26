@@ -120,8 +120,8 @@ function getAllCalendarUsers() {
     const list = window.store.users.getAll();
     if (Array.isArray(list)) return list;
   }
-  return (typeof window !== "undefined" && window.DEMO_DATA && Array.isArray(window.DEMO_DATA.users))
-    ? window.DEMO_DATA.users
+  return (typeof window !== "undefined" && window.MASTER_DATA && Array.isArray(window.MASTER_DATA.users))
+    ? window.MASTER_DATA.users
     : [];
 }
 
@@ -130,8 +130,8 @@ function getCalendarHolidays() {
     const list = window.store.publicHolidays.getAll();
     if (Array.isArray(list) && list.length > 0) return list;
   }
-  if (typeof window !== "undefined" && window.DEMO_DATA && Array.isArray(window.DEMO_DATA.publicHolidays) && window.DEMO_DATA.publicHolidays.length > 0) {
-    return window.DEMO_DATA.publicHolidays;
+  if (typeof window !== "undefined" && window.MASTER_DATA && Array.isArray(window.MASTER_DATA.publicHolidays) && window.MASTER_DATA.publicHolidays.length > 0) {
+    return window.MASTER_DATA.publicHolidays;
   }
   try {
     const raw = localStorage.getItem("pharma_public_holidays");
@@ -151,7 +151,7 @@ function getDynamicCalendarEvents() {
   const currentCalendarUser = getCalendarAuthUser();
   if (!currentCalendarUser) return events;
 
-  // 1. Synchronize visits from store or DEMO_DATA
+  // 1. Synchronize visits from store or MASTER_DATA
   const visits =
     (window.store && window.store.visits && typeof window.store.visits.getAll === "function"
       ? window.store.visits.getAll()
@@ -185,11 +185,11 @@ function getDynamicCalendarEvents() {
     });
   });
 
-  // 2. Synchronize leaves from store or DEMO_DATA across all scheduled days
+  // 2. Synchronize leaves from store or MASTER_DATA across all scheduled days
   const leaves =
     (window.store && window.store.leaves && typeof window.store.leaves.getAll === "function"
       ? window.store.leaves.getAll()
-      : window.DEMO_DATA && window.DEMO_DATA.leaves) || [];
+      : window.MASTER_DATA && window.MASTER_DATA.leaves) || [];
 
   leaves.forEach((l) => {
     if (!l) return;
@@ -473,7 +473,7 @@ function renderCalendar() {
 
   const calSettings = (typeof window !== "undefined" && window.store && window.store.companySettings && typeof window.store.companySettings.get === "function")
     ? window.store.companySettings.get()
-    : ((typeof window !== "undefined" && window.DEMO_DATA && window.DEMO_DATA.companySettings) || {});
+    : ((typeof window !== "undefined" && window.MASTER_DATA && window.MASTER_DATA.companySettings) || {});
   const calSecDay = calSettings.secondaryWeekendDay || (calSettings.isThursdayWeekend ? "thursday" : "none");
 
   const eventsByDate = new Map();

@@ -69,7 +69,7 @@
       const dow = !isNaN(curD.getTime()) ? curD.getDay() : -1;
       const companySettings = ((window.store && window.store.companySettings && typeof window.store.companySettings.get === "function")
         ? window.store.companySettings.get()
-        : (window.DEMO_DATA && window.DEMO_DATA.companySettings)) || {};
+        : (window.MASTER_DATA && window.MASTER_DATA.companySettings)) || {};
       const secDay = companySettings.secondaryWeekendDay || (companySettings.isThursdayWeekend ? "thursday" : "none");
       const secMode = companySettings.secondaryWeekendMode || "full_day";
       const isSecondaryDay = (secDay === "saturday" && dow === 6) || (secDay === "thursday" && dow === 4);
@@ -143,7 +143,7 @@
 
     const companySettings = ((window.store && window.store.companySettings && typeof window.store.companySettings.get === "function")
       ? window.store.companySettings.get()
-      : (window.DEMO_DATA && window.DEMO_DATA.companySettings)) || {};
+      : (window.MASTER_DATA && window.MASTER_DATA.companySettings)) || {};
     const secDay = companySettings.secondaryWeekendDay || (companySettings.isThursdayWeekend ? "thursday" : "none");
     const secMode = companySettings.secondaryWeekendMode || "full_day";
 
@@ -316,7 +316,7 @@
     // 2. Company secondary weekend check
     const companySettings = ((window.store && window.store.companySettings && typeof window.store.companySettings.get === "function")
       ? window.store.companySettings.get()
-      : (window.DEMO_DATA && window.DEMO_DATA.companySettings)) || {};
+      : (window.MASTER_DATA && window.MASTER_DATA.companySettings)) || {};
     const secDay = companySettings.secondaryWeekendDay || (companySettings.isThursdayWeekend ? "thursday" : "none");
     const secMode = companySettings.secondaryWeekendMode || "full_day";
     const dayOfWeek = actDate.getDay(); // 0: Sun, 1: Mon, ..., 4: Thu, 5: Fri, 6: Sat

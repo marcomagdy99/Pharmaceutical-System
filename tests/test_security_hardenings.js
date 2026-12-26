@@ -107,7 +107,7 @@ assert.strictEqual(typeof sandbox.window.AuthService.mergeServerSession, 'functi
 
 // Subtest 3A: Legitimate user session works without any client _sig
 const realRep = { id: 'u1790626000001', employeeCode: 'REP-001', role: 'medical_rep', name: 'Marco Magdy', status: 'active' };
-sandbox.DEMO_DATA.users = [realRep];
+sandbox.MASTER_DATA.users = [realRep];
 sandbox.localStorage.setItem('pharmaUser', JSON.stringify(realRep));
 
 const authenticatedUser = checkAuth();

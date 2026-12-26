@@ -47,7 +47,7 @@ function initProductLinesData() {
   
   const allUsers = (window.store && window.store.users)
     ? window.store.users.getAll()
-    : ((window.DEMO_DATA && window.DEMO_DATA.users) || []);
+    : ((window.MASTER_DATA && window.MASTER_DATA.users) || []);
   const lines = window.store.productLines.getAll();
   lines.forEach(line => {
     let updated = false;
@@ -93,7 +93,7 @@ function getLineManager(line) {
   if (!line) return null;
   const allUsers = (window.store && window.store.users)
     ? window.store.users.getAll()
-    : ((window.DEMO_DATA && window.DEMO_DATA.users) || []);
+    : ((window.MASTER_DATA && window.MASTER_DATA.users) || []);
 
   if (line.lineManagerId) {
     const found = allUsers.find(
@@ -950,8 +950,8 @@ function confirmDelete() {
   if (type === "line") {
     if (window.store && window.store.productLines) {
       window.store.productLines.delete(targetId);
-    } else if (window.DEMO_DATA && window.DEMO_DATA.productLines) {
-      window.DEMO_DATA.productLines = window.DEMO_DATA.productLines.filter(l => l.id !== targetId);
+    } else if (window.MASTER_DATA && window.MASTER_DATA.productLines) {
+      window.MASTER_DATA.productLines = window.MASTER_DATA.productLines.filter(l => l.id !== targetId);
       if (typeof window.saveDataToStorage === "function") window.saveDataToStorage();
       document.dispatchEvent(new CustomEvent("pharma:store:changed", { detail: { entity: "productLines", action: "delete", payload: { id: targetId } } }));
     }
@@ -978,8 +978,8 @@ function confirmDelete() {
     }
 
     // Clean up bulkWeights belonging to this deleted line
-    if (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.bulkWeights)) {
-      window.DEMO_DATA.bulkWeights = window.DEMO_DATA.bulkWeights.filter((w) => w.lineId !== targetId);
+    if (window.MASTER_DATA && Array.isArray(window.MASTER_DATA.bulkWeights)) {
+      window.MASTER_DATA.bulkWeights = window.MASTER_DATA.bulkWeights.filter((w) => w.lineId !== targetId);
       if (typeof window.saveDataToStorage === "function") window.saveDataToStorage();
     }
 

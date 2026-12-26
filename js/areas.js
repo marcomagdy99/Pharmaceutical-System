@@ -314,14 +314,14 @@ function toggleAreaStreetsDrawer(drawerId, btn) {
 window.toggleAreaStreetsDrawer = toggleAreaStreetsDrawer;
 
 /**
- * Gracefully migrates any legacy area names in localStorage/DEMO_DATA to official CRM Brick names.
+ * Gracefully migrates any legacy area names in localStorage/MASTER_DATA to official CRM Brick names.
  */
 function migrateLegacyAreaNames() {
   try {
     if (localStorage.getItem("pharma_areas_legacy_migrated_v1") === "1") return;
   } catch (e) {}
   const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : null)
-    || (window.DEMO_DATA && window.DEMO_DATA.areas) || [];
+    || (window.MASTER_DATA && window.MASTER_DATA.areas) || [];
   if (allAreas.length === 0) return;
   let updated = false;
 
@@ -462,7 +462,7 @@ function populateLineSelector() {
   const user = (window.checkAuth && window.checkAuth()) || {};
   const role = window.normalizeRole ? window.normalizeRole(user.role) : (user.role || "").toLowerCase();
   let allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : null)
-    || (window.DEMO_DATA && window.DEMO_DATA.productLines) || [];
+    || (window.MASTER_DATA && window.MASTER_DATA.productLines) || [];
 
   if (role === "business_unit" || role === "bu") {
     const userLines = typeof window.getUserLines === "function" ? window.getUserLines(user.id) : [];
@@ -547,10 +547,10 @@ document.addEventListener("DOMContentLoaded", () => {
     };
   }
 
-  // Initialize line selector and set default (authenticated user takes priority over DEMO_DATA)
+  // Initialize line selector and set default (authenticated user takes priority over MASTER_DATA)
   const currentUser = (user && user.id)
     ? user
-    : ((window.DEMO_MODE === true && window.DEMO_DATA && window.DEMO_DATA.currentUser) || {});
+    : ((window.DEMO_MODE === true && window.MASTER_DATA && window.MASTER_DATA.currentUser) || {});
   if (currentUser.lineId) {
     currentSelectedLineId = currentUser.lineId;
   } else if (Array.isArray(currentUser.lineIds) && currentUser.lineIds.length > 0) {
@@ -1320,7 +1320,7 @@ function populateAreaNamesDatalist() {
   const datalist = document.getElementById("existingAreaNamesList");
   if (!datalist) return;
   const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : null)
-    || (window.DEMO_DATA && window.DEMO_DATA.areas) || [];
+    || (window.MASTER_DATA && window.MASTER_DATA.areas) || [];
   const crmBricks = window.CRM_IMS_MASTER_BRICKS || [];
 
   const uniqueOptions = new Map();
@@ -1382,7 +1382,7 @@ function onAreaNameInput() {
 
   // 2. Also check if this area name exists in another line to unify code
   const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : null)
-    || (window.DEMO_DATA && window.DEMO_DATA.areas) || [];
+    || (window.MASTER_DATA && window.MASTER_DATA.areas) || [];
 
   const matched = allAreas.find(
     (a) => a.name && a.name.trim().toLowerCase() === entered && a.code
@@ -1430,7 +1430,7 @@ function openAddModal() {
 
   // Update line label in modal
   const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : null)
-    || (window.DEMO_DATA && window.DEMO_DATA.productLines) || [];
+    || (window.MASTER_DATA && window.MASTER_DATA.productLines) || [];
   const lineObj = allLines.find((l) => l.id === currentSelectedLineId);
   const lineLabel = lineObj ? (lineObj.name || lineObj.nameAr) : (currentSelectedLineId || "");
   const modalLineEl = document.getElementById("modalLineName");
@@ -1452,7 +1452,7 @@ function openEditModal(id) {
     return;
   }
   const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : null)
-    || (window.DEMO_DATA && window.DEMO_DATA.areas) || [];
+    || (window.MASTER_DATA && window.MASTER_DATA.areas) || [];
   const area = allAreas.find((a) => a.id === id);
   if (!area) return;
 
@@ -1482,7 +1482,7 @@ function openEditModal(id) {
 
   // Update line label in modal
   const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : null)
-    || (window.DEMO_DATA && window.DEMO_DATA.productLines) || [];
+    || (window.MASTER_DATA && window.MASTER_DATA.productLines) || [];
   const lineObj = allLines.find((l) => l.id === areaLineId);
   const lineLabel = lineObj ? (lineObj.name || lineObj.nameAr) : (areaLineId || "");
   const modalLineEl = document.getElementById("modalLineName");
@@ -1627,10 +1627,10 @@ function saveArea() {
 }
 
 function getLinkedAreaRecords(area, defaultLineId) {
-  const allDoctors = (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.doctors)) ? window.DEMO_DATA.doctors : [];
-  const allVisits = (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.visits)) ? window.DEMO_DATA.visits : [];
-  const allPharmacies = (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.pharmacies)) ? window.DEMO_DATA.pharmacies : [];
-  const allHospitals = (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.hospitals)) ? window.DEMO_DATA.hospitals : [];
+  const allDoctors = (window.MASTER_DATA && Array.isArray(window.MASTER_DATA.doctors)) ? window.MASTER_DATA.doctors : [];
+  const allVisits = (window.MASTER_DATA && Array.isArray(window.MASTER_DATA.visits)) ? window.MASTER_DATA.visits : [];
+  const allPharmacies = (window.MASTER_DATA && Array.isArray(window.MASTER_DATA.pharmacies)) ? window.MASTER_DATA.pharmacies : [];
+  const allHospitals = (window.MASTER_DATA && Array.isArray(window.MASTER_DATA.hospitals)) ? window.MASTER_DATA.hospitals : [];
 
   return {
     doctors: allDoctors.filter((d) => recordBelongsToArea(d, area, defaultLineId)),
@@ -1653,7 +1653,7 @@ function openDeleteModal(id) {
   }
 
   const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : null)
-    || (window.DEMO_DATA && window.DEMO_DATA.areas) || [];
+    || (window.MASTER_DATA && window.MASTER_DATA.areas) || [];
   const currentAreas = getAreasList();
   const area = currentAreas.find((a) => a.id === id) || allAreas.find((a) => a.id === id);
   if (!area) return;
@@ -1669,7 +1669,7 @@ function openDeleteModal(id) {
   if (deleteIdEl) deleteIdEl.value = id;
 
   const allUsers = (window.store && window.store.users ? window.store.users.getAll() : null)
-    || (window.DEMO_DATA && window.DEMO_DATA.users) || [];
+    || (window.MASTER_DATA && window.MASTER_DATA.users) || [];
   const activeSourceRep = getActiveRepForArea(area, allUsers);
   const linked = getLinkedAreaRecords(area, defaultLineId);
   const hasRep = Boolean(activeSourceRep.repId);
@@ -1761,7 +1761,7 @@ function confirmDelete() {
   }
 
   const allUsers = (window.store && window.store.users ? window.store.users.getAll() : null)
-    || (window.DEMO_DATA && window.DEMO_DATA.users) || [];
+    || (window.MASTER_DATA && window.MASTER_DATA.users) || [];
   const activeSourceRep = getActiveRepForArea(area, allUsers);
   const linked = getLinkedAreaRecords(area, defaultLineId);
   const warningContainer = document.getElementById("deleteWarningContainer");
@@ -1991,7 +1991,7 @@ function openMergeModal() {
 window.openMergeModal = openMergeModal;
 
 function reassignAreaSecondaryRecords(oldAreaId, newAreaId, newAreaName, newLineId) {
-  const demo = window.DEMO_DATA || {};
+  const demo = window.MASTER_DATA || {};
   if (Array.isArray(demo.targets)) {
     demo.targets.forEach((t) => {
       if (t.areaId === oldAreaId) {
@@ -2120,7 +2120,7 @@ function confirmMergeAreas() {
   });
 
   // 1. Reassign all linked records from merged-away areas into targetArea first
-  const demo = window.DEMO_DATA || {};
+  const demo = window.MASTER_DATA || {};
   mergedAwayAreas.forEach((oldArea) => {
     const linked = getLinkedAreaRecords(oldArea, defaultLineId);
     linked.doctors.forEach((d) => { d.areaId = targetArea.id; d.area = newName; d.lineId = effectiveLineId; });

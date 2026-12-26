@@ -26,7 +26,7 @@ global.window = global;
 global.localStorage = { getItem() { return null; }, setItem() {}, removeItem() {} };
 global.escapeHtml = (s) => s;
 
-// Mock DEMO_DATA with realistic users and lines
+// Mock MASTER_DATA with realistic users and lines
 const mockUsers = [
   { id: 'u1790626000012', name: 'John Mahfouz', role: 'line_manager', managerId: null, lineId: 'line1', lineIds: ['line1'] },
   { id: 'u1790626000014', name: 'Amir Ayoup', role: 'district_manager', managerId: 'u1790626000012', lineId: 'line1', lineIds: ['line1'] },
@@ -38,7 +38,7 @@ const mockAreas = [
   { id: 'area_giza_1', name: 'Giza Central', lineId: 'line1', repId: null, dmId: 'u1790626000014' }
 ];
 
-window.DEMO_DATA = {
+window.MASTER_DATA = {
   users: [...mockUsers],
   areas: [...mockAreas],
   doctors: [],

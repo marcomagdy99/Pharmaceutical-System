@@ -52,11 +52,11 @@ const __fixtureAreas = [
 const __fixtureLines = [
   { id: 'line_1790626000001', name: 'Cardio Line', products: [{ id: 'prod_1', name: 'Cardio 10' }] }
 ];
-window.DEMO_DATA = window.DEMO_DATA || {};
-window.DEMO_DATA.users = __fixtureUsers;
-window.DEMO_DATA.areas = __fixtureAreas;
-window.DEMO_DATA.productLines = __fixtureLines;
-global.DEMO_DATA = window.DEMO_DATA;
+window.MASTER_DATA = window.MASTER_DATA || {};
+window.MASTER_DATA.users = __fixtureUsers;
+window.MASTER_DATA.areas = __fixtureAreas;
+window.MASTER_DATA.productLines = __fixtureLines;
+global.MASTER_DATA = window.MASTER_DATA;
 
 // 2. Load users.js functions
 const usersCode = fs.readFileSync('js/users.js', 'utf8');
@@ -68,17 +68,17 @@ assert(window.userMgmt, 'userMgmt must be defined');
 console.log('✓ userMgmt loaded successfully');
 
 // Initialize userMgmt data
-window.userMgmt.users = window.DEMO_DATA.users;
-if (!window.DEMO_DATA.productLines || window.DEMO_DATA.productLines.length < 2) {
-  window.DEMO_DATA.productLines = [
+window.userMgmt.users = window.MASTER_DATA.users;
+if (!window.MASTER_DATA.productLines || window.MASTER_DATA.productLines.length < 2) {
+  window.MASTER_DATA.productLines = [
     { id: 'line_1790626000001', name: 'Line 1' },
     { id: 'line_1790626000002', name: 'Line 2' }
   ];
-  (window.DEMO_DATA.areas || []).forEach((a, i) => {
+  (window.MASTER_DATA.areas || []).forEach((a, i) => {
     a.lineId = i % 2 === 0 ? 'line_1790626000001' : 'line_1790626000002';
   });
 }
-window.userMgmt.lines = window.DEMO_DATA.productLines;
+window.userMgmt.lines = window.MASTER_DATA.productLines;
 
 // 3. Test getUserAssignedAreas for DM with multi-line coverage
 const amirDM = window.userMgmt.users.find(u => u.name === 'Amir Ayoup');

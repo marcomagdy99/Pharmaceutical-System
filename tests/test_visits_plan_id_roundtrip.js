@@ -136,7 +136,7 @@ const PLAN_BODY = {
     JSON,
     USE_SUPABASE_BACKEND: true,
     PHARMA_API_BASE: 'https://api.example.test',
-    DEMO_DATA: { visits: [] }
+    MASTER_DATA: { visits: [] }
   };
   sandbox.window = sandbox;
   const context = vm.createContext(sandbox);

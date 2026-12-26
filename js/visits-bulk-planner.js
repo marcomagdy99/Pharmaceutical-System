@@ -238,10 +238,10 @@
 
       const allUsers = (window.store && window.store.users
         ? window.store.users.getAll()
-        : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
+        : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
       const allAreas = (window.store && window.store.areas
         ? window.store.areas.getAll()
-        : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
+        : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
 
       let sourceList = _getScopedBulkTargets(rawSource, currentUser, role, allUsers, allAreas);
 
@@ -434,10 +434,10 @@
       const isHospital = period.toLowerCase() === "am";
       const allUsers = (window.store && window.store.users
         ? window.store.users.getAll()
-        : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
+        : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
       const allAreas = (window.store && window.store.areas
         ? window.store.areas.getAll()
-        : (window.DEMO_DATA && window.DEMO_DATA.areas) || []);
+        : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
       const allDocs = typeof window.getMockDoctors === "function" ? window.getMockDoctors() : [];
       const allHosps = typeof window.getMockHospitals === "function" ? window.getMockHospitals() : [];
       const rawPool = isHospital ? allHosps : allDocs;

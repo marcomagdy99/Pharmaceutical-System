@@ -764,7 +764,7 @@ function renderPendingAreas() {
 
   const distributors = getDistributorsList();
   const rawAreas = (window.store.areas && window.store.areas.getAll()) || [];
-  const allLines = (window.store && window.store.productLines && window.store.productLines.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.productLines) || [];
+  const allLines = (window.store && window.store.productLines && window.store.productLines.getAll()) || (window.MASTER_DATA && window.MASTER_DATA.productLines) || [];
   const lineNameMap = new Map(allLines.map((l) => [l.id, l.name || l.nameAr || l.id]));
 
   const uniqueAreas = rawAreas
@@ -2008,7 +2008,7 @@ function openEditAreaAlias(areaId, distributorId, rawText) {
 
   const rawAreas =
     window.store && window.store.areas ? window.store.areas.getAll() : [];
-  const allLines = (window.store && window.store.productLines && window.store.productLines.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.productLines) || [];
+  const allLines = (window.store && window.store.productLines && window.store.productLines.getAll()) || (window.MASTER_DATA && window.MASTER_DATA.productLines) || [];
   const lineNameMap = new Map(allLines.map((l) => [l.id, l.name || l.nameAr || l.id]));
   const uniqueAreas = rawAreas
     .filter((a) => a && String(a.name || "").trim())
@@ -2744,8 +2744,8 @@ function handleExcelUpload(e) {
           window.store.distributorSales.addBatch(imported);
         }
         if (window.SalesApi && typeof window.SalesApi.isEnabled === "function" && window.SalesApi.isEnabled()) {
-          const allAfterMatch = (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.distributorSales))
-            ? window.DEMO_DATA.distributorSales.filter((r) => r && r.batchId === batchId)
+          const allAfterMatch = (window.MASTER_DATA && Array.isArray(window.MASTER_DATA.distributorSales))
+            ? window.MASTER_DATA.distributorSales.filter((r) => r && r.batchId === batchId)
             : imported;
           const CHUNK_SIZE = 1500;
           for (let i = 0; i < allAfterMatch.length; i += CHUNK_SIZE) {

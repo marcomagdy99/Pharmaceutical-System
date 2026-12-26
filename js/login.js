@@ -175,8 +175,8 @@ function applyBrandSettings() {
     if (raw) settings = JSON.parse(raw);
   } catch (e) {}
 
-  if (!settings && window.DEMO_DATA && window.DEMO_DATA.companySettings) {
-    settings = window.DEMO_DATA.companySettings;
+  if (!settings && window.MASTER_DATA && window.MASTER_DATA.companySettings) {
+    settings = window.MASTER_DATA.companySettings;
   }
 
   if (!settings) {
@@ -367,8 +367,8 @@ function getAllAuthenticatableUsers() {
       }
     }
   } catch (e) {}
-  if (storedUsers.length <= 1 && window.DEMO_DATA && Array.isArray(window.DEMO_DATA.users) && window.DEMO_DATA.users.length > storedUsers.length) {
-    storedUsers = window.DEMO_DATA.users;
+  if (storedUsers.length <= 1 && window.MASTER_DATA && Array.isArray(window.MASTER_DATA.users) && window.MASTER_DATA.users.length > storedUsers.length) {
+    storedUsers = window.MASTER_DATA.users;
   }
 
   // Map dynamic users with appropriate department mapping

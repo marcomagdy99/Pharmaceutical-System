@@ -86,16 +86,16 @@ require('../js/sales-report.js');
 
 // Deterministic fixtures: the test drives saveTarget(), so the directory it reads
 // from is set here instead of being inherited from whatever the app seeds.
-global.DEMO_DATA.areas = [
+global.MASTER_DATA.areas = [
   { id: 'area_test_1', name: 'Cairo West', lineId: 'line_test_1', repId: 'u_rep_1', dmId: 'u_dm_1' }
 ];
-global.DEMO_DATA.productLines = [
+global.MASTER_DATA.productLines = [
   { id: 'line_test_1', name: 'Cardio', products: [{ id: 'prod_test_1', name: 'Cardio 10mg' }] }
 ];
 
-const areaLineId = (global.DEMO_DATA.areas && global.DEMO_DATA.areas[0] && global.DEMO_DATA.areas[0].lineId) || 'line_1790626000001';
-if (!global.DEMO_DATA.productLines || global.DEMO_DATA.productLines.length === 0) {
-  global.DEMO_DATA.productLines = [{ id: areaLineId, name: 'Test Line', products: [{ id: 'prod_test_1', name: 'Test Product', price: 40 }] }];
+const areaLineId = (global.MASTER_DATA.areas && global.MASTER_DATA.areas[0] && global.MASTER_DATA.areas[0].lineId) || 'line_1790626000001';
+if (!global.MASTER_DATA.productLines || global.MASTER_DATA.productLines.length === 0) {
+  global.MASTER_DATA.productLines = [{ id: areaLineId, name: 'Test Line', products: [{ id: 'prod_test_1', name: 'Test Product', price: 40 }] }];
 }
 
 console.log('Testing openTargetsModal()...');
@@ -116,8 +116,8 @@ assert(yearSelect.children.length >= 3, 'Year select should have years');
 
 console.log('Testing saveTarget()...');
 // Set form values
-elements['targetAreaSelect'].value = global.DEMO_DATA.areas[0].id;
-elements['targetProductSelect'].value = global.DEMO_DATA.productLines[0].products[0].id;
+elements['targetAreaSelect'].value = global.MASTER_DATA.areas[0].id;
+elements['targetProductSelect'].value = global.MASTER_DATA.productLines[0].products[0].id;
 elements['targetMonthSelect'].value = '10';
 elements['targetYearSelect'].value = '2026';
 elements['targetUnitsInput'].value = '500';

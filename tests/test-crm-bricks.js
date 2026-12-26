@@ -112,7 +112,7 @@ assert(findAswan && findAswan.imsName.includes('Aswan'), 'Should find Aswan City
 console.log('✓ Test 8: getMasterBricks & findMasterBrickByName pass across all 152 bricks');
 
 // 4. Test Store Hierarchical Matching across Canal & Upper Egypt
-window.DEMO_DATA = {
+window.MASTER_DATA = {
   users: [],
   areas: [
     {

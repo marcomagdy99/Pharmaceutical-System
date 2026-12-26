@@ -386,7 +386,7 @@ if (typeof renderSidebar === "function") {
 
   initLines() {
     if (!window.store) return;
-    const compSettings = (window.store.companySettings ? window.store.companySettings.get() : (window.DEMO_DATA && window.DEMO_DATA.companySettings)) || {};
+    const compSettings = (window.store.companySettings ? window.store.companySettings.get() : (window.MASTER_DATA && window.MASTER_DATA.companySettings)) || {};
     if (window.DEMO_MODE === true && !compSettings.isProductionLaunched && this.lines.length === 0) {
       window.store.productLines.save({
         id: "line_1790626000001",
@@ -710,7 +710,7 @@ if (typeof renderSidebar === "function") {
       this.users ||
       (window.store && window.store.users
         ? window.store.users.getAll()
-        : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
+        : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
 
     let maxNum = 0;
     // For rep, match both REP- and legacy EMP- numbers so sequences don't collide
@@ -809,8 +809,8 @@ if (typeof renderSidebar === "function") {
   getUserAssignedAreas(user) {
     if (!user) return [];
     const norm = (this.normalizeRole ? this.normalizeRole(user.role) : (user.role || "")).toUpperCase();
-    const allUsers = this.users || (window.store && window.store.users ? window.store.users.getAll() : null) || (window.DEMO_DATA && window.DEMO_DATA.users) || [];
-    const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : null) || (window.DEMO_DATA && window.DEMO_DATA.areas) || [];
+    const allUsers = this.users || (window.store && window.store.users ? window.store.users.getAll() : null) || (window.MASTER_DATA && window.MASTER_DATA.users) || [];
+    const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : null) || (window.MASTER_DATA && window.MASTER_DATA.areas) || [];
 
     // 1. Rep: Direct assigned areas
     if (norm === "REP") {
@@ -938,8 +938,8 @@ if (typeof renderSidebar === "function") {
     const user = (this.users || []).find((u) => u.id === userId) || (window.store && window.store.users ? window.store.users.getById(userId) : null);
     if (!user) return;
 
-    const allLines = this.lines || (window.store && window.store.productLines ? window.store.productLines.getAll() : null) || (window.DEMO_DATA && window.DEMO_DATA.productLines) || [];
-    const allUsers = this.users || (window.store && window.store.users ? window.store.users.getAll() : null) || (window.DEMO_DATA && window.DEMO_DATA.users) || [];
+    const allLines = this.lines || (window.store && window.store.productLines ? window.store.productLines.getAll() : null) || (window.MASTER_DATA && window.MASTER_DATA.productLines) || [];
+    const allUsers = this.users || (window.store && window.store.users ? window.store.users.getAll() : null) || (window.MASTER_DATA && window.MASTER_DATA.users) || [];
 
     // Get all assigned areas dynamically
     const areas = this.getUserAssignedAreas(user);
@@ -1587,7 +1587,7 @@ if (typeof renderSidebar === "function") {
     const checkedLineCbs = Array.from(document.querySelectorAll(".user-line-cb:checked"));
     const selectedLineIds = checkedLineCbs.map((cb) => cb.value);
 
-    const allLines = window.store && window.store.productLines ? window.store.productLines.getAll() : (window.DEMO_DATA && window.DEMO_DATA.productLines) || [];
+    const allLines = window.store && window.store.productLines ? window.store.productLines.getAll() : (window.MASTER_DATA && window.MASTER_DATA.productLines) || [];
     const relevantLines = allLines.filter((l) => selectedLineIds.includes(l.id));
 
     let availableProducts = [];
@@ -1672,7 +1672,7 @@ if (typeof renderSidebar === "function") {
       document.getElementById("uSickLeave").value = 7;
     const dtInput = document.getElementById("uDailyTarget");
     if (dtInput) {
-      const compSettings = ((window.store && window.store.companySettings) ? window.store.companySettings.get() : (window.DEMO_DATA && window.DEMO_DATA.companySettings)) || {};
+      const compSettings = ((window.store && window.store.companySettings) ? window.store.companySettings.get() : (window.MASTER_DATA && window.MASTER_DATA.companySettings)) || {};
       dtInput.value = compSettings.defaultDailyVisitsTarget || 8;
     }
     const hireDateInput = document.getElementById("uHireDate");
@@ -1796,7 +1796,7 @@ if (typeof renderSidebar === "function") {
       document.getElementById("uSickLeave").value = lb.sick ?? 7;
     const dtInput = document.getElementById("uDailyTarget");
     if (dtInput) {
-      const compSettings = ((window.store && window.store.companySettings) ? window.store.companySettings.get() : (window.DEMO_DATA && window.DEMO_DATA.companySettings)) || {};
+      const compSettings = ((window.store && window.store.companySettings) ? window.store.companySettings.get() : (window.MASTER_DATA && window.MASTER_DATA.companySettings)) || {};
       const fallbackTarget = compSettings.defaultDailyVisitsTarget || 8;
       dtInput.value = user.dailyTarget != null ? user.dailyTarget : fallbackTarget;
     }
@@ -2034,7 +2034,7 @@ if (typeof renderSidebar === "function") {
     if (role === "PM") {
       const allChecked = document.getElementById("uPmAllProducts")?.checked;
       if (allChecked) {
-        const allLines = window.store && window.store.productLines ? window.store.productLines.getAll() : (window.DEMO_DATA && window.DEMO_DATA.productLines) || [];
+        const allLines = window.store && window.store.productLines ? window.store.productLines.getAll() : (window.MASTER_DATA && window.MASTER_DATA.productLines) || [];
         const relevantLines = allLines.filter((l) => selectedLineIds.includes(l.id));
         relevantLines.forEach((l) => {
           if (Array.isArray(l.products)) {
@@ -2212,8 +2212,8 @@ if (typeof renderSidebar === "function") {
 
     const rawUser = (window.store && window.store.users && typeof window.store.users.getById === "function"
       ? window.store.users.getById(this.selectedUserId)
-      : null) || (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.users)
-      ? window.DEMO_DATA.users.find((u) => u.id === this.selectedUserId)
+      : null) || (window.MASTER_DATA && Array.isArray(window.MASTER_DATA.users)
+      ? window.MASTER_DATA.users.find((u) => u.id === this.selectedUserId)
       : null);
     const uiUser = this.users.find((u) => u.id === this.selectedUserId);
     const targetUser = rawUser || uiUser;
@@ -2282,9 +2282,9 @@ if (typeof renderSidebar === "function") {
 
     if (window.store && window.store.users && typeof window.store.users.save === "function") {
       window.store.users.save(targetUser);
-    } else if (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.users)) {
-      const idx = window.DEMO_DATA.users.findIndex((u) => u.id === targetUser.id);
-      if (idx !== -1) window.DEMO_DATA.users[idx] = { ...window.DEMO_DATA.users[idx], mustChangePassword: true };
+    } else if (window.MASTER_DATA && Array.isArray(window.MASTER_DATA.users)) {
+      const idx = window.MASTER_DATA.users.findIndex((u) => u.id === targetUser.id);
+      if (idx !== -1) window.MASTER_DATA.users[idx] = { ...window.MASTER_DATA.users[idx], mustChangePassword: true };
     }
 
     this.closeModal("resetPwd");
@@ -2396,7 +2396,7 @@ if (typeof renderSidebar === "function") {
 
       const updatedUserPayload = { ...rawUser, status: nextStatus };
 
-      const allSystemUsers = (window.DEMO_DATA && window.DEMO_DATA.users) || [];
+      const allSystemUsers = (window.MASTER_DATA && window.MASTER_DATA.users) || [];
       let hasSubordinateUpdates = false;
 
       if (willBeInactive) {

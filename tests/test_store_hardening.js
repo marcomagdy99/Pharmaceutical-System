@@ -46,7 +46,7 @@ function runStoreHardeningTests() {
     Date,
     Math,
     JSON,
-    DEMO_DATA: {
+    MASTER_DATA: {
       users,
       areas,
       productLines,
@@ -159,7 +159,7 @@ function runStoreHardeningTests() {
     createdMonth: '2026-11',
     createdAt: ovTime
   });
-  ctx.DEMO_DATA.distributorSales.push(
+  ctx.MASTER_DATA.distributorSales.push(
     {
       id: `dsale_${oldTs}_old`,
       distributorId: 'dist_1790626000001',
@@ -240,9 +240,9 @@ function runStoreHardeningTests() {
   assert.strictEqual(s.doctors.getById(activeDoc.id).lmId, 'lm1', 'Reassigning area rep refreshes lmId on customers');
 
   // 10. Vacant brick bulk rows receive dmId/lmId from area manager binding
-  ctx.DEMO_DATA.productLines[0].products[0].cutPoint = 5;
+  ctx.MASTER_DATA.productLines[0].products[0].cutPoint = 5;
   s.bulkWeights.saveAll('p1', [{ areaId: 'a_vacant', weight: 100, lineId: 'l1' }]);
-  ctx.DEMO_DATA.distributorSales.push({
+  ctx.MASTER_DATA.distributorSales.push({
     id: 'dsale_bulk_src',
     distributorId: 'dist_1790626000001',
     month: '2026-11',
@@ -263,7 +263,7 @@ function runStoreHardeningTests() {
   assert.strictEqual(vacantBulkRow.lmId, 'lm1', 'Vacant brick bulk row must inherit area lmId');
 
   // 11. Notifications broadcast protection (markAllAsRead uses readBy, clearAll preserves "all" for non-admin)
-  ctx.DEMO_DATA.notifications = [];
+  ctx.MASTER_DATA.notifications = [];
   const broadcastNotif = s.notifications.add({ userId: 'all', title: 'Company Announcement' });
   const personalNotif = s.notifications.add({ userId: 'rep_direct', title: 'Personal Alert' });
   assert.strictEqual(s.notifications.getUnreadCount('rep_direct'), 2);
@@ -283,7 +283,7 @@ function runStoreHardeningTests() {
   assert(!s.bulkWeights.getAll().some((w) => w.areaId === newArea.id), 'Deleting area must remove orphan bulkWeights');
 
   // 13. revertPharmacyOverride & addProductAlias/removeProductAlias normalize legacy dist1 ID
-  ctx.DEMO_DATA.distributorSales.push({
+  ctx.MASTER_DATA.distributorSales.push({
     id: 'dsale_rev_legacy',
     distributorId: 'dist1',
     month: '2026-11',

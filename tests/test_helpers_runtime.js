@@ -76,7 +76,7 @@ async function runTests() {
   console.log("  PASS: formatVisitDateTime test passed");
 
   // 5. Test getEmployeeLeaveRollover
-  window.DEMO_DATA = {
+  window.MASTER_DATA = {
     companySettings: { allowLeaveRollover: true, leaveRolloverMaxDays: 5, leaveRolloverGraceMonths: 3 },
     users: [{ id: "rep1", leaveBalance: { annual: 21 } }],
     leaves: []

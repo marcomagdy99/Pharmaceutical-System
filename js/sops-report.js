@@ -394,14 +394,14 @@ function computeMonthWorkingDays(year, monthInt) {
     const daysInMonth = new Date(year, monthInt, 0).getDate();
     const companySettings = ((window.store && window.store.companySettings)
       ? window.store.companySettings.get()
-      : (window.DEMO_DATA && window.DEMO_DATA.companySettings)) || {};
+      : (window.MASTER_DATA && window.MASTER_DATA.companySettings)) || {};
 
     const secDay = companySettings.secondaryWeekendDay || (companySettings.isThursdayWeekend ? 'thursday' : 'none');
     const secMode = companySettings.secondaryWeekendMode || 'full_day';
 
     let publicHolidays = (window.store && window.store.publicHolidays)
       ? window.store.publicHolidays.getAll()
-      : (window.DEMO_DATA && window.DEMO_DATA.publicHolidays) || [];
+      : (window.MASTER_DATA && window.MASTER_DATA.publicHolidays) || [];
     if (!Array.isArray(publicHolidays) || publicHolidays.length === 0) {
       try {
         const rawHol = localStorage.getItem('pharma_public_holidays');
@@ -508,7 +508,7 @@ function computeMonthWorkingDays(year, monthInt) {
     const isRep = window.isRepRole ? window.isRepRole(currentUser) : (role === 'medical_rep' || role === 'rep');
 
     const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : null)
-      || (window.DEMO_DATA && window.DEMO_DATA.productLines)
+      || (window.MASTER_DATA && window.MASTER_DATA.productLines)
       || [];
 
     // Filter Reps based on Role & Hierarchy Scope (Fail-Closed)
@@ -536,17 +536,17 @@ function computeMonthWorkingDays(year, monthInt) {
     // Load leaves, activities, services, and visits stores once outside the rep loop
     const companySettings = ((window.store && window.store.companySettings)
       ? window.store.companySettings.get()
-      : (window.DEMO_DATA && window.DEMO_DATA.companySettings)) || {};
+      : (window.MASTER_DATA && window.MASTER_DATA.companySettings)) || {};
     const rawCompanyDaily = (companySettings.defaultDailyVisitsTarget !== undefined && companySettings.defaultDailyVisitsTarget !== null && companySettings.defaultDailyVisitsTarget !== '')
       ? Number(companySettings.defaultDailyVisitsTarget)
       : 8.0;
     const companyDefaultDaily = Number.isFinite(rawCompanyDaily) ? rawCompanyDaily : 8.0;
 
-    const allLeaves = (window.store && window.store.leaves ? window.store.leaves.getAll() : (window.DEMO_DATA && window.DEMO_DATA.leaves) || []);
+    const allLeaves = (window.store && window.store.leaves ? window.store.leaves.getAll() : (window.MASTER_DATA && window.MASTER_DATA.leaves) || []);
     const allVisits = (window.store && window.store.visits ? window.store.visits.getAll() : window.getVisits() || (window.visitsData || []));
     const allServices = (window.store && window.store.services && typeof window.store.services.getAll === 'function')
       ? window.store.services.getAll()
-      : (Array.isArray(window.DEMO_DATA?.services) ? window.DEMO_DATA.services : []);
+      : (Array.isArray(window.MASTER_DATA?.services) ? window.MASTER_DATA.services : []);
     const monthPrefixes = monthsArr.map((mStr) => `${year}-${mStr}`);
 
     const leavesByRep = new Map();
@@ -636,8 +636,8 @@ function computeMonthWorkingDays(year, monthInt) {
       const userApprovedServices = servicesByRep.get(rep.id) || [];
       const userActivities = (window.store && window.store.activities && typeof window.store.activities.getAllForUser === 'function')
         ? window.store.activities.getAllForUser(rep.id)
-        : ((window.DEMO_DATA && window.DEMO_DATA._activitiesByUser && window.DEMO_DATA._activitiesByUser[rep.id])
-           || (window.DEMO_DATA && window.DEMO_DATA.activities && window.DEMO_DATA.activities[rep.id])
+        : ((window.MASTER_DATA && window.MASTER_DATA._activitiesByUser && window.MASTER_DATA._activitiesByUser[rep.id])
+           || (window.MASTER_DATA && window.MASTER_DATA.activities && window.MASTER_DATA.activities[rep.id])
            || {});
 
       let totalRepWorkingDays = 0;
@@ -800,10 +800,10 @@ function computeMonthWorkingDays(year, monthInt) {
       // visits outside the half that is off do
       const sopsSettings = ((window.store && window.store.companySettings)
         ? window.store.companySettings.get()
-        : (window.DEMO_DATA && window.DEMO_DATA.companySettings)) || {};
+        : (window.MASTER_DATA && window.MASTER_DATA.companySettings)) || {};
       let sopsHolidays = (window.store && window.store.publicHolidays)
         ? window.store.publicHolidays.getAll()
-        : (window.DEMO_DATA && window.DEMO_DATA.publicHolidays) || [];
+        : (window.MASTER_DATA && window.MASTER_DATA.publicHolidays) || [];
       if (!Array.isArray(sopsHolidays)) sopsHolidays = [];
       const repVisits = (visitsByRep.get(rep.id) || []).filter(
         (v) => isSopsVisitCounted(v, sopsSettings, sopsHolidays)

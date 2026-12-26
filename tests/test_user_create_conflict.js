@@ -83,7 +83,7 @@ function makeContext(fetchImpl) {
     companySettings: { get: () => ({}) }
   };
   sandbox.window.checkAuth = () => ({ id: 'u_admin', role: 'admin', name: 'Admin' });
-  sandbox.window.DEMO_DATA = { users: [] };
+  sandbox.window.MASTER_DATA = { users: [] };
   sandbox.window.getSystemDate = () => new Date('2026-12-21T10:00:00Z');
   sandbox.window.getSystemTodayStr = () => '2026-12-21';
   const context = vm.createContext(sandbox);

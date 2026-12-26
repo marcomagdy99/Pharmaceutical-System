@@ -55,7 +55,7 @@ function makeStore({ pages, fail = false } = {}) {
     Promise,
     USE_SUPABASE_BACKEND: true,
     PHARMA_API_BASE: 'https://api.example.test',
-    DEMO_DATA: { visits: [] }
+    MASTER_DATA: { visits: [] }
   };
   sandbox.window = sandbox;
   const context = vm.createContext(sandbox);
@@ -85,7 +85,7 @@ function row(id, repId, date) {
   assert.strictEqual(loaded.store.visits.getAll()[0].repId, 'u_rep1', 'rows are mapped to camelCase');
 
   // 2. The blob is not the source: a blob-only visit does not appear unless it is queued locally
-  assert.strictEqual(loaded.sandbox.DEMO_DATA.visits.length, 0);
+  assert.strictEqual(loaded.sandbox.MASTER_DATA.visits.length, 0);
 
   // 3. A failed refresh keeps what was already loaded and reports offline
   const offline = makeStore({ fail: true });
@@ -109,23 +109,23 @@ function row(id, repId, date) {
   const queued = makeStore({ pages: [[]] });
   await queued.store.visits.refresh();
   const pending = { id: 'v_local', repId: 'u_rep1', date: '2026-12-22' };
-  queued.sandbox.DEMO_DATA.visits = [pending];
+  queued.sandbox.MASTER_DATA.visits = [pending];
   assert.ok(queued.store.visits.getAll().some((v) => v.id === 'v_local'), 'an unsent visit is still visible');
   let synced = 0;
   queued.sandbox.syncVisitToCloud = async () => { synced++; return true; };
   const flushed = await queued.store.visits.flush();
   assert.strictEqual(synced, 1);
   assert.strictEqual(flushed.flushed, 1);
-  assert.strictEqual(queued.sandbox.DEMO_DATA.visits.length, 0, 'a flushed visit leaves the queue');
+  assert.strictEqual(queued.sandbox.MASTER_DATA.visits.length, 0, 'a flushed visit leaves the queue');
 
   // 6. A queued visit whose sync fails stays queued
   const stuck = makeStore({ pages: [[]] });
   await stuck.store.visits.refresh();
-  stuck.sandbox.DEMO_DATA.visits = [{ id: 'v_stuck', repId: 'u_rep1', date: '2026-12-22' }];
+  stuck.sandbox.MASTER_DATA.visits = [{ id: 'v_stuck', repId: 'u_rep1', date: '2026-12-22' }];
   stuck.sandbox.syncVisitToCloud = async () => false;
   const stuckResult = await stuck.store.visits.flush();
   assert.strictEqual(stuckResult.remaining, 1);
-  assert.strictEqual(stuck.sandbox.DEMO_DATA.visits.length, 1, 'a failed flush keeps the visit');
+  assert.strictEqual(stuck.sandbox.MASTER_DATA.visits.length, 1, 'a failed flush keeps the visit');
 
   console.log('PASS: visits load from the server, scope by rep and date, and survive offline');
 })().catch((err) => { console.error(err); process.exit(1); });

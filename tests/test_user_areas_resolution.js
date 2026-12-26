@@ -10,9 +10,9 @@ require('../js/core-default-data.js');
 require('../js/app.js');
 require('../js/store.js');
 
-const users = global.DEMO_DATA.users;
-const allAreas = global.DEMO_DATA.areas || [];
-const allLines = global.DEMO_DATA.productLines || [];
+const users = global.MASTER_DATA.users;
+const allAreas = global.MASTER_DATA.areas || [];
+const allLines = global.MASTER_DATA.productLines || [];
 
 function getUserAssignedAreas(user) {
   if (!user) return [];

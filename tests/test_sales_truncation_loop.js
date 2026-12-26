@@ -63,7 +63,7 @@ function makeClientHarness(fetchImpl) {
       dispatchEvent() {}
     },
     CustomEvent: function (t, o) { this.type = t; this.detail = o && o.detail; },
-    DEMO_DATA: { users: [{ id: 'u1' }], distributorSales: [] },
+    MASTER_DATA: { users: [{ id: 'u1' }], distributorSales: [] },
     fetch: fetchImpl
   };
   sandbox.window = sandbox;
@@ -108,7 +108,7 @@ function makeRows(prefix, count) {
 
   await h1.sandbox.syncFromCloudNow(false);
   assert.deepStrictEqual(salesOffsets, [0, 20000], 'Client must request offsets 0 and 20000');
-  assert.strictEqual(h1.sandbox.DEMO_DATA.distributorSales.length, 25000);
+  assert.strictEqual(h1.sandbox.MASTER_DATA.distributorSales.length, 25000);
   assert.strictEqual(h1.sandbox.__salesTruncated, false);
 
   // Client Case 2: Every page truncated past 50,000 -> stops, __salesTruncated true, banner shown, push refused
@@ -131,7 +131,7 @@ function makeRows(prefix, count) {
 
   await h2.sandbox.syncFromCloudNow(false);
   assert.strictEqual(h2.sandbox.__salesTruncated, true);
-  assert.strictEqual(h2.sandbox.DEMO_DATA.distributorSales.length, 50000);
+  assert.strictEqual(h2.sandbox.MASTER_DATA.distributorSales.length, 50000);
   assert.strictEqual(h2.banners.length, 1, 'Truncation banner must be shown once on load');
 
   await h2.sandbox.pushSalesToCloud(true);

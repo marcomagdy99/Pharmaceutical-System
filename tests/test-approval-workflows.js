@@ -304,7 +304,7 @@ test("Hierarchy Fail-Closed & LM Marketing Preservation", () => {
   assert.strictEqual(WE.isExpenseAuthorized({ id: "e_app", status: "approved", requesterId: "rep1" }, admin, "disburse_expense"), true, "Admin can disburse approved expense");
 
   // Vacant area DM resolution via areaId
-  global.DEMO_DATA = {
+  global.MASTER_DATA = {
     users: mockUsers,
     areas: [{ id: "area_vacant_1", lineId: "line2", repId: null, dmId: "dm1" }]
   };

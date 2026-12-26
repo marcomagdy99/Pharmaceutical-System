@@ -72,15 +72,15 @@ require("../js/accounts-costing-report.js");
 console.log("Loaded modules. Initializing test fixtures...");
 
 // Setup Fixtures matching costing-test-suite.html
-window.DEMO_DATA = window.DEMO_DATA || {};
+window.MASTER_DATA = window.MASTER_DATA || {};
 const lines = [
   { id: 'line1', name: 'Cardiology Line' },
   { id: 'line2', name: 'Dermatology Line' }
 ];
 lines.forEach(l => {
-  const existing = window.DEMO_DATA.productLines.find(x => x.id === l.id);
+  const existing = window.MASTER_DATA.productLines.find(x => x.id === l.id);
   if (existing) Object.assign(existing, l);
-  else window.DEMO_DATA.productLines.push(l);
+  else window.MASTER_DATA.productLines.push(l);
 });
 
 const users = [
@@ -91,11 +91,11 @@ const users = [
   { id: 'rep3', name: 'Rep Tarek', role: 'medical_rep', lineId: 'line1', lineIds: ['line1'], areaId: 'area3', areaIds: ['area3'], managerId: 'dm1' }
 ];
 users.forEach(u => {
-  const existing = window.DEMO_DATA.users.find(x => x.id === u.id);
+  const existing = window.MASTER_DATA.users.find(x => x.id === u.id);
   if (existing) {
     Object.assign(existing, u);
   } else {
-    window.DEMO_DATA.users.push(u);
+    window.MASTER_DATA.users.push(u);
   }
 });
 
@@ -105,15 +105,15 @@ const areas = [
   { id: 'area3', name: 'Mohandessin', lineId: 'line1', repId: 'rep3' }
 ];
 areas.forEach(a => {
-  const existing = window.DEMO_DATA.areas.find(x => x.id === a.id);
+  const existing = window.MASTER_DATA.areas.find(x => x.id === a.id);
   if (existing) {
     Object.assign(existing, a);
   } else {
-    window.DEMO_DATA.areas.push(a);
+    window.MASTER_DATA.areas.push(a);
   }
 });
 
-window.DEMO_DATA.doctors = [
+window.MASTER_DATA.doctors = [
   {
     id: 'doc_test_1',
     name: 'Dr. Test Medical VIP',
@@ -126,7 +126,7 @@ window.DEMO_DATA.doctors = [
   }
 ];
 
-window.DEMO_DATA.services = [];
+window.MASTER_DATA.services = [];
 
 const todayStr = new Date().toISOString().split('T')[0];
 
@@ -226,7 +226,7 @@ runSuite(5, "Event Activity Attendees Split", () => {
 // 6. Suite 6
 runSuite(6, "Cross-Rep Isolation", () => {
   const secretDoc = { id: 'doc_secret_999', name: 'Dr. Secret Unassigned', lineId: 'line2', areaId: 'area2', repId: 'rep2' };
-  window.DEMO_DATA.doctors.push(secretDoc);
+  window.MASTER_DATA.doctors.push(secretDoc);
 
   window.checkAuth = () => ({ id: 'rep1', role: 'medical_rep', lineId: 'line1', areaId: 'area1', managerId: 'dm1' });
   window.initAccountsCostingTab();

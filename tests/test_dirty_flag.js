@@ -59,7 +59,7 @@ const sandbox = {
     dispatchEvent() {}
   },
   CustomEvent: function (t, o) { this.type = t; this.detail = o && o.detail; },
-  DEMO_DATA: { users: [{ id: 'u1' }], expenses: [], services: [], leaves: [] },
+  MASTER_DATA: { users: [{ id: 'u1' }], expenses: [], services: [], leaves: [] },
   fetch: async (url, opts = {}) => {
     const method = (opts.method || 'GET').toUpperCase();
     if (method === 'PUT' && url.includes('/api/state/master')) {

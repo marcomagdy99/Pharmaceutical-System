@@ -22,7 +22,7 @@ global.localStorage = {
 require('../js/egypt-bricks-data.js');
 
 // Setup demo environment simulating real multi-line setup
-window.DEMO_DATA = {
+window.MASTER_DATA = {
   users: [
     { id: 'admin1', name: 'System Admin', role: 'admin' },
     { id: 'lm1', name: 'Line Manager Cairo & Giza', role: 'line_manager', managerId: null },

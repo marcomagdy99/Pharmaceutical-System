@@ -20,8 +20,8 @@ require('../js/gps-service.js');
 
 console.log('Testing Retroactive GPS Resolution...');
 
-// Setup Mock DEMO_DATA
-window.DEMO_DATA = {
+// Setup Mock MASTER_DATA
+window.MASTER_DATA = {
   doctors: [
     { id: 'doc-101', name: 'Dr. Sameh Bakhom', lat: null, lng: null }
   ],
@@ -46,28 +46,28 @@ window.DEMO_DATA = {
 
 window.store = {
   companySettings: {
-    get: () => window.DEMO_DATA.companySettings
+    get: () => window.MASTER_DATA.companySettings
   },
   doctors: {
-    getAll: () => window.DEMO_DATA.doctors,
-    getById: (id) => window.DEMO_DATA.doctors.find(d => d.id === id),
+    getAll: () => window.MASTER_DATA.doctors,
+    getById: (id) => window.MASTER_DATA.doctors.find(d => d.id === id),
     save: (doc) => {
-      const idx = window.DEMO_DATA.doctors.findIndex(d => d.id === doc.id);
-      if (idx !== -1) window.DEMO_DATA.doctors[idx] = doc;
+      const idx = window.MASTER_DATA.doctors.findIndex(d => d.id === doc.id);
+      if (idx !== -1) window.MASTER_DATA.doctors[idx] = doc;
     }
   }
 };
 
 // 1. Initial State: doctor has no coordinates -> badge returns "No Target Coords"
-const v1 = window.DEMO_DATA.visits[0];
+const v1 = window.MASTER_DATA.visits[0];
 let badgeHtml = window.GpsService.renderGpsBadge(v1);
 assert.ok(badgeHtml.includes('badge-gps-no-coords'), 'Initial badge must be no-coords');
 assert.strictEqual(v1.gpsStatus, 'no_target_coords');
 console.log('PASS: Initial visit badge is correctly "No Target Coords".');
 
 // 2. Doctor gets coordinates (e.g. pinned near rep: 30.0445, 31.2358 ~15m away)
-window.DEMO_DATA.doctors[0].lat = 30.0445;
-window.DEMO_DATA.doctors[0].lng = 31.2358;
+window.MASTER_DATA.doctors[0].lat = 30.0445;
+window.MASTER_DATA.doctors[0].lng = 31.2358;
 
 // Re-render badge: should retroactively calculate distance and display Verified!
 badgeHtml = window.GpsService.renderGpsBadge(v1);
@@ -95,8 +95,8 @@ const v2 = {
   gpsStatus: 'no_target_coords',
   distanceMeters: null
 };
-window.DEMO_DATA.visits.push(v2);
-window.DEMO_DATA.doctors.push({ id: 'doc-102', name: 'Dr. Tamer Hosny', lat: null, lng: null });
+window.MASTER_DATA.visits.push(v2);
+window.MASTER_DATA.doctors.push({ id: 'doc-102', name: 'Dr. Tamer Hosny', lat: null, lng: null });
 
 // Simulate manager approving clinic location request
 const requestItem = {

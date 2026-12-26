@@ -78,19 +78,19 @@ const __fixtureAreas = [
 const __fixtureLines = [
   { id: 'line_1790626000001', name: 'Cardio Line', products: [{ id: 'prod_1', name: 'Cardio 10' }] }
 ];
-window.DEMO_DATA = window.DEMO_DATA || {};
-window.DEMO_DATA.users = __fixtureUsers;
-window.DEMO_DATA.areas = __fixtureAreas;
-window.DEMO_DATA.productLines = __fixtureLines;
-global.DEMO_DATA = window.DEMO_DATA;
+window.MASTER_DATA = window.MASTER_DATA || {};
+window.MASTER_DATA.users = __fixtureUsers;
+window.MASTER_DATA.areas = __fixtureAreas;
+window.MASTER_DATA.productLines = __fixtureLines;
+global.MASTER_DATA = window.MASTER_DATA;
 
 global.checkAuth = () => global.currentUser;
 
 const visitsCode = fs.readFileSync("js/visits.js", "utf8");
 eval(visitsCode);
 
-// Setup users & areas in window.DEMO_DATA
-const allUsers = window.DEMO_DATA.users;
+// Setup users & areas in window.MASTER_DATA
+const allUsers = window.MASTER_DATA.users;
 const amir = allUsers.find((u) => u.name === "Amir Ayoup");
 const jonathan = allUsers.find((u) => u.name === "Jonathan Erian");
 const marco = allUsers.find((u) => u.name === "Marco Magdy");
@@ -101,7 +101,7 @@ assert.ok(jonathan, "Jonathan Erian DM must exist");
 assert.ok(marco, "Marco Magdy rep must exist");
 assert.ok(mohamedRamadan, "Mohamed Ramadan rep must exist");
 
-// Add test areas into store / DEMO_DATA
+// Add test areas into store / MASTER_DATA
 const testAreas = [
   { id: "area_dokki_vacant", name: "Dokki", lineId: "line_1790626000001", repId: null }, // Vacant in Line 1 (multi-DM line)
   { id: "area_maadi_vacant", name: "Maadi", lineId: "line_1790626000002", repId: null }, // Vacant in Line 2 (multi-DM line)
@@ -109,7 +109,7 @@ const testAreas = [
   { id: "area_nasr", name: "Nasr City", lineId: "line_1790626000001", repId: marco.id },
   { id: "area_amir_vacant", name: "Amir Assigned Vacant", lineId: "line_1790626000001", repId: null, dmId: amir.id },
 ];
-window.DEMO_DATA.areas = testAreas;
+window.MASTER_DATA.areas = testAreas;
 
 // Scenario 1: Amir Ayoup (DM) views All Team in Line
 global.currentUser = amir;

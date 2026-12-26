@@ -46,7 +46,7 @@ function getEl(id) {
 }
 
 const window = {
-  DEMO_DATA: {},
+  MASTER_DATA: {},
   store: {},
   location: { search: '', pathname: '/reports.html', href: 'http://localhost/reports.html', replace: () => {} },
   addEventListener: () => {}

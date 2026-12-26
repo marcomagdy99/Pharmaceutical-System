@@ -125,8 +125,8 @@ function getSafeSystemDate() {
     const dmSelect = document.getElementById("missingDmSelect");
     const repSelect = document.getElementById("missingRepSelect");
 
-    const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
-    const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.DEMO_DATA && window.DEMO_DATA.productLines) || []);
+    const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
+    const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.MASTER_DATA && window.MASTER_DATA.productLines) || []);
 
     // 1. Line Filter Population
     if (lineSelect) {
@@ -296,7 +296,7 @@ function getSafeSystemDate() {
     const selectedLm = (lmSelect && lmSelect.value) ? lmSelect.value : "all";
 
     const selectedLine = resolveMissingSelectedLine(lineSelect);
-    const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
+    const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
 
     // DM Filter
     if (dmSelect) {
@@ -421,7 +421,7 @@ function getSafeSystemDate() {
     optAll.textContent = "All Medical Reps";
     repSelect.appendChild(optAll);
 
-    const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
+    const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
     const selectedLine = resolveMissingSelectedLine(lineSelect);
     const selectedDm = (dmSelect && dmSelect.value) ? dmSelect.value : "all";
 
@@ -510,8 +510,8 @@ function getSafeSystemDate() {
     let list = [];
     if (typeof window !== "undefined" && window.store && window.store.publicHolidays && typeof window.store.publicHolidays.getAll === "function") {
       list = window.store.publicHolidays.getAll() || [];
-    } else if (typeof window !== "undefined" && window.DEMO_DATA && Array.isArray(window.DEMO_DATA.publicHolidays)) {
-      list = window.DEMO_DATA.publicHolidays;
+    } else if (typeof window !== "undefined" && window.MASTER_DATA && Array.isArray(window.MASTER_DATA.publicHolidays)) {
+      list = window.MASTER_DATA.publicHolidays;
     } else if (companySettings && Array.isArray(companySettings.publicHolidays)) {
       list = companySettings.publicHolidays;
     }
@@ -632,8 +632,8 @@ function getSafeSystemDate() {
     window.missingDaysState.selectedDmId = selectedDm;
     window.missingDaysState.selectedRepId = selectedRep;
 
-    const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
-    const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.DEMO_DATA && window.DEMO_DATA.productLines) || []);
+    const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
+    const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.MASTER_DATA && window.MASTER_DATA.productLines) || []);
     const companySettings = (window.store && window.store.companySettings ? window.store.companySettings.get() : {}) || {};
 
     // Cap working days and expected field days calculation to today if the selected period extends into the future
@@ -717,7 +717,7 @@ function getSafeSystemDate() {
 
     // Pull visits, leaves, activities and pre-index by repId for O(R+V+L) performance
     const allVisits = (window.store && window.store.visits ? window.store.visits.getAll() : window.getVisits() || []);
-    const allLeaves = (window.store && window.store.leaves ? window.store.leaves.getAll() : (window.DEMO_DATA && window.DEMO_DATA.leaves) || []);
+    const allLeaves = (window.store && window.store.leaves ? window.store.leaves.getAll() : (window.MASTER_DATA && window.MASTER_DATA.leaves) || []);
     const visitsByRepId = new Map();
     allVisits.forEach((v) => {
       if (!v || !v.repId) return;

@@ -66,12 +66,12 @@ console.log('✓ Test 1: State Machine enforcement passed for location, service,
 
 // 2. Test Fail-Closed in getAuthUser
 console.log('2. Testing Fail-Closed in getAuthUser...');
-window.DEMO_DATA = { users: [] };
+window.MASTER_DATA = { users: [] };
 window.requireAuth = () => ({ id: 'fake_user_1', role: 'admin' });
 const fakeAuth = Core.getAuthUser();
 assert.strictEqual(fakeAuth, null, 'getAuthUser must return null when canonical users store is empty');
 
-window.DEMO_DATA.users = [{ id: 'real_rep', role: 'medical_rep', name: 'Real Rep' }];
+window.MASTER_DATA.users = [{ id: 'real_rep', role: 'medical_rep', name: 'Real Rep' }];
 window.requireAuth = () => ({ id: 'hacker_1', role: 'admin' });
 const untrustedAuth = Core.getAuthUser();
 assert.strictEqual(untrustedAuth, null, 'getAuthUser must return null when user id is not in canonical users');
@@ -96,7 +96,7 @@ console.log('✓ Test 3: Translation keys & fallback behavior verified');
 console.log('4. Testing accounts-costing-report.js Fail-Closed & Disambiguation...');
 require('../js/accounts-costing-report.js');
 
-window.DEMO_DATA.users = [{ id: 'user_doc_1', role: 'medical_rep', name: 'User Doc 1' }];
+window.MASTER_DATA.users = [{ id: 'user_doc_1', role: 'medical_rep', name: 'User Doc 1' }];
 window.checkAuth = () => ({ id: 'unregistered_user', role: 'admin' });
 localStorage.setItem('userId', 'unregistered_user');
 // Call init or test internal user lookup if exposed
@@ -114,7 +114,7 @@ const testAllUsers = [
   { id: 'rep_direct_lm1', role: 'medical_rep', lineId: 'line1', managerId: 'lm1' }, // direct to LM1
   { id: 'rep_under_lm2', role: 'medical_rep', lineId: 'line1', managerId: 'lm2' }  // direct to LM2
 ];
-window.DEMO_DATA.users = testAllUsers;
+window.MASTER_DATA.users = testAllUsers;
 window.getSharedReportUsers = () => testAllUsers;
 
 const lm1Scope = window.getAchievementsScopeRepIds ? window.getAchievementsScopeRepIds({ id: 'lm1', role: 'line_manager' }) : null;
@@ -126,7 +126,7 @@ console.log('✓ Test 5: Multi-LM & direct rep scoping in achievements report ve
 
 // 6. Test activities-core.js getLiveHierarchyForArea role normalization & Multi-LM
 console.log('6. Testing getLiveHierarchyForArea Multi-LM isolation & normalization...');
-window.DEMO_DATA.areas = [
+window.MASTER_DATA.areas = [
   { id: 'area_line1_orphan', name: 'Area Orphan', lineId: 'line1', repId: null }
 ];
 const hier = Core.getLiveHierarchyForArea('area_line1_orphan');
@@ -136,14 +136,14 @@ console.log('✓ Test 6: getLiveHierarchyForArea defensive multi-LM fallback ver
 
 // 7. Test achievements-report.js Multi-LM Territory Scoping for Vacant Areas
 console.log('7. Testing achievements-report.js buildAchievementsData Multi-LM territory scoping...');
-window.DEMO_DATA.areas = [
+window.MASTER_DATA.areas = [
   { id: 'area_lm1_rep', name: 'Area LM1 Rep', lineId: 'line1', repId: 'rep_direct_lm1' },
   { id: 'area_lm2_rep', name: 'Area LM2 Rep', lineId: 'line1', repId: 'rep_under_lm2' },
   { id: 'area_lm1_vacant', name: 'Area LM1 Vacant', lineId: 'line1', repId: null, dmId: 'dm1' },
   { id: 'area_lm2_vacant', name: 'Area LM2 Vacant', lineId: 'line1', repId: null, dmId: 'dm2' } // DM2 belongs to LM2
 ];
-window.DEMO_DATA.targets = [];
-window.DEMO_DATA.distributorSales = [];
+window.MASTER_DATA.targets = [];
+window.MASTER_DATA.distributorSales = [];
 window.checkAuth = () => ({ id: 'lm1', role: 'line_manager', lineId: 'line1' });
 
 if (typeof buildAchievementsData === 'function') {
@@ -592,9 +592,9 @@ console.log('16. Testing Direct LM rep shared service primary share status & get
   const admin = { id: 'admin_user', role: 'admin' };
   const allUsers = [lm, rep, admin];
 
-  window.DEMO_DATA = window.DEMO_DATA || {};
-  window.DEMO_DATA.users = allUsers;
-  window.DEMO_DATA.areas = [{ id: 'area_1', lineId: lineId, repId: 'rep_under_lm' }];
+  window.MASTER_DATA = window.MASTER_DATA || {};
+  window.MASTER_DATA.users = allUsers;
+  window.MASTER_DATA.areas = [{ id: 'area_1', lineId: lineId, repId: 'rep_under_lm' }];
 
   delete require.cache[require.resolve('../js/activities-core.js')];
   require('../js/activities-core.js');

@@ -230,7 +230,7 @@ function _dashUserLineIds(u) {
 }
 
 window.openDmTeamModal = function (dmId) {
-  const authUser = (window.checkAuth && window.checkAuth()) || (window.DEMO_MODE && window.DEMO_DATA && window.DEMO_DATA.currentUser) || null;
+  const authUser = (window.checkAuth && window.checkAuth()) || (window.DEMO_MODE && window.MASTER_DATA && window.MASTER_DATA.currentUser) || null;
   if (!authUser) return;
 
   const allUsers = getDashboardUsers();
@@ -261,12 +261,12 @@ window.openDmTeamModal = function (dmId) {
   const allLines =
     (window.store && window.store.productLines
       ? window.store.productLines.getAll()
-      : window.DEMO_DATA && window.DEMO_DATA.productLines) || [];
+      : window.MASTER_DATA && window.MASTER_DATA.productLines) || [];
 
   const allAreas =
     (window.store && window.store.areas
       ? window.store.areas.getAll()
-      : window.DEMO_DATA && window.DEMO_DATA.areas) || [];
+      : window.MASTER_DATA && window.MASTER_DATA.areas) || [];
 
   const activeLmLine = window.lmActiveLineFilter || "all";
 
@@ -475,7 +475,7 @@ function renderDashboardChartsMarkup() {
 /**
  * Resolves real distributor sales and targets from the central store,
  * synthesizing them into unified sales records for dashboard widgets and charts.
- * Falls back to DEMO_DATA.sales if no real records exist yet.
+ * Falls back to MASTER_DATA.sales if no real records exist yet.
  */
 function getDashboardSalesData() {
   const storeTargets = (window.store && window.store.targets) ? window.store.targets.getAll() : [];
@@ -556,14 +556,14 @@ function getDashboardSalesData() {
   }
 
   // Graceful fallback to demo data
-  return (window.DEMO_DATA && Array.isArray(window.DEMO_DATA.sales) && window.DEMO_DATA.sales.length > 0)
-    ? window.DEMO_DATA.sales
+  return (window.MASTER_DATA && Array.isArray(window.MASTER_DATA.sales) && window.MASTER_DATA.sales.length > 0)
+    ? window.MASTER_DATA.sales
     : (window.REPORTS_DATA && window.REPORTS_DATA.sales) || [];
 }
 
 /**
  * Unified central store resolution helpers for Dashboard widgets.
- * Guaranteed Single Source of Truth with seamless DEMO_DATA fallback.
+ * Guaranteed Single Source of Truth with seamless MASTER_DATA fallback.
  */
 function getDashboardVisits() {
   return (window.store && window.store.visits && typeof window.store.visits.getAll === "function")
@@ -574,31 +574,31 @@ function getDashboardVisits() {
 function getDashboardUsers() {
   return (window.store && window.store.users && typeof window.store.users.getAll === "function")
     ? window.store.users.getAll()
-    : ((window.DEMO_DATA && window.DEMO_DATA.users) || []);
+    : ((window.MASTER_DATA && window.MASTER_DATA.users) || []);
 }
 
 function getDashboardLeaves() {
   return (window.store && window.store.leaves && typeof window.store.leaves.getAll === "function")
     ? window.store.leaves.getAll()
-    : ((window.DEMO_DATA && window.DEMO_DATA.leaves) || []);
+    : ((window.MASTER_DATA && window.MASTER_DATA.leaves) || []);
 }
 
 function getDashboardAnnouncements() {
   return (window.store && window.store.announcements && typeof window.store.announcements.getAll === "function")
     ? window.store.announcements.getAll()
-    : ((window.DEMO_DATA && window.DEMO_DATA.announcements) || []);
+    : ((window.MASTER_DATA && window.MASTER_DATA.announcements) || []);
 }
 
 function getDashboardDoctors() {
   return (window.store && window.store.doctors && typeof window.store.doctors.getAll === "function")
     ? window.store.doctors.getAll()
-    : ((window.DEMO_DATA && window.DEMO_DATA.doctors) || []);
+    : ((window.MASTER_DATA && window.MASTER_DATA.doctors) || []);
 }
 
 function getDashboardHospitals() {
   return (window.store && window.store.hospitals && typeof window.store.hospitals.getAll === "function")
     ? window.store.hospitals.getAll()
-    : ((window.DEMO_DATA && window.DEMO_DATA.hospitals) || []);
+    : ((window.MASTER_DATA && window.MASTER_DATA.hospitals) || []);
 }
 
 window.getDashboardVisits = getDashboardVisits;
@@ -701,7 +701,7 @@ function initDashboardCharts(user) {
   let scopedDoctors = allDoctors;
   let scopedHospitals = allHospitals;
   if (scopedRepIds) {
-    const allAreas = (window.store && window.store.areas && window.store.areas.getAll()) || (window.DEMO_DATA && window.DEMO_DATA.areas) || [];
+    const allAreas = (window.store && window.store.areas && window.store.areas.getAll()) || (window.MASTER_DATA && window.MASTER_DATA.areas) || [];
     const scopedAreaIds = new Set(allAreas.filter((a) => a.repId && scopedRepIds.includes(a.repId)).map((a) => a.id));
     scopedDoctors = allDoctors.filter((d) => scopedRepIds.includes(d.repId) || (d.areaId && scopedAreaIds.has(d.areaId)));
     scopedHospitals = allHospitals.filter((h) => scopedRepIds.includes(h.repId) || (h.areaId && scopedAreaIds.has(h.areaId)));
@@ -908,8 +908,8 @@ function renderRepDashboard(userName, user) {
   const repAreas =
     window.store && window.store.areas
       ? window.store.areas.getByRep(currentUserId)
-      : ((window.DEMO_DATA && window.DEMO_DATA.areas)
-          ? window.DEMO_DATA.areas.filter((a) => a.repId === currentUserId)
+      : ((window.MASTER_DATA && window.MASTER_DATA.areas)
+          ? window.MASTER_DATA.areas.filter((a) => a.repId === currentUserId)
           : []);
   const repAreaIds = repAreas.map((a) => a.id).filter(Boolean);
   const repAreaNames = repAreas.map((a) => String(a.name || "").toLowerCase().trim()).filter(Boolean);
@@ -2165,7 +2165,7 @@ function renderDMDashboard(userName, user) {
                 const currentYear = now.getFullYear().toString();
                 const allAreas =
                   (window.store && window.store.areas ? window.store.areas.getAll() : null) ||
-                  (window.DEMO_DATA && window.DEMO_DATA.areas) || [];
+                  (window.MASTER_DATA && window.MASTER_DATA.areas) || [];
                 const dmAreas = allAreas.filter(
                   (a) => a.dmId === user.id || myRepIds.includes(a.repId),
                 );
@@ -2449,7 +2449,7 @@ function renderLMDashboard(userName, user) {
       </div>
 
       ${(() => {
-        const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : null) || (window.DEMO_DATA && window.DEMO_DATA.productLines) || [];
+        const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : null) || (window.MASTER_DATA && window.MASTER_DATA.productLines) || [];
         const myUserLines = typeof window.getUserLines === "function" ? window.getUserLines(user.id) : [];
         const rawLines = myUserLines.length > 0 ? myUserLines : allLines.filter(l => l.lineManagerId === user.id);
         const linesToShow = rawLines.filter(l => activeLmLine === "all" || l.id === activeLmLine);
@@ -2735,7 +2735,7 @@ function renderBUDashboard(userName, user) {
   const viewerRole = window.normalizeRole ? window.normalizeRole(user.role) : String(user.role || "").toLowerCase();
   const isGM = viewerRole === "general_manager" || viewerRole === "gm";
   const allUsers = getDashboardUsers();
-  const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : null) || (window.DEMO_DATA && window.DEMO_DATA.productLines) || [];
+  const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : null) || (window.MASTER_DATA && window.MASTER_DATA.productLines) || [];
   const myUserLines = typeof window.getUserLines === "function" ? window.getUserLines(user.id) : [];
   const myLineIds = myUserLines.map((l) => l.id);
 
@@ -3038,12 +3038,12 @@ function renderBUDashboard(userName, user) {
 function getSystemRecentActivities() {
   const activities = [];
 
-  const allUsers = (window.store && window.store.users) ? window.store.users.getAll() : (window.DEMO_DATA?.users || []);
-  const allAreas = (window.store && window.store.areas) ? window.store.areas.getAll() : (window.DEMO_DATA?.areas || []);
-  const allLines = (window.store && window.store.productLines) ? window.store.productLines.getAll() : (window.DEMO_DATA?.productLines || []);
-  const allDistributors = (window.store && window.store.distributors) ? window.store.distributors.getAll() : (window.DEMO_DATA?.distributors || []);
+  const allUsers = (window.store && window.store.users) ? window.store.users.getAll() : (window.MASTER_DATA?.users || []);
+  const allAreas = (window.store && window.store.areas) ? window.store.areas.getAll() : (window.MASTER_DATA?.areas || []);
+  const allLines = (window.store && window.store.productLines) ? window.store.productLines.getAll() : (window.MASTER_DATA?.productLines || []);
+  const allDistributors = (window.store && window.store.distributors) ? window.store.distributors.getAll() : (window.MASTER_DATA?.distributors || []);
   const allSales = (window.store && window.store.distributorSales) ? window.store.distributorSales.getAll() : [];
-  const allAnnouncements = (window.store && window.store.announcements) ? window.store.announcements.getAll() : (window.DEMO_DATA?.announcements || []);
+  const allAnnouncements = (window.store && window.store.announcements) ? window.store.announcements.getAll() : (window.MASTER_DATA?.announcements || []);
 
   // 1. Cloud Sync / Database state
   const isCloudLive = typeof window.pushLocalToCloud === "function";
@@ -3136,13 +3136,13 @@ function renderAdminDashboard(userName, user) {
   const t = dashboardTranslations[lang] || dashboardTranslations.en;
   const usersCount = (window.store && window.store.users)
     ? window.store.users.getAll().length
-    : (window.DEMO_DATA?.users?.length || 0);
+    : (window.MASTER_DATA?.users?.length || 0);
   const areasCount = (window.store && window.store.areas)
     ? window.store.areas.getAll().length
-    : (window.DEMO_DATA?.areas?.length || 0);
+    : (window.MASTER_DATA?.areas?.length || 0);
   const linesCount = (window.store && window.store.productLines)
     ? window.store.productLines.getAll().length
-    : (window.DEMO_DATA?.productLines?.length || 0);
+    : (window.MASTER_DATA?.productLines?.length || 0);
 
   // Single Source of Truth for sales records
   const allSales = getDashboardSalesData();
@@ -3468,7 +3468,7 @@ window.openCompletePlanModal = function (visitId, isJoinDouble = false) {
       singleRadio.checked = true;
     }
 
-    const authUser = (window.checkAuth && window.checkAuth()) || (window.DEMO_MODE && window.DEMO_DATA && window.DEMO_DATA.currentUser) || null;
+    const authUser = (window.checkAuth && window.checkAuth()) || (window.DEMO_MODE && window.MASTER_DATA && window.MASTER_DATA.currentUser) || null;
     const activeRepId =
       (target && target.repId) ||
       (authUser ? authUser.id : "") ||
@@ -3545,13 +3545,13 @@ window.openCompletePlanModal = function (visitId, isJoinDouble = false) {
   const container = document.getElementById("dashProdContainer");
   if (container) {
     container.replaceChildren();
-    const modalAuth = (window.checkAuth && window.checkAuth()) || (window.DEMO_MODE && window.DEMO_DATA && window.DEMO_DATA.currentUser) || null;
+    const modalAuth = (window.checkAuth && window.checkAuth()) || (window.DEMO_MODE && window.MASTER_DATA && window.MASTER_DATA.currentUser) || null;
     const effectiveRepId = (target && target.repId) || (modalAuth && modalAuth.id) || "";
     const repLines = (effectiveRepId && typeof window.getUserLines === "function")
       ? window.getUserLines(effectiveRepId)
       : [];
     const repLineIds = repLines.map((l) => l.id);
-    const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : null) || (window.DEMO_DATA && window.DEMO_DATA.productLines) || [];
+    const allLines = (window.store && window.store.productLines ? window.store.productLines.getAll() : null) || (window.MASTER_DATA && window.MASTER_DATA.productLines) || [];
 
     let linesToShow = allLines;
     if (repLines.length > 0) {
@@ -3716,7 +3716,7 @@ function _handleDashCompleteSubmitInner(lang, resetSubmitBtn) {
     visitType = "double";
     const authUser =
       (window.checkAuth && window.checkAuth()) ||
-      (window.DEMO_MODE && window.DEMO_DATA && window.DEMO_DATA.currentUser) ||
+      (window.DEMO_MODE && window.MASTER_DATA && window.MASTER_DATA.currentUser) ||
       {};
     const joinRole = window.normalizeRole ? window.normalizeRole(authUser.role) : String(authUser.role || "").toLowerCase();
     const joinTagMap = {
@@ -3775,7 +3775,7 @@ function _handleDashCompleteSubmitInner(lang, resetSubmitBtn) {
 
   const authUser =
     (window.checkAuth && window.checkAuth()) ||
-    (window.DEMO_MODE && window.DEMO_DATA && window.DEMO_DATA.currentUser) ||
+    (window.DEMO_MODE && window.MASTER_DATA && window.MASTER_DATA.currentUser) ||
     null;
   if (!authUser || !authUser.id) {
     resetSubmitBtn();

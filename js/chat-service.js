@@ -194,7 +194,7 @@
         return this._convCache.data;
       }
 
-      const allUsersRaw = (window.store && window.store.users ? window.store.users.getAll() : (window.DEMO_DATA && window.DEMO_DATA.users) || []);
+      const allUsersRaw = (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
       const allUsers = allUsersRaw.filter(isActiveChatUser);
       const userRole = (window.normalizeRole ? window.normalizeRole(currentUser.role) : (currentUser.role || "").toLowerCase());
       const allMessages = this.getAllStoredMessages();
@@ -312,7 +312,7 @@
 
       const allProductLines = (window.store && window.store.productLines
         ? window.store.productLines.getAll()
-        : (window.DEMO_DATA && window.DEMO_DATA.productLines) || []);
+        : (window.MASTER_DATA && window.MASTER_DATA.productLines) || []);
 
       if ((!userLines || userLines.length === 0) && allProductLines.length > 0) {
         const uLineIds = Array.isArray(currentUser.lineIds) && currentUser.lineIds.length > 0 ? currentUser.lineIds : (currentUser.lineId ? [currentUser.lineId] : []);
