@@ -33,7 +33,7 @@ global.crypto = require("crypto").webcrypto;
 
 // Load app.js
 require("../js/core-time.js");
-require("../js/core-demo-data.js");
+require("../js/core-default-data.js");
 require("../js/app.js");
 
 async function runTests() {

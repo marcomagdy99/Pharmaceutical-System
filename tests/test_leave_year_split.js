@@ -6,7 +6,7 @@ const path = require('path');
 console.log('=== Reports 15: a leave that spans New Year is charged to each year for its own days ===');
 
 const root = path.resolve(__dirname, '..');
-const appSrc = fs.readFileSync(path.join(root, 'js/core-time.js'), 'utf8') + fs.readFileSync(path.join(root, 'js/core-demo-data.js'), 'utf8') + fs.readFileSync(path.join(root, 'js/app.js'), 'utf8');
+const appSrc = fs.readFileSync(path.join(root, 'js/core-time.js'), 'utf8') + fs.readFileSync(path.join(root, 'js/core-default-data.js'), 'utf8') + fs.readFileSync(path.join(root, 'js/app.js'), 'utf8');
 const leavesSrc = fs.readFileSync(path.join(root, 'js/leaves.js'), 'utf8');
 
 function extract(src, name) {

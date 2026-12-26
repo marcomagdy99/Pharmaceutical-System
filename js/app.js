@@ -123,7 +123,7 @@ function loadDataFromStorage() {
           data.users = uniqueUsers;
 
           if ((typeof window !== "undefined" && window.DEMO_MODE === true) || data.users.length === 0) {
-            DEFAULT_DEMO_DATA.users.forEach((u) => {
+            DEFAULT_MASTER_DATA.users.forEach((u) => {
               const emailKey = (u.email || "").toLowerCase().trim();
               if (!data.users.some((existing) => existing.id === u.id || (emailKey && (existing.email || "").toLowerCase().trim() === emailKey))) {
                 data.users.push(u);
@@ -133,7 +133,7 @@ function loadDataFromStorage() {
 
           // Self-healing: Repair missing managerId and hierarchy for existing stored users from default seed
           data.users.forEach((u) => {
-            const def = DEFAULT_DEMO_DATA.users.find((du) => du.id === u.id || ((u.email || "").toLowerCase() === (du.email || "").toLowerCase()));
+            const def = DEFAULT_MASTER_DATA.users.find((du) => du.id === u.id || ((u.email || "").toLowerCase() === (du.email || "").toLowerCase()));
             if (def) {
               if (u.managerId === undefined || u.managerId === null) {
                 u.managerId = def.managerId !== undefined ? def.managerId : null;
@@ -159,7 +159,7 @@ function loadDataFromStorage() {
           });
         }
         if (data.currentUser) {
-          const defCurrent = DEFAULT_DEMO_DATA.users.find((du) => du.id === data.currentUser.id || ((data.currentUser.email || "").toLowerCase() === (du.email || "").toLowerCase()));
+          const defCurrent = DEFAULT_MASTER_DATA.users.find((du) => du.id === data.currentUser.id || ((data.currentUser.email || "").toLowerCase() === (du.email || "").toLowerCase()));
           if (defCurrent && (data.currentUser.managerId === undefined || data.currentUser.managerId === null)) {
             data.currentUser.managerId = defCurrent.managerId !== undefined ? defCurrent.managerId : null;
           }
@@ -168,16 +168,16 @@ function loadDataFromStorage() {
           }
         }
         if (!Array.isArray(data.distributors) || data.distributors.length === 0) {
-          data.distributors = JSON.parse(JSON.stringify(DEFAULT_DEMO_DATA.distributors));
+          data.distributors = JSON.parse(JSON.stringify(DEFAULT_MASTER_DATA.distributors));
         } else {
-          DEFAULT_DEMO_DATA.distributors.forEach((d) => {
+          DEFAULT_MASTER_DATA.distributors.forEach((d) => {
             if (!data.distributors.some((existing) => existing.id === d.id)) {
               data.distributors.push(d);
             }
           });
         }
-        if (!Array.isArray(data.specialties) || data.specialties.length < DEFAULT_DEMO_DATA.specialties.length || data.specialties.some((s) => s.id === "spec_internal" && s.name === "Internal Medicine")) {
-          data.specialties = JSON.parse(JSON.stringify(DEFAULT_DEMO_DATA.specialties));
+        if (!Array.isArray(data.specialties) || data.specialties.length < DEFAULT_MASTER_DATA.specialties.length || data.specialties.some((s) => s.id === "spec_internal" && s.name === "Internal Medicine")) {
+          data.specialties = JSON.parse(JSON.stringify(DEFAULT_MASTER_DATA.specialties));
         }
         if (Array.isArray(data.doctors)) {
           data.doctors.forEach((d) => {
@@ -197,13 +197,13 @@ function loadDataFromStorage() {
           data.areas.forEach((a) => {
             if (!a.lineId) a.lineId = "";
           });
-          DEFAULT_DEMO_DATA.areas.forEach((da) => {
+          DEFAULT_MASTER_DATA.areas.forEach((da) => {
             if (!data.areas.some((existing) => existing.id === da.id)) {
               data.areas.push(da);
             }
           });
         } else {
-          data.areas = JSON.parse(JSON.stringify(DEFAULT_DEMO_DATA.areas));
+          data.areas = JSON.parse(JSON.stringify(DEFAULT_MASTER_DATA.areas));
         }
         if (Array.isArray(data.productLines)) {
           data.productLines.forEach((pl) => {
@@ -219,7 +219,7 @@ function loadDataFromStorage() {
             }
           });
         } else {
-          data.productLines = JSON.parse(JSON.stringify(DEFAULT_DEMO_DATA.productLines));
+          data.productLines = JSON.parse(JSON.stringify(DEFAULT_MASTER_DATA.productLines));
         }
         // NEVER purge legitimate system-generated entities (doc_*, pharm_*, hosp_*, visit_*, leave_*, etc.)!
         if (!Array.isArray(data.doctors)) data.doctors = [];
@@ -270,7 +270,7 @@ function loadDataFromStorage() {
 
         if (!Array.isArray(data.users)) data.users = [];
         if ((typeof window !== "undefined" && window.DEMO_MODE === true) || data.users.length === 0) {
-          DEFAULT_DEMO_DATA.users.forEach((defUser) => {
+          DEFAULT_MASTER_DATA.users.forEach((defUser) => {
             const emailKey = (defUser.email || "").toLowerCase().trim();
             if (!data.users.some((u) => u.id === defUser.id || (emailKey && (u.email || "").toLowerCase().trim() === emailKey))) {
               data.users.push(defUser);
@@ -497,7 +497,7 @@ function loadDataFromStorage() {
     console.error("Error loading pharma_master_data from localStorage:", err);
   }
 
-  const defaultData = JSON.parse(JSON.stringify(DEFAULT_DEMO_DATA));
+  const defaultData = JSON.parse(JSON.stringify(DEFAULT_MASTER_DATA));
   let fallbackSales = [];
   try {
     const cachedSales = localStorage.getItem("pharma_sales_data");

@@ -8,16 +8,16 @@ global.localStorage = {
   removeItem: () => {}
 };
 
-// Read app.js and eval DEFAULT_DEMO_DATA
-const appCode = fs.readFileSync('js/core-time.js', 'utf8') + fs.readFileSync('js/core-demo-data.js', 'utf8') + fs.readFileSync('js/app.js', 'utf8');
+// Read app.js and eval DEFAULT_MASTER_DATA
+const appCode = fs.readFileSync('js/core-time.js', 'utf8') + fs.readFileSync('js/core-default-data.js', 'utf8') + fs.readFileSync('js/app.js', 'utf8');
 
 try {
-  // Extract DEFAULT_DEMO_DATA
-  const match = appCode.match(/const DEFAULT_DEMO_DATA = (\{[\s\S]*?\n\});/);
-  if (!match) throw new Error('DEFAULT_DEMO_DATA not found in app.js');
+  // Extract DEFAULT_MASTER_DATA
+  const match = appCode.match(/const DEFAULT_MASTER_DATA = (\{[\s\S]*?\n\});/);
+  if (!match) throw new Error('DEFAULT_MASTER_DATA not found in app.js');
   
   const data = eval('(' + match[1] + ')');
-  console.log('✅ DEFAULT_DEMO_DATA parsed successfully!');
+  console.log('✅ DEFAULT_MASTER_DATA parsed successfully!');
   console.log(`Users count: ${data.users.length}`);
   console.log(`Areas count: ${data.areas.length}`);
   console.log(`Lines count: ${data.productLines.length}`);

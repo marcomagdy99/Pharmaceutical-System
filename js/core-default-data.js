@@ -1,10 +1,10 @@
 /**
- * @file core-demo-data.js
- * @description DEFAULT_DEMO_DATA seed structure, extracted verbatim from app.js.
+ * @file core-default-data.js
+ * @description DEFAULT_MASTER_DATA seed structure, extracted verbatim from app.js.
  * Loaded before app.js on every page that loads app.js.
  */
 
-const DEFAULT_DEMO_DATA = {
+const DEFAULT_MASTER_DATA = {
   currentUser: {
     id: "u1790626000010",
     email: "admin@pharmacare.com",
@@ -439,5 +439,5 @@ const DEFAULT_DEMO_DATA = {
 };
 
 
-if (typeof window !== "undefined") window.DEFAULT_DEMO_DATA = DEFAULT_DEMO_DATA;
-if (typeof globalThis !== "undefined") globalThis.DEFAULT_DEMO_DATA = DEFAULT_DEMO_DATA;
+if (typeof window !== "undefined") window.DEFAULT_MASTER_DATA = DEFAULT_MASTER_DATA;
+if (typeof globalThis !== "undefined") globalThis.DEFAULT_MASTER_DATA = DEFAULT_MASTER_DATA;

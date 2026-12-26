@@ -8,7 +8,7 @@ const { computeLeaveBalance, leaveDaysInYear, countLeaveWorkingDays } = require(
 console.log('=== Leave balance on the server: a New Year leave is charged to each year for its own days ===');
 
 // The client's per-year split, loaded the same way the app runs it
-const appSrc = fs.readFileSync(path.resolve(__dirname, '../js/core-time.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-demo-data.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/app.js'), 'utf8');
+const appSrc = fs.readFileSync(path.resolve(__dirname, '../js/core-time.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/core-default-data.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/app.js'), 'utf8');
 function grab(name) {
   const m = appSrc.match(new RegExp('function ' + name + '\\([^)]*\\) \\{[\\s\\S]*?\\n\\}'));
   assert.ok(m, name + ' must exist');
