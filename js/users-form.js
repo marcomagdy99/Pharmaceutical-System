@@ -282,7 +282,7 @@ userMgmt.openAddModal = function () {
       document.getElementById("userForm").reset();
     document.getElementById("userId").value = "";
     const titleEl = document.getElementById("userModalTitle");
-    if (titleEl) titleEl.setAttribute("data-i18n", "add_user");
+    if (titleEl) { titleEl.setAttribute("data-i18n", "add_user"); titleEl.textContent = "Add User"; }
 
     this.populateDropdowns();
 
@@ -429,7 +429,7 @@ userMgmt.openEditModal = function (id) {
     }
 
     const titleEl = document.getElementById("userModalTitle");
-    if (titleEl) titleEl.setAttribute("data-i18n", "edit_user");
+    if (titleEl) { titleEl.setAttribute("data-i18n", "edit_user"); titleEl.textContent = "Edit User"; }
     const pwdInput = document.getElementById("uPassword");
     if (pwdInput) {
       pwdInput.placeholder = "Leave blank to keep current";
