@@ -863,6 +863,35 @@ router.get('/master', requireAuth, async (req, res) => {
   }
 });
 
+
+// Summarize a master write for the audit log: per-collection added/removed
+// counts only, never record contents, so the log stays small no matter how
+// large the payload is. Returns null when nothing changed.
+function summarizeMasterDiff(existingPayload, payload) {
+  const before = existingPayload && typeof existingPayload === 'object' ? existingPayload : {};
+  const after = payload && typeof payload === 'object' ? payload : {};
+  const changes = {};
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+  for (const key of keys) {
+    const a = before[key];
+    const b = after[key];
+    if (Array.isArray(a) || Array.isArray(b)) {
+      const idsOf = (arr) => new Set((Array.isArray(arr) ? arr : []).filter((r) => r && r.id != null).map((r) => String(r.id)));
+      const aIds = idsOf(a);
+      const bIds = idsOf(b);
+      let added = 0;
+      let removed = 0;
+      for (const id of bIds) if (!aIds.has(id)) added++;
+      for (const id of aIds) if (!bIds.has(id)) removed++;
+      const lenDelta = (Array.isArray(b) ? b.length : 0) - (Array.isArray(a) ? a.length : 0);
+      if (added || removed || lenDelta) changes[key] = { added, removed };
+    } else if (JSON.stringify(a) !== JSON.stringify(b)) {
+      changes[key] = { changed: true };
+    }
+  }
+  return Object.keys(changes).length ? changes : null;
+}
+
 router.put('/master', requireAuth, async (req, res) => {
   try {
     await ensureAppStateTable();
@@ -886,6 +915,7 @@ router.put('/master', requireAuth, async (req, res) => {
     let savedUpdatedAt = null;
     let catalogRejected = [];
     let serverLeaves = [];
+    let auditChanges = null;
     try {
       await client.query('BEGIN');
 
@@ -940,6 +970,7 @@ router.put('/master', requireAuth, async (req, res) => {
         return res.status(guardResult.statusCode || 403).json({ error: guardResult.error });
       }
       payload = guardResult.payload;
+      auditChanges = summarizeMasterDiff(existingPayload, payload);
       catalogRejected = Array.isArray(guardResult.catalogRejected) ? guardResult.catalogRejected : [];
       const prevLeavesById = new Map(
         (existingPayload && Array.isArray(existingPayload.leaves) ? existingPayload.leaves : [])
@@ -1003,6 +1034,19 @@ router.put('/master', requireAuth, async (req, res) => {
       throw txErr;
     } finally {
       client.release();
+    }
+
+    if (auditChanges) {
+      await writeAuditLog({
+        actorId: req.user.id,
+        actorEmail: req.user.email,
+        actorRole,
+        action: 'MASTER_WRITE',
+        targetType: 'master_data',
+        targetId: null,
+        metadata: { changes: auditChanges, impersonatedBy: req.user.impersonatedBy || null },
+        ipAddress: req.ip
+      });
     }
 
     const responseBody = { ok: true, updatedAt: savedUpdatedAt };
