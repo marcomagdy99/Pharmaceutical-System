@@ -54,10 +54,14 @@ userMgmt.renderTable = function () {
     const tbody = document.getElementById("usersTableBody");
     if (!tbody) return;
     const filtered = this.getFilteredUsers();
+    const sig = (document.getElementById("searchUser")?.value || "") + "|" + (document.getElementById("filterRole")?.value || "All") + "|" + filtered.length;
+    if (this._renderSig !== sig) { this._renderSig = sig; this._renderLimit = 100; }
+    const limit = this._renderLimit || 100;
+    const visible = filtered.slice(0, limit);
     const authUser = (window.checkAuth && window.checkAuth()) || {};
     const isRealAdmin = this._isRealAdmin(authUser);
 
-    tbody.innerHTML = filtered
+    tbody.innerHTML = visible
       .map((u) => {
         const safeId = this._esc(u.id);
         const safeName = this._esc(u.name || "User");
@@ -109,7 +113,11 @@ userMgmt.renderTable = function () {
           </td>
         </tr>`;
       })
-      .join("");
+      .join("") + (filtered.length > limit
+        ? `<tr><td colspan="9" class="text-center py-3"><button type="button" class="btn btn-outline-primary btn-sm" id="usersShowMoreBtn">Show more (${limit} of ${filtered.length})</button></td></tr>`
+        : "");
+    const moreBtn = document.getElementById("usersShowMoreBtn");
+    if (moreBtn) moreBtn.addEventListener("click", () => { this._renderLimit = limit + 100; this.renderTable(); });
 };
 
 userMgmt.buildTree = function (parentId = null, visited = new Set(), childrenMap = null, authCtx = null, depth = 1) {

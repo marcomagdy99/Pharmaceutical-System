@@ -153,6 +153,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const action = btn.dataset.action;
       const vid = btn.dataset.visitId || "";
       if (action === "showTimeline") {
+        window._visitsRenderLimit = 100;
         renderVisitsTimeline(true);
       } else if (action === "openCompleteModal" && vid) {
         openCompleteModal(vid);

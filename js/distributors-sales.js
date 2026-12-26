@@ -13,7 +13,7 @@ function resetMappingUpload() {
   document.getElementById("saveMappingBtn").style.display = "none";
 }
 
-function handleMappingFileSelected(event) {
+async function handleMappingFileSelected(event) {
   if (!isDistributorAdmin()) {
     if (typeof showToast === "function") showToast("Access Denied: Admins only.", "error");
     return;
@@ -40,12 +40,11 @@ function handleMappingFileSelected(event) {
     return;
   }
   if (typeof XLSX === "undefined") {
-    if (typeof showToast === "function")
-      showToast(
-        "Excel reader library failed to load. Check your connection.",
-        "error",
-      );
-    return;
+    try { await window.PharmLazy.loadXLSX(); } catch (e) {
+      if (typeof showToast === "function")
+        showToast("Excel reader library failed to load. Check your connection.", "error");
+      return;
+    }
   }
   const reader = new FileReader();
   reader.onerror = function () {
@@ -1924,7 +1923,7 @@ function triggerExcelUpload() {
 
 let _excelUploadInProgress = false;
 
-function handleExcelUpload(e) {
+async function handleExcelUpload(e) {
   if (!isDistributorAdmin()) {
     if (typeof showToast === "function") showToast("Access Denied: Admins only.", "error");
     return;
@@ -1986,14 +1985,12 @@ function handleExcelUpload(e) {
   }
 
   if (typeof XLSX === "undefined") {
-    if (typeof showToast === "function") {
-      showToast(
-        "Excel reader library failed to load.",
-        "error",
-      );
+    try { await window.PharmLazy.loadXLSX(); } catch (err) {
+      if (typeof showToast === "function")
+        showToast("Excel reader library failed to load.", "error");
+      e.target.value = "";
+      return;
     }
-    e.target.value = "";
-    return;
   }
 
   const monthKey = `${year}-${month}`;

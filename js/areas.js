@@ -774,6 +774,11 @@ function populateBricksSelector(existingBricks = []) {
 
   renderModalBricksList("");
   updateSelectedBricksCount();
+  if (!window.EGYPT_MASTER_BRICKS && window.PharmLazy) {
+    window.PharmLazy.loadBricks()
+      .then(() => renderModalBricksList(document.getElementById("searchBricksInput")?.value || ""))
+      .catch(() => { if (typeof showToast === "function") showToast("Failed to load bricks data. Check your connection.", "error"); });
+  }
 }
 
 function renderModalBricksList(filterQuery = "") {

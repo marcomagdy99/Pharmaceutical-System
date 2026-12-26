@@ -362,7 +362,8 @@ function renderVisitsTimeline(triggeredByShow = false) {
   const pContainer = document.getElementById("timelinePharmacyEventsContainer");
   if (pContainer) pContainer.replaceChildren();
 
-  sortedTimeline.forEach((v) => {
+  const renderLimit = window._visitsRenderLimit || 100;
+  sortedTimeline.slice(0, renderLimit).forEach((v) => {
     const isActivity = v.type === "activity";
     const isJoint = v.visitType === "double" || !!v.doubleWithUserId;
     const isActual = v.source === "actual" || !!v.isActual;
@@ -577,6 +578,16 @@ function renderVisitsTimeline(triggeredByShow = false) {
     `;
   }
 
+  if (sortedTimeline.length > renderLimit) {
+    const more = document.createElement("div");
+    more.className = "text-center py-3";
+    more.innerHTML = `<button type="button" class="btn btn-outline-primary btn-sm" id="visitsShowMoreBtn">Show more (${renderLimit} of ${sortedTimeline.length})</button>`;
+    container.appendChild(more);
+    more.querySelector("#visitsShowMoreBtn").addEventListener("click", () => {
+      window._visitsRenderLimit = renderLimit + 100;
+      renderVisitsTimeline(true);
+    });
+  }
   updateAdminGpsButton();
 }
 

@@ -4,7 +4,7 @@
  */
 
 // Keep in sync with js/version.js (window.PHARMA_VERSION)
-const CACHE_VERSION = 'v2.0.6';
+const CACHE_VERSION = 'v2.0.7';
 const CACHE_NAME = `pharmacare-${CACHE_VERSION}`;
 const ASSETS_TO_CACHE = [
   './',
@@ -74,7 +74,7 @@ const ASSETS_TO_CACHE = [
   './js/visits.js',
   './js/reschedule.js',
   './js/excel-templates-data.js',
-  './js/chart.umd.min.js',
+  './js/lazy-libs.js',
   './js/interactive-charts.js',
   './js/distributors.js',
   './js/calendar.js',
