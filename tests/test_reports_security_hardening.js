@@ -257,7 +257,7 @@ function buildSandbox() {
   sandbox.window = sandbox;
 
   const ctx = vm.createContext(sandbox);
-  ['js/shared-report.js', 'js/sales-report.js', 'js/sops-report.js'].forEach((rel) => {
+  ['js/shared-report.js', 'js/shared-report-import.js', 'js/sales-report.js', 'js/sops-report.js'].forEach((rel) => {
     const code = fs.readFileSync(path.join(process.cwd(), rel), 'utf8');
     vm.runInContext(code, ctx, { filename: rel });
   });

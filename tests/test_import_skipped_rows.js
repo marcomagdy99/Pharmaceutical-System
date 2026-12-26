@@ -5,7 +5,7 @@ const path = require('path');
 
 console.log('=== Imports: skipped rows are reported, and a name-only match takes the area with it ===');
 
-const src = fs.readFileSync(path.resolve(__dirname, '../js/shared-report.js'), 'utf8');
+const src = fs.readFileSync(path.resolve(__dirname, '../js/shared-report.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/shared-report-import.js'), 'utf8');
 const html = fs.readFileSync(path.resolve(__dirname, '../reports.html'), 'utf8');
 
 function grab(name) {
