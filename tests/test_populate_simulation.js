@@ -1,6 +1,6 @@
 const fs = require('fs');
 
-const appJs = fs.readFileSync('js/core-time.js', 'utf8') + fs.readFileSync('js/core-default-data.js', 'utf8') + fs.readFileSync('js/core-persistence.js', 'utf8') + fs.readFileSync('js/core-helpers.js', 'utf8') + fs.readFileSync('js/app.js', 'utf8');
+const appJs = fs.readFileSync('js/core-time.js', 'utf8') + fs.readFileSync('js/core-default-data.js', 'utf8') + fs.readFileSync('js/core-persistence.js', 'utf8') + fs.readFileSync('js/core-helpers.js', 'utf8') + fs.readFileSync('js/core-engines.js', 'utf8') + fs.readFileSync('js/app.js', 'utf8');
 
 // Extract users, areas, productLines from app.js
 const usersBlock = appJs.substring(appJs.indexOf('users: ['), appJs.indexOf('specialties: ['));
