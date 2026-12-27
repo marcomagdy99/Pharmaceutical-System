@@ -1,4 +1,4 @@
 (function (w) {
   "use strict";
-  w.PHARMA_VERSION = "v2.3.1";
+  w.PHARMA_VERSION = "v2.3.2";
 })(typeof window !== "undefined" ? window : globalThis);

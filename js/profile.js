@@ -2029,7 +2029,6 @@ window.confirmAndExecuteGoLive = async function () {
       window.MASTER_DATA.doctors = [];
       window.MASTER_DATA.pharmacies = [];
       window.MASTER_DATA.hospitals = [];
-      window.MASTER_DATA.areas = [];
       window.MASTER_DATA.territoryHistory = [];
       window.MASTER_DATA.productLines = [];
       window.MASTER_DATA.distributors = [];
