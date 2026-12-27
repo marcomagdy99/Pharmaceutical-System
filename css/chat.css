@@ -128,7 +128,7 @@
   width: 380px;
   height: 540px;
   max-height: calc(100vh - 120px);
-  background: #ffffff;
+  background: var(--surface-card);
   border-radius: 20px;
   border: 1px solid #e2e8f0;
   box-shadow: 0 20px 50px rgba(15, 23, 42, 0.22);
@@ -251,7 +251,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: #f8fafc;
+  background: var(--surface-subtle);
 }
 
 /* Category Filter Tabs */
@@ -259,7 +259,7 @@
   display: flex;
   padding: 8px 12px;
   gap: 6px;
-  background: #ffffff;
+  background: var(--surface-card);
   border-bottom: 1px solid #e2e8f0;
   flex-shrink: 0;
 }
@@ -268,7 +268,7 @@
   flex: 1;
   padding: 6px 8px;
   border: 1px solid #e2e8f0;
-  background: #f8fafc;
+  background: var(--surface-subtle);
   color: #475569;
   border-radius: 8px;
   font-size: 0.75rem;
@@ -296,7 +296,7 @@
 .pharma-chat-search-wrap {
   position: relative;
   padding: 8px 12px;
-  background: #ffffff;
+  background: var(--surface-card);
   border-bottom: 1px solid #e2e8f0;
   flex-shrink: 0;
 }
@@ -320,8 +320,8 @@
   border: 1px solid #cbd5e1;
   border-radius: 10px;
   font-size: 0.82rem;
-  background: #f8fafc;
-  color: #1e293b;
+  background: var(--surface-subtle);
+  color: var(--text-primary);
   outline: none;
   transition: all 0.18s ease;
   box-sizing: border-box;
@@ -331,7 +331,7 @@
 
 .pharma-chat-search-input:focus {
   border-color: #0d6efd;
-  background: #ffffff;
+  background: var(--surface-card);
   box-shadow: 0 0 0 3px rgba(13, 110, 253, 0.15);
 }
 
@@ -355,7 +355,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 10px 12px;
-  background: #ffffff;
+  background: var(--surface-card);
   border: 1px solid transparent;
   border-radius: 12px;
   cursor: pointer;
@@ -365,7 +365,7 @@
 }
 
 .pharma-chat-conv-card:hover {
-  background: #f1f5f9;
+  background: var(--surface-hover);
   border-color: #cbd5e1;
   transform: translateY(-1px);
 }
@@ -436,7 +436,7 @@
 .pharma-chat-conv-name {
   font-size: 0.85rem;
   font-weight: 700;
-  color: #1e293b;
+  color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -521,7 +521,7 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  background: #f8fafc;
+  background: var(--surface-subtle);
 }
 
 .pharma-chat-bubble-row {
@@ -557,8 +557,8 @@
 
 
 .pharma-chat-bubble.incoming {
-  background: #ffffff;
-  color: #1e293b;
+  background: var(--surface-card);
+  color: var(--text-primary);
   border: 1px solid #e2e8f0;
   border-bottom-left-radius: 4px;
 }
@@ -623,7 +623,7 @@
   align-items: center;
   gap: 8px;
   padding: 10px 14px;
-  background: #ffffff;
+  background: var(--surface-card);
   border-top: 1px solid #e2e8f0;
   flex-shrink: 0;
 }
@@ -634,8 +634,8 @@
   border: 1px solid #cbd5e1;
   border-radius: 12px;
   font-size: 0.85rem;
-  background: #f8fafc;
-  color: #1e293b;
+  background: var(--surface-subtle);
+  color: var(--text-primary);
   outline: none;
   transition: all 0.18s ease;
   box-sizing: border-box;
@@ -643,7 +643,7 @@
 
 .pharma-chat-bottom-input:focus {
   border-color: #0d6efd;
-  background: #ffffff;
+  background: var(--surface-card);
   box-shadow: 0 0 0 3px rgba(13, 110, 253, 0.15);
 }
 
@@ -695,7 +695,7 @@
   height: calc(100vh - 120px);
   height: calc(100dvh - 120px);
   min-height: 540px;
-  background: #ffffff;
+  background: var(--surface-card);
   border-radius: 16px;
   border: 1px solid #e2e8f0;
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.05);
@@ -708,7 +708,7 @@
   border-right: 1px solid #e2e8f0;
   display: flex;
   flex-direction: column;
-  background: #ffffff;
+  background: var(--surface-card);
   flex-shrink: 0;
   min-height: 0;
   height: 100%;
@@ -721,7 +721,7 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  background: #f8fafc;
+  background: var(--surface-subtle);
   overflow: hidden;
   min-height: 0;
   height: 100%;
@@ -729,7 +729,7 @@
 
 .pharma-chat-conversation-header {
   padding: 12px 20px;
-  background: #ffffff;
+  background: var(--surface-card);
   border-bottom: 1px solid #e2e8f0;
   display: flex;
   align-items: center;
@@ -747,12 +747,12 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  background: #f8fafc;
+  background: var(--surface-subtle);
 }
 
 .pharma-chat-full-input-bar {
   padding: 14px 20px;
-  background: #ffffff;
+  background: var(--surface-card);
   border-top: 1px solid #e2e8f0;
   display: flex;
   align-items: center;
@@ -766,14 +766,14 @@
   border: 1px solid #cbd5e1;
   border-radius: 12px;
   font-size: 0.92rem;
-  background: #f8fafc;
-  color: #1e293b;
+  background: var(--surface-subtle);
+  color: var(--text-primary);
   outline: none;
 }
 
 .pharma-chat-full-input-bar .form-control:focus {
   border-color: #0d6efd;
-  background: #ffffff;
+  background: var(--surface-card);
   box-shadow: 0 0 0 3px rgba(13, 110, 253, 0.15);
 }
 
@@ -969,7 +969,7 @@
 /* Read-only Channel Notice */
 .pharma-chat-readonly-banner {
   padding: 12px 16px;
-  background: #f1f5f9;
+  background: var(--surface-hover);
   border-top: 1px solid #e2e8f0;
   color: #64748b;
   font-size: 0.82rem;
