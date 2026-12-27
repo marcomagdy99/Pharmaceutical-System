@@ -629,7 +629,7 @@ textarea,
   background: none;
   font-size: 0.8rem;
   font-weight: 600;
-  color: #64748b;
+  color: var(--text-muted);
   padding: 4px 10px;
   border-radius: 20px;
   cursor: pointer;
@@ -713,13 +713,13 @@ textarea,
 
 .notif-item-time {
   font-size: 0.72rem;
-  color: #94a3b8;
+  color: var(--text-muted);
   white-space: nowrap;
 }
 
 .notif-item-msg {
   font-size: 0.82rem;
-  color: #475569;
+  color: var(--text-secondary);
   line-height: 1.45;
   margin-bottom: 6px;
   word-break: break-word;
@@ -763,7 +763,7 @@ textarea,
 .notif-btn-delete {
   background: none;
   border: none;
-  color: #94a3b8;
+  color: var(--text-muted);
   cursor: pointer;
   padding: 2px 6px;
   font-size: 0.8rem;
@@ -779,7 +779,7 @@ textarea,
 .notif-empty-state {
   padding: 36px 20px;
   text-align: center;
-  color: #64748b;
+  color: var(--text-muted);
 }
 
 /* Footer */
@@ -811,7 +811,7 @@ textarea,
 }
 
 [data-theme="dark"] .notif-filter-btn {
-  color: #94a3b8;
+  color: var(--text-muted);
 }
 
 [data-theme="dark"] .notif-filter-btn.active {
@@ -836,11 +836,11 @@ textarea,
 }
 
 [data-theme="dark"] .notif-item-title {
-  color: #f1f5f9;
+  color: var(--surface-hover);
 }
 
 [data-theme="dark"] .notif-item-msg {
-  color: #cbd5e1;
+  color: var(--text-secondary);
 }
 
 [data-theme="dark"] .notif-note-callout {
@@ -904,7 +904,7 @@ textarea,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background-color: #dc3545;
+  background-color: var(--danger);
   color: #ffffff;
   font-size: 0.68rem;
   font-weight: 700;
@@ -1106,7 +1106,7 @@ textarea,
   font-size: 11px;
   background: transparent;
   border: 1px solid #4a5468;
-  color: #dee2e6;
+  color: var(--border-color);
   border-radius: 4px;
   cursor: pointer;
   white-space: nowrap;
@@ -1188,7 +1188,7 @@ html[data-theme="dark"],
 body[data-theme="dark"],
 [data-theme="dark"] body {
   background-color: #121418;
-  color: #f1f3f5;
+  color: var(--gray-100);
 }
 
 [data-theme="dark"] .topbar {
@@ -1197,7 +1197,7 @@ body[data-theme="dark"],
 }
 
 [data-theme="dark"] .pharma-brand-title {
-  color: #f1f3f5;
+  color: var(--gray-100);
 }
 
 [data-theme="dark"] .pharma-user-status-pill {
@@ -1221,7 +1221,7 @@ body[data-theme="dark"],
 [data-theme="dark"] .pharma-action-btn {
   background: #232731;
   border-color: #3d4554;
-  color: #dee2e6;
+  color: var(--border-color);
 }
 
 [data-theme="dark"] .pharma-action-btn:hover {
@@ -1241,7 +1241,7 @@ body[data-theme="dark"],
 [data-theme="dark"] .modal-content,
 [data-theme="dark"] .accordion-item {
   background-color: #1e2229;
-  color: #f1f3f5;
+  color: var(--gray-100);
   border-color: #2d3340;
 }
 
@@ -1249,7 +1249,7 @@ body[data-theme="dark"],
 [data-theme="dark"] .card-footer {
   background-color: #232731;
   border-color: #2d3340;
-  color: #f1f3f5;
+  color: var(--gray-100);
 }
 
 [data-theme="dark"] .table {
@@ -1257,7 +1257,7 @@ body[data-theme="dark"],
   --bs-table-color: #dee2e6;
   --bs-table-hover-color: #ffffff;
   --bs-table-hover-bg: #282d38;
-  color: #dee2e6;
+  color: var(--border-color);
   border-color: #2d3340;
 }
 
@@ -1269,7 +1269,7 @@ body[data-theme="dark"],
 [data-theme="dark"] .table-light th,
 [data-theme="dark"] .table-light td {
   background-color: #232731;
-  color: #f1f3f5;
+  color: var(--gray-100);
   border-bottom-color: #2d3340;
 }
 
@@ -1280,7 +1280,7 @@ body[data-theme="dark"],
 [data-theme="dark"] .table tbody tr td,
 [data-theme="dark"] .table tbody tr th,
 [data-theme="dark"] .table > :not(caption) > * > * {
-  color: #dee2e6;
+  color: var(--border-color);
 }
 
 [data-theme="dark"] .table-hover tbody tr:hover,
@@ -1302,14 +1302,14 @@ body[data-theme="dark"],
 [data-theme="dark"] .form-select.bg-light {
   background-color: #232731;
   border-color: #3d4554;
-  color: #f1f3f5;
+  color: var(--gray-100);
   color-scheme: dark;
 }
 
 [data-theme="dark"] .form-select option,
 [data-theme="dark"] select option {
   background-color: #232731;
-  color: #f1f3f5;
+  color: var(--gray-100);
 }
 
 [data-theme="dark"] .form-control:focus,
@@ -1333,7 +1333,7 @@ body[data-theme="dark"],
 
 [data-theme="dark"] .accordion-button {
   background-color: #1e2229;
-  color: #f1f3f5;
+  color: var(--gray-100);
 }
 
 [data-theme="dark"] .accordion-button:not(.collapsed) {
@@ -1349,7 +1349,7 @@ body[data-theme="dark"],
 [data-theme="dark"] .accordion-body,
 [data-theme="dark"] .accordion-body.bg-white {
   background-color: #1a1d24;
-  color: #f1f3f5;
+  color: var(--gray-100);
   border-top: 1px solid #2d3340;
 }
 
@@ -1360,7 +1360,7 @@ body[data-theme="dark"],
 }
 
 [data-theme="dark"] .dropdown-item {
-  color: #dee2e6;
+  color: var(--border-color);
 }
 
 [data-theme="dark"] .dropdown-item:hover {
@@ -1446,7 +1446,7 @@ a.btn-sm {
   border-radius: 8px;
   font-size: 0.82rem;
   font-weight: 700;
-  background: #0d6efd;
+  background: var(--primary);
   color: #ffffff;
   border: none;
   cursor: pointer;
@@ -1489,12 +1489,12 @@ a.btn-sm {
 }
 [data-theme="dark"] .modal-box {
   background: #1e2229;
-  color: #f1f3f5;
+  color: var(--gray-100);
   border-color: #2d3340;
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
 }
 [data-theme="dark"] .modal-box label {
-  color: #f1f3f5;
+  color: var(--gray-100);
 }
 [data-theme="dark"] .modal-box h4 {
   color: #ffffff;
@@ -1503,12 +1503,12 @@ a.btn-sm {
 [data-theme="dark"] .modal-box textarea {
   background-color: #232731;
   border-color: #3d4554;
-  color: #f1f3f5;
+  color: var(--gray-100);
 }
 [data-theme="dark"] .modal-box .pill-item {
   background: #232731;
   border-color: #3d4554;
-  color: #dee2e6;
+  color: var(--border-color);
 }
 
 /* ==========================================================================
@@ -1572,7 +1572,7 @@ a.btn-sm {
 }
 .visit-insertion-meta-value {
   font-weight: 600;
-  color: #0d6efd;
+  color: var(--primary);
 }
 [data-theme="dark"] .visit-insertion-meta-value {
   color: #60a5fa !important;
@@ -1680,7 +1680,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 
 [data-theme="dark"] input[type="date"] {
   color-scheme: dark;
-  color: #f8fafc;
+  color: var(--surface-subtle);
 }
 
 [data-theme="dark"] input[type="date"]::-webkit-calendar-picker-indicator {
@@ -1696,7 +1696,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 
 [data-theme="dark"] .modal-body .form-check-label,
 [data-theme="dark"] .modal-body label {
-  color: #f1f3f5;
+  color: var(--gray-100);
 }
 
 [data-theme="dark"] .modal-body .bg-light {
@@ -1715,7 +1715,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 [data-theme="dark"] .modal-header {
   background-color: #232731;
   border-color: #2d3340;
-  color: #f1f3f5;
+  color: var(--gray-100);
 }
 
 [data-theme="dark"] .modal-header .modal-title,
@@ -1735,7 +1735,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 [data-theme="dark"] .modal-footer .btn-light {
   background-color: #2d3340;
   border-color: #3d4554;
-  color: #dee2e6;
+  color: var(--border-color);
 }
 
 [data-theme="dark"] .form-check-input {
@@ -1752,12 +1752,12 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   color-scheme: dark;
   background-color: #232731;
   border-color: #3d4554;
-  color: #f1f3f5;
+  color: var(--gray-100);
 }
 
 /* Pharmacy Overrides Scope Card (Light & Dark mode) */
 .povr-scope-card {
-  background-color: #f8fafc;
+  background-color: var(--surface-subtle);
   border: 1px solid #e2e8f0;
 }
 
@@ -1766,7 +1766,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 }
 
 .povr-scope-card .scope-desc {
-  color: #64748b;
+  color: var(--text-muted);
 }
 
 [data-theme="dark"] .povr-scope-card {
@@ -1775,22 +1775,22 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 }
 
 [data-theme="dark"] .povr-scope-card .form-check-label {
-  color: #f1f5f9;
+  color: var(--surface-hover);
 }
 
 [data-theme="dark"] .povr-scope-card .scope-desc {
-  color: #94a3b8;
+  color: var(--text-muted);
 }
 
 .raw-badge {
-  background-color: #f1f5f9;
+  background-color: var(--surface-hover);
   color: #334155;
-  border-color: #cbd5e1;
+  border-color: var(--text-secondary);
 }
 
 [data-theme="dark"] .raw-badge {
   background-color: #232731;
-  color: #f1f5f9;
+  color: var(--surface-hover);
   border-color: #3d4554;
 }
 
@@ -1964,7 +1964,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 .reschedule-quota-banner {
   background: rgba(13, 110, 253, 0.08);
   border: 1px solid rgba(13, 110, 253, 0.2);
-  color: #0d6efd;
+  color: var(--primary);
   padding: 8px 12px;
   border-radius: 8px;
   font-size: 0.82rem;
@@ -2024,7 +2024,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 }
 
 .reschedule-radio-label-danger {
-  color: #dc3545;
+  color: var(--danger);
 }
 
 [data-theme="dark"] .reschedule-radio-label-danger {
@@ -2291,7 +2291,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 }
 .notif-item-icon.type-default {
   background: rgba(13, 110, 253, 0.12);
-  color: #0d6efd;
+  color: var(--primary);
 }
 .notif-item-icon.type-approval {
   background: rgba(25, 135, 84, 0.14);
@@ -2299,7 +2299,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 }
 .notif-item-icon.type-rejection {
   background: rgba(220, 53, 69, 0.14);
-  color: #dc3545;
+  color: var(--danger);
 }
 .notif-item-icon.type-leave {
   background: rgba(13, 202, 240, 0.14);
@@ -2383,22 +2383,22 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   border-bottom-color: #2d3340;
 }
 [data-theme="dark"] .sidebar-brand-h2 {
-  color: #f1f3f5;
+  color: var(--gray-100);
 }
 [data-theme="dark"] .sidebar-brand-sub {
-  color: #94a3b8;
+  color: var(--text-muted);
 }
 [data-theme="dark"] .sidebar-close-btn {
-  color: #94a3b8;
+  color: var(--text-muted);
 }
 [data-theme="dark"] .sidebar-close-btn:hover {
   color: #ffffff;
 }
 [data-theme="dark"] .sidebar-section-title {
-  color: #64748b;
+  color: var(--text-muted);
 }
 [data-theme="dark"] .sidebar-nav-link {
-  color: #cbd5e1;
+  color: var(--text-secondary);
 }
 [data-theme="dark"] .sidebar-nav-link:hover {
   background: rgba(255, 255, 255, 0.05);
@@ -2413,10 +2413,10 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   background: #14171d;
 }
 [data-theme="dark"] .sidebar-user-name {
-  color: #f1f3f5;
+  color: var(--gray-100);
 }
 [data-theme="dark"] .sidebar-user-role {
-  color: #94a3b8;
+  color: var(--text-muted);
 }
 [data-theme="dark"] .cloud-sync-live-pill {
   color: #34d399;
@@ -2437,7 +2437,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   background: rgba(239, 68, 68, 0.2) !important;
 }
 [data-theme="dark"] .notif-btn-delete {
-  color: #94a3b8;
+  color: var(--text-muted);
 }
 [data-theme="dark"] .notif-btn-delete:hover {
   color: #f87171;
@@ -2468,24 +2468,24 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 }
 [data-theme="dark"] .excel-progress-card {
   background: #1e2229;
-  color: #f1f3f5;
+  color: var(--gray-100);
   border-color: #2d3340;
   box-shadow: 0 14px 38px rgba(0, 0, 0, 0.65);
 }
 [data-theme="dark"] .excel-progress-title {
-  color: #f1f3f5;
+  color: var(--gray-100);
 }
 [data-theme="dark"] .excel-progress-file {
-  color: #94a3b8;
+  color: var(--text-muted);
 }
 [data-theme="dark"] .excel-progress-track {
   background: rgba(255, 255, 255, 0.1);
 }
 [data-theme="dark"] .excel-progress-stats {
-  color: #cbd5e1;
+  color: var(--text-secondary);
 }
 [data-theme="dark"] .excel-progress-status {
-  color: #94a3b8;
+  color: var(--text-muted);
 }
 
 
@@ -2661,7 +2661,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   align-items: center;
   gap: 12px;
   padding: 10px 18px;
-  color: #475569;
+  color: var(--text-secondary);
   font-weight: 500;
   font-size: 0.92rem;
   background: transparent;
@@ -2695,7 +2695,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   justify-content: center;
   width: 22px;
   height: 22px;
-  color: #64748b;
+  color: var(--text-muted);
   flex-shrink: 0;
 }
 
@@ -2719,7 +2719,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   text-align: center;
   padding: 16px 20px;
   font-size: 0.78rem;
-  color: #94a3b8;
+  color: var(--text-muted);
   border-top: 1px solid var(--gray-100, #f1f5f9);
   margin-top: auto;
 }
@@ -2747,17 +2747,17 @@ body.dark-theme .sidebar-user-header-card {
 
 [data-theme="dark"] .sidebar-user-name,
 body.dark-theme .sidebar-user-name {
-  color: #f8fafc;
+  color: var(--surface-subtle);
 }
 
 [data-theme="dark"] .sidebar-user-role,
 body.dark-theme .sidebar-user-role {
-  color: #94a3b8;
+  color: var(--text-muted);
 }
 
 [data-theme="dark"] .sidebar-nav-link,
 body.dark-theme .sidebar-nav-link {
-  color: #cbd5e1;
+  color: var(--text-secondary);
 }
 
 [data-theme="dark"] .sidebar-nav-link:hover,
@@ -2774,7 +2774,7 @@ body.dark-theme .sidebar-nav-link.active {
 
 [data-theme="dark"] .sidebar-nav-icon,
 body.dark-theme .sidebar-nav-icon {
-  color: #94a3b8;
+  color: var(--text-muted);
 }
 
 [data-theme="dark"] .sidebar-pending-badge,
@@ -2786,7 +2786,7 @@ body.dark-theme .sidebar-pending-badge {
 [data-theme="dark"] .sidebar-footer-text,
 body.dark-theme .sidebar-footer-text {
   border-top-color: rgba(255, 255, 255, 0.08);
-  color: #64748b;
+  color: var(--text-muted);
 }
 
 /* Topbar direct links SVG adaptation */

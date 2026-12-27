@@ -211,12 +211,12 @@
 }
 
 [data-theme="dark"] .btn-outline-danger {
-    border-color: #dc3545;
+    border-color: var(--danger);
     color: #ea868f;
 }
 
 [data-theme="dark"] .btn-outline-danger:hover {
-    background-color: #dc3545;
+    background-color: var(--danger);
     color: var(--text-white);
 }
 
@@ -268,7 +268,7 @@
 }
 
 .line-manager-name {
-    color: #0d6efd;
+    color: var(--primary);
     background-color: rgba(13, 110, 253, 0.08);
     padding: 2px 8px;
     border-radius: 6px;

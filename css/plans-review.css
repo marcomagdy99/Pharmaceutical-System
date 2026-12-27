@@ -94,12 +94,12 @@
     [data-theme="dark"] .plans-rep-card {
       background: #1e2229;
       border-color: #2d3340;
-      color: #f1f3f5;
+      color: var(--gray-100);
     }
     [data-theme="dark"] .plans-rep-header {
       background: #232731;
       border-bottom-color: #2d3340;
-      color: #f1f3f5;
+      color: var(--gray-100);
     }
     [data-theme="dark"] .page-main-title,
     [data-theme="dark"] .rep-title,
@@ -120,11 +120,11 @@
     }
     [data-theme="dark"] .table td {
       border-bottom-color: #2d3340;
-      color: #dee2e6;
+      color: var(--border-color);
     }
     [data-theme="dark"] .modal-box {
       background: #1e2229;
-      color: #f1f3f5;
+      color: var(--gray-100);
       border: 1px solid #2d3340;
     }
     [data-theme="dark"] .bg-secondary-subtle {
@@ -168,7 +168,7 @@
     [data-theme="dark"] .day-plan-header {
       background: #232731;
       border-bottom-color: #2d3340;
-      color: #f1f3f5;
+      color: var(--gray-100);
     }
 
     .plans-day-table th,

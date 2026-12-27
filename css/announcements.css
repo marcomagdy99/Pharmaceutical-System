@@ -137,7 +137,7 @@
 
 .badge-high { background: #fee2e2; color: #b91c1c; }
 .badge-normal { background: #dbeafe; color: #1d4ed8; }
-.badge-low { background: var(--surface-hover); color: #475569; }
+.badge-low { background: var(--surface-hover); color: var(--text-secondary); }
 .badge-new { background: var(--primary); color: var(--text-white); }
 
 .actions {
@@ -513,7 +513,7 @@
 }
 
 .btn-remove-image {
-    background: #dc3545;
+    background: var(--danger);
     color: var(--text-white);
 }
 .btn-remove-image:hover {
@@ -674,7 +674,7 @@
 }
 
 [data-theme="dark"] .announcement-card.priority-low {
-    border-left-color: #64748b;
+    border-left-color: var(--text-muted);
 }
 
 [data-theme="dark"] .announcement-card.unread {
@@ -803,7 +803,7 @@
 }
 
 [data-theme="dark"] .form-group label {
-    color: #e2e8f0;
+    color: var(--border-main);
 }
 
 [data-theme="dark"] .form-control {
@@ -819,7 +819,7 @@
 
 [data-theme="dark"] .btn-secondary {
     background: #2d3340;
-    color: #e2e8f0;
+    color: var(--border-main);
     border: 1px solid var(--border-subtle);
 }
 
@@ -835,7 +835,7 @@
 }
 
 [data-theme="dark"] .checkbox-group label {
-    color: #e2e8f0;
+    color: var(--border-main);
 }
 
 [data-theme="dark"] input[type="checkbox"] {

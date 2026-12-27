@@ -1039,7 +1039,7 @@
     border-color: #333a46;
 }
 [data-theme="dark"] .timeline-stat-chip .stat-value {
-    color: #f1f5f9;
+    color: var(--surface-hover);
 }
 [data-theme="dark"] .timeline-stat-chip .stat-label {
     color: var(--text-muted);
@@ -1156,7 +1156,7 @@
 }
 
 .timeline-icon-dot.actual { background: #f59e0b; }
-.timeline-icon-dot.planned { background: #0d6efd; }
+.timeline-icon-dot.planned { background: var(--primary); }
 .timeline-icon-dot.activity { background: #9333ea; }
 
 .timeline-content-box {
@@ -1646,7 +1646,7 @@
 [data-theme="dark"] .page-subtitle { color: var(--gray-500); }
 [data-theme="dark"] .report-tabs { border-bottom-color: var(--gray-200); }
 [data-theme="dark"] .report-tab-btn { color: var(--gray-500); }
-[data-theme="dark"] .report-tab-btn.active { color: #0d6efd; }
+[data-theme="dark"] .report-tab-btn.active { color: var(--primary); }
 
 [data-theme="dark"] .kpi-card {
     background-color: var(--white);
@@ -3245,7 +3245,7 @@
 }
 
 [data-theme="dark"] .gps-coord-code {
-    background: #1e293b;
+    background: var(--text-primary);
     color: var(--text-secondary);
     border-color: #334155;
 }
@@ -3372,12 +3372,12 @@ a.gps-action-map-btn {
 .costing-cell-zero,
 #accountsCostingTable .costing-cell-zero {
     text-align: right;
-    color: #94a3b8;
+    color: var(--text-muted);
     opacity: 0.7;
 }
 [data-theme="dark"] .costing-cell-zero,
 [data-theme="dark"] #accountsCostingTable .costing-cell-zero {
-    color: #64748b;
+    color: var(--text-muted);
 }
 
 .costing-cell-total,
@@ -3435,7 +3435,7 @@ a.gps-action-map-btn {
     color: var(--text-main, #1e293b);
 }
 [data-theme="dark"] .costing-clinic-name {
-    color: #f1f5f9;
+    color: var(--surface-hover);
 }
 
 .costing-doctor-link {
@@ -3834,8 +3834,8 @@ a.gps-action-map-btn {
 }
 
 .badge-upcoming {
-  background: #e2e8f0;
-  color: #64748b;
+  background: var(--border-main);
+  color: var(--text-muted);
 }
 [data-theme="dark"] .badge-upcoming {
   background: rgba(148, 163, 184, 0.2) !important;
@@ -3843,8 +3843,8 @@ a.gps-action-map-btn {
 }
 
 .badge-pm-weekend {
-  background: #e2e8f0;
-  color: #475569;
+  background: var(--border-main);
+  color: var(--text-secondary);
 }
 [data-theme="dark"] .badge-pm-weekend {
   background: rgba(148, 163, 184, 0.2) !important;
@@ -4273,7 +4273,7 @@ a.gps-action-map-btn {
 
 .sops-pct-danger {
   background: rgba(220, 53, 69, 0.12);
-  color: #dc3545;
+  color: var(--danger);
   border: 1px solid rgba(220, 53, 69, 0.3);
 }
 

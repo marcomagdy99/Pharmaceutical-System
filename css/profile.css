@@ -244,15 +244,15 @@
 [data-theme="dark"] .custom-color-chip {
   background: var(--surface-subtle, #1e293b);
   border-color: #334155;
-  color: #f1f5f9;
+  color: var(--surface-hover);
 }
 
 [data-theme="dark"] .custom-color-chip code {
-  color: #94a3b8;
+  color: var(--text-muted);
 }
 
 [data-theme="dark"] .custom-gradient-swatch {
-  border-color: #475569;
+  border-color: var(--text-secondary);
 }
 /* --- END: Company Branding Customization Styles --- */
 
@@ -398,11 +398,11 @@
 }
 
 .golive-launch-desc {
-  color: #475569;
+  color: var(--text-secondary);
   line-height: 1.6;
 }
 [data-theme="dark"] .golive-launch-desc {
-  color: #e2e8f0;
+  color: var(--border-main);
 }
 
 /* Go-Live Modal Theme Adapters */
@@ -418,7 +418,7 @@
   color: var(--text-primary);
 }
 [data-theme="dark"] .go-live-modal-dialog {
-  background: #1e293b;
+  background: var(--text-primary);
   border-color: #334155;
   color: var(--text-primary);
 }

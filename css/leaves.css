@@ -195,7 +195,7 @@
   font-weight: 600;
   font-size: 0.74rem;
   background-color: rgba(13, 110, 253, 0.1);
-  color: #0d6efd;
+  color: var(--primary);
   border: 1px solid rgba(13, 110, 253, 0.25);
   letter-spacing: 0.2px;
   white-space: nowrap;
@@ -268,7 +268,7 @@
   border-radius: 20px;
   font-size: 0.76rem;
   background-color: rgba(13, 110, 253, 0.08);
-  color: #0d6efd;
+  color: var(--primary);
   border: 1px solid rgba(13, 110, 253, 0.2);
   font-weight: 500;
   word-break: break-all;
@@ -556,7 +556,7 @@
 }
 
 [data-theme="dark"] .approval-meta-val {
-  color: #e2e8f0;
+  color: var(--border-main);
 }
 
 [data-theme="dark"] .approval-reason-box {
