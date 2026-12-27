@@ -6,31 +6,31 @@
 
 /* --- START: Role Badges --- */
 .role-badge { font-size: 0.8em; padding: 0.3em 0.6em; }
-.bg-admin { background-color: var(--danger) !important; color: white !important; }
-.bg-gm { background-color: var(--role-gm) !important; color: var(--text-white) !important; }
-.bg-bu { background-color: var(--role-bu) !important; color: var(--text-white) !important; }
-.bg-pm { background-color: var(--role-pm) !important; color: var(--text-white) !important; }
-.bg-lm { background-color: var(--primary) !important; color: white !important; }
-.bg-dm { background-color: var(--success) !important; color: white !important; }
-.bg-rep { background-color: var(--gray-600, #6c757d) !important; color: white !important; }
-.bg-hr { background-color: var(--role-hr) !important; color: var(--text-white) !important; }
+.bg-admin { background-color: var(--danger); color: white; }
+.bg-gm { background-color: var(--role-gm); color: var(--text-white); }
+.bg-bu { background-color: var(--role-bu); color: var(--text-white); }
+.bg-pm { background-color: var(--role-pm); color: var(--text-white); }
+.bg-lm { background-color: var(--primary); color: white; }
+.bg-dm { background-color: var(--success); color: white; }
+.bg-rep { background-color: var(--gray-600, #6c757d); color: white; }
+.bg-hr { background-color: var(--role-hr); color: var(--text-white); }
 
 .hierarchy-level-pill {
-  font-size: 0.72rem !important;
-  font-weight: 700 !important;
-  padding: 0.25em 0.55em !important;
-  border-radius: var(--radius-xs) !important;
-  background-color: var(--border-main) !important;
-  color: var(--text-primary) !important;
-  border: 1px solid var(--border-color) !important;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.25em 0.55em;
+  border-radius: var(--radius-xs);
+  background-color: var(--border-main);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
   display: inline-block;
   vertical-align: middle;
 }
 
 [data-theme="dark"] .hierarchy-level-pill {
-  background-color: var(--surface-hover) !important;
-  color: var(--text-primary) !important;
-  border-color: var(--border-subtle) !important;
+  background-color: var(--surface-hover);
+  color: var(--text-primary);
+  border-color: var(--border-subtle);
 }
 /* --- END: Role Badges --- */
 
@@ -422,8 +422,8 @@
 }
 
 [data-theme="dark"] .tree-node .node-content[style*="background:#fffbeb"] {
-  background: #252219 !important;
-  border-color: #785a10 !important;
+  background: #252219;
+  border-color: #785a10;
 }
 
 /* Action Buttons in Lines Modal */
@@ -478,42 +478,42 @@
   border: 1px solid var(--purple-border);
 }
 [data-theme="dark"] .badge-nationwide {
-  background: var(--purple-subtle, rgba(168, 85, 247, 0.2)) !important;
-  color: var(--purple-text) !important;
-  border-color: var(--purple-border, rgba(168, 85, 247, 0.4)) !important;
+  background: var(--purple-subtle, rgba(168, 85, 247, 0.2));
+  color: var(--purple-text);
+  border-color: var(--purple-border, rgba(168, 85, 247, 0.4));
 }
 
 .btn-user-impersonate {
-  background-color: var(--info) !important;
-  border-color: var(--info) !important;
-  color: var(--text-white) !important;
+  background-color: var(--info);
+  border-color: var(--info);
+  color: var(--text-white);
 }
 .btn-user-impersonate:hover {
-  background-color: #0369a1 !important;
-  border-color: #0369a1 !important;
-  color: var(--text-white) !important;
+  background-color: #0369a1;
+  border-color: #0369a1;
+  color: var(--text-white);
 }
 [data-theme="dark"] .btn-user-impersonate {
-  background-color: #0369a1 !important;
-  border-color: var(--info) !important;
-  color: var(--text-white) !important;
+  background-color: #0369a1;
+  border-color: var(--info);
+  color: var(--text-white);
 }
 
 .tree-node-vacant {
-  background: var(--warning-subtle) !important;
-  border: 1px dashed #fcd34d !important;
+  background: var(--warning-subtle);
+  border: 1px dashed #fcd34d;
   opacity: 0.95;
 }
 [data-theme="dark"] .tree-node-vacant {
-  background: rgba(245, 158, 11, 0.12) !important;
-  border-color: rgba(245, 158, 11, 0.4) !important;
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.4);
 }
 
 .tree-node-vacant-title {
   color: var(--text-primary);
 }
 [data-theme="dark"] .tree-node-vacant-title {
-  color: var(--text-primary) !important;
+  color: var(--text-primary);
 }
 
 .tree-avatar-circle {
@@ -694,7 +694,7 @@
 
 [data-theme="dark"] .u-areas-checklist-box {
   background-color: var(--surface-subtle, #0f172a);
-  border-color: var(--border-subtle, #1e293b) !important;
+  border-color: var(--border-subtle, #1e293b);
   color: var(--text-primary);
 }
 
