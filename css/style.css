@@ -1129,7 +1129,7 @@ body[data-theme="dark"],
   --text-white: #ffffff;
   --white-pure: #ffffff;
   --gray-50: #1a1d24;
-  --gray-100: #222731;
+  --gray-100: #f1f3f5;
   --gray-200: #2d3340;
   --gray-300: #3d4554;
   --gray-400: #6c757d;
@@ -3112,4 +3112,13 @@ button[class*="action-btn"] .btn-svg-icon,
   input[type="search"] {
     min-height: 44px;
   }
+}
+
+/* Dark mode: native select dropdowns */
+[data-theme="dark"] select {
+  color-scheme: dark;
+}
+[data-theme="dark"] select option {
+  background-color: #232731;
+  color: #f8fafc;
 }
