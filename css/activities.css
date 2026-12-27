@@ -634,7 +634,7 @@
     color: var(--text-secondary);
 }
 .badge.status-not-logged {
-    background: #f1f5f9;
+    background: var(--surface-hover);
     color: #64748b;
     border: 1px solid #cbd5e1;
     padding: 4px 10px;
@@ -951,7 +951,7 @@
     position: absolute;
     top: -14px;
     right: -14px;
-    background: #ffffff;
+    background: var(--surface-card);
     border: none;
     border-radius: 50%;
     width: 36px;
