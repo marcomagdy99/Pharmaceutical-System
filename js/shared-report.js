@@ -566,6 +566,10 @@ const REPORT_LAZY_SCRIPTS = {
   coverage: 'js/coverage-report.js',
   'missing-days': 'js/missing-days-report.js',
   sops: 'js/sops-report.js',
+  achievements: 'js/achievements-report.js',
+  'gps-tracing': 'js/gps-tracing-report.js',
+  sales: 'js/sales-report.js',
+  'accounts-costing': 'js/accounts-costing-report.js',
 };
 const reportScriptsLoaded = {};
 function ensureReportScript(tabKey) {
