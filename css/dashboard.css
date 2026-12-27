@@ -628,7 +628,7 @@
 
 [data-theme="dark"] .activity-item {
     background: var(--surface-subtle);
-    color: var(--border-color);
+    color: var(--text-primary);
     border: 1px solid #2d3340;
 }
 
@@ -650,7 +650,7 @@
 
 [data-theme="dark"] .data-table td {
     border-bottom: 1px solid #2d3340;
-    color: var(--border-color);
+    color: var(--text-primary);
 }
 
 /* DM Specific Dark Mode Styles */

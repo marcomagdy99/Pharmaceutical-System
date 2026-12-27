@@ -803,7 +803,7 @@
 }
 
 [data-theme="dark"] .form-group label {
-    color: var(--border-main);
+    color: var(--text-primary);
 }
 
 [data-theme="dark"] .form-control {
@@ -819,7 +819,7 @@
 
 [data-theme="dark"] .btn-secondary {
     background: #2d3340;
-    color: var(--border-main);
+    color: var(--text-primary);
     border: 1px solid var(--border-subtle);
 }
 
@@ -835,7 +835,7 @@
 }
 
 [data-theme="dark"] .checkbox-group label {
-    color: var(--border-main);
+    color: var(--text-primary);
 }
 
 [data-theme="dark"] input[type="checkbox"] {
