@@ -404,11 +404,11 @@
 }
 
 [data-theme="dark"] .leave-balance-card.border-warning {
-  border-inline-start: 4px solid #f59e0b;
+  border-inline-start: 4px solid var(--warning);
 }
 
 [data-theme="dark"] .leave-balance-card.border-danger {
-  border-inline-start: 4px solid #ef4444;
+  border-inline-start: 4px solid var(--danger);
 }
 
 [data-theme="dark"] .leave-balance-card h6,
@@ -455,11 +455,11 @@
 }
 
 [data-theme="dark"] .progress-bar.bg-warning {
-  background-color: #f59e0b;
+  background-color: var(--warning);
 }
 
 [data-theme="dark"] .progress-bar.bg-danger {
-  background-color: #ef4444;
+  background-color: var(--danger);
 }
 
 [data-theme="dark"] .rollover-banner-active {

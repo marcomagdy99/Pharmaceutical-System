@@ -1024,10 +1024,10 @@
     border-top: 3px solid #0d6efd;
 }
 .timeline-stat-chip.actual-events {
-    border-top: 3px solid #f59e0b;
+    border-top: 3px solid var(--warning);
 }
 .timeline-stat-chip.planned-events {
-    border-top: 3px solid #10b981;
+    border-top: 3px solid var(--success);
 }
 .timeline-stat-chip.joint-events {
     border-top: 3px solid #8b5cf6;
@@ -1100,7 +1100,7 @@
 }
 
 .legend-dot.planned {
-    background-color: #0284c7;
+    background-color: var(--info);
     box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.2);
 }
 
@@ -1155,7 +1155,7 @@
     box-shadow: 0 2px 6px rgba(0,0,0,0.15);
 }
 
-.timeline-icon-dot.actual { background: #f59e0b; }
+.timeline-icon-dot.actual { background: var(--warning); }
 .timeline-icon-dot.planned { background: var(--primary); }
 .timeline-icon-dot.activity { background: #9333ea; }
 
@@ -1169,7 +1169,7 @@
     min-width: 0;
 }
 
-.timeline-content-box.actual-border { border-left: 4px solid #f59e0b; }
+.timeline-content-box.actual-border { border-left: 4px solid var(--warning); }
 .timeline-content-box.planned-border { border-left: 4px solid #0d6efd; }
 .timeline-content-box.activity-border { border-left: 4px solid #9333ea; }
 
@@ -1236,7 +1236,7 @@
     font-weight: 500;
 }
 .visit-timestamp-card.actual-type {
-    border-inline-start: 3px solid #f59e0b;
+    border-inline-start: 3px solid var(--warning);
 }
 .visit-timestamp-card.planned-type {
     border-inline-start: 3px solid #0d6efd;
@@ -1857,7 +1857,7 @@
 }
 .directory-badge.class-a { background: var(--success-subtle); color: #15803d; }
 .directory-badge.class-b { background: var(--info-subtle); color: #0369a1; }
-.directory-badge.specialty { background: var(--warning-subtle); color: #b45309; }
+.directory-badge.specialty { background: var(--warning-subtle); color: var(--warning); }
 .directory-badge.area { background: var(--gray-100); color: var(--gray-600); }
 
 .directory-details-list {
@@ -2250,13 +2250,13 @@
 [data-theme="dark"] .directory-actions-footer .btn-outline-primary {
     background: rgba(56, 189, 248, 0.12);
     border: 1px solid rgba(56, 189, 248, 0.45);
-    color: #38bdf8;
+    color: var(--info);
 }
 
 [data-theme="dark"] .directory-card-footer .btn-outline-primary:hover,
 [data-theme="dark"] .directory-actions-footer .btn-outline-primary:hover {
-    background: #0284c7;
-    border-color: #0284c7;
+    background: var(--info);
+    border-color: var(--info);
     color: var(--text-white);
     box-shadow: 0 2px 8px rgba(2, 132, 199, 0.4);
 }
@@ -2270,8 +2270,8 @@
 
 [data-theme="dark"] .directory-card-footer .btn-outline-danger:hover,
 [data-theme="dark"] .directory-actions-footer .btn-outline-danger:hover {
-    background: #dc2626;
-    border-color: #dc2626;
+    background: var(--danger);
+    border-color: var(--danger);
     color: var(--text-white);
     box-shadow: 0 2px 8px rgba(220, 38, 38, 0.4);
 }
@@ -2821,7 +2821,7 @@
 }
 
 .drilldown-btn.btn-all {
-    color: var(--primary, #0284c7);
+    color: var(--primary, var(--info));
     background: var(--info-subtle);
     border-color: #bae6fd;
 }
@@ -2861,13 +2861,13 @@
 }
 
 .drilldown-btn.active {
-    box-shadow: 0 0 0 2px var(--primary, #0284c7);
+    box-shadow: 0 0 0 2px var(--primary, var(--info));
     font-weight: 800;
 }
 
 .coverage-freq-value {
     font-weight: 800;
-    color: #0284c7;
+    color: var(--info);
     font-size: 0.95rem;
 }
 
@@ -3292,7 +3292,7 @@ a.gps-action-map-btn {
 [data-theme="dark"] .badge-gps-out-of-range {
     background-color: #78350f;
     color: #fde68a;
-    border-color: #b45309;
+    border-color: var(--warning);
 }
 
 [data-theme="dark"] .badge-gps-denied {
@@ -3338,12 +3338,12 @@ a.gps-action-map-btn {
 #accountsCostingTable .costing-th-category {
     text-align: right;
     min-width: 95px;
-    color: #0284c7;
+    color: var(--info);
     font-weight: 700;
 }
 [data-theme="dark"] .costing-th-category,
 [data-theme="dark"] #accountsCostingTable .costing-th-category {
-    color: #38bdf8;
+    color: var(--info);
 }
 
 .costing-th-total,
@@ -3362,11 +3362,11 @@ a.gps-action-map-btn {
 #accountsCostingTable .costing-cell-amount {
     text-align: right;
     font-weight: 600;
-    color: #0284c7;
+    color: var(--info);
 }
 [data-theme="dark"] .costing-cell-amount,
 [data-theme="dark"] #accountsCostingTable .costing-cell-amount {
-    color: #38bdf8;
+    color: var(--info);
 }
 
 .costing-cell-zero,
@@ -3410,11 +3410,11 @@ a.gps-action-map-btn {
 #accountsCostingTable .costing-tfoot-category {
     text-align: right;
     font-size: 0.9rem;
-    color: #0284c7;
+    color: var(--info);
 }
 [data-theme="dark"] .costing-tfoot-category,
 [data-theme="dark"] #accountsCostingTable .costing-tfoot-category {
-    color: #38bdf8;
+    color: var(--info);
 }
 
 .costing-tfoot-total,
@@ -3935,10 +3935,10 @@ a.gps-action-map-btn {
   color: var(--primary);
 }
 .stat-value.stat-val-actual {
-  color: #b45309;
+  color: var(--warning);
 }
 .stat-value.stat-val-planned {
-  color: #0284c7;
+  color: var(--info);
 }
 .stat-value.stat-val-activity {
   color: #6b21a8;
@@ -4058,7 +4058,7 @@ a.gps-action-map-btn {
   color: var(--warning);
 }
 [data-theme="dark"] .stat-value.stat-val-planned {
-  color: #38bdf8;
+  color: var(--info);
 }
 [data-theme="dark"] .stat-value.stat-val-activity {
   color: var(--purple-text);

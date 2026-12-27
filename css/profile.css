@@ -272,7 +272,7 @@
   width: 44px;
   height: 44px;
   border-radius: 12px;
-  background: #10b981;
+  background: var(--success);
   color: var(--text-white);
   display: flex;
   align-items: center;
@@ -284,7 +284,7 @@
   width: 44px;
   height: 44px;
   border-radius: 12px;
-  background: #f59e0b;
+  background: var(--warning);
   color: var(--text-white);
   display: flex;
   align-items: center;
@@ -293,7 +293,7 @@
 }
 
 .sys-mgmt-tag-prod {
-  background: #10b981;
+  background: var(--success);
   color: var(--text-white);
   font-size: 0.72rem;
   padding: 3px 8px;
@@ -301,7 +301,7 @@
 }
 
 .sys-mgmt-tag-demo {
-  background: #f59e0b;
+  background: var(--warning);
   color: var(--text-white);
   font-size: 0.72rem;
   padding: 3px 8px;
@@ -312,7 +312,7 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #10b981;
+  background: var(--success);
   display: inline-block;
 }
 
@@ -320,7 +320,7 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #f59e0b;
+  background: var(--warning);
   display: inline-block;
 }
 
@@ -343,7 +343,7 @@
 }
 
 .sys-mgmt-status-title-demo {
-  color: #b45309;
+  color: var(--warning);
 }
 [data-theme="dark"] .sys-mgmt-status-title-demo {
   color: #fbbf24;
@@ -358,7 +358,7 @@
 
 .sys-mgmt-status-pill-demo {
   background: rgba(245, 158, 11, 0.15);
-  color: #b45309;
+  color: var(--warning);
   border: 1px solid rgba(245, 158, 11, 0.35);
 }
 [data-theme="dark"] .sys-mgmt-status-pill-demo {
@@ -380,7 +380,7 @@
 
 .golive-launch-box {
   background: rgba(245, 158, 11, 0.08);
-  border: 1.5px dashed #f59e0b;
+  border: 1.5px dashed var(--warning);
   border-radius: 12px;
   padding: 18px;
   margin-bottom: 10px;
@@ -391,7 +391,7 @@
 }
 
 .golive-launch-title {
-  color: #b45309;
+  color: var(--warning);
 }
 [data-theme="dark"] .golive-launch-title {
   color: #fbbf24;
@@ -450,7 +450,7 @@
 }
 [data-theme="dark"] #goLiveModal .modal-option-card.active {
   background: rgba(37, 99, 235, 0.18) !important;
-  border-color: #3b82f6 !important;
+  border-color: var(--primary) !important;
 }
 [data-theme="dark"] #goLiveModal .modal-option-title {
   color: #f8fafc !important;

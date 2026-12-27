@@ -933,7 +933,7 @@
 }
 
 [data-theme="dark"] .org-tree-search-box input:focus {
-    border-color: #3b82f6;
+    border-color: var(--primary);
     box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.25);
 }
 
@@ -980,18 +980,18 @@
 
 [data-theme="dark"] .btn-select-node {
     background: var(--surface-subtle);
-    border-color: #3b82f6;
+    border-color: var(--primary);
     color: var(--primary-light);
 }
 
 [data-theme="dark"] .btn-select-node:hover {
-    background: #3b82f6;
+    background: var(--primary);
     color: var(--text-white);
 }
 
 [data-theme="dark"] .btn-select-node.active-target {
-    background: #10b981;
-    border-color: #10b981;
+    background: var(--success);
+    border-color: var(--success);
     color: var(--text-white);
 }
 
@@ -1009,7 +1009,7 @@
 
 [data-theme="dark"] .search-result-card:hover {
     background: #242a35;
-    border-color: #3b82f6;
+    border-color: var(--primary);
 }
 
 [data-theme="dark"] .search-breadcrumb {
