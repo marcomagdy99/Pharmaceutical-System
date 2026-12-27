@@ -560,6 +560,12 @@ function setupRolePermissions(user) {
 // ============================================================================
 const REPORT_LAZY_SCRIPTS = {
   timeline: 'js/timeline-report.js',
+  doctors: 'js/doctors-report.js',
+  hospitals: 'js/hospitals-report.js',
+  pharmacies: 'js/pharmacies-report.js',
+  coverage: 'js/coverage-report.js',
+  'missing-days': 'js/missing-days-report.js',
+  sops: 'js/sops-report.js',
 };
 const reportScriptsLoaded = {};
 function ensureReportScript(tabKey) {
