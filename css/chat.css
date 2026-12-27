@@ -5,12 +5,12 @@
    ========================================================================== */
 
 /* --- Utilities & Global Resets for Chat --- */
-.pharma-chat-hidden {
+.pharma-chat-hidden.pharma-chat-hidden {
   display: none;
 }
 
-.pharma-chat-app-container .d-none,
-.pharma-chat-floating-container .d-none {
+.pharma-chat-app-container .d-none.d-none,
+.pharma-chat-floating-container .d-none.d-none {
   display: none;
 }
 
