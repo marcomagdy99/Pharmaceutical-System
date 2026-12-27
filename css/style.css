@@ -3100,3 +3100,16 @@ button[class*="action-btn"] .btn-svg-icon,
     box-sizing: border-box;
   }
 }
+
+/* Comfortable touch targets on phones */
+@media (max-width: 768px) {
+  .btn,
+  .form-control,
+  .form-select,
+  select,
+  input[type="text"],
+  input[type="date"],
+  input[type="search"] {
+    min-height: 44px;
+  }
+}
