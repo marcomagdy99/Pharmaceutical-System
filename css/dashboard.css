@@ -592,9 +592,9 @@
 /* --- START: Dark Mode Support --- */
 [data-theme="dark"] .stat-card,
 [data-theme="dark"] .dashboard-card {
-    background-color: var(--surface-card, #1e2229) !important;
-    color: #f8fafc !important;
-    border: 1px solid #2d3340 !important;
+    background-color: var(--surface-card, #1e2229);
+    color: #f8fafc;
+    border: 1px solid #2d3340;
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
 }
 
@@ -605,26 +605,26 @@
 [data-theme="dark"] .stat-label,
 [data-theme="dark"] .stat-label-flex,
 [data-theme="dark"] .stat-label-flex span {
-    color: #cbd5e1 !important;
-    font-weight: 600 !important;
+    color: #cbd5e1;
+    font-weight: 600;
 }
 
 [data-theme="dark"] .stat-card-link,
 [data-theme="dark"] .stat-card-link-text {
-    color: var(--primary) !important;
-    font-weight: 700 !important;
+    color: var(--primary);
+    font-weight: 700;
 }
 [data-theme="dark"] .stat-card-link-card:hover .stat-card-link-text,
 [data-theme="dark"] .stat-card:hover .stat-card-link {
-    color: #93c5fd !important;
-    text-decoration: underline !important;
+    color: #93c5fd;
+    text-decoration: underline;
 }
 
-[data-theme="dark"] .stat-card .stat-value.primary { color: var(--primary) !important; }
-[data-theme="dark"] .stat-card .stat-value.success { color: #4ade80 !important; }
-[data-theme="dark"] .stat-card .stat-value.warning { color: #fbbf24 !important; }
-[data-theme="dark"] .stat-card .stat-value.danger  { color: #f87171 !important; }
-[data-theme="dark"] .stat-card .stat-value.purple  { color: #c084fc !important; }
+[data-theme="dark"] .stat-card .stat-value.primary { color: var(--primary); }
+[data-theme="dark"] .stat-card .stat-value.success { color: #4ade80; }
+[data-theme="dark"] .stat-card .stat-value.warning { color: #fbbf24; }
+[data-theme="dark"] .stat-card .stat-value.danger  { color: #f87171; }
+[data-theme="dark"] .stat-card .stat-value.purple  { color: #c084fc; }
 
 [data-theme="dark"] .activity-item {
     background: var(--surface-subtle);
@@ -1728,7 +1728,7 @@
 }
 
 [data-theme="dark"] .dash-analytics-subtitle {
-  color: #94a3b8 !important;
+  color: #94a3b8;
 }
 
 .dash-charts-grid {
@@ -1745,8 +1745,8 @@
 }
 
 [data-theme="dark"] .dash-chart-box {
-  background: #171a1f !important;
-  border-color: #2d3340 !important;
+  background: #171a1f;
+  border-color: #2d3340;
 }
 
 .dash-chart-title {
@@ -1757,7 +1757,7 @@
 }
 
 [data-theme="dark"] .dash-chart-title {
-  color: #f1f3f5 !important;
+  color: #f1f3f5;
 }
 
 .dash-chart-canvas-wrapper {
@@ -1788,7 +1788,7 @@
 }
 
 [data-theme="dark"] .stat-subtext {
-  color: #94a3b8 !important;
+  color: #94a3b8;
 }
 
 .stat-target-ratio {
@@ -1798,7 +1798,7 @@
 }
 
 [data-theme="dark"] .stat-target-ratio {
-  color: #94a3b8 !important;
+  color: #94a3b8;
 }
 
 /* Dashboard Complete Planned Visit Modal */
@@ -1827,9 +1827,9 @@
 }
 
 [data-theme="dark"] .dash-complete-modal-box {
-  background: #1e2229 !important;
-  border-color: #2d3340 !important;
-  color: #f1f3f5 !important;
+  background: #1e2229;
+  border-color: #2d3340;
+  color: #f1f3f5;
 }
 
 .dash-complete-header {
@@ -1842,7 +1842,7 @@
 }
 
 [data-theme="dark"] .dash-complete-header {
-  border-bottom-color: #2d3340 !important;
+  border-bottom-color: #2d3340;
 }
 
 .dash-complete-title {
@@ -1875,9 +1875,9 @@
 }
 
 [data-theme="dark"] .dash-meta-box {
-  background: rgba(13, 110, 253, 0.12) !important;
-  border-color: rgba(13, 110, 253, 0.35) !important;
-  color: #cbd5e1 !important;
+  background: rgba(13, 110, 253, 0.12);
+  border-color: rgba(13, 110, 253, 0.35);
+  color: #cbd5e1;
 }
 
 .dash-meta-value {
@@ -1886,7 +1886,7 @@
 }
 
 [data-theme="dark"] .dash-meta-value {
-  color: var(--primary) !important;
+  color: var(--primary);
 }
 
 .dash-locked-double-badge {
@@ -1904,9 +1904,9 @@
 }
 
 [data-theme="dark"] .dash-locked-double-badge {
-  background: rgba(168, 85, 247, 0.15) !important;
-  color: #c084fc !important;
-  border-color: rgba(168, 85, 247, 0.4) !important;
+  background: rgba(168, 85, 247, 0.15);
+  color: #c084fc;
+  border-color: rgba(168, 85, 247, 0.4);
 }
 
 .dash-prod-container {
@@ -1928,7 +1928,7 @@
 }
 
 [data-theme="dark"] .dash-complete-footer {
-  border-top-color: #2d3340 !important;
+  border-top-color: #2d3340;
 }
 
 /* PM Quick Action Cards */
@@ -1960,14 +1960,14 @@
 }
 
 [data-theme="dark"] .pm-action-card {
-  background: #1e2229 !important;
-  border-color: #2d3340 !important;
-  color: #f1f3f5 !important;
+  background: #1e2229;
+  border-color: #2d3340;
+  color: #f1f3f5;
 }
 
 [data-theme="dark"] .pm-action-card:hover {
-  background: #252b36 !important;
-  border-color: #388bfd !important;
+  background: #252b36;
+  border-color: #388bfd;
 }
 
 .pm-action-icon {
@@ -1988,7 +1988,7 @@
 }
 
 [data-theme="dark"] .pm-action-title {
-  color: #f1f3f5 !important;
+  color: #f1f3f5;
 }
 
 .pm-action-desc {
@@ -2002,8 +2002,8 @@
   color: var(--primary);
 }
 [data-theme="dark"] .pm-icon-blue {
-  background: rgba(13, 110, 253, 0.2) !important;
-  color: var(--primary) !important;
+  background: rgba(13, 110, 253, 0.2);
+  color: var(--primary);
 }
 
 .pm-icon-cyan {
@@ -2011,8 +2011,8 @@
   color: var(--info);
 }
 [data-theme="dark"] .pm-icon-cyan {
-  background: rgba(13, 202, 240, 0.2) !important;
-  color: var(--info) !important;
+  background: rgba(13, 202, 240, 0.2);
+  color: var(--info);
 }
 
 .pm-icon-green {
@@ -2020,8 +2020,8 @@
   color: #16a34a;
 }
 [data-theme="dark"] .pm-icon-green {
-  background: rgba(34, 197, 94, 0.2) !important;
-  color: #4ade80 !important;
+  background: rgba(34, 197, 94, 0.2);
+  color: #4ade80;
 }
 
 .pm-icon-orange {
@@ -2029,8 +2029,8 @@
   color: #ea580c;
 }
 [data-theme="dark"] .pm-icon-orange {
-  background: rgba(249, 115, 22, 0.2) !important;
-  color: #fb923c !important;
+  background: rgba(249, 115, 22, 0.2);
+  color: #fb923c;
 }
 
 /* --- Campaign Focus Banner --- */
@@ -2046,8 +2046,8 @@
   position: relative;
 }
 [data-theme="dark"] .cycle-campaign-banner {
-  background: linear-gradient(135deg, rgba(37, 99, 235, 0.15), rgba(99, 102, 241, 0.2)) !important;
-  border-inline-start-color: #388bfd !important;
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.15), rgba(99, 102, 241, 0.2));
+  border-inline-start-color: #388bfd;
 }
 
 .cycle-campaign-icon {
@@ -2060,7 +2060,7 @@
   font-size: 0.95rem;
 }
 [data-theme="dark"] .cycle-campaign-title {
-  color: var(--primary) !important;
+  color: var(--primary);
 }
 
 .cycle-campaign-msg {
@@ -2071,7 +2071,7 @@
   line-height: 1.5;
 }
 [data-theme="dark"] .cycle-campaign-msg {
-  color: #e2e8f0 !important;
+  color: #e2e8f0;
 }
 
 .cycle-campaign-meta {
@@ -2091,8 +2091,8 @@
   margin-inline-start: 4px;
 }
 [data-theme="dark"] .badge-plan-today {
-  background: rgba(13, 110, 253, 0.25) !important;
-  color: var(--primary) !important;
+  background: rgba(13, 110, 253, 0.25);
+  color: var(--primary);
 }
 
 .badge-plan-tomorrow {
@@ -2105,8 +2105,8 @@
   margin-inline-start: 4px;
 }
 [data-theme="dark"] .badge-plan-tomorrow {
-  background: rgba(16, 185, 129, 0.25) !important;
-  color: #34d399 !important;
+  background: rgba(16, 185, 129, 0.25);
+  color: #34d399;
 }
 
 .badge-plan-upcoming {
@@ -2119,8 +2119,8 @@
   margin-inline-start: 4px;
 }
 [data-theme="dark"] .badge-plan-upcoming {
-  background: rgba(99, 102, 241, 0.25) !important;
-  color: #a5b4fc !important;
+  background: rgba(99, 102, 241, 0.25);
+  color: #a5b4fc;
 }
 
 .badge-plan-overdue {
@@ -2133,8 +2133,8 @@
   margin-inline-start: 4px;
 }
 [data-theme="dark"] .badge-plan-overdue {
-  background: rgba(220, 53, 69, 0.25) !important;
-  color: #f87171 !important;
+  background: rgba(220, 53, 69, 0.25);
+  color: #f87171;
 }
 
 .badge-plan-double {
@@ -2147,8 +2147,8 @@
   margin-inline-start: 4px;
 }
 [data-theme="dark"] .badge-plan-double {
-  background: rgba(168, 85, 247, 0.25) !important;
-  color: #c084fc !important;
+  background: rgba(168, 85, 247, 0.25);
+  color: #c084fc;
 }
 
 .btn-plan-reschedule {
@@ -2166,9 +2166,9 @@
   background: rgba(245, 158, 11, 0.22);
 }
 [data-theme="dark"] .btn-plan-reschedule {
-  background: rgba(245, 158, 11, 0.2) !important;
-  color: #fbbf24 !important;
-  border-color: rgba(245, 158, 11, 0.5) !important;
+  background: rgba(245, 158, 11, 0.2);
+  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.5);
 }
 
 /* Feed & DM Follow-up Target Badges */
@@ -2179,8 +2179,8 @@
   font-size: 0.72rem;
 }
 [data-theme="dark"] .badge-target-pharmacy {
-  background: rgba(16, 185, 129, 0.25) !important;
-  color: #34d399 !important;
+  background: rgba(16, 185, 129, 0.25);
+  color: #34d399;
 }
 
 .badge-target-hospital {
@@ -2190,8 +2190,8 @@
   font-size: 0.72rem;
 }
 [data-theme="dark"] .badge-target-hospital {
-  background: rgba(2, 132, 199, 0.25) !important;
-  color: var(--info) !important;
+  background: rgba(2, 132, 199, 0.25);
+  color: var(--info);
 }
 
 .badge-target-doctor {
@@ -2201,8 +2201,8 @@
   font-size: 0.72rem;
 }
 [data-theme="dark"] .badge-target-doctor {
-  background: rgba(99, 102, 241, 0.25) !important;
-  color: #a5b4fc !important;
+  background: rgba(99, 102, 241, 0.25);
+  color: #a5b4fc;
 }
 
 .badge-target-class {
@@ -2213,8 +2213,8 @@
   margin-inline-start: 4px;
 }
 [data-theme="dark"] .badge-target-class {
-  background: rgba(245, 158, 11, 0.25) !important;
-  color: #fbbf24 !important;
+  background: rgba(245, 158, 11, 0.25);
+  color: #fbbf24;
 }
 
 .badge-feed-count {
@@ -2226,8 +2226,8 @@
   border-radius: 6px;
 }
 [data-theme="dark"] .badge-feed-count {
-  background: rgba(2, 132, 199, 0.25) !important;
-  color: var(--info) !important;
+  background: rgba(2, 132, 199, 0.25);
+  color: var(--info);
 }
 
 .feed-th-cell {
@@ -2587,7 +2587,7 @@
 
 /* Stat Card Link Cards & Borders */
 .stat-card-link-card {
-  text-decoration: none !important;
+  text-decoration: none;
   cursor: pointer;
   color: inherit;
   transition: transform 0.2s, box-shadow 0.2s;
@@ -2597,16 +2597,16 @@
   box-shadow: var(--shadow-md);
 }
 .stat-card-border-primary {
-  border-inline-start: 4px solid var(--primary) !important;
+  border-inline-start: 4px solid var(--primary);
 }
 .stat-card-border-success {
-  border-inline-start: 4px solid var(--success) !important;
+  border-inline-start: 4px solid var(--success);
 }
 .stat-card-border-warning {
-  border-inline-start: 4px solid var(--warning) !important;
+  border-inline-start: 4px solid var(--warning);
 }
 .stat-card-border-danger {
-  border-inline-start: 4px solid var(--danger) !important;
+  border-inline-start: 4px solid var(--danger);
 }
 .stat-label-flex {
   display: flex;
@@ -2620,7 +2620,7 @@
   color: var(--primary);
 }
 [data-theme="dark"] .stat-card-link-text {
-  color: var(--primary) !important;
+  color: var(--primary);
 }
 
 /* DM Accompaniment Schedule Header & Card */
@@ -2659,8 +2659,8 @@
   font-size: 0.72rem;
 }
 [data-theme="dark"] .badge-period-pharm {
-  background: rgba(16, 185, 129, 0.25) !important;
-  color: #34d399 !important;
+  background: rgba(16, 185, 129, 0.25);
+  color: #34d399;
 }
 .badge-period-am {
   background: rgba(255, 193, 7, 0.2);
@@ -2669,8 +2669,8 @@
   font-size: 0.72rem;
 }
 [data-theme="dark"] .badge-period-am {
-  background: rgba(255, 193, 7, 0.25) !important;
-  color: #fbbf24 !important;
+  background: rgba(255, 193, 7, 0.25);
+  color: #fbbf24;
 }
 .badge-period-pm {
   background: rgba(13, 110, 253, 0.15);
@@ -2679,8 +2679,8 @@
   font-size: 0.72rem;
 }
 [data-theme="dark"] .badge-period-pm {
-  background: rgba(13, 110, 253, 0.25) !important;
-  color: var(--primary) !important;
+  background: rgba(13, 110, 253, 0.25);
+  color: var(--primary);
 }
 .dm-schedule-pills-wrap {
   align-items: center;
