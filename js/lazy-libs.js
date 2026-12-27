@@ -22,7 +22,7 @@
         reject(new Error("Failed to load " + src));
       }, { once: true });
       if (!existing) {
-        script.src = src + "?v=" + (w.PHARMA_VERSION || "v2.1.2");
+        script.src = src + "?v=" + (w.PHARMA_VERSION || "v2.1.3");
         script.setAttribute("data-lazy-lib", key);
         document.head.appendChild(script);
       }

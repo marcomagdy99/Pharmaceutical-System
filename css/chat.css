@@ -986,3 +986,13 @@
   border-top-color: #2d3340;
   color: var(--text-muted);
 }
+
+/* Spacing utilities used by chat.html (no Bootstrap on this page) */
+.pharma-chat-app-container .p-3 { padding: 1rem; }
+.pharma-chat-app-container .py-1 { padding-top: 0.25rem; padding-bottom: 0.25rem; }
+.pharma-chat-app-container .px-2 { padding-left: 0.5rem; padding-right: 0.5rem; }
+.pharma-chat-app-container .mb-0 { margin-bottom: 0; }
+.pharma-chat-app-container .fw-bold { font-weight: 700; }
+.pharma-chat-app-container .small { font-size: 0.85em; }
+.pharma-chat-app-container .border-bottom { border-bottom: 1px solid var(--border-main); }
+.pharma-chat-app-container .badge { border-radius: 6px; }
