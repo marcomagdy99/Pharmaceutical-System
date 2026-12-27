@@ -11,11 +11,11 @@
   --primary-light: #e7f1ff;
   --success: #198754; 
   --success-light: #d1e7dd;
-  --warning: #fd7e14; 
+  --warning: #c2410c; 
   --warning-light: #fff3cd;
   --danger: #dc3545; 
   --danger-light: #f8d7da;
-  --info: #0dcaf0; 
+  --info: #0369a1; 
   --info-light: #cff4fc;
   --gray-50: #f8f9fa; 
   --gray-100: #f1f3f5; 
@@ -26,6 +26,7 @@
   --gray-600: #495057; 
   --gray-700: #343a40; 
   --gray-800: #212529;
+  --gray-900: #111827;
   --white: #fff;
   --text-white: #ffffff;
   --white-pure: #ffffff;

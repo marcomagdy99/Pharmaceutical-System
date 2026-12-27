@@ -604,7 +604,7 @@ body {
 
 .quick-user-chip:hover {
     background: var(--primary-light);
-    border-color: #3b82f6;
+    border-color: var(--primary);
     transform: translateX(4px);
 }
 
@@ -626,7 +626,7 @@ body {
 
 .quick-chip-arrow {
     font-size: 0.85rem;
-    color: #3b82f6;
+    color: var(--primary);
     font-weight: 700;
 }
 
@@ -667,7 +667,7 @@ body {
 
 [data-theme="dark"] .dept-card:hover {
     background-color: #2d3340;
-    border-color: #3b82f6;
+    border-color: var(--primary);
     box-shadow: 0 8px 24px rgba(59, 130, 246, 0.25);
 }
 
@@ -681,7 +681,7 @@ body {
 
 [data-theme="dark"] .dept-card i,
 [data-theme="dark"] .dept-card svg {
-    color: #60a5fa;
+    color: var(--primary);
 }
 
 [data-theme="dark"] .dept-card:hover i,
@@ -699,7 +699,7 @@ body {
 
 [data-theme="dark"] .theme-toggle:hover,
 [data-theme="dark"] .language-toggle:hover {
-    border-color: #3b82f6;
+    border-color: var(--primary);
     color: #ffffff;
     background-color: #162a4a;
 }
@@ -715,7 +715,7 @@ body {
 }
 
 [data-theme="dark"] .form-control:focus {
-    border-color: #3b82f6;
+    border-color: var(--primary);
     box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.25);
 }
 
@@ -724,7 +724,7 @@ body {
 }
 
 [data-theme="dark"] .back-btn:hover {
-    color: #60a5fa;
+    color: var(--primary);
 }
 
 [data-theme="dark"] .forgot-password,
@@ -747,7 +747,7 @@ body {
 
 [data-theme="dark"] .quick-user-chip:hover {
     background: var(--surface-hover);
-    border-color: #3b82f6;
+    border-color: var(--primary);
 }
 
 [data-theme="dark"] .quick-chip-name {

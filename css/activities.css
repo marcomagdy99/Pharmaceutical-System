@@ -6,13 +6,11 @@
 
 :root {
     --text-color: var(--text-primary);
-    --text-muted: var(--text-muted);
     --border-color: var(--border-main);
 }
 
 [data-theme="dark"] {
     --text-color: var(--text-primary);
-    --text-muted: var(--text-muted);
     --border-color: var(--border-main);
 }
 
