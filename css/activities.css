@@ -1693,7 +1693,7 @@ button.btn-add-shared-row,
     color: var(--text-primary);
 }
 [data-theme="dark"] .svc-user-chip {
-    color: var(--surface-hover);
+    color: var(--text-primary);
 }
 .svc-user-avatar {
     font-size: 0.95rem;
@@ -1890,7 +1890,7 @@ button.btn-add-shared-row,
     line-height: 1.35;
 }
 [data-theme="dark"] .svc-title-text {
-    color: var(--surface-hover);
+    color: var(--text-primary);
 }
 .svc-notes-sub {
     font-size: 0.78rem;
@@ -1962,7 +1962,7 @@ button.btn-add-shared-row,
     color: var(--text-primary);
 }
 [data-theme="dark"] .svc-split-share-amt {
-    color: var(--surface-hover);
+    color: var(--text-primary);
 }
 
 .svc-status-pill {

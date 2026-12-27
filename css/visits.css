@@ -570,7 +570,7 @@
 [data-theme="dark"] .manager-filter-field select {
     background-color: var(--surface-body);
     border-color: #333a46;
-    color: var(--surface-hover);
+    color: var(--text-primary);
 }
 
 .timeline-filter-card {
@@ -783,7 +783,7 @@
 [data-theme="dark"] .timeline-filter-field .form-control {
     background-color: var(--surface-card);
     border-color: #333a46;
-    color: var(--surface-hover);
+    color: var(--text-primary);
 }
 
 [data-theme="dark"] .timeline-stat-chip {
@@ -792,7 +792,7 @@
 }
 
 [data-theme="dark"] .timeline-stat-chip .stat-value {
-    color: var(--surface-hover);
+    color: var(--text-primary);
 }
 
 [data-theme="dark"] .timeline-stat-chip .stat-label {
@@ -2091,7 +2091,7 @@
 
     [data-theme="dark"] select.area-brick-select::picker(select) {
         background-color: #1e2430;
-        color: var(--surface-hover);
+        color: var(--text-primary);
         border-color: var(--text-secondary);
         box-shadow: 0 16px 36px rgba(0, 0, 0, 0.55);
     }

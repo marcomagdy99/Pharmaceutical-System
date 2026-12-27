@@ -244,7 +244,7 @@
 [data-theme="dark"] .custom-color-chip {
   background: var(--surface-subtle, #1e293b);
   border-color: var(--text-secondary);
-  color: var(--surface-hover);
+  color: var(--text-primary);
 }
 
 [data-theme="dark"] .custom-color-chip code {
