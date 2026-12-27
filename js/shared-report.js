@@ -558,6 +558,21 @@ function setupRolePermissions(user) {
 // ============================================================================
 // Section 4: Tab Switcher
 // ============================================================================
+// Import/templates load on first use (perf)
+['openImportDoctorsModal','openImportPharmaciesModal','downloadDoctorsTemplate','downloadPharmaciesTemplate'].forEach((fn) => {
+  if (typeof window[fn] !== 'function') {
+    const stub = function (...args) {
+      const load = window.PharmLazy
+        ? Promise.all([
+            window.PharmLazy.loadReport('excel-templates', 'js/excel-templates-data.js'),
+            window.PharmLazy.loadReport('shared-import', 'js/shared-report-import.js'),
+          ])
+        : Promise.resolve();
+      load.then(() => { if (typeof window[fn] === 'function' && window[fn] !== stub) window[fn](...args); }).catch(() => {});
+    };
+    window[fn] = stub;
+  }
+});
 const REPORT_LAZY_SCRIPTS = {
   timeline: 'js/timeline-report.js',
   doctors: 'js/doctors-report.js',
