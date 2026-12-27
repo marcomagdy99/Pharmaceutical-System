@@ -22,7 +22,7 @@
         reject(new Error("Failed to load " + src));
       }, { once: true });
       if (!existing) {
-        script.src = src + "?v=" + (w.PHARMA_VERSION || "v2.1.3");
+        script.src = src + "?v=" + (w.PHARMA_VERSION || "v2.1.4");
         script.setAttribute("data-lazy-lib", key);
         document.head.appendChild(script);
       }
@@ -40,6 +40,9 @@
       return load("chart", "js/chart.umd.min.js", function () {
         return typeof w.Chart !== "undefined";
       });
+    },
+    loadReport: function (key, src) {
+      return load("report-" + key, src, function () { return false; });
     },
     loadBricks: function () {
       return load("bricks", "js/egypt-bricks-data.js", function () {
