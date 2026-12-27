@@ -6,7 +6,7 @@
 
 /* --- START: Calendar Container & Header --- */
 .calendar-container {
-    background-color: var(--white);
+    background-color: var(--surface-card);
     border-radius: var(--radius-lg, 14px);
     box-shadow: var(--shadow-sm);
     padding: 1.5rem;
@@ -114,7 +114,7 @@
 }
 
 .calendar-day {
-    background-color: var(--white);
+    background-color: var(--surface-card);
     min-height: 100px;
     padding: 0.5rem;
     display: flex;
@@ -152,7 +152,7 @@
     width: 24px;
     height: 24px;
     border-radius: 50%;
-    color: var(--gray-800);
+    color: var(--text-primary);
 }
 
 .calendar-day.today .day-number {
@@ -178,7 +178,7 @@
     display: flex;
     align-items: center;
     gap: 4px;
-    color: var(--gray-800);
+    color: var(--text-primary);
 }
 
 .event-indicator.leave-block {
@@ -221,7 +221,7 @@
     width: 400px;
     max-width: 100vw;
     height: 100vh;
-    background-color: var(--white);
+    background-color: var(--surface-card);
     box-shadow: var(--shadow-lg);
     z-index: 2500;
     padding: 1.5rem;
@@ -299,7 +299,7 @@
     padding: 0.75rem;
     border: 1px solid var(--gray-200);
     border-radius: var(--radius-md, 8px);
-    background-color: var(--white);
+    background-color: var(--surface-card);
 }
 
 .detail-item-info {
@@ -497,7 +497,7 @@
 
 /* Hierarchy Rep Select Theming */
 .manager-filter {
-    background: var(--white);
+    background: var(--surface-card);
     padding: 12px 18px;
     border-radius: 12px;
     box-shadow: var(--shadow-sm);
@@ -520,7 +520,7 @@
 
 .manager-filter label {
     font-weight: 700;
-    color: var(--gray-800);
+    color: var(--text-primary);
     margin: 0;
     white-space: nowrap;
 }
@@ -635,7 +635,7 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    background: var(--white);
+    background: var(--surface-card);
     flex-shrink: 0;
 }
 
@@ -1119,7 +1119,7 @@
     .event-indicator {
         font-size: 0.65rem;
         line-height: 1.25;
-        color: var(--gray-800);
+        color: var(--text-primary);
         padding: 1px 3px;
         border-radius: 3px;
         white-space: nowrap;

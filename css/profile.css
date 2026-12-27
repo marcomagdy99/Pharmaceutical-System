@@ -88,8 +88,8 @@
 
 /* --- START: Dark Mode Support --- */
 [data-theme="dark"] .card {
-  background-color: var(--white);
-  color: var(--gray-800);
+  background-color: var(--surface-card);
+  color: var(--text-primary);
   border: 1px solid var(--gray-200);
 }
 
@@ -243,7 +243,7 @@
 
 [data-theme="dark"] .custom-color-chip {
   background: var(--surface-subtle, #1e293b);
-  border-color: #334155;
+  border-color: var(--text-secondary);
   color: var(--surface-hover);
 }
 
@@ -419,7 +419,7 @@
 }
 [data-theme="dark"] .go-live-modal-dialog {
   background: var(--text-primary);
-  border-color: #334155;
+  border-color: var(--text-secondary);
   color: var(--text-primary);
 }
 
@@ -446,7 +446,7 @@
 }
 
 [data-theme="dark"] #goLiveModal .modal-option-card {
-  border-color: #334155 !important;
+  border-color: var(--text-secondary) !important;
 }
 [data-theme="dark"] #goLiveModal .modal-option-card.active {
   background: rgba(37, 99, 235, 0.18) !important;

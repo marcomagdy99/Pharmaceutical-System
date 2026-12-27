@@ -23,7 +23,7 @@ body {
     background-color: var(--gray-100);
     display: flex;
     min-height: 100vh;
-    color: var(--gray-800);
+    color: var(--text-primary);
     overflow-x: hidden;
 }
 
@@ -64,7 +64,7 @@ body {
     padding: 0.45rem 0.85rem;
     cursor: pointer;
     font-weight: 600;
-    color: #334155;
+    color: var(--text-secondary);
     transition: all 0.25s ease;
     display: inline-flex;
     align-items: center;
@@ -308,7 +308,7 @@ body {
 }
 
 .password-toggle:hover {
-    color: var(--gray-800);
+    color: var(--text-primary);
 }
 
 .form-options {
