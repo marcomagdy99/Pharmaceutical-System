@@ -119,7 +119,7 @@
     wrap.className = 'ps-wrap';
     select.parentNode.insertBefore(wrap, select);
     wrap.appendChild(select);
-    select.style.display = 'none';
+    select.style.setProperty('display', 'none', 'important');
     var btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'ps-btn ' + (select.className || '');
