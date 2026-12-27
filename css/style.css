@@ -836,7 +836,7 @@ textarea,
 }
 
 [data-theme="dark"] .notif-item-title {
-  color: var(--surface-hover);
+  color: var(--text-primary);
 }
 
 [data-theme="dark"] .notif-item-msg {
@@ -1680,7 +1680,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 
 [data-theme="dark"] input[type="date"] {
   color-scheme: dark;
-  color: var(--surface-subtle);
+  color: var(--text-primary);
 }
 
 [data-theme="dark"] input[type="date"]::-webkit-calendar-picker-indicator {
@@ -1775,7 +1775,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 }
 
 [data-theme="dark"] .povr-scope-card .form-check-label {
-  color: var(--surface-hover);
+  color: var(--text-primary);
 }
 
 [data-theme="dark"] .povr-scope-card .scope-desc {
@@ -1790,7 +1790,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 
 [data-theme="dark"] .raw-badge {
   background-color: #232731;
-  color: var(--surface-hover);
+  color: var(--text-primary);
   border-color: #3d4554;
 }
 
@@ -2747,7 +2747,7 @@ body.dark-theme .sidebar-user-header-card {
 
 [data-theme="dark"] .sidebar-user-name,
 body.dark-theme .sidebar-user-name {
-  color: var(--surface-subtle);
+  color: var(--text-primary);
 }
 
 [data-theme="dark"] .sidebar-user-role,
@@ -3121,4 +3121,13 @@ button[class*="action-btn"] .btn-svg-icon,
 [data-theme="dark"] select option {
   background-color: #232731;
   color: #f8fafc;
+}
+
+/* Dark mode: header action buttons stay readable */
+[data-theme="dark"] .pharma-notif-bell-btn,
+[data-theme="dark"] .pharma-theme-btn,
+[data-theme="dark"] .pharma-logout-btn {
+  color: var(--text-primary);
+  border-color: var(--border-main);
+  background: var(--surface-card);
 }

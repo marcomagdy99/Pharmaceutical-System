@@ -868,7 +868,7 @@
 [data-theme="dark"] .pharma-chat-search-input {
   background: #1e2229;
   border-color: #2d3340;
-  color: var(--surface-hover);
+  color: var(--text-primary);
 }
 
 [data-theme="dark"] .pharma-chat-search-input:focus {
@@ -892,7 +892,7 @@
 }
 
 [data-theme="dark"] .pharma-chat-conv-name {
-  color: var(--surface-hover);
+  color: var(--text-primary);
 }
 
 [data-theme="dark"] .pharma-chat-conv-snippet {
@@ -907,7 +907,7 @@
 
 [data-theme="dark"] .pharma-chat-bubble.incoming {
   background: #1e2229;
-  color: var(--surface-hover);
+  color: var(--text-primary);
   border-color: #2d3340;
 }
 
@@ -932,7 +932,7 @@
 [data-theme="dark"] .pharma-chat-full-input-bar .form-control {
   background: #1e2229;
   border-color: #2d3340;
-  color: var(--surface-hover);
+  color: var(--text-primary);
 }
 
 [data-theme="dark"] .pharma-chat-bottom-input:focus,

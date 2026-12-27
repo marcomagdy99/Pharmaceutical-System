@@ -1039,7 +1039,7 @@
     border-color: #333a46;
 }
 [data-theme="dark"] .timeline-stat-chip .stat-value {
-    color: var(--surface-hover);
+    color: var(--text-primary);
 }
 [data-theme="dark"] .timeline-stat-chip .stat-label {
     color: var(--text-muted);
@@ -3435,7 +3435,7 @@ a.gps-action-map-btn {
     color: var(--text-main, #1e293b);
 }
 [data-theme="dark"] .costing-clinic-name {
-    color: var(--surface-hover);
+    color: var(--text-primary);
 }
 
 .costing-doctor-link {

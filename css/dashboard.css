@@ -1043,7 +1043,7 @@
 }
 
 [data-theme="dark"] .dm-prompt-banner strong {
-    color: var(--surface-hover);
+    color: var(--text-primary);
 }
 
 [data-theme="dark"] .dm-prompt-banner p,
@@ -1426,7 +1426,7 @@
 
 [data-theme="dark"] .rep-plan-tab-btn:hover {
     background: #283040;
-    color: var(--surface-hover);
+    color: var(--text-primary);
 }
 
 [data-theme="dark"] .rep-plan-tab-btn.active {
