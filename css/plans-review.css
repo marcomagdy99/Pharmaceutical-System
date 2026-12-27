@@ -120,7 +120,7 @@
     }
     [data-theme="dark"] .table td {
       border-bottom-color: #2d3340;
-      color: var(--border-color);
+      color: var(--text-primary);
     }
     [data-theme="dark"] .modal-box {
       background: #1e2229;

@@ -556,7 +556,7 @@
 }
 
 [data-theme="dark"] .approval-meta-val {
-  color: var(--border-main);
+  color: var(--text-primary);
 }
 
 [data-theme="dark"] .approval-reason-box {

@@ -490,7 +490,7 @@
 [data-theme="dark"] #visitManagersGroup .checkbox-label {
     background: var(--surface-card);
     border-color: var(--border-main);
-    color: var(--border-main);
+    color: var(--text-primary);
 }
 
 [data-theme="dark"] #visitProducts .checkbox-label:has(input:checked),

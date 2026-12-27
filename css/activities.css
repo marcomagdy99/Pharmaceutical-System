@@ -987,7 +987,7 @@
     font-size: 0.92rem;
 }
 [data-theme="dark"] .app-modal-card .form-label {
-    color: var(--border-main);
+    color: var(--text-primary);
 }
 .app-modal-card .form-control {
     width: 100%;
@@ -1769,7 +1769,7 @@ button.btn-add-shared-row,
     color: var(--text-secondary);
 }
 [data-theme="dark"] .svc-mini-line-chip {
-    color: var(--border-main);
+    color: var(--text-primary);
 }
 .svc-plus {
     font-size: 0.75rem;

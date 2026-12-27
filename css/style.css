@@ -1106,7 +1106,7 @@ textarea,
   font-size: 11px;
   background: transparent;
   border: 1px solid #4a5468;
-  color: var(--border-color);
+  color: var(--text-primary);
   border-radius: 4px;
   cursor: pointer;
   white-space: nowrap;
@@ -1221,7 +1221,7 @@ body[data-theme="dark"],
 [data-theme="dark"] .pharma-action-btn {
   background: #232731;
   border-color: #3d4554;
-  color: var(--border-color);
+  color: var(--text-primary);
 }
 
 [data-theme="dark"] .pharma-action-btn:hover {
@@ -1257,7 +1257,7 @@ body[data-theme="dark"],
   --bs-table-color: #dee2e6;
   --bs-table-hover-color: #ffffff;
   --bs-table-hover-bg: #282d38;
-  color: var(--border-color);
+  color: var(--text-primary);
   border-color: #2d3340;
 }
 
@@ -1280,7 +1280,7 @@ body[data-theme="dark"],
 [data-theme="dark"] .table tbody tr td,
 [data-theme="dark"] .table tbody tr th,
 [data-theme="dark"] .table > :not(caption) > * > * {
-  color: var(--border-color);
+  color: var(--text-primary);
 }
 
 [data-theme="dark"] .table-hover tbody tr:hover,
@@ -1360,7 +1360,7 @@ body[data-theme="dark"],
 }
 
 [data-theme="dark"] .dropdown-item {
-  color: var(--border-color);
+  color: var(--text-primary);
 }
 
 [data-theme="dark"] .dropdown-item:hover {
@@ -1508,7 +1508,7 @@ a.btn-sm {
 [data-theme="dark"] .modal-box .pill-item {
   background: #232731;
   border-color: #3d4554;
-  color: var(--border-color);
+  color: var(--text-primary);
 }
 
 /* ==========================================================================
@@ -1735,7 +1735,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 [data-theme="dark"] .modal-footer .btn-light {
   background-color: #2d3340;
   border-color: #3d4554;
-  color: var(--border-color);
+  color: var(--text-primary);
 }
 
 [data-theme="dark"] .form-check-input {

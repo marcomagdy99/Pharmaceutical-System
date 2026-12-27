@@ -692,7 +692,7 @@ body {
 [data-theme="dark"] .theme-toggle,
 [data-theme="dark"] .language-toggle {
     border-color: var(--border-subtle);
-    color: var(--border-main);
+    color: var(--text-primary);
     background-color: var(--surface-subtle);
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
 }

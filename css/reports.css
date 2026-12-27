@@ -2925,7 +2925,7 @@
 }
 
 [data-theme="dark"] .report-show-prompt-title {
-    color: var(--border-main);
+    color: var(--text-primary);
 }
 
 [data-theme="dark"] .report-show-prompt-desc {
