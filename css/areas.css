@@ -377,12 +377,12 @@
 #modalBricksContainer,
 .modal-bricks-container {
     background-color: var(--bs-gray-100, #f8f9fa);
-    border-color: #dee2e6;
+    border-color: var(--border-color);
     transition: background-color 0.2s ease, border-color 0.2s ease;
 }
 .modal-line-box {
     background-color: #f8f9fa;
-    border-color: #dee2e6;
+    border-color: var(--border-color);
 }
 .brick-checkbox-card,
 #modalBricksContainer .brick-checkbox-card {
@@ -395,7 +395,7 @@
 .brick-checkbox-card:hover,
 #modalBricksContainer .brick-checkbox-card:hover {
     border-color: var(--primary, #0d6efd);
-    background-color: #f8fafc;
+    background-color: var(--surface-subtle);
 }
 .brick-checkbox-card.selected,
 #modalBricksContainer .brick-checkbox-card.selected {
@@ -409,7 +409,7 @@
 }
 .brick-scope-description {
     font-size: 0.8rem;
-    color: #475569;
+    color: var(--text-secondary);
     line-height: 1.35;
 }
 
@@ -542,7 +542,7 @@
 /* --- END: IMS Bricks Selector --- */
 /* --- Active Mapped Aliases Segmented Tabs --- */
 .alias-tabs-wrapper {
-    background-color: #f1f5f9;
+    background-color: var(--surface-hover);
     border: 1px solid var(--border-main);
     max-width: 100%;
     overflow-x: auto;

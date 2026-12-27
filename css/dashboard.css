@@ -627,7 +627,7 @@
 
 [data-theme="dark"] .activity-item {
     background: var(--surface-subtle);
-    color: #dee2e6;
+    color: var(--border-color);
     border: 1px solid #2d3340;
 }
 
@@ -649,7 +649,7 @@
 
 [data-theme="dark"] .data-table td {
     border-bottom: 1px solid #2d3340;
-    color: #dee2e6;
+    color: var(--border-color);
 }
 
 /* DM Specific Dark Mode Styles */
@@ -763,7 +763,7 @@
     color: var(--text-muted);
 }
 [data-theme="dark"] .dm-vacant-text {
-    color: #64748b;
+    color: var(--text-muted);
 }
 
 [data-theme="dark"] .plan-item.am {
@@ -1043,7 +1043,7 @@
 }
 
 [data-theme="dark"] .dm-prompt-banner strong {
-    color: #f1f5f9;
+    color: var(--surface-hover);
 }
 
 [data-theme="dark"] .dm-prompt-banner p,
@@ -1426,7 +1426,7 @@
 
 [data-theme="dark"] .rep-plan-tab-btn:hover {
     background: #283040;
-    color: #f1f5f9;
+    color: var(--surface-hover);
 }
 
 [data-theme="dark"] .rep-plan-tab-btn.active {
@@ -1687,7 +1687,7 @@
 }
 
 [data-theme="dark"] .dm-team-rep-tag {
-    background: #1e293b;
+    background: var(--text-primary);
     color: var(--text-muted);
 }
 
@@ -2379,7 +2379,7 @@
   color: var(--danger);
 }
 .rep-plan-tab-btn.tab-btn-overdue.active {
-  background: #dc3545;
+  background: var(--danger);
   color: white;
   border-color: var(--danger);
 }
