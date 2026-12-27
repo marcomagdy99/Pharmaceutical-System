@@ -1025,88 +1025,88 @@
     .modal-overlay,
     td:last-child,
     th:last-child {
-        display: none !important;
+        display: none;
     }
 
     /* Page container reset */
     html, body, .app, .main-content, .content {
-        background: #ffffff !important;
-        color: #000000 !important;
-        margin: 0 !important;
-        padding: 0 !important;
-        overflow: visible !important;
-        height: auto !important;
-        width: 100% !important;
-        box-shadow: none !important;
+        background: #ffffff;
+        color: #000000;
+        margin: 0;
+        padding: 0;
+        overflow: visible;
+        height: auto;
+        width: 100%;
+        box-shadow: none;
     }
 
     /* Only show the active tab content (Today's plan cards or All Visits table) */
     .tab-content {
-        display: none !important;
+        display: none;
     }
 
     .tab-content.active {
-        display: block !important;
-        padding: 0 !important;
-        margin: 0 !important;
+        display: block;
+        padding: 0;
+        margin: 0;
     }
 
     /* Clean printing for All Visits table */
     .table-responsive {
-        box-shadow: none !important;
-        border: 1px solid #dee2e6 !important;
-        overflow: visible !important;
-        border-radius: 0 !important;
+        box-shadow: none;
+        border: 1px solid #dee2e6;
+        overflow: visible;
+        border-radius: 0;
     }
 
     .visits-table {
-        width: 100% !important;
-        border-collapse: collapse !important;
+        width: 100%;
+        border-collapse: collapse;
     }
 
     .visits-table th, 
     .visits-table td {
-        border: 1px solid #dee2e6 !important;
-        padding: 8px 10px !important;
-        color: #111111 !important;
-        background: transparent !important;
+        border: 1px solid #dee2e6;
+        padding: 8px 10px;
+        color: #111111;
+        background: transparent;
     }
 
     .visits-table th {
-        background-color: #f8f9fa !important;
-        font-weight: bold !important;
+        background-color: #f8f9fa;
+        font-weight: bold;
     }
 
     /* Clean printing for Today's plan cards */
     .am-pm-sections {
-        display: block !important;
+        display: block;
     }
 
     .section-am, .section-pm {
-        margin-bottom: 20px !important;
+        margin-bottom: 20px;
         page-break-inside: avoid;
     }
 
     .section-header {
-        font-size: 1.1rem !important;
-        font-weight: bold !important;
-        margin-bottom: 10px !important;
-        border-bottom: 2px solid #333 !important;
-        padding-bottom: 4px !important;
+        font-size: 1.1rem;
+        font-weight: bold;
+        margin-bottom: 10px;
+        border-bottom: 2px solid #333;
+        padding-bottom: 4px;
     }
 
     .visit-card {
-        border: 1px solid #ccc !important;
-        box-shadow: none !important;
-        margin-bottom: 10px !important;
-        padding: 10px !important;
-        background: #ffffff !important;
-        color: #000000 !important;
+        border: 1px solid #ccc;
+        box-shadow: none;
+        margin-bottom: 10px;
+        padding: 10px;
+        background: #ffffff;
+        color: #000000;
         page-break-inside: avoid;
     }
 
     .visit-time, .visit-info {
-        color: #333333 !important;
+        color: #333333;
     }
 }
 
@@ -1588,9 +1588,9 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    background: var(--success) !important;
-    color: #ffffff !important;
-    border: 1px solid #059669 !important;
+    background: var(--success);
+    color: #ffffff;
+    border: 1px solid #059669;
     padding: 7px 15px;
     font-size: 0.84rem;
     font-weight: 700;
@@ -1601,8 +1601,8 @@
 }
 
 .btn-pin-clinic:hover {
-    background: #059669 !important;
-    border-color: #047857 !important;
+    background: #059669;
+    border-color: #047857;
     transform: translateY(-1px);
     box-shadow: 0 4px 10px rgba(16, 185, 129, 0.4);
 }
@@ -1611,9 +1611,9 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    background: var(--warning) !important;
-    color: #ffffff !important;
-    border: 1px solid #d97706 !important;
+    background: var(--warning);
+    color: #ffffff;
+    border: 1px solid #d97706;
     padding: 7px 15px;
     font-size: 0.84rem;
     font-weight: 700;
@@ -1624,8 +1624,8 @@
 }
 
 .btn-relocate-clinic:hover {
-    background: #d97706 !important;
-    border-color: var(--warning) !important;
+    background: #d97706;
+    border-color: var(--warning);
     transform: translateY(-1px);
     box-shadow: 0 4px 10px rgba(245, 158, 11, 0.4);
 }
@@ -1635,25 +1635,25 @@
 }
 
 [data-theme="dark"] .btn-pin-clinic {
-    background: #059669 !important;
-    border-color: var(--success) !important;
-    color: #ffffff !important;
+    background: #059669;
+    border-color: var(--success);
+    color: #ffffff;
     box-shadow: 0 2px 8px rgba(16, 185, 129, 0.35);
 }
 
 [data-theme="dark"] .btn-pin-clinic:hover {
-    background: var(--success) !important;
+    background: var(--success);
 }
 
 [data-theme="dark"] .btn-relocate-clinic {
-    background: #d97706 !important;
-    border-color: var(--warning) !important;
-    color: #ffffff !important;
+    background: #d97706;
+    border-color: var(--warning);
+    color: #ffffff;
     box-shadow: 0 2px 8px rgba(245, 158, 11, 0.35);
 }
 
 [data-theme="dark"] .btn-relocate-clinic:hover {
-    background: var(--warning) !important;
+    background: var(--warning);
 }
 
 .visit-gps-distance {
