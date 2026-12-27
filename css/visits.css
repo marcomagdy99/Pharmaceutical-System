@@ -203,8 +203,8 @@
 }
 
 [data-theme="dark"] .btn-outline-danger:hover {
-    background: #dc2626;
-    border-color: #dc2626;
+    background: var(--danger);
+    border-color: var(--danger);
     color: var(--text-white);
 }
 
@@ -496,8 +496,8 @@
 [data-theme="dark"] #visitProducts .checkbox-label:has(input:checked),
 [data-theme="dark"] #visitManagersGroup .checkbox-label:has(input:checked) {
     background: rgba(56, 189, 248, 0.12);
-    border-color: #38bdf8;
-    color: #38bdf8;
+    border-color: var(--info);
+    color: var(--info);
 }
 
 /* ==========================================================================
@@ -585,7 +585,7 @@
 
 /* Distinct color accents for Team Filter dropdown items */
 .filter-opt-lm {
-    color: #b45309;
+    color: var(--warning);
     font-weight: 700;
 }
 
@@ -699,7 +699,7 @@
     border-radius: 50%;
 }
 
-.legend-dot.actual { background-color: #f59e0b; }
+.legend-dot.actual { background-color: var(--warning); }
 .legend-dot.planned { background-color: var(--primary); }
 .legend-dot.joint { background-color: #8b5cf6; }
 
@@ -765,10 +765,10 @@
     border-top: 3px solid #0d6efd;
 }
 .timeline-stat-chip.actual-events {
-    border-top: 3px solid #f59e0b;
+    border-top: 3px solid var(--warning);
 }
 .timeline-stat-chip.planned-events {
-    border-top: 3px solid #10b981;
+    border-top: 3px solid var(--success);
 }
 .timeline-stat-chip.joint-events {
     border-top: 3px solid #8b5cf6;
@@ -850,7 +850,7 @@
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
 }
 
-.timeline-icon-dot.actual { background-color: #f59e0b; }
+.timeline-icon-dot.actual { background-color: var(--warning); }
 .timeline-icon-dot.planned { background-color: var(--primary); }
 .timeline-icon-dot.joint { background-color: #8b5cf6; }
 .timeline-icon-dot.missed { background-color: var(--danger); }
@@ -865,7 +865,7 @@
     min-width: 0;
 }
 
-.timeline-content-box.actual-border { border-left: 4px solid #f59e0b; }
+.timeline-content-box.actual-border { border-left: 4px solid var(--warning); }
 .timeline-content-box.planned-border { border-left: 4px solid #0d6efd; }
 .timeline-content-box.joint-border { border-left: 4px solid #8b5cf6; }
 .timeline-content-box.missed-border { border-left: 4px solid #dc3545; }
@@ -999,7 +999,7 @@
     border: 1px solid #6d28d9;
 }
 
-[data-theme="dark"] .timeline-content-box.actual-border { border-left-color: #f59e0b; }
+[data-theme="dark"] .timeline-content-box.actual-border { border-left-color: var(--warning); }
 [data-theme="dark"] .timeline-content-box.planned-border { border-left-color: #388bfd; }
 [data-theme="dark"] .timeline-content-box.joint-border { border-left-color: #8b5cf6; }
 
@@ -1486,7 +1486,7 @@
 
 .bulk-selection-counter-badge {
     background: var(--primary-light, #e0f2fe);
-    color: var(--primary, #0284c7);
+    color: var(--primary, var(--info));
     font-weight: 700;
     padding: 4px 10px;
     border-radius: 12px;
@@ -1588,7 +1588,7 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    background: #10b981 !important;
+    background: var(--success) !important;
     color: #ffffff !important;
     border: 1px solid #059669 !important;
     padding: 7px 15px;
@@ -1611,7 +1611,7 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    background: #f59e0b !important;
+    background: var(--warning) !important;
     color: #ffffff !important;
     border: 1px solid #d97706 !important;
     padding: 7px 15px;
@@ -1625,7 +1625,7 @@
 
 .btn-relocate-clinic:hover {
     background: #d97706 !important;
-    border-color: #b45309 !important;
+    border-color: var(--warning) !important;
     transform: translateY(-1px);
     box-shadow: 0 4px 10px rgba(245, 158, 11, 0.4);
 }
@@ -1636,24 +1636,24 @@
 
 [data-theme="dark"] .btn-pin-clinic {
     background: #059669 !important;
-    border-color: #10b981 !important;
+    border-color: var(--success) !important;
     color: #ffffff !important;
     box-shadow: 0 2px 8px rgba(16, 185, 129, 0.35);
 }
 
 [data-theme="dark"] .btn-pin-clinic:hover {
-    background: #10b981 !important;
+    background: var(--success) !important;
 }
 
 [data-theme="dark"] .btn-relocate-clinic {
     background: #d97706 !important;
-    border-color: #f59e0b !important;
+    border-color: var(--warning) !important;
     color: #ffffff !important;
     box-shadow: 0 2px 8px rgba(245, 158, 11, 0.35);
 }
 
 [data-theme="dark"] .btn-relocate-clinic:hover {
-    background: #f59e0b !important;
+    background: var(--warning) !important;
 }
 
 .visit-gps-distance {
@@ -1731,7 +1731,7 @@
 
 .bulk-target-already-badge {
     background: rgba(16, 185, 129, 0.15);
-    color: #10b981;
+    color: var(--success);
     font-size: 0.72rem;
     font-weight: 600;
     margin-inline-start: 6px;
@@ -1882,11 +1882,11 @@
 }
 
 .stat-value-actual {
-    color: #b45309;
+    color: var(--warning);
 }
 
 .stat-value-planned {
-    color: #0284c7;
+    color: var(--info);
 }
 
 .stat-value-joint {
@@ -1905,7 +1905,7 @@
 }
 
 .accompaniment-note-mgr {
-    color: #b45309;
+    color: var(--warning);
     font-weight: 700;
 }
 
@@ -1964,7 +1964,7 @@
 
 .timeline-rescheduled-reason {
     font-size: 0.8rem;
-    color: #b45309;
+    color: var(--warning);
     margin-bottom: 6px;
 }
 
@@ -2112,7 +2112,7 @@
     }
 
     select.area-brick-select option:checked {
-        background-color: #2563eb;
+        background-color: var(--primary);
         color: #ffffff;
         font-weight: 600;
     }
@@ -2143,7 +2143,7 @@
         letter-spacing: 0.02em;
         line-height: 1.45;
         background: rgba(245, 158, 11, 0.16);
-        color: #b45309;
+        color: var(--warning);
         border: 1px solid rgba(245, 158, 11, 0.45);
     }
 

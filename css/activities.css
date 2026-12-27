@@ -133,7 +133,7 @@
     border-left-color: var(--success);
 }
 .budget-metric-box.warning {
-    border-left-color: #f59e0b;
+    border-left-color: var(--warning);
 }
 .budget-metric-box.danger {
     border-left-color: var(--danger);
@@ -354,7 +354,7 @@
 }
 .action-btn-success,
 .action-btn-circle.approve {
-    background: #10b981;
+    background: var(--success);
     color: var(--text-white);
 }
 .action-btn-success:hover,
@@ -365,12 +365,12 @@
 }
 .action-btn-danger,
 .action-btn-circle.reject {
-    background: #ef4444;
+    background: var(--danger);
     color: var(--text-white);
 }
 .action-btn-danger:hover,
 .action-btn-circle.reject:hover {
-    background: #dc2626;
+    background: var(--danger);
     transform: scale(1.1);
     box-shadow: 0 2px 8px rgba(239, 68, 68, 0.4);
 }
@@ -408,11 +408,11 @@
     color: var(--text-muted);
 }
 [data-theme="dark"] .requests-tab-btn:hover {
-    color: #60a5fa;
+    color: var(--primary);
     background: rgba(37, 99, 235, 0.15);
 }
 [data-theme="dark"] .requests-tab-btn.active {
-    background: #2563eb;
+    background: var(--primary);
     color: var(--text-white);
 }
 
@@ -669,7 +669,7 @@
     transition: all 0.2s ease;
 }
 .shift-badge.logged {
-    background: #10b981;
+    background: var(--success);
     color: var(--text-white);
 }
 .shift-badge.not-logged {
@@ -898,7 +898,7 @@
     align-items: center;
 }
 .btn-delete-activity {
-    color: #dc2626;
+    color: var(--danger);
     border: 1px solid #f87171;
     background: transparent;
     border-radius: 8px;
@@ -909,7 +909,7 @@
 }
 .btn-delete-activity:hover {
     background: #fef2f2;
-    border-color: #dc2626;
+    border-color: var(--danger);
 }
 .form-grid-2col {
     display: grid;
@@ -1047,7 +1047,7 @@
 }
 .app-modal-card .required-star,
 .required-star {
-    color: #dc2626;
+    color: var(--danger);
     margin-inline-start: 2px;
     font-weight: 700;
 }
@@ -1353,7 +1353,7 @@
 }
 .shared-remove-btn:hover {
     background: var(--danger-subtle);
-    color: #dc2626;
+    color: var(--danger);
     border-color: #fca5a5;
 }
 [data-theme="dark"] .shared-remove-btn:hover {
@@ -1433,8 +1433,8 @@
     background: rgba(13, 110, 253, 0.08);
 }
 [data-theme="dark"] .btn-add-shared-row {
-    border-color: #3b82f6;
-    color: #60a5fa;
+    border-color: var(--primary);
+    color: var(--primary);
 }
 [data-theme="dark"] .btn-add-shared-row:hover {
     background: rgba(59, 130, 246, 0.12);
@@ -1456,7 +1456,7 @@
 [data-theme="dark"] .shared-validator-card {
     background: var(--surface-card);
     border-color: var(--border-main);
-    border-left-color: #3b82f6;
+    border-left-color: var(--primary);
 }
 .shared-validator-stats {
     display: flex;
@@ -1705,14 +1705,14 @@ button.btn-add-shared-row,
     gap: 6px;
     font-size: 0.82rem;
     font-weight: 600;
-    color: var(--primary, #0284c7);
+    color: var(--primary, var(--info));
     background: rgba(2, 132, 199, 0.1);
     padding: 4px 10px;
     border-radius: 6px;
     border: 1px solid rgba(2, 132, 199, 0.2);
 }
 [data-theme="dark"] .svc-line-badge.single {
-    color: #38bdf8;
+    color: var(--info);
     background: rgba(56, 189, 248, 0.12);
     border-color: rgba(56, 189, 248, 0.25);
 }
@@ -1850,11 +1850,11 @@ button.btn-add-shared-row,
 }
 .svc-shift-badge.am {
     background: rgba(14, 165, 233, 0.15);
-    color: #0284c7;
+    color: var(--info);
 }
 [data-theme="dark"] .svc-shift-badge.am {
     background: rgba(56, 189, 248, 0.2);
-    color: #38bdf8;
+    color: var(--info);
 }
 .svc-shift-badge.pm {
     background: rgba(245, 158, 11, 0.15);
@@ -1913,7 +1913,7 @@ button.btn-add-shared-row,
     font-feature-settings: "tnum";
 }
 [data-theme="dark"] .svc-cost-grand-total {
-    color: #38bdf8;
+    color: var(--info);
 }
 .svc-curr {
     font-size: 0.75rem;
@@ -1952,10 +1952,10 @@ button.btn-add-shared-row,
 }
 .svc-split-share-pct {
     font-weight: 700;
-    color: var(--primary, #0284c7);
+    color: var(--primary, var(--info));
 }
 [data-theme="dark"] .svc-split-share-pct {
-    color: #38bdf8;
+    color: var(--info);
 }
 .svc-split-share-amt {
     font-weight: 700;
@@ -1997,7 +1997,7 @@ button.btn-add-shared-row,
 }
 .svc-status-pill.rejected {
     background: rgba(239, 68, 68, 0.15);
-    color: #dc2626;
+    color: var(--danger);
     border: 1px solid rgba(239, 68, 68, 0.3);
 }
 [data-theme="dark"] .svc-status-pill.rejected {
@@ -2057,7 +2057,7 @@ button.btn-add-shared-row,
 }
 .svc-share-status-tag.rejected {
     background: rgba(239, 68, 68, 0.15);
-    color: #dc2626;
+    color: var(--danger);
 }
 [data-theme="dark"] .svc-share-status-tag.rejected {
     background: rgba(239, 68, 68, 0.25);
@@ -2156,10 +2156,10 @@ button.btn-add-shared-row,
 }
 .svc-meta-line {
     font-weight: 600;
-    color: #0284c7;
+    color: var(--info);
 }
 [data-theme="dark"] .svc-meta-line {
-    color: #38bdf8;
+    color: var(--info);
 }
 .svc-meta-sep {
     color: var(--text-muted);
@@ -2176,7 +2176,7 @@ button.btn-add-shared-row,
     color: var(--text-muted);
 }
 .svc-meta-area .badge-svg-icon {
-    color: #ef4444;
+    color: var(--danger);
     flex-shrink: 0;
 }
 .svc-service-head {
@@ -2369,7 +2369,7 @@ button.btn-add-shared-row,
   color: var(--text-primary);
 }
 [data-theme="dark"] .budget-detail-td-val {
-  color: #60a5fa;
+  color: var(--primary);
 }
 /* --- Location Requests Action Buttons --- */
 .location-actions-wrap {
@@ -2383,7 +2383,7 @@ button.btn-add-shared-row,
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    background: #10b981 !important;
+    background: var(--success) !important;
     color: #ffffff !important;
     border: 1px solid #059669 !important;
     padding: 6px 14px;
@@ -2407,9 +2407,9 @@ button.btn-add-shared-row,
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    background: #ef4444 !important;
+    background: var(--danger) !important;
     color: #ffffff !important;
-    border: 1px solid #dc2626 !important;
+    border: 1px solid var(--danger) !important;
     padding: 6px 14px;
     font-size: 0.82rem;
     font-weight: 700;
@@ -2421,7 +2421,7 @@ button.btn-add-shared-row,
 }
 
 .btn-location-reject:hover {
-    background: #dc2626 !important;
+    background: var(--danger) !important;
     border-color: #b91c1c !important;
     transform: translateY(-1px);
     box-shadow: 0 4px 8px rgba(239, 68, 68, 0.35);
@@ -2431,18 +2431,18 @@ button.btn-add-shared-row,
 [data-theme="dark"] .btn-location-approve {
     background: #059669 !important;
     color: #ffffff !important;
-    border-color: #10b981 !important;
+    border-color: var(--success) !important;
     box-shadow: 0 2px 6px rgba(16, 185, 129, 0.35);
 }
 
 [data-theme="dark"] .btn-location-approve:hover {
-    background: #10b981 !important;
+    background: var(--success) !important;
 }
 
 [data-theme="dark"] .btn-location-reject {
-    background: #dc2626 !important;
+    background: var(--danger) !important;
     color: #ffffff !important;
-    border-color: #ef4444 !important;
+    border-color: var(--danger) !important;
     box-shadow: 0 2px 6px rgba(239, 68, 68, 0.35);
 }
 
@@ -2451,8 +2451,8 @@ button.btn-add-shared-row,
     align-items: center;
     gap: 5px;
     background: transparent !important;
-    color: #dc2626 !important;
-    border: 1px solid #ef4444 !important;
+    color: var(--danger) !important;
+    border: 1px solid var(--danger) !important;
     padding: 6px 12px;
     font-size: 0.82rem;
     font-weight: 700;
@@ -2463,9 +2463,9 @@ button.btn-add-shared-row,
 }
 
 .btn-location-delete:hover {
-    background: #ef4444 !important;
+    background: var(--danger) !important;
     color: #ffffff !important;
-    border-color: #dc2626 !important;
+    border-color: var(--danger) !important;
     transform: translateY(-1px);
 }
 
@@ -2476,13 +2476,13 @@ button.btn-add-shared-row,
 }
 
 [data-theme="dark"] .btn-location-delete:hover {
-    background: #dc2626 !important;
+    background: var(--danger) !important;
     color: #ffffff !important;
-    border-color: #ef4444 !important;
+    border-color: var(--danger) !important;
 }
 
 [data-theme="dark"] .btn-location-reject:hover {
-    background: #ef4444 !important;
+    background: var(--danger) !important;
 }
 
 

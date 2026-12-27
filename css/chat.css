@@ -399,19 +399,19 @@
 }
 
 .pharma-chat-avatar.avatar-announcement {
-  background: linear-gradient(135deg, #f59e0b, #d97706);
+  background: linear-gradient(135deg, var(--warning), #d97706);
 }
 
 .pharma-chat-avatar.avatar-district {
-  background: linear-gradient(135deg, #10b981, #059669);
+  background: linear-gradient(135deg, var(--success), #059669);
 }
 
 .pharma-chat-avatar.avatar-line {
-  background: linear-gradient(135deg, #06b6d4, #0284c7);
+  background: linear-gradient(135deg, #06b6d4, var(--info));
 }
 
 .pharma-chat-avatar.avatar-direct {
-  background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+  background: linear-gradient(135deg, var(--primary), #1d4ed8);
 }
 
 .pharma-chat-avatar.avatar-hr {
@@ -455,7 +455,7 @@
 
 .badge-announcement {
   background: #fef3c7;
-  color: #b45309;
+  color: var(--warning);
 }
 
 .badge-district {
@@ -683,7 +683,7 @@
   height: 8px;
   border-radius: 50%;
   display: inline-block;
-  background: #10b981;
+  background: var(--success);
   box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.3);
 }
 
@@ -850,8 +850,8 @@
 
 [data-theme="dark"] .pharma-chat-tab-btn:hover {
   background: #262c37;
-  color: #60a5fa;
-  border-color: #3b82f6;
+  color: var(--primary);
+  border-color: var(--primary);
 }
 
 [data-theme="dark"] .pharma-chat-tab-btn.active {
@@ -888,7 +888,7 @@
 
 [data-theme="dark"] .pharma-chat-conv-card.has-unread {
   background: var(--text-primary);
-  border-color: #3b82f6;
+  border-color: var(--primary);
 }
 
 [data-theme="dark"] .pharma-chat-conv-name {
@@ -912,7 +912,7 @@
 }
 
 [data-theme="dark"] .pharma-chat-sender-name {
-  color: #60a5fa;
+  color: var(--primary);
 }
 
 [data-theme="dark"] .pharma-chat-bubble.incoming .pharma-chat-bubble-meta {
@@ -953,7 +953,7 @@
 
 [data-theme="dark"] .badge-line {
   background: rgba(6, 182, 212, 0.2);
-  color: #38bdf8;
+  color: var(--info);
 }
 
 [data-theme="dark"] .badge-direct {

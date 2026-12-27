@@ -666,7 +666,7 @@
 }
 
 [data-theme="dark"] .announcement-card.priority-high {
-    border-left-color: #ef4444;
+    border-left-color: var(--danger);
 }
 
 [data-theme="dark"] .announcement-card.priority-normal {
@@ -723,7 +723,7 @@
 }
 
 [data-theme="dark"] .btn-icon.text-danger:hover {
-    color: #ef4444;
+    color: var(--danger);
     background: rgba(239, 68, 68, 0.15);
 }
 

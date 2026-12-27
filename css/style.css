@@ -521,7 +521,7 @@ textarea,
   right: -4px;
   left: auto;
   box-sizing: border-box;
-  background-color: #ef4444;
+  background-color: var(--danger);
   color: #ffffff;
   font-size: 11px;
   font-weight: 700;
@@ -638,7 +638,7 @@ textarea,
 
 .notif-filter-btn.active {
   background: #eff6ff;
-  color: #2563eb;
+  color: var(--primary);
   font-weight: 700;
 }
 
@@ -706,7 +706,7 @@ textarea,
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background-color: #2563eb;
+  background-color: var(--primary);
   display: inline-block;
   flex-shrink: 0;
 }
@@ -727,7 +727,7 @@ textarea,
 
 .notif-note-callout {
   background: #fff8eb;
-  border-inline-start: 3px solid #f59e0b;
+  border-inline-start: 3px solid var(--warning);
   padding: 6px 10px;
   border-radius: 4px;
   font-size: 0.78rem;
@@ -747,7 +747,7 @@ textarea,
 .notif-btn-open {
   font-size: 0.75rem;
   font-weight: 600;
-  color: #2563eb;
+  color: var(--primary);
   background: none;
   border: none;
   padding: 0;
@@ -771,7 +771,7 @@ textarea,
   transition: all 0.2s;
 }
 .notif-btn-delete:hover {
-  color: #ef4444;
+  color: var(--danger);
   background: #fee2e2;
 }
 
@@ -816,7 +816,7 @@ textarea,
 
 [data-theme="dark"] .notif-filter-btn.active {
   background: rgba(37, 99, 235, 0.25);
-  color: #60a5fa;
+  color: var(--primary);
 }
 
 [data-theme="dark"] .notif-item {
@@ -846,7 +846,7 @@ textarea,
 [data-theme="dark"] .notif-note-callout {
   background: #2b2515;
   color: #fef08a;
-  border-inline-start-color: #f59e0b;
+  border-inline-start-color: var(--warning);
 }
 
 /* Center Horizontal Navbar Strip */
@@ -1470,7 +1470,7 @@ a.btn-sm {
   }
 }
 [data-theme="dark"] .btn-convert-action {
-  background: #2563eb;
+  background: var(--primary);
   color: #ffffff;
   box-shadow: 0 2px 6px rgba(37, 99, 235, 0.4);
 }
@@ -1575,7 +1575,7 @@ a.btn-sm {
   color: var(--primary);
 }
 [data-theme="dark"] .visit-insertion-meta-value {
-  color: #60a5fa !important;
+  color: var(--primary) !important;
 }
 .costing-modal-body-scroll {
   max-height: 520px;
@@ -1601,7 +1601,7 @@ a.btn-sm {
   font-size: 1rem;
 }
 [data-theme="dark"] .costing-modal-total-text {
-  color: #60a5fa !important;
+  color: var(--primary) !important;
 }
 .costing-report-table {
   width: 100%;
@@ -1641,21 +1641,21 @@ a.btn-sm {
 }
 
 #toast-container .toast.toast-success {
-  background-color: #10b981;
+  background-color: var(--success);
 }
 
 #toast-container .toast.toast-warning {
-  background-color: #f59e0b;
+  background-color: var(--warning);
   color: #1f2937;
 }
 
 #toast-container .toast.toast-danger,
 #toast-container .toast.toast-error {
-  background-color: #ef4444;
+  background-color: var(--danger);
 }
 
 #toast-container .toast.toast-info {
-  background-color: #3b82f6;
+  background-color: var(--primary);
 }
 
 #toast-container .toast.fade-out {
@@ -1744,8 +1744,8 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 }
 
 [data-theme="dark"] .form-check-input:checked {
-  background-color: #3b82f6;
-  border-color: #3b82f6;
+  background-color: var(--primary);
+  border-color: var(--primary);
 }
 
 [data-theme="dark"] input[type="month"] {
@@ -1798,7 +1798,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
    Impersonation Banner Styling (Responsive & Dark Mode Compatible)
    ========================================================================== */
 .pharma-impersonation-top-alert {
-  background: linear-gradient(90deg, #d97706, #b45309);
+  background: linear-gradient(90deg, #d97706, var(--warning));
   color: #ffffff;
   padding: 10px 16px;
   border-radius: 8px;
@@ -1836,7 +1836,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 
 .pharma-impersonation-btn {
   background: var(--surface-card);
-  color: #b45309;
+  color: var(--warning);
   border: none;
   padding: 7px 16px;
   border-radius: 6px;
@@ -1977,7 +1977,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 [data-theme="dark"] .reschedule-quota-banner {
   background: rgba(13, 110, 253, 0.15) !important;
   border-color: rgba(13, 110, 253, 0.35) !important;
-  color: #60a5fa !important;
+  color: var(--primary) !important;
 }
 
 .reschedule-target-box {
@@ -2217,7 +2217,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: #10b981;
+  color: var(--success);
   font-size: 0.75rem;
   font-weight: 600;
 }
@@ -2256,7 +2256,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 .notif-mark-read-btn {
   font-size: 0.78rem;
   font-weight: 600;
-  color: #2563eb;
+  color: var(--primary);
   background: transparent;
   border: none;
   cursor: pointer;
@@ -2274,7 +2274,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 .notif-clear-btn {
   font-size: 0.78rem;
   font-weight: 600;
-  color: #ef4444;
+  color: var(--danger);
   background: transparent;
   border: none;
   cursor: pointer;
@@ -2286,7 +2286,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   transition: all 0.2s ease;
 }
 .notif-clear-btn:hover {
-  color: #dc2626;
+  color: var(--danger);
   background: rgba(239, 68, 68, 0.08);
 }
 .notif-item-icon.type-default {
@@ -2406,7 +2406,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 }
 [data-theme="dark"] .sidebar-nav-link.active {
   background: rgba(13, 110, 253, 0.18);
-  color: #60a5fa;
+  color: var(--primary);
 }
 [data-theme="dark"] .sidebar-footer {
   border-top-color: #2d3340;
@@ -2422,7 +2422,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   color: #34d399;
 }
 [data-theme="dark"] .notif-mark-read-btn {
-  color: #60a5fa;
+  color: var(--primary);
 }
 [data-theme="dark"] .notif-mark-read-btn:hover {
   color: #93c5fd;
@@ -2448,7 +2448,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 }
 [data-theme="dark"] .notif-item-icon.type-default {
   background: rgba(13, 110, 253, 0.2);
-  color: #60a5fa;
+  color: var(--primary);
 }
 [data-theme="dark"] .notif-item-icon.type-approval {
   background: rgba(34, 197, 94, 0.2);
@@ -2533,7 +2533,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 
 [data-theme="dark"] .badge-offline-synced {
   background: rgba(14, 165, 233, 0.2);
-  color: #38bdf8;
+  color: var(--info);
   border-color: rgba(14, 165, 233, 0.4);
 }
 
@@ -2576,7 +2576,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 }
 /* Global Utilities */
 .text-danger {
-  color: #ef4444 !important;
+  color: var(--danger) !important;
 }
 [data-theme="dark"] .text-danger {
   color: #f87171 !important;
@@ -2619,7 +2619,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background: #2563eb;
+  background: var(--primary);
   color: #ffffff;
   display: flex;
   align-items: center;
@@ -2677,7 +2677,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 }
 
 .sidebar-nav-link.active {
-  background: #2563eb !important;
+  background: var(--primary) !important;
   color: #ffffff !important;
   font-weight: 600;
   box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
@@ -2704,7 +2704,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   padding: 2px 8px;
   border-radius: 9999px;
   background: #eff6ff;
-  color: #2563eb;
+  color: var(--primary);
   font-weight: 600;
   box-shadow: none;
   margin-left: auto;
@@ -2728,7 +2728,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   width: 36px;
   height: 36px;
   border-radius: 10px;
-  background: #2563eb;
+  background: var(--primary);
   color: #ffffff;
   display: flex;
   align-items: center;
@@ -2768,7 +2768,7 @@ body.dark-theme .sidebar-nav-link:hover {
 
 [data-theme="dark"] .sidebar-nav-link.active,
 body.dark-theme .sidebar-nav-link.active {
-  background: #2563eb !important;
+  background: var(--primary) !important;
   color: #ffffff !important;
 }
 

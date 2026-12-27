@@ -610,7 +610,7 @@
 
 [data-theme="dark"] .stat-card-link,
 [data-theme="dark"] .stat-card-link-text {
-    color: #60a5fa !important;
+    color: var(--primary) !important;
     font-weight: 700 !important;
 }
 [data-theme="dark"] .stat-card-link-card:hover .stat-card-link-text,
@@ -619,7 +619,7 @@
     text-decoration: underline !important;
 }
 
-[data-theme="dark"] .stat-card .stat-value.primary { color: #60a5fa !important; }
+[data-theme="dark"] .stat-card .stat-value.primary { color: var(--primary) !important; }
 [data-theme="dark"] .stat-card .stat-value.success { color: #4ade80 !important; }
 [data-theme="dark"] .stat-card .stat-value.warning { color: #fbbf24 !important; }
 [data-theme="dark"] .stat-card .stat-value.danger  { color: #f87171 !important; }
@@ -672,7 +672,7 @@
 }
 
 [data-theme="dark"] .btn-confirm-accompaniment {
-    background: #2563eb;
+    background: var(--primary);
     color: var(--text-white);
     box-shadow: 0 2px 6px rgba(37, 99, 235, 0.4);
 }
@@ -768,7 +768,7 @@
 
 [data-theme="dark"] .plan-item.am {
     background: rgba(13, 110, 253, 0.15);
-    border-left: 4px solid #3b82f6;
+    border-left: 4px solid var(--primary);
     color: var(--text-secondary);
 }
 [data-theme="dark"] .plan-item.pm {
@@ -1446,7 +1446,7 @@
 }
 
 .plan-item.pharm {
-    border-left: 4px solid #10b981;
+    border-left: 4px solid var(--success);
 }
 
 .plan-header-title.pharm {
@@ -1459,7 +1459,7 @@
 }
 
 .badge-plan-count.pharm {
-    background: #10b981;
+    background: var(--success);
 }
 
 /* --- DM Team Modal & View Button --- */
@@ -1490,8 +1490,8 @@
 }
 
 [data-theme="dark"] .btn-view-team:hover {
-    background: #2563eb;
-    border-color: #2563eb;
+    background: var(--primary);
+    border-color: var(--primary);
     color: var(--text-white);
 }
 
@@ -1885,7 +1885,7 @@
 }
 
 [data-theme="dark"] .dash-meta-value {
-  color: #60a5fa !important;
+  color: var(--primary) !important;
 }
 
 .dash-locked-double-badge {
@@ -2002,16 +2002,16 @@
 }
 [data-theme="dark"] .pm-icon-blue {
   background: rgba(13, 110, 253, 0.2) !important;
-  color: #60a5fa !important;
+  color: var(--primary) !important;
 }
 
 .pm-icon-cyan {
   background: rgba(13, 202, 240, 0.12);
-  color: #0284c7;
+  color: var(--info);
 }
 [data-theme="dark"] .pm-icon-cyan {
   background: rgba(13, 202, 240, 0.2) !important;
-  color: #38bdf8 !important;
+  color: var(--info) !important;
 }
 
 .pm-icon-green {
@@ -2035,7 +2035,7 @@
 /* --- Campaign Focus Banner --- */
 .cycle-campaign-banner {
   background: linear-gradient(135deg, rgba(37, 99, 235, 0.08), rgba(99, 102, 241, 0.12));
-  border-inline-start: 5px solid #2563eb;
+  border-inline-start: 5px solid var(--primary);
   border-radius: 12px;
   padding: 14px 18px;
   display: flex;
@@ -2059,7 +2059,7 @@
   font-size: 0.95rem;
 }
 [data-theme="dark"] .cycle-campaign-title {
-  color: #60a5fa !important;
+  color: var(--primary) !important;
 }
 
 .cycle-campaign-msg {
@@ -2091,7 +2091,7 @@
 }
 [data-theme="dark"] .badge-plan-today {
   background: rgba(13, 110, 253, 0.25) !important;
-  color: #60a5fa !important;
+  color: var(--primary) !important;
 }
 
 .badge-plan-tomorrow {
@@ -2184,13 +2184,13 @@
 
 .badge-target-hospital {
   background: rgba(2, 132, 199, 0.15);
-  color: #0284c7;
+  color: var(--info);
   font-weight: 700;
   font-size: 0.72rem;
 }
 [data-theme="dark"] .badge-target-hospital {
   background: rgba(2, 132, 199, 0.25) !important;
-  color: #38bdf8 !important;
+  color: var(--info) !important;
 }
 
 .badge-target-doctor {
@@ -2206,7 +2206,7 @@
 
 .badge-target-class {
   background: rgba(245, 158, 11, 0.15);
-  color: #b45309;
+  color: var(--warning);
   font-weight: 700;
   font-size: 0.7rem;
   margin-inline-start: 4px;
@@ -2218,7 +2218,7 @@
 
 .badge-feed-count {
   background: rgba(2, 132, 199, 0.12);
-  color: #0284c7;
+  color: var(--info);
   font-weight: 700;
   font-size: 0.75rem;
   padding: 3px 8px;
@@ -2226,7 +2226,7 @@
 }
 [data-theme="dark"] .badge-feed-count {
   background: rgba(2, 132, 199, 0.25) !important;
-  color: #38bdf8 !important;
+  color: var(--info) !important;
 }
 
 .feed-th-cell {
@@ -2396,7 +2396,7 @@
   color: #fca5a5;
 }
 [data-theme="dark"] .rep-plan-tab-btn.tab-btn-overdue.active {
-  background: #dc2626;
+  background: var(--danger);
   color: white;
 }
 
@@ -2453,7 +2453,7 @@
 /* Live Follow-up Feed Section */
 .dm-followup-card {
   margin-bottom: 20px;
-  border-inline-start: 4px solid var(--info, #0284c7);
+  border-inline-start: 4px solid var(--info, var(--info));
 }
 .dm-followup-header {
   display: flex;
@@ -2495,7 +2495,7 @@
   color: var(--text-secondary);
 }
 .feed-notes-icon {
-  color: var(--primary, #0284c7);
+  color: var(--primary, var(--info));
   font-weight: 700;
   margin-inline-end: 4px;
 }
@@ -2619,7 +2619,7 @@
   color: var(--primary);
 }
 [data-theme="dark"] .stat-card-link-text {
-  color: #60a5fa !important;
+  color: var(--primary) !important;
 }
 
 /* DM Accompaniment Schedule Header & Card */
@@ -2663,7 +2663,7 @@
 }
 .badge-period-am {
   background: rgba(255, 193, 7, 0.2);
-  color: #b45309;
+  color: var(--warning);
   font-weight: 700;
   font-size: 0.72rem;
 }
@@ -2679,7 +2679,7 @@
 }
 [data-theme="dark"] .badge-period-pm {
   background: rgba(13, 110, 253, 0.25) !important;
-  color: #60a5fa !important;
+  color: var(--primary) !important;
 }
 .dm-schedule-pills-wrap {
   align-items: center;
@@ -2783,7 +2783,7 @@
 
 /* PM Welcome & Portfolio Table */
 .welcome-banner.pm {
-  background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 50%, #4f46e5 100%);
+  background: linear-gradient(135deg, #1e3a8a 0%, var(--primary) 50%, #4f46e5 100%);
 }
 .welcome-banner.hr {
   background: linear-gradient(135deg, #6f42c1, #593196);
@@ -2911,7 +2911,7 @@
 }
 .pm-line-badge {
   background: rgba(14, 165, 233, 0.1);
-  color: #0284c7;
+  color: var(--info);
   padding: 4px 10px;
   border-radius: 6px;
   font-weight: 600;
@@ -2921,7 +2921,7 @@
 }
 [data-theme="dark"] .pm-line-badge {
   background: rgba(14, 165, 233, 0.2);
-  color: #38bdf8;
+  color: var(--info);
   border-color: rgba(14, 165, 233, 0.4);
 }
 .pm-price-text {

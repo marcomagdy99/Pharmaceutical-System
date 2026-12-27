@@ -484,8 +484,8 @@
 }
 
 .btn-user-impersonate {
-  background-color: #0284c7 !important;
-  border-color: #0284c7 !important;
+  background-color: var(--info) !important;
+  border-color: var(--info) !important;
   color: var(--text-white) !important;
 }
 .btn-user-impersonate:hover {
@@ -495,7 +495,7 @@
 }
 [data-theme="dark"] .btn-user-impersonate {
   background-color: #0369a1 !important;
-  border-color: #38bdf8 !important;
+  border-color: var(--info) !important;
   color: var(--text-white) !important;
 }
 
