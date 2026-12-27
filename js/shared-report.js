@@ -427,7 +427,9 @@ function initializeReportsPage() {
   if (!user) return;
   const initRole = window.normalizeRole ? window.normalizeRole(user.role) : String(user.role || '').toLowerCase();
   setupRolePermissions(user);
-  initAllFilters(user);
+  const deferFilters = () => initAllFilters(user);
+  if ('requestIdleCallback' in window) requestIdleCallback(deferFilters, { timeout: 1000 });
+  else setTimeout(deferFilters, 0);
   const now = typeof window.getSystemDate === 'function' ? window.getSystemDate() : new Date();
   const pad = (n) => String(n).padStart(2, '0');
   const todayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
