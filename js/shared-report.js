@@ -558,6 +558,18 @@ function setupRolePermissions(user) {
 // ============================================================================
 // Section 4: Tab Switcher
 // ============================================================================
+const REPORT_LAZY_SCRIPTS = {
+  timeline: 'js/timeline-report.js',
+};
+const reportScriptsLoaded = {};
+function ensureReportScript(tabKey) {
+  const src = REPORT_LAZY_SCRIPTS[tabKey];
+  if (!src || reportScriptsLoaded[tabKey] || !window.PharmLazy) return Promise.resolve(true);
+  return window.PharmLazy.loadReport(tabKey, src).then(() => {
+    reportScriptsLoaded[tabKey] = true;
+    return true;
+  });
+}
 function switchReportTab(tabKey) {
   const curUser = typeof checkAuth === 'function' ? checkAuth() : null;
   const curRole = curUser ? (window.normalizeRole ? window.normalizeRole(curUser.role) : String(curUser.role || '').toLowerCase()) : '';
@@ -626,6 +638,13 @@ function switchReportTab(tabKey) {
   }
   if (typeof window.refreshActiveReportIfVisible === 'function') {
     window.refreshActiveReportIfVisible();
+  }
+  if (REPORT_LAZY_SCRIPTS[tabKey] && !reportScriptsLoaded[tabKey]) {
+    ensureReportScript(tabKey).then(() => {
+      if (typeof window.refreshActiveReportIfVisible === 'function') {
+        window.refreshActiveReportIfVisible();
+      }
+    }).catch(() => {});
   }
 }
 window.switchReportTab = switchReportTab;
