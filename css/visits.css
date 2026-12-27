@@ -1766,7 +1766,7 @@
 }
 
 .badge-gps-no-coords {
-    background: #f1f5f9;
+    background: var(--surface-hover);
     color: #475569;
     border: 1px solid #cbd5e1;
     font-size: 0.72rem;

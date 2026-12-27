@@ -874,7 +874,7 @@
 
 .search-result-card:hover {
     border-color: var(--primary);
-    background: #f8fafc;
+    background: var(--surface-subtle);
 }
 
 .search-result-info {

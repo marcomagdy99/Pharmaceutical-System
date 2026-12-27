@@ -563,7 +563,7 @@
     white-space: nowrap;
 }
 .alias-tabs-wrapper .nav-pills .nav-link:hover {
-    color: #1e293b;
+    color: var(--text-primary);
     background-color: rgba(0, 0, 0, 0.04);
 }
 .alias-tabs-wrapper .nav-pills .nav-link.active {
@@ -750,9 +750,9 @@
 }
 
 .area-scope-drawer {
-  background: #f8fafc;
+  background: var(--surface-subtle);
   border: 1px solid #e2e8f0;
-  color: #1e293b;
+  color: var(--text-primary);
   font-size: 0.8rem;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
   max-width: 550px;
