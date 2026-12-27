@@ -429,9 +429,9 @@
   color: #1e40af;
 }
 [data-theme="dark"] .modal-info-box-blue {
-  background: rgba(30, 58, 138, 0.3) !important;
-  border-color: rgba(96, 165, 250, 0.3) !important;
-  color: #bfdbfe !important;
+  background: rgba(30, 58, 138, 0.3);
+  border-color: rgba(96, 165, 250, 0.3);
+  color: #bfdbfe;
 }
 
 .modal-info-box-red {
@@ -440,22 +440,22 @@
   color: #991b1b;
 }
 [data-theme="dark"] .modal-info-box-red {
-  background: rgba(153, 27, 27, 0.25) !important;
-  border-color: rgba(248, 113, 113, 0.3) !important;
-  color: #fca5a5 !important;
+  background: rgba(153, 27, 27, 0.25);
+  border-color: rgba(248, 113, 113, 0.3);
+  color: #fca5a5;
 }
 
 [data-theme="dark"] #goLiveModal .modal-option-card {
-  border-color: var(--text-secondary) !important;
+  border-color: var(--text-secondary);
 }
 [data-theme="dark"] #goLiveModal .modal-option-card.active {
-  background: rgba(37, 99, 235, 0.18) !important;
-  border-color: var(--primary) !important;
+  background: rgba(37, 99, 235, 0.18);
+  border-color: var(--primary);
 }
 [data-theme="dark"] #goLiveModal .modal-option-title {
-  color: #f8fafc !important;
+  color: #f8fafc;
 }
 [data-theme="dark"] #goLiveModal .modal-option-desc {
-  color: #cbd5e1 !important;
+  color: #cbd5e1;
 }
 /* --- END: System Lifecycle & Data Management Styles --- */

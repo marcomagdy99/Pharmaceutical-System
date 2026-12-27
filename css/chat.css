@@ -6,12 +6,12 @@
 
 /* --- Utilities & Global Resets for Chat --- */
 .pharma-chat-hidden {
-  display: none !important;
+  display: none;
 }
 
 .pharma-chat-app-container .d-none,
 .pharma-chat-floating-container .d-none {
-  display: none !important;
+  display: none;
 }
 
 /* Scoped layout utilities for chat.html (does not load bootstrap.min.css) */
@@ -47,7 +47,7 @@
 }
 @media (min-width: 768px) {
   .pharma-chat-app-container .d-md-none {
-    display: none !important;
+    display: none;
   }
 }
 
@@ -142,7 +142,7 @@
 
 
 .pharma-chat-popup.is-open {
-  display: flex !important;
+  display: flex;
 }
 
 @keyframes pharmaChatPopupIn {
@@ -810,11 +810,11 @@
   }
 
   .pharma-chat-sidebar-pane.mobile-hidden {
-    display: none !important;
+    display: none;
   }
 
   .pharma-chat-main-pane.mobile-hidden {
-    display: none !important;
+    display: none;
   }
 }
 
