@@ -29,7 +29,7 @@
 .stats-bar {
     display: flex;
     gap: 1.5rem;
-    background: var(--white);
+    background: var(--surface-card);
     padding: 1rem 1.5rem;
     border-radius: 10px;
     box-shadow: var(--shadow-sm);
@@ -87,7 +87,7 @@
 }
 
 .visit-card {
-    background: var(--white);
+    background: var(--surface-card);
     border-radius: 10px;
     padding: 1rem;
     margin-bottom: 1rem;
@@ -140,13 +140,13 @@
     padding: 0.5rem;
     border: 1px solid var(--gray-300);
     border-radius: 6px;
-    background: var(--white);
-    color: var(--gray-800);
+    background: var(--surface-card);
+    color: var(--text-primary);
 }
 
 .table-responsive {
     overflow-x: auto;
-    background: var(--white);
+    background: var(--surface-card);
     border-radius: 10px;
     box-shadow: var(--shadow-sm);
 }
@@ -228,7 +228,7 @@
     align-items: center;
     gap: 12px;
     padding: 10px 12px;
-    background: var(--white);
+    background: var(--surface-card);
     border: 1px solid var(--gray-200);
     border-radius: 8px;
     cursor: pointer;
@@ -262,7 +262,7 @@
 .modal.active { display: flex; }
 
 .modal-content {
-    background: var(--white);
+    background: var(--surface-card);
     padding: 1.75rem;
     border-radius: 14px;
     width: min(92vw, 500px);
@@ -290,8 +290,8 @@
     padding: 0.5rem;
     border: 1px solid var(--gray-300);
     border-radius: 6px;
-    background: var(--white);
-    color: var(--gray-800);
+    background: var(--surface-card);
+    color: var(--text-primary);
 }
 
 /* Segmented Radio Group Control in Visit & Bulk Modals */
@@ -339,7 +339,7 @@
 
 #visitModal .radio-label:has(input:checked),
 #bulkPlanModal .radio-label:has(input:checked) {
-    background: var(--white);
+    background: var(--surface-card);
     color: var(--primary);
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
 }
@@ -508,7 +508,7 @@
     width: 100%;
     box-sizing: border-box;
     margin-bottom: 16px;
-    background-color: var(--white);
+    background-color: var(--surface-card);
     border: 1px solid var(--gray-200);
     border-radius: 12px;
     padding: 14px 16px;
@@ -551,8 +551,8 @@
     text-overflow: ellipsis;
     border-radius: 8px;
     border: 1px solid var(--gray-300);
-    background-color: var(--white);
-    color: var(--gray-900);
+    background-color: var(--surface-card);
+    color: var(--text-primary);
     box-sizing: border-box;
 }
 
@@ -574,7 +574,7 @@
 }
 
 .timeline-filter-card {
-    background-color: var(--white);
+    background-color: var(--surface-card);
     padding: 14px 16px;
     border-radius: 12px;
     box-shadow: var(--shadow-sm);
@@ -652,8 +652,8 @@
     text-overflow: ellipsis;
     border-radius: 8px;
     border: 1px solid var(--gray-300);
-    background-color: var(--white);
-    color: var(--gray-900);
+    background-color: var(--surface-card);
+    color: var(--text-primary);
     box-sizing: border-box;
 }
 
@@ -717,7 +717,7 @@
 }
 
 .timeline-stat-chip {
-    background-color: var(--white);
+    background-color: var(--surface-card);
     padding: 10px 8px;
     border-radius: 10px;
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
@@ -735,7 +735,7 @@
     font-size: 1.25rem;
     font-weight: 800;
     line-height: 1.15;
-    color: var(--gray-900);
+    color: var(--text-primary);
     margin-bottom: 3px;
 }
 
@@ -827,7 +827,7 @@
     width: 60px;
     font-weight: 800;
     font-size: 0.9rem;
-    color: var(--gray-800);
+    color: var(--text-primary);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -857,7 +857,7 @@
 
 .timeline-content-box {
     flex: 1;
-    background-color: var(--white);
+    background-color: var(--surface-card);
     padding: 14px 16px;
     border-radius: 10px;
     box-shadow: var(--shadow-sm);
@@ -873,7 +873,7 @@
 .timeline-target-title {
     font-size: 1.05rem;
     font-weight: 700;
-    color: var(--gray-800);
+    color: var(--text-primary);
 }
 
 .timeline-meta-row {
@@ -893,9 +893,9 @@
 }
 
 .timeline-empty-card {
-    background-color: var(--white);
+    background-color: var(--surface-card);
     border: 1px solid var(--gray-200);
-    color: var(--gray-800);
+    color: var(--text-primary);
 }
 
 .visit-badge-pill {
@@ -1543,7 +1543,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    color: var(--gray-800);
+    color: var(--text-primary);
 }
 
 .visit-gps-badge {
@@ -1631,7 +1631,7 @@
 }
 
 [data-theme="dark"] .visit-gps-pin-bar {
-    border-top-color: #334155;
+    border-top-color: var(--text-secondary);
 }
 
 [data-theme="dark"] .btn-pin-clinic {
@@ -1706,7 +1706,7 @@
 
 .bulk-target-name {
     font-weight: 700;
-    color: var(--gray-800);
+    color: var(--text-primary);
     font-size: 0.9rem;
 }
 
@@ -2092,7 +2092,7 @@
     [data-theme="dark"] select.area-brick-select::picker(select) {
         background-color: #1e2430;
         color: var(--surface-hover);
-        border-color: #334155;
+        border-color: var(--text-secondary);
         box-shadow: 0 16px 36px rgba(0, 0, 0, 0.55);
     }
 

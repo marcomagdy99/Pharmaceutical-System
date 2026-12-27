@@ -17,7 +17,7 @@
 .page-title {
     font-size: 1.4rem;
     font-weight: 800;
-    color: var(--gray-800);
+    color: var(--text-primary);
     margin: 0;
 }
 
@@ -112,7 +112,7 @@
     box-sizing: border-box;
     margin-bottom: 16px;
     padding: 12px 18px;
-    background: var(--white);
+    background: var(--surface-card);
     border: 1px solid var(--gray-200);
     border-radius: 12px;
     box-shadow: var(--shadow-sm);
@@ -138,8 +138,8 @@
     font-size: 0.88rem;
     border-radius: 8px;
     border: 1px solid var(--gray-300);
-    background-color: var(--white);
-    color: var(--gray-800);
+    background-color: var(--surface-card);
+    color: var(--text-primary);
     font-weight: 600;
 }
 
@@ -162,7 +162,7 @@
 
 /* --- Filter Card & Form Grid --- */
 .sales-filter-card {
-    background: var(--white);
+    background: var(--surface-card);
     padding: 16px 20px;
     border-radius: 12px;
     box-shadow: var(--shadow-sm);
@@ -224,7 +224,7 @@
     font-size: 0.9rem;
     border: 1px solid var(--gray-300);
     background-color: var(--surface-card);
-    color: var(--gray-800);
+    color: var(--text-primary);
     overflow: hidden;
     text-overflow: ellipsis;
     transition: border-color 0.2s, box-shadow 0.2s;
@@ -540,7 +540,7 @@
     cursor: pointer;
     font-weight: 600;
     font-size: 0.9rem;
-    color: var(--gray-800);
+    color: var(--text-primary);
     text-align: left;
     transition: border-color 0.2s, box-shadow 0.2s;
 }
@@ -558,7 +558,7 @@
     min-width: 200px;
     width: max-content;
     max-width: min(280px, 92vw);
-    background: var(--white);
+    background: var(--surface-card);
     border: 1px solid var(--gray-300);
     border-radius: 10px;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
@@ -646,7 +646,7 @@
 }
 
 .kpi-card {
-    background: var(--white);
+    background: var(--surface-card);
     padding: 16px;
     border-radius: 12px;
     box-shadow: var(--shadow-sm);
@@ -669,7 +669,7 @@
 .kpi-value {
     font-size: 1.6rem;
     font-weight: 800;
-    color: var(--gray-800);
+    color: var(--text-primary);
     margin: 6px 0 2px;
 }
 
@@ -681,7 +681,7 @@
 
 /* --- Sales Actions Bar --- */
 .sales-actions-card {
-    background: var(--white);
+    background: var(--surface-card);
     padding: 14px 16px;
     border-radius: 12px;
     box-shadow: var(--shadow-sm);
@@ -709,7 +709,7 @@
 
 /* --- Table Container --- */
 .table-container {
-    background: var(--white);
+    background: var(--surface-card);
     border-radius: 12px;
     box-shadow: var(--shadow-sm);
     overflow-x: auto;
@@ -738,7 +738,7 @@
 .report-table td {
     padding: 12px 14px;
     border-bottom: 1px solid var(--gray-100);
-    color: var(--gray-800);
+    color: var(--text-primary);
     vertical-align: middle;
 }
 
@@ -748,7 +748,7 @@
     -webkit-overflow-scrolling: touch;
     border: 1px solid var(--gray-200);
     border-radius: 12px;
-    background: var(--white);
+    background: var(--surface-card);
     padding: 0;
 }
 
@@ -878,7 +878,7 @@
 
 /* --- Coverage Filter Card, Rules Box & Rep Filter --- */
 .coverage-filter-card {
-    background: var(--white);
+    background: var(--surface-card);
     border: 1px solid var(--gray-200);
     border-radius: 12px;
     padding: 16px;
@@ -906,7 +906,7 @@
     align-items: center;
     gap: 10px;
     padding: 10px 14px;
-    background: var(--white);
+    background: var(--surface-card);
     border: 1px solid var(--gray-200);
     border-radius: 10px;
     margin-bottom: 10px;
@@ -954,7 +954,7 @@
 /* --- Timeline & Coverage Cards --- */
 .timeline-filter-card,
 .coverage-filter-card {
-    background: var(--white);
+    background: var(--surface-card);
     padding: 14px 16px;
     border-radius: 12px;
     box-shadow: var(--shadow-sm);
@@ -976,7 +976,7 @@
 }
 
 .timeline-stat-chip {
-    background: var(--white);
+    background: var(--surface-card);
     padding: 10px 8px;
     border-radius: 10px;
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
@@ -994,7 +994,7 @@
     font-size: 1.25rem;
     font-weight: 800;
     line-height: 1.15;
-    color: var(--gray-900);
+    color: var(--text-primary);
     margin-bottom: 3px;
 }
 
@@ -1161,7 +1161,7 @@
 
 .timeline-content-box {
     flex: 1;
-    background: var(--white);
+    background: var(--surface-card);
     padding: 12px 14px;
     border-radius: 10px;
     box-shadow: var(--shadow-sm);
@@ -1642,14 +1642,14 @@
 /* ==========================================================================
    Dark Mode Overrides
    ========================================================================== */
-[data-theme="dark"] .page-title { color: var(--gray-800); }
+[data-theme="dark"] .page-title { color: var(--text-primary); }
 [data-theme="dark"] .page-subtitle { color: var(--gray-500); }
 [data-theme="dark"] .report-tabs { border-bottom-color: var(--gray-200); }
 [data-theme="dark"] .report-tab-btn { color: var(--gray-500); }
 [data-theme="dark"] .report-tab-btn.active { color: var(--primary); }
 
 [data-theme="dark"] .kpi-card {
-    background-color: var(--white);
+    background-color: var(--surface-card);
     border-color: var(--gray-200);
     box-shadow: 0 4px 15px rgba(0, 0, 0, 0.4);
 }
@@ -1662,9 +1662,9 @@
 [data-theme="dark"] .sales-actions-card,
 [data-theme="dark"] .timeline-filter-card,
 [data-theme="dark"] .coverage-filter-card {
-    background-color: var(--white);
+    background-color: var(--surface-card);
     border: 1px solid var(--gray-200);
-    color: var(--gray-800);
+    color: var(--text-primary);
 }
 
 [data-theme="dark"] .coverage-rules-box {
@@ -1674,7 +1674,7 @@
 }
 
 [data-theme="dark"] .manager-rep-filter-container {
-    background-color: var(--white);
+    background-color: var(--surface-card);
     border: 1px solid var(--gray-200);
 }
 
@@ -1722,7 +1722,7 @@
 }
 
 [data-theme="dark"] .table-container {
-    background-color: var(--white);
+    background-color: var(--surface-card);
     border: 1px solid var(--gray-200);
 }
 
@@ -1754,17 +1754,17 @@
 }
 
 [data-theme="dark"] .timeline-container::before { background-color: var(--gray-200); }
-[data-theme="dark"] .timeline-time-col { color: var(--gray-800); }
+[data-theme="dark"] .timeline-time-col { color: var(--text-primary); }
 [data-theme="dark"] .timeline-stat-chip {
-    background-color: var(--white);
-    color: var(--gray-800);
+    background-color: var(--surface-card);
+    color: var(--text-primary);
     border: 1px solid var(--gray-200);
 }
 
 [data-theme="dark"] .timeline-content-box {
-    background-color: var(--white);
+    background-color: var(--surface-card);
     border-color: var(--gray-200);
-    color: var(--gray-800);
+    color: var(--text-primary);
 }
 [data-theme="dark"] .timeline-content-box strong { color: var(--text-white); }
 
@@ -1777,7 +1777,7 @@
 }
 
 [data-theme="dark"] #timelineEventsContainer > div {
-    background-color: var(--white);
+    background-color: var(--surface-card);
     border: 1px solid var(--gray-200);
     box-shadow: none;
 }
@@ -1800,7 +1800,7 @@
 }
 
 .directory-card {
-    background: var(--white);
+    background: var(--surface-card);
     border: 1px solid var(--gray-200);
     border-radius: var(--radius);
     padding: 1.25rem;
@@ -1834,7 +1834,7 @@
 .directory-name {
     font-size: 1rem;
     font-weight: 700;
-    color: var(--gray-800);
+    color: var(--text-primary);
     margin: 0 0 4px;
     white-space: nowrap;
     overflow: hidden;
@@ -1949,7 +1949,7 @@
 .directory-empty-state {
     text-align: center;
     padding: 3.5rem 1rem;
-    background: var(--white);
+    background: var(--surface-card);
     border: 1px dashed var(--gray-300);
     border-radius: var(--radius);
     margin-top: 1.5rem;
@@ -2005,7 +2005,7 @@
 }
 
 .custom-modal-content {
-    background: var(--white);
+    background: var(--surface-card);
     border-radius: 18px;
     box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
     border: 1px solid var(--gray-200);
@@ -2062,7 +2062,7 @@
     margin: 0;
     font-size: 1.2rem;
     font-weight: 800;
-    color: var(--gray-800);
+    color: var(--text-primary);
 }
 
 .modal-subtitle {
@@ -2091,7 +2091,7 @@
 
 .custom-modal-close:hover {
     background: var(--gray-200);
-    color: var(--gray-800);
+    color: var(--text-primary);
     transform: rotate(90deg);
 }
 
@@ -2160,8 +2160,8 @@
     height: 44px;
     border-radius: 10px;
     border: 1.5px solid var(--gray-300);
-    background: var(--white);
-    color: var(--gray-800);
+    background: var(--surface-card);
+    color: var(--text-primary);
     padding: 0 14px;
     font-size: 0.9rem;
     transition: all 0.2s ease;
@@ -2228,7 +2228,7 @@
    ========================================================================== */
 
 [data-theme="dark"] .directory-card {
-    background-color: var(--white);
+    background-color: var(--surface-card);
     border-color: var(--gray-200);
     box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
 }
@@ -2277,13 +2277,13 @@
 }
 
 [data-theme="dark"] .directory-empty-state {
-    background-color: var(--white);
+    background-color: var(--surface-card);
     border-color: var(--gray-300);
     color: var(--gray-500);
 }
 
 [data-theme="dark"] .custom-modal-content {
-    background-color: var(--white);
+    background-color: var(--surface-card);
     border-color: var(--gray-300);
     color: var(--text-white);
     box-shadow: 0 20px 45px rgba(0, 0, 0, 0.7);
@@ -2382,7 +2382,7 @@
 .step-title {
     font-size: 0.92rem;
     font-weight: 700;
-    color: var(--gray-800);
+    color: var(--text-primary);
 }
 
 .import-step-desc {
@@ -2399,7 +2399,7 @@
     font-weight: 700;
     border-radius: 8px;
     padding: 6px 14px;
-    background: var(--white);
+    background: var(--surface-card);
     color: var(--primary);
     border-color: var(--primary);
     transition: all 0.2s ease;
@@ -2417,7 +2417,7 @@
     text-align: center;
     cursor: pointer;
     transition: all 0.2s ease;
-    background: var(--white);
+    background: var(--surface-card);
 }
 
 .file-drop-zone:hover,
@@ -2473,7 +2473,7 @@
     font-size: 0.95rem;
     font-weight: 800;
     margin: 0;
-    color: var(--gray-800);
+    color: var(--text-primary);
 }
 
 .preview-badges {
@@ -2549,7 +2549,7 @@
 }
 
 [data-theme="dark"] .file-drop-zone {
-    background: var(--white);
+    background: var(--surface-card);
     border-color: var(--gray-300);
 }
 
@@ -2682,7 +2682,7 @@
     }
 
     .directory-title {
-        color: #111827 !important;
+        color: var(--text-primary) !important;
     }
 
     .badge {
@@ -2752,7 +2752,7 @@
 
     .kpi-value {
         font-size: 1.25rem !important;
-        color: #111827 !important;
+        color: var(--text-primary) !important;
     }
 
     /* Timeline in Daily Visits */
@@ -2877,7 +2877,7 @@
 .report-show-prompt {
     text-align: center;
     padding: 3.5rem 1.5rem;
-    background: var(--white);
+    background: var(--surface-card);
     border: 2px dashed var(--gray-300);
     border-radius: 14px;
     margin: 16px 0 24px;
@@ -2899,7 +2899,7 @@
 .report-show-prompt-title {
     font-size: 1.25rem;
     font-weight: 700;
-    color: var(--gray-800);
+    color: var(--text-primary);
     margin: 0;
 }
 
@@ -2949,7 +2949,7 @@
     margin: 0;
     font-weight: 700;
     font-size: 1.05rem;
-    color: var(--gray-800);
+    color: var(--text-primary);
 }
 
 [data-theme="dark"] .chart-card {
@@ -3078,7 +3078,7 @@
 
 .ach-total-row {
     background: var(--surface-alt, #f8f9fa);
-    color: var(--gray-800);
+    color: var(--text-primary);
 }
 
 [data-theme="dark"] .ach-total-row td {
@@ -3236,7 +3236,7 @@
 /* GPS Route & Tracing Styles */
 .gps-coord-code {
     background: var(--surface-hover);
-    color: #0f172a;
+    color: var(--text-primary);
     padding: 2px 6px;
     border-radius: 4px;
     font-size: 0.78rem;
@@ -3247,7 +3247,7 @@
 [data-theme="dark"] .gps-coord-code {
     background: var(--text-primary);
     color: var(--text-secondary);
-    border-color: #334155;
+    border-color: var(--text-secondary);
 }
 
 .gps-action-map-btn,
@@ -3395,7 +3395,7 @@ a.gps-action-map-btn {
 .costing-tfoot-row,
 #accountsCostingTable .costing-tfoot-row {
     background: var(--surface-hover);
-    color: #0f172a;
+    color: var(--text-primary);
     font-weight: 800;
     border-top: 2px solid #cbd5e1;
 }

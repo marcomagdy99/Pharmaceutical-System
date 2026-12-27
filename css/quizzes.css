@@ -27,11 +27,11 @@
 
 /* --- START: Base Semantic Classes --- */
 .page-main-title {
-  color: var(--gray-800);
+  color: var(--text-primary);
 }
 
 .stat-value {
-  color: var(--gray-800);
+  color: var(--text-primary);
 }
 
 .quiz-table-head th {
@@ -115,9 +115,9 @@
 
 /* Cards & Containers */
 [data-theme="dark"] .card {
-  background-color: var(--white);
+  background-color: var(--surface-card);
   border: 1px solid var(--gray-200);
-  color: var(--gray-800);
+  color: var(--text-primary);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
 }
 
@@ -128,8 +128,8 @@
 }
 
 [data-theme="dark"] .card-body {
-  background-color: var(--white);
-  color: var(--gray-800);
+  background-color: var(--surface-card);
+  color: var(--text-primary);
 }
 
 /* Stat card icon contrast in dark mode */
@@ -180,8 +180,8 @@
   --bs-table-hover-bg: var(--surface-hover);
   --bs-table-hover-color: var(--text-white);
   --bs-table-border-color: var(--gray-200);
-  background-color: var(--white);
-  color: var(--gray-800);
+  background-color: var(--surface-card);
+  color: var(--text-primary);
 }
 
 [data-theme="dark"] .table thead th,
@@ -194,7 +194,7 @@
 
 [data-theme="dark"] .table tbody tr,
 [data-theme="dark"] .table tbody td {
-  background-color: var(--white);
+  background-color: var(--surface-card);
   color: var(--text-primary);
   border-bottom: 1px solid var(--gray-200);
 }
@@ -224,7 +224,7 @@
 
 /* Modal Dark Mode */
 [data-theme="dark"] .modal-content {
-  background-color: var(--white);
+  background-color: var(--surface-card);
   border: 1px solid var(--gray-300);
   color: var(--text-primary);
 }
@@ -282,7 +282,7 @@
     position: sticky;
     left: 0;
     z-index: 3;
-    background-color: var(--white);
+    background-color: var(--surface-card);
     box-shadow: 2px 0 5px rgba(0, 0, 0, 0.08);
     min-width: 140px;
     max-width: 170px;
@@ -328,7 +328,7 @@
   box-shadow: 2px 0 5px rgba(0, 0, 0, 0.35);
 }
 [data-theme="dark"] #team-comparison-table td:first-child {
-  background-color: var(--white);
+  background-color: var(--surface-card);
   box-shadow: 2px 0 5px rgba(0, 0, 0, 0.35);
 }
 [data-theme="dark"] #team-comparison-table tbody tr:hover td:first-child {

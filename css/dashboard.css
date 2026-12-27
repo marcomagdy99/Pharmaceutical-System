@@ -218,7 +218,7 @@
     display: block;
     font-weight: 700;
     font-size: 0.88rem;
-    color: var(--gray-800);
+    color: var(--text-primary);
     line-height: 1.3;
     word-break: break-word;
 }
@@ -539,7 +539,7 @@
     color: var(--gray-500);
 }
 .visit-doc-name {
-    color: var(--gray-800);
+    color: var(--text-primary);
 }
 .visit-time-badge {
     color: var(--primary);
@@ -561,7 +561,7 @@
 }
 .badge-product {
     background: var(--gray-100);
-    color: var(--gray-800);
+    color: var(--text-primary);
     border: 1px solid var(--gray-200);
 }
 .badge-vacant {
@@ -569,10 +569,10 @@
     color: var(--gray-700);
 }
 .dm-rep-name {
-    color: var(--gray-800);
+    color: var(--text-primary);
 }
 .dm-ach-pct {
-    color: var(--gray-800);
+    color: var(--text-primary);
 }
 .dm-vacant-row {
     color: var(--gray-600);
@@ -951,7 +951,7 @@
     border-radius: 8px;
     font-size: 0.84rem;
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
-    color: var(--gray-800);
+    color: var(--text-primary);
     transition: all 0.2s ease;
 }
 
@@ -1320,7 +1320,7 @@
 .quick-action-link.success { background: var(--success); color: white; }
 .quick-action-link.warning { background: var(--warning); color: white; }
 .quick-action-link.danger { background: var(--danger); color: white; }
-.quick-action-link.neutral { background: var(--gray-200); color: var(--gray-800); }
+.quick-action-link.neutral { background: var(--gray-200); color: var(--text-primary); }
 
 [data-theme="dark"] .quick-action-link.neutral {
     background: #252a35;
@@ -1373,7 +1373,7 @@
 
 .rep-plan-tab-btn:hover {
     background: var(--gray-100);
-    color: var(--gray-900);
+    color: var(--text-primary);
 }
 
 .rep-plan-tab-btn.active {
@@ -1419,7 +1419,7 @@
 }
 
 [data-theme="dark"] .rep-plan-tab-btn {
-    border-color: #334155;
+    border-color: var(--text-secondary);
     background: #1e2430;
     color: var(--text-secondary);
 }
@@ -1440,7 +1440,7 @@
 }
 
 [data-theme="dark"] .rep-plan-date-input {
-    border-color: #334155;
+    border-color: var(--text-secondary);
     background: #16191f;
     color: var(--text-secondary);
 }
@@ -1752,7 +1752,7 @@
   margin: 0 0 12px;
   font-weight: 700;
   font-size: 0.95rem;
-  color: var(--gray-800);
+  color: var(--text-primary);
 }
 
 [data-theme="dark"] .dash-chart-title {
@@ -1983,7 +1983,7 @@
 .pm-action-title {
   font-weight: 700;
   font-size: 0.95rem;
-  color: var(--gray-800);
+  color: var(--text-primary);
 }
 
 [data-theme="dark"] .pm-action-title {
@@ -2542,7 +2542,7 @@
 .feed-cell-primary {
   font-weight: 700;
   font-size: 0.85rem;
-  color: var(--gray-900);
+  color: var(--text-primary);
 }
 [data-theme="dark"] .feed-cell-primary {
   color: var(--text-primary);
@@ -2759,7 +2759,7 @@
   margin: 0;
   font-weight: 700;
   font-size: 0.95rem;
-  color: var(--gray-800);
+  color: var(--text-primary);
 }
 [data-theme="dark"] .line-trend-title {
   color: var(--text-primary);
@@ -2829,7 +2829,7 @@
   margin: 0;
   font-weight: 700;
   font-size: 1.05rem;
-  color: var(--gray-800);
+  color: var(--text-primary);
 }
 [data-theme="dark"] .pm-portfolio-title {
   color: var(--text-primary);
@@ -2885,14 +2885,14 @@
 }
 .pm-prod-name {
   font-weight: 700;
-  color: var(--gray-800);
+  color: var(--text-primary);
 }
 [data-theme="dark"] .pm-prod-name {
   color: var(--text-primary);
 }
 .pm-dosage-badge {
   background: rgba(100, 116, 139, 0.12);
-  color: var(--gray-800);
+  color: var(--text-primary);
   padding: 4px 9px;
   border-radius: 6px;
   font-weight: 600;
@@ -2926,7 +2926,7 @@
 }
 .pm-price-text {
   font-weight: 700;
-  color: var(--gray-800);
+  color: var(--text-primary);
 }
 [data-theme="dark"] .pm-price-text {
   color: var(--text-primary);

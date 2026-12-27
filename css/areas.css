@@ -123,7 +123,7 @@
 }
 
 [data-theme="dark"] .form-control::placeholder {
-    color: #6c757d;
+    color: var(--text-muted);
 }
 
 .modal {
@@ -247,7 +247,7 @@
         position: sticky;
         left: 0;
         z-index: 3;
-        background-color: var(--white);
+        background-color: var(--surface-card);
         box-shadow: 2px 0 5px rgba(0, 0, 0, 0.08);
     }
     .area-actions-cell {
@@ -768,7 +768,7 @@
 .area-scope-streets {
   font-size: 0.775rem !important;
   line-height: 1.45 !important;
-  color: #334155;
+  color: var(--text-secondary);
   direction: rtl;
   text-align: right;
 }
@@ -825,7 +825,7 @@
 
 [data-theme="dark"] .area-merge-list-box,
 [data-theme="dark"] .area-split-bricks-box {
-  background-color: #0f172a !important;
+  background-color: var(--text-primary) !important;
   border-color: #1e293b !important;
   color: #e2e8f0 !important;
 }

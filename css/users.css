@@ -106,7 +106,7 @@
     position: sticky;
     left: 0;
     z-index: 3;
-    background-color: var(--white);
+    background-color: var(--surface-card);
     box-shadow: 2px 0 5px rgba(0, 0, 0, 0.08);
   }
   .user-avatar-circle {
