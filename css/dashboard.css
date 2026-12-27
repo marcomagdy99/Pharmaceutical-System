@@ -427,7 +427,8 @@
 }
 .activity-item {
     padding: 12px;
-    background: var(--gray-50);
+    background: var(--surface-subtle);
+    color: var(--text-primary);
     border-radius: 4px;
 }
 .activity-item.flex-between {
