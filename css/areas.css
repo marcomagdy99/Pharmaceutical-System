@@ -67,13 +67,13 @@
 
 [data-theme="dark"] .area-code-badge {
     background-color: rgba(56, 139, 253, 0.15);
-    color: #58a6ff !important;
+    color: #58a6ff;
     border: 1px solid rgba(56, 139, 253, 0.35);
 }
 
 [data-theme="dark"] .avatar-circle {
     background-color: #1e3a5f;
-    color: #f8fafc !important;
+    color: #f8fafc;
     border: 1px solid rgba(88, 166, 255, 0.35);
     font-weight: 700;
 }
@@ -277,7 +277,7 @@
    Distributor Mobile Cards
    ========================================================================== */
 .dist-hidden {
-    display: none !important;
+    display: none;
 }
 .dist-mobile-card {
     background: var(--surface-card);
@@ -399,8 +399,8 @@
 }
 .brick-checkbox-card.selected,
 #modalBricksContainer .brick-checkbox-card.selected {
-    background-color: rgba(13, 110, 253, 0.08) !important;
-    border-color: rgba(13, 110, 253, 0.45) !important;
+    background-color: rgba(13, 110, 253, 0.08);
+    border-color: rgba(13, 110, 253, 0.45);
 }
 .brick-crm-code {
     font-size: 0.88rem;
@@ -431,113 +431,113 @@
 
 /* Dark Mode Overrides for IMS Bricks Selector & Area Modal */
 [data-theme="dark"] #areaModal .modal-content {
-    background-color: #161a22 !important;
-    border-color: #2d3340 !important;
+    background-color: #161a22;
+    border-color: #2d3340;
 }
 [data-theme="dark"] #areaModal .modal-header,
 [data-theme="dark"] #areaModal .modal-footer {
-    background-color: #1a1e26 !important;
-    border-color: #2d3340 !important;
+    background-color: #1a1e26;
+    border-color: #2d3340;
 }
 [data-theme="dark"] #modalLineContainer .modal-line-box,
 [data-theme="dark"] #modalLineContainer .bg-light,
 [data-theme="dark"] #modalLineContainer > div {
-    background-color: #1a1e26 !important;
-    border-color: #2d3340 !important;
+    background-color: #1a1e26;
+    border-color: #2d3340;
 }
 [data-theme="dark"] #modalLineContainer #modalLineName {
-    color: #58a6ff !important;
+    color: #58a6ff;
 }
 [data-theme="dark"] #modalBricksContainer,
 [data-theme="dark"] .modal-bricks-container,
 [data-theme="dark"] #modalBricksContainer.bg-light {
-    background-color: #11141a !important;
-    border-color: #2d3340 !important;
+    background-color: #11141a;
+    border-color: #2d3340;
 }
 [data-theme="dark"] #modalBricksContainer .border-bottom {
-    border-color: #2d3340 !important;
+    border-color: #2d3340;
 }
 [data-theme="dark"] #modalBricksContainer .text-muted {
-    color: #8b949e !important;
+    color: #8b949e;
 }
 [data-theme="dark"] #modalBricksContainer strong {
-    color: #f0f6fc !important;
+    color: #f0f6fc;
 }
 [data-theme="dark"] .brick-checkbox-card,
 [data-theme="dark"] #modalBricksContainer .brick-checkbox-card,
 [data-theme="dark"] .brick-checkbox-card.bg-white,
 [data-theme="dark"] #modalBricksContainer .brick-checkbox-card.bg-white {
-    background-color: #1a1e26 !important;
-    border-color: #2e3542 !important;
-    color: #f0f6fc !important;
+    background-color: #1a1e26;
+    border-color: #2e3542;
+    color: #f0f6fc;
 }
 [data-theme="dark"] .brick-checkbox-card:hover,
 [data-theme="dark"] #modalBricksContainer .brick-checkbox-card:hover {
-    background-color: #222733 !important;
-    border-color: #58a6ff !important;
+    background-color: #222733;
+    border-color: #58a6ff;
 }
 [data-theme="dark"] .brick-checkbox-card.selected,
 [data-theme="dark"] #modalBricksContainer .brick-checkbox-card.selected {
-    background-color: rgba(56, 139, 253, 0.18) !important;
-    border-color: #388bfd !important;
-    color: #ffffff !important;
+    background-color: rgba(56, 139, 253, 0.18);
+    border-color: #388bfd;
+    color: #ffffff;
     box-shadow: 0 0 0 1px rgba(56, 139, 253, 0.35);
 }
 [data-theme="dark"] .brick-checkbox-card .form-check-label,
 [data-theme="dark"] .brick-checkbox-card label,
 [data-theme="dark"] .brick-checkbox-card .text-dark {
-    color: #f0f6fc !important;
+    color: #f0f6fc;
 }
 [data-theme="dark"] .brick-crm-code {
-    color: #58a6ff !important;
+    color: #58a6ff;
     font-weight: 600;
 }
 [data-theme="dark"] .brick-scope-description {
-    color: #94a3b8 !important;
+    color: #94a3b8;
 }
 [data-theme="dark"] .brick-checkbox-card.selected .brick-scope-description {
-    color: #bfdbfe !important;
+    color: #bfdbfe;
 }
 [data-theme="dark"] .brick-checkbox-card .badge.bg-secondary-subtle {
-    background-color: rgba(148, 163, 184, 0.15) !important;
-    color: #94a3b8 !important;
-    border-color: rgba(148, 163, 184, 0.3) !important;
+    background-color: rgba(148, 163, 184, 0.15);
+    color: #94a3b8;
+    border-color: rgba(148, 163, 184, 0.3);
 }
 [data-theme="dark"] #brickSectorFilterPills .sector-pill.btn-outline-secondary {
-    background-color: #1a1e26 !important;
-    color: #c9d1d9 !important;
-    border-color: #3d4554 !important;
+    background-color: #1a1e26;
+    color: #c9d1d9;
+    border-color: #3d4554;
 }
 [data-theme="dark"] #brickSectorFilterPills .sector-pill.btn-outline-secondary:hover {
-    background-color: #282d38 !important;
-    color: #ffffff !important;
-    border-color: #58a6ff !important;
+    background-color: #282d38;
+    color: #ffffff;
+    border-color: #58a6ff;
 }
 [data-theme="dark"] #brickSectorFilterPills .sector-pill.btn-primary.active {
-    background-color: #1f6feb !important;
-    border-color: #388bfd !important;
-    color: #ffffff !important;
+    background-color: #1f6feb;
+    border-color: #388bfd;
+    color: #ffffff;
     box-shadow: 0 0 8px rgba(31, 111, 235, 0.4);
 }
 [data-theme="dark"] #areaModal .input-group-text,
 [data-theme="dark"] #areaModal .input-group-text.bg-light {
-    background-color: #232731 !important;
-    border-color: #3d4554 !important;
-    color: #8b949e !important;
+    background-color: #232731;
+    border-color: #3d4554;
+    color: #8b949e;
 }
 [data-theme="dark"] #areaModal .input-group .btn-outline-secondary {
-    background-color: #232731 !important;
-    border-color: #3d4554 !important;
-    color: #c9d1d9 !important;
+    background-color: #232731;
+    border-color: #3d4554;
+    color: #c9d1d9;
 }
 [data-theme="dark"] #areaModal .input-group .btn-outline-secondary:hover {
-    background-color: #2d3340 !important;
-    color: #ffffff !important;
-    border-color: #58a6ff !important;
+    background-color: #2d3340;
+    color: #ffffff;
+    border-color: #58a6ff;
 }
 [data-theme="dark"] #deleteModal .modal-content {
-    background-color: #161a22 !important;
-    border-color: #2d3340 !important;
+    background-color: #161a22;
+    border-color: #2d3340;
 }
 /* --- END: IMS Bricks Selector --- */
 /* --- Active Mapped Aliases Segmented Tabs --- */
@@ -616,9 +616,9 @@
 }
 
 .btn-xs {
-    font-size: 0.75rem !important;
-    padding: 0.2rem 0.55rem !important;
-    line-height: 1.25 !important;
+    font-size: 0.75rem;
+    padding: 0.2rem 0.55rem;
+    line-height: 1.25;
 }
 
 
@@ -629,8 +629,8 @@
    ========================================================================== */
 .area-actions-cell,
 .user-actions-cell {
-  white-space: nowrap !important;
-  min-width: 90px !important;
+  white-space: nowrap;
+  min-width: 90px;
 }
 
 .area-actions-cell .btn,
@@ -640,41 +640,41 @@
 .btn-action-key,
 .btn-action-status,
 .btn-user-impersonate {
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  width: 32px !important;
-  height: 32px !important;
-  min-width: 32px !important;
-  min-height: 32px !important;
-  padding: 0 !important;
-  border-radius: 8px !important;
-  border: 1px solid #d0d7de !important;
-  background-color: #ffffff !important;
-  cursor: pointer !important;
-  transition: all 0.15s ease !important;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05) !important;
-  vertical-align: middle !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid #d0d7de;
+  background-color: #ffffff;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  vertical-align: middle;
 }
 
 .btn-action-edit:hover {
-  background-color: rgba(13, 110, 253, 0.1) !important;
-  border-color: #0d6efd !important;
-  color: #0d6efd !important;
+  background-color: rgba(13, 110, 253, 0.1);
+  border-color: #0d6efd;
+  color: #0d6efd;
   transform: translateY(-1px);
 }
 
 .btn-action-delete:hover {
-  background-color: rgba(220, 53, 69, 0.1) !important;
-  border-color: #dc3545 !important;
-  color: #dc3545 !important;
+  background-color: rgba(220, 53, 69, 0.1);
+  border-color: #dc3545;
+  color: #dc3545;
   transform: translateY(-1px);
 }
 
 .btn-action-key:hover {
-  background-color: rgba(217, 119, 6, 0.1) !important;
-  border-color: #d97706 !important;
-  color: #d97706 !important;
+  background-color: rgba(217, 119, 6, 0.1);
+  border-color: #d97706;
+  color: #d97706;
   transform: translateY(-1px);
 }
 
@@ -690,59 +690,59 @@
 [data-theme="dark"] .btn-action-key,
 [data-theme="dark"] .btn-action-status,
 [data-theme="dark"] .btn-user-impersonate {
-  background-color: #1a1e26 !important;
-  border-color: #333d4d !important;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3) !important;
+  background-color: #1a1e26;
+  border-color: #333d4d;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
 }
 
 [data-theme="dark"] .btn-action-edit:hover {
-  background-color: rgba(56, 139, 253, 0.22) !important;
-  border-color: #388bfd !important;
-  color: #58a6ff !important;
-  box-shadow: 0 0 8px rgba(56, 139, 253, 0.4) !important;
+  background-color: rgba(56, 139, 253, 0.22);
+  border-color: #388bfd;
+  color: #58a6ff;
+  box-shadow: 0 0 8px rgba(56, 139, 253, 0.4);
 }
 
 [data-theme="dark"] .btn-action-delete:hover {
-  background-color: rgba(248, 81, 73, 0.22) !important;
-  border-color: #f85149 !important;
-  color: #ff7b72 !important;
-  box-shadow: 0 0 8px rgba(248, 81, 73, 0.4) !important;
+  background-color: rgba(248, 81, 73, 0.22);
+  border-color: #f85149;
+  color: #ff7b72;
+  box-shadow: 0 0 8px rgba(248, 81, 73, 0.4);
 }
 
 [data-theme="dark"] .btn-action-key:hover {
-  background-color: rgba(210, 153, 34, 0.22) !important;
-  border-color: #d29922 !important;
-  color: #e3b341 !important;
-  box-shadow: 0 0 8px rgba(210, 153, 34, 0.4) !important;
+  background-color: rgba(210, 153, 34, 0.22);
+  border-color: #d29922;
+  color: #e3b341;
+  box-shadow: 0 0 8px rgba(210, 153, 34, 0.4);
 }
 
 /* ==========================================================================
    Area Streets Collapsible Drawer & Toggle Button (Option 1 - Expandable)
    ========================================================================== */
 .area-scope-toggle-btn {
-  font-size: 0.725rem !important;
-  font-weight: 500 !important;
-  padding: 2px 10px !important;
-  border-radius: 9999px !important;
-  border: 1px solid #cbd5e1 !important;
-  background-color: #f1f5f9 !important;
-  color: var(--info) !important;
-  cursor: pointer !important;
-  transition: all 0.15s ease-in-out !important;
-  text-decoration: none !important;
-  line-height: 1.35 !important;
+  font-size: 0.725rem;
+  font-weight: 500;
+  padding: 2px 10px;
+  border-radius: 9999px;
+  border: 1px solid #cbd5e1;
+  background-color: #f1f5f9;
+  color: var(--info);
+  cursor: pointer;
+  transition: all 0.15s ease-in-out;
+  text-decoration: none;
+  line-height: 1.35;
 }
 
 .area-scope-toggle-btn:hover {
-  background-color: #e0f2fe !important;
-  border-color: var(--info) !important;
-  color: #0369a1 !important;
+  background-color: #e0f2fe;
+  border-color: var(--info);
+  color: #0369a1;
 }
 
 .area-scope-toggle-btn.active {
-  background-color: var(--info) !important;
-  border-color: var(--info) !important;
-  color: #ffffff !important;
+  background-color: var(--info);
+  border-color: var(--info);
+  color: #ffffff;
 }
 
 .area-scope-toggle-btn .scope-pin-icon {
@@ -766,8 +766,8 @@
 }
 
 .area-scope-streets {
-  font-size: 0.775rem !important;
-  line-height: 1.45 !important;
+  font-size: 0.775rem;
+  line-height: 1.45;
   color: var(--text-secondary);
   direction: rtl;
   text-align: right;
@@ -786,36 +786,36 @@
 
 /* Dark Mode Overrides for Area Scope Drawer */
 [data-theme="dark"] .area-scope-toggle-btn {
-  background-color: #161e2e !important;
-  border-color: #2e3a4e !important;
-  color: var(--info) !important;
+  background-color: #161e2e;
+  border-color: #2e3a4e;
+  color: var(--info);
 }
 
 [data-theme="dark"] .area-scope-toggle-btn:hover {
-  background-color: #1e293b !important;
-  border-color: var(--info) !important;
-  color: #7dd3fc !important;
+  background-color: #1e293b;
+  border-color: var(--info);
+  color: #7dd3fc;
 }
 
 [data-theme="dark"] .area-scope-toggle-btn.active {
-  background-color: var(--info) !important;
-  border-color: var(--info) !important;
-  color: #ffffff !important;
+  background-color: var(--info);
+  border-color: var(--info);
+  color: #ffffff;
 }
 
 [data-theme="dark"] .area-scope-drawer {
-  background: #0f172a !important;
-  border-color: #1e293b !important;
-  color: #e2e8f0 !important;
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4) !important;
+  background: #0f172a;
+  border-color: #1e293b;
+  color: #e2e8f0;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4);
 }
 
 [data-theme="dark"] .area-scope-item + .area-scope-item {
-  border-top-color: #1e293b !important;
+  border-top-color: #1e293b;
 }
 
 [data-theme="dark"] .area-scope-streets {
-  color: #cbd5e1 !important;
+  color: #cbd5e1;
 }
 
 .area-merge-list-box,
@@ -825,9 +825,9 @@
 
 [data-theme="dark"] .area-merge-list-box,
 [data-theme="dark"] .area-split-bricks-box {
-  background-color: var(--text-primary) !important;
-  border-color: #1e293b !important;
-  color: #e2e8f0 !important;
+  background-color: var(--text-primary);
+  border-color: #1e293b;
+  color: #e2e8f0;
 }
 
 .btn-action-split {

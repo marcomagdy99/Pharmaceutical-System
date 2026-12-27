@@ -114,13 +114,13 @@
 
 .pending-approval-card {
   background: var(--surface-card, var(--white));
-  border: 1px solid var(--border-main) !important;
+  border: 1px solid var(--border-main);
   border-radius: 14px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
   transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
   width: 100%;
   max-width: 480px;
-  margin-bottom: 0 !important;
+  margin-bottom: 0;
   display: flex;
   flex-direction: column;
 }
@@ -128,7 +128,7 @@
 .pending-approval-card:hover {
   transform: translateY(-2px);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.08);
-  border-color: rgba(13, 110, 253, 0.35) !important;
+  border-color: rgba(13, 110, 253, 0.35);
 }
 
 .pending-approval-card .card-body {
@@ -524,11 +524,11 @@
 
 [data-theme="dark"] .pending-approval-card {
   background-color: var(--surface-card, #161b22);
-  border-color: var(--border-main, #30363d) !important;
+  border-color: var(--border-main, #30363d);
 }
 
 [data-theme="dark"] .pending-approval-card:hover {
-  border-color: rgba(56, 139, 253, 0.45) !important;
+  border-color: rgba(56, 139, 253, 0.45);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 

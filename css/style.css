@@ -209,8 +209,8 @@ html.theme-transitioning,
 html.theme-transitioning *,
 html.theme-transitioning *::before,
 html.theme-transitioning *::after {
-  transition: background-color 0.25s ease, border-color 0.25s ease, color 0.25s ease, box-shadow 0.25s ease !important;
-  transition-delay: 0s !important;
+  transition: background-color 0.25s ease, border-color 0.25s ease, color 0.25s ease, box-shadow 0.25s ease;
+  transition-delay: 0s;
 }
 
 /* --- Universal Accessible Focus Ring --- */
@@ -224,8 +224,8 @@ input[type="date"]:focus,
 input[type="search"]:focus,
 select:focus,
 textarea:focus {
-  border-color: var(--primary) !important;
-  box-shadow: var(--shadow-focus) !important;
+  border-color: var(--primary);
+  box-shadow: var(--shadow-focus);
   outline: none;
 }
 /* --- Branded Text Selection ---
@@ -259,7 +259,7 @@ textarea,
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
   select,
   textarea {
-    font-size: 16px !important;
+    font-size: 16px;
   }
 }
 
@@ -270,10 +270,10 @@ textarea,
   *,
   *::before,
   *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
+    animation-duration: 0.01ms;
+    animation-iteration-count: 1;
+    transition-duration: 0.01ms;
+    scroll-behavior: auto;
   }
 }
 /* --- END: Reset & Base Styles --- */
@@ -1547,11 +1547,11 @@ a.btn-sm {
   font-weight: 600;
 }
 .input-readonly-muted {
-  background: var(--gray-100, #f1f5f9) !important;
+  background: var(--gray-100, #f1f5f9);
 }
 [data-theme="dark"] .input-readonly-muted {
-  background: #252b36 !important;
-  color: #94a3b8 !important;
+  background: #252b36;
+  color: #94a3b8;
 }
 .visit-insertion-meta-box {
   background: rgba(13, 110, 253, 0.06);
@@ -1566,16 +1566,16 @@ a.btn-sm {
   align-items: center;
 }
 [data-theme="dark"] .visit-insertion-meta-box {
-  background: rgba(13, 110, 253, 0.12) !important;
-  border-color: rgba(13, 110, 253, 0.35) !important;
-  color: #cbd5e1 !important;
+  background: rgba(13, 110, 253, 0.12);
+  border-color: rgba(13, 110, 253, 0.35);
+  color: #cbd5e1;
 }
 .visit-insertion-meta-value {
   font-weight: 600;
   color: var(--primary);
 }
 [data-theme="dark"] .visit-insertion-meta-value {
-  color: var(--primary) !important;
+  color: var(--primary);
 }
 .costing-modal-body-scroll {
   max-height: 520px;
@@ -1593,15 +1593,15 @@ a.btn-sm {
   font-weight: 600;
 }
 [data-theme="dark"] .costing-modal-summary-bar {
-  background: #1e2229 !important;
-  color: #f1f3f5 !important;
+  background: #1e2229;
+  color: #f1f3f5;
 }
 .costing-modal-total-text {
   color: var(--primary, #0052cc);
   font-size: 1rem;
 }
 [data-theme="dark"] .costing-modal-total-text {
-  color: var(--primary) !important;
+  color: var(--primary);
 }
 .costing-report-table {
   width: 100%;
@@ -1925,9 +1925,9 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 }
 
 [data-theme="dark"] .reschedule-modal-box {
-  background: #1e2229 !important;
-  border-color: #2d3340 !important;
-  color: #f1f3f5 !important;
+  background: #1e2229;
+  border-color: #2d3340;
+  color: #f1f3f5;
 }
 
 .reschedule-header {
@@ -1940,7 +1940,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 }
 
 [data-theme="dark"] .reschedule-header {
-  border-bottom-color: #2d3340 !important;
+  border-bottom-color: #2d3340;
 }
 
 .reschedule-title {
@@ -1975,9 +1975,9 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 }
 
 [data-theme="dark"] .reschedule-quota-banner {
-  background: rgba(13, 110, 253, 0.15) !important;
-  border-color: rgba(13, 110, 253, 0.35) !important;
-  color: var(--primary) !important;
+  background: rgba(13, 110, 253, 0.15);
+  border-color: rgba(13, 110, 253, 0.35);
+  color: var(--primary);
 }
 
 .reschedule-target-box {
@@ -1989,8 +1989,8 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 }
 
 [data-theme="dark"] .reschedule-target-box {
-  background: #171a1f !important;
-  border-color: #2d3340 !important;
+  background: #171a1f;
+  border-color: #2d3340;
 }
 
 .reschedule-target-name {
@@ -2005,7 +2005,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 }
 
 [data-theme="dark"] .reschedule-target-sub {
-  color: #94a3b8 !important;
+  color: #94a3b8;
 }
 
 .reschedule-actions-row {
@@ -2028,7 +2028,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 }
 
 [data-theme="dark"] .reschedule-radio-label-danger {
-  color: #f87171 !important;
+  color: #f87171;
 }
 
 .reschedule-date-grid {
@@ -2052,7 +2052,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 }
 
 [data-theme="dark"] .reschedule-footer {
-  border-top-color: #2d3340 !important;
+  border-top-color: #2d3340;
 }
 /* --- END: Reschedule & Missed Call Modal Styles --- */
 
@@ -2429,12 +2429,12 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   background: rgba(96, 165, 250, 0.15);
 }
 [data-theme="dark"] .notif-clear-btn {
-  color: #f87171 !important;
+  color: #f87171;
   background: transparent;
 }
 [data-theme="dark"] .notif-clear-btn:hover {
-  color: #fca5a5 !important;
-  background: rgba(239, 68, 68, 0.2) !important;
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.2);
 }
 [data-theme="dark"] .notif-btn-delete {
   color: var(--text-muted);
@@ -2444,7 +2444,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   background: rgba(239, 68, 68, 0.2);
 }
 [data-theme="dark"] .notif-dropdown-footer .text-muted {
-  color: #94a3b8 !important;
+  color: #94a3b8;
 }
 [data-theme="dark"] .notif-item-icon.type-default {
   background: rgba(13, 110, 253, 0.2);
@@ -2576,10 +2576,10 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 }
 /* Global Utilities */
 .text-danger {
-  color: var(--danger) !important;
+  color: var(--danger);
 }
 [data-theme="dark"] .text-danger {
-  color: #f87171 !important;
+  color: #f87171;
 }
 .btn-link {
   background: transparent;
@@ -2677,16 +2677,16 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 }
 
 .sidebar-nav-link.active {
-  background: var(--primary) !important;
-  color: #ffffff !important;
+  background: var(--primary);
+  color: #ffffff;
   font-weight: 600;
   box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
 }
 
 .sidebar-nav-link.active .sidebar-nav-icon,
 .sidebar-nav-link.active .nav-svg-icon {
-  stroke: #ffffff !important;
-  color: #ffffff !important;
+  stroke: #ffffff;
+  color: #ffffff;
 }
 
 .sidebar-nav-icon {
@@ -2768,8 +2768,8 @@ body.dark-theme .sidebar-nav-link:hover {
 
 [data-theme="dark"] .sidebar-nav-link.active,
 body.dark-theme .sidebar-nav-link.active {
-  background: var(--primary) !important;
-  color: #ffffff !important;
+  background: var(--primary);
+  color: #ffffff;
 }
 
 [data-theme="dark"] .sidebar-nav-icon,
@@ -2929,7 +2929,7 @@ button[class*="action-btn"] .btn-svg-icon,
 
 /* Defensive guard: prevent uninitialized or unstyled modals from bleeding into page flow */
 .modal:not(.show):not(.active) {
-  display: none !important;
+  display: none;
 }
 
 
@@ -2940,47 +2940,47 @@ button[class*="action-btn"] .btn-svg-icon,
 [data-theme="dark"] .bg-light,
 [data-theme="dark"] .table thead.bg-light,
 [data-theme="dark"] .card.bg-light {
-  background-color: #1e2229 !important;
-  color: #f1f3f5 !important;
-  border-color: #2d3340 !important;
+  background-color: #1e2229;
+  color: #f1f3f5;
+  border-color: #2d3340;
 }
 
 [data-theme="dark"] .text-dark {
-  color: #f1f3f5 !important;
+  color: #f1f3f5;
 }
 
 [data-theme="dark"] .text-muted {
-  color: #94a3b8 !important;
+  color: #94a3b8;
 }
 
 [data-theme="dark"] .input-group-text.bg-light,
 [data-theme="dark"] .input-group-text.bg-white {
-  background-color: #232731 !important;
-  color: #9da5b1 !important;
-  border-color: #3d4554 !important;
+  background-color: #232731;
+  color: #9da5b1;
+  border-color: #3d4554;
 }
 
 [data-theme="dark"] .btn-light {
-  background-color: #232731 !important;
-  color: #e2e8f0 !important;
-  border-color: #3d4554 !important;
+  background-color: #232731;
+  color: #e2e8f0;
+  border-color: #3d4554;
 }
 
 [data-theme="dark"] .btn-light:hover {
-  background-color: #2d3340 !important;
-  color: #ffffff !important;
-  border-color: #4b5563 !important;
+  background-color: #2d3340;
+  color: #ffffff;
+  border-color: #4b5563;
 }
 
 [data-theme="dark"] .btn-outline-secondary {
-  color: #cbd5e1 !important;
-  border-color: #3d4554 !important;
+  color: #cbd5e1;
+  border-color: #3d4554;
 }
 
 [data-theme="dark"] .btn-outline-secondary:hover {
-  background-color: #2d3340 !important;
-  color: #ffffff !important;
-  border-color: #4b5563 !important;
+  background-color: #2d3340;
+  color: #ffffff;
+  border-color: #4b5563;
 }
 
 
@@ -2990,8 +2990,8 @@ button[class*="action-btn"] .btn-svg-icon,
    ========================================================================== */
 .area-actions-cell,
 .user-actions-cell {
-  white-space: nowrap !important;
-  min-width: 90px !important;
+  white-space: nowrap;
+  min-width: 90px;
 }
 
 .area-actions-cell .btn,
@@ -3001,41 +3001,41 @@ button[class*="action-btn"] .btn-svg-icon,
 .btn-action-key,
 .btn-action-status,
 .btn-user-impersonate {
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  width: 32px !important;
-  height: 32px !important;
-  min-width: 32px !important;
-  min-height: 32px !important;
-  padding: 0 !important;
-  border-radius: 8px !important;
-  border: 1px solid #d0d7de !important;
-  background-color: #ffffff !important;
-  cursor: pointer !important;
-  transition: all 0.15s ease !important;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05) !important;
-  vertical-align: middle !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid #d0d7de;
+  background-color: #ffffff;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  vertical-align: middle;
 }
 
 .btn-action-edit:hover {
-  background-color: rgba(13, 110, 253, 0.1) !important;
-  border-color: #0d6efd !important;
-  color: #0d6efd !important;
+  background-color: rgba(13, 110, 253, 0.1);
+  border-color: #0d6efd;
+  color: #0d6efd;
   transform: translateY(-1px);
 }
 
 .btn-action-delete:hover {
-  background-color: rgba(220, 53, 69, 0.1) !important;
-  border-color: #dc3545 !important;
-  color: #dc3545 !important;
+  background-color: rgba(220, 53, 69, 0.1);
+  border-color: #dc3545;
+  color: #dc3545;
   transform: translateY(-1px);
 }
 
 .btn-action-key:hover {
-  background-color: rgba(217, 119, 6, 0.1) !important;
-  border-color: #d97706 !important;
-  color: #d97706 !important;
+  background-color: rgba(217, 119, 6, 0.1);
+  border-color: #d97706;
+  color: #d97706;
   transform: translateY(-1px);
 }
 
@@ -3051,37 +3051,37 @@ button[class*="action-btn"] .btn-svg-icon,
 [data-theme="dark"] .btn-action-key,
 [data-theme="dark"] .btn-action-status,
 [data-theme="dark"] .btn-user-impersonate {
-  background-color: #1a1e26 !important;
-  border-color: #333d4d !important;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3) !important;
+  background-color: #1a1e26;
+  border-color: #333d4d;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
 }
 
 [data-theme="dark"] .btn-action-edit:hover {
-  background-color: rgba(56, 139, 253, 0.22) !important;
-  border-color: #388bfd !important;
-  color: #58a6ff !important;
-  box-shadow: 0 0 8px rgba(56, 139, 253, 0.4) !important;
+  background-color: rgba(56, 139, 253, 0.22);
+  border-color: #388bfd;
+  color: #58a6ff;
+  box-shadow: 0 0 8px rgba(56, 139, 253, 0.4);
 }
 
 [data-theme="dark"] .btn-action-delete:hover {
-  background-color: rgba(248, 81, 73, 0.22) !important;
-  border-color: #f85149 !important;
-  color: #ff7b72 !important;
-  box-shadow: 0 0 8px rgba(248, 81, 73, 0.4) !important;
+  background-color: rgba(248, 81, 73, 0.22);
+  border-color: #f85149;
+  color: #ff7b72;
+  box-shadow: 0 0 8px rgba(248, 81, 73, 0.4);
 }
 
 [data-theme="dark"] .btn-action-key:hover {
-  background-color: rgba(210, 153, 34, 0.22) !important;
-  border-color: #d29922 !important;
-  color: #e3b341 !important;
-  box-shadow: 0 0 8px rgba(210, 153, 34, 0.4) !important;
+  background-color: rgba(210, 153, 34, 0.22);
+  border-color: #d29922;
+  color: #e3b341;
+  box-shadow: 0 0 8px rgba(210, 153, 34, 0.4);
 }
 
 
 /* Mobile Header Pill & Topbar Wrap Polish (<= 768px) */
 @media (max-width: 768px) {
   .topbar {
-    height: auto !important;
+    height: auto;
     min-height: 0;
     padding: 8px 12px 10px;
     gap: 8px;
@@ -3091,7 +3091,7 @@ button[class*="action-btn"] .btn-svg-icon,
   }
   .pharma-user-mobile-row .pharma-user-status-pill {
     flex-wrap: wrap;
-    height: auto !important;
+    height: auto;
     min-height: 36px;
     padding: 6px 12px;
     gap: 4px 8px;

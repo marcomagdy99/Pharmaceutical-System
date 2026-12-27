@@ -363,41 +363,41 @@
 
     /* Tab 9: Accounts Costing - 5 columns with inline action buttons */
     #tabPanel-accounts-costing .costing-filter-actions {
-        display: flex !important;
-        flex-direction: row !important;
-        align-items: flex-end !important;
-        gap: 6px !important;
-        width: 100% !important;
+        display: flex;
+        flex-direction: row;
+        align-items: flex-end;
+        gap: 6px;
+        width: 100%;
     }
     #tabPanel-accounts-costing .costing-btn-show {
-        flex: 2 1 0 !important;
-        width: auto !important;
-        max-width: none !important;
-        height: 40px !important;
-        padding: 0 8px !important;
-        font-size: 0.82rem !important;
-        white-space: nowrap !important;
+        flex: 2 1 0;
+        width: auto;
+        max-width: none;
+        height: 40px;
+        padding: 0 8px;
+        font-size: 0.82rem;
+        white-space: nowrap;
     }
     #tabPanel-accounts-costing .costing-btn-reset {
-        flex: 0 0 38px !important;
-        width: 38px !important;
-        min-width: 38px !important;
-        max-width: 38px !important;
-        height: 40px !important;
-        padding: 0 !important;
-        display: inline-flex !important;
-        align-items: center !important;
-        justify-content: center !important;
-        font-size: 1.1rem !important;
+        flex: 0 0 38px;
+        width: 38px;
+        min-width: 38px;
+        max-width: 38px;
+        height: 40px;
+        padding: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.1rem;
     }
     #tabPanel-accounts-costing .costing-btn-excel {
-        flex: 2 1 0 !important;
-        width: auto !important;
-        max-width: none !important;
-        height: 40px !important;
-        padding: 0 8px !important;
-        font-size: 0.82rem !important;
-        white-space: nowrap !important;
+        flex: 2 1 0;
+        width: auto;
+        max-width: none;
+        height: 40px;
+        padding: 0 8px;
+        font-size: 0.82rem;
+        white-space: nowrap;
     }
 }
 
@@ -573,46 +573,46 @@
 }
 
 .multi-select-item {
-    display: flex !important;
-    flex-direction: row !important;
-    align-items: center !important;
-    justify-content: flex-start !important;
-    gap: 10px !important;
-    padding: 6px 8px !important;
-    border-radius: 6px !important;
-    cursor: pointer !important;
-    font-size: 0.88rem !important;
-    font-weight: 500 !important;
-    color: #1f2937 !important;
-    height: auto !important;
-    min-height: 28px !important;
-    max-height: none !important;
-    line-height: 1.4 !important;
-    overflow: visible !important;
-    user-select: none !important;
-    white-space: nowrap !important;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 10px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 0.88rem;
+    font-weight: 500;
+    color: #1f2937;
+    height: auto;
+    min-height: 28px;
+    max-height: none;
+    line-height: 1.4;
+    overflow: visible;
+    user-select: none;
+    white-space: nowrap;
 }
 
 .multi-select-item span {
-    color: #1f2937 !important;
-    font-size: 0.88rem !important;
-    font-weight: 500 !important;
-    display: inline-block !important;
-    line-height: 1.3 !important;
-    white-space: nowrap !important;
-    flex: 0 1 auto !important;
+    color: #1f2937;
+    font-size: 0.88rem;
+    font-weight: 500;
+    display: inline-block;
+    line-height: 1.3;
+    white-space: nowrap;
+    flex: 0 1 auto;
 }
 
 .multi-select-item input[type="checkbox"] {
-    width: 16px !important;
-    min-width: 16px !important;
-    max-width: 16px !important;
-    height: 16px !important;
-    min-height: 16px !important;
-    max-height: 16px !important;
-    margin: 0 !important;
-    cursor: pointer !important;
-    flex: 0 0 16px !important;
+    width: 16px;
+    min-width: 16px;
+    max-width: 16px;
+    height: 16px;
+    min-height: 16px;
+    max-height: 16px;
+    margin: 0;
+    cursor: pointer;
+    flex: 0 0 16px;
 }
 
 .multi-select-item:hover {
@@ -1287,16 +1287,16 @@
         box-sizing: border-box;
     }
     .sales-filter-field {
-        min-width: 0 !important;
-        max-width: 100% !important;
-        box-sizing: border-box !important;
+        min-width: 0;
+        max-width: 100%;
+        box-sizing: border-box;
     }
     .sales-filter-field select,
     .sales-filter-field input:not([type="checkbox"]) {
-        width: 100% !important;
-        max-width: 100% !important;
-        min-width: 0 !important;
-        box-sizing: border-box !important;
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+        box-sizing: border-box;
     }
     .sales-filter-field.col-line {
         grid-column: 1 / 3;
@@ -1697,11 +1697,11 @@
 }
 
 [data-theme="dark"] .multi-select-item {
-    color: #f1f5f9 !important;
+    color: #f1f5f9;
 }
 
 [data-theme="dark"] .multi-select-item span {
-    color: #f1f5f9 !important;
+    color: #f1f5f9;
 }
 
 [data-theme="dark"] .multi-select-item:hover {
@@ -2625,7 +2625,7 @@
     .btn,
     button,
     #adminBadgeNotice {
-        display: none !important;
+        display: none;
     }
 
     /* Reset background and container overflow */
@@ -2634,138 +2634,138 @@
     .app,
     .main-content,
     .content {
-        background: #ffffff !important;
-        color: #000000 !important;
-        margin: 0 !important;
-        padding: 0 !important;
-        overflow: visible !important;
-        height: auto !important;
-        width: 100% !important;
-        box-shadow: none !important;
+        background: #ffffff;
+        color: #000000;
+        margin: 0;
+        padding: 0;
+        overflow: visible;
+        height: auto;
+        width: 100%;
+        box-shadow: none;
     }
 
     /* Only show the currently active report panel */
     .report-content-panel {
-        display: none !important;
+        display: none;
     }
 
     .report-content-panel.active {
-        display: block !important;
-        padding: 0 !important;
-        margin: 0 !important;
+        display: block;
+        padding: 0;
+        margin: 0;
     }
 
     /* Clean Card Layout for Printed Directory (Doctors / Pharmacies) */
     .directory-cards-grid {
-        display: grid !important;
-        grid-template-columns: repeat(2, 1fr) !important;
-        gap: 12px !important;
-        margin-top: 10px !important;
-        page-break-inside: auto !important;
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 12px;
+        margin-top: 10px;
+        page-break-inside: auto;
     }
 
     .directory-card {
-        border: 1px solid #dee2e6 !important;
-        border-radius: 8px !important;
-        padding: 12px !important;
-        box-shadow: none !important;
-        page-break-inside: avoid !important;
-        break-inside: avoid !important;
-        background: #ffffff !important;
-        color: #212529 !important;
+        border: 1px solid #dee2e6;
+        border-radius: 8px;
+        padding: 12px;
+        box-shadow: none;
+        page-break-inside: avoid;
+        break-inside: avoid;
+        background: #ffffff;
+        color: #212529;
     }
 
     .directory-avatar-icon {
-        background: #e7f1ff !important;
-        color: #0a58ca !important;
-        border: 1px solid #b6d4fe !important;
+        background: #e7f1ff;
+        color: #0a58ca;
+        border: 1px solid #b6d4fe;
     }
 
     .directory-title {
-        color: var(--text-primary) !important;
+        color: var(--text-primary);
     }
 
     .badge {
-        border: 1px solid #ccc !important;
-        background: #f8f9fa !important;
-        color: #333333 !important;
+        border: 1px solid #ccc;
+        background: #f8f9fa;
+        color: #333333;
     }
 
     .badge-primary {
-        background: #cfe2ff !important;
-        color: #084298 !important;
-        border-color: #b6d4fe !important;
+        background: #cfe2ff;
+        color: #084298;
+        border-color: #b6d4fe;
     }
 
     .badge-success {
-        background: #d1e7dd !important;
-        color: #0f5132 !important;
-        border-color: #badbcc !important;
+        background: #d1e7dd;
+        color: #0f5132;
+        border-color: #badbcc;
     }
 
     /* Table styling for Sales & Coverage Reports */
     .table-container {
-        overflow: visible !important;
-        border: none !important;
-        box-shadow: none !important;
+        overflow: visible;
+        border: none;
+        box-shadow: none;
     }
 
     .report-table {
-        width: 100% !important;
-        border-collapse: collapse !important;
-        page-break-inside: auto !important;
+        width: 100%;
+        border-collapse: collapse;
+        page-break-inside: auto;
     }
 
     .report-table th,
     .report-table td {
-        border: 1px solid #dee2e6 !important;
-        padding: 8px 10px !important;
-        color: #212529 !important;
-        background: #ffffff !important;
+        border: 1px solid #dee2e6;
+        padding: 8px 10px;
+        color: #212529;
+        background: #ffffff;
     }
 
     .report-table th {
-        background-color: #f1f3f5 !important;
-        font-weight: 700 !important;
+        background-color: #f1f3f5;
+        font-weight: 700;
     }
 
     .report-table tr {
-        page-break-inside: avoid !important;
-        break-inside: avoid !important;
+        page-break-inside: avoid;
+        break-inside: avoid;
     }
 
     /* KPI Cards row in Sales */
     .kpi-grid {
-        display: grid !important;
-        grid-template-columns: repeat(4, 1fr) !important;
-        gap: 10px !important;
-        margin-bottom: 15px !important;
-        page-break-inside: avoid !important;
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 10px;
+        margin-bottom: 15px;
+        page-break-inside: avoid;
     }
 
     .kpi-card {
-        border: 1px solid #dee2e6 !important;
-        box-shadow: none !important;
-        padding: 10px !important;
-        background: #ffffff !important;
+        border: 1px solid #dee2e6;
+        box-shadow: none;
+        padding: 10px;
+        background: #ffffff;
     }
 
     .kpi-value {
-        font-size: 1.25rem !important;
-        color: var(--text-primary) !important;
+        font-size: 1.25rem;
+        color: var(--text-primary);
     }
 
     /* Timeline in Daily Visits */
     .timeline-container {
-        overflow: visible !important;
+        overflow: visible;
     }
 
     .timeline-event-card {
-        border: 1px solid #dee2e6 !important;
-        box-shadow: none !important;
-        page-break-inside: avoid !important;
-        break-inside: avoid !important;
-        margin-bottom: 8px !important;
+        border: 1px solid #dee2e6;
+        box-shadow: none;
+        page-break-inside: avoid;
+        break-inside: avoid;
+        margin-bottom: 8px;
     }
 }
 
@@ -3522,27 +3522,27 @@ a.gps-action-map-btn {
 /* Mobile & Tablet Scoped Overrides (<= 768px) */
 @media (max-width: 768px) {
     #tabPanel-accounts-costing .sales-filter-form-grid {
-        display: grid !important;
-        grid-template-columns: 1fr 1fr !important;
-        gap: 10px !important;
-        width: 100% !important;
-        max-width: 100% !important;
-        box-sizing: border-box !important;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+        width: 100%;
+        max-width: 100%;
+        box-sizing: border-box;
     }
 
     #tabPanel-accounts-costing .sales-filter-field {
-        min-width: 0 !important;
-        width: 100% !important;
-        max-width: 100% !important;
-        box-sizing: border-box !important;
+        min-width: 0;
+        width: 100%;
+        max-width: 100%;
+        box-sizing: border-box;
     }
 
     #tabPanel-accounts-costing .sales-filter-field select,
     #tabPanel-accounts-costing .sales-filter-field input:not([type="checkbox"]) {
-        width: 100% !important;
-        max-width: 100% !important;
-        min-width: 0 !important;
-        box-sizing: border-box !important;
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+        box-sizing: border-box;
     }
 
     /* Full-width fields on mobile */
@@ -3552,161 +3552,161 @@ a.gps-action-map-btn {
     #tabPanel-accounts-costing .sales-filter-field.col-rep,
     #tabPanel-accounts-costing .sales-filter-field.col-area,
     #tabPanel-accounts-costing .sales-filter-field.col-search {
-        grid-column: 1 / -1 !important;
-        width: 100% !important;
-        min-width: 0 !important;
+        grid-column: 1 / -1;
+        width: 100%;
+        min-width: 0;
     }
 
     /* 50% / 50% balanced columns on mobile */
     #tabPanel-accounts-costing .sales-filter-field.col-date-from,
     #tabPanel-accounts-costing .sales-filter-field.col-class {
-        grid-column: 1 / 2 !important;
-        min-width: 0 !important;
-        width: 100% !important;
+        grid-column: 1 / 2;
+        min-width: 0;
+        width: 100%;
     }
 
     #tabPanel-accounts-costing .sales-filter-field.col-date-to,
     #tabPanel-accounts-costing .sales-filter-field.col-specialty {
-        grid-column: 2 / 3 !important;
-        min-width: 0 !important;
-        width: 100% !important;
+        grid-column: 2 / 3;
+        min-width: 0;
+        width: 100%;
     }
 
     /* Action Buttons Row */
     #tabPanel-accounts-costing .costing-filter-actions {
-        grid-column: 1 / -1 !important;
-        width: 100% !important;
-        display: flex !important;
-        gap: 8px !important;
-        align-items: center !important;
-        margin-top: 6px !important;
-        box-sizing: border-box !important;
+        grid-column: 1 / -1;
+        width: 100%;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        margin-top: 6px;
+        box-sizing: border-box;
     }
 
     #tabPanel-accounts-costing .costing-btn-show,
     #tabPanel-accounts-costing .costing-btn-excel {
-        flex: 1 1 0 !important;
-        min-width: 0 !important;
-        width: 100% !important;
-        height: 40px !important;
-        padding: 0 8px !important;
-        font-size: 0.82rem !important;
-        display: inline-flex !important;
-        align-items: center !important;
-        justify-content: center !important;
-        gap: 5px !important;
-        white-space: nowrap !important;
-        overflow: hidden !important;
-        text-overflow: ellipsis !important;
-        box-sizing: border-box !important;
+        flex: 1 1 0;
+        min-width: 0;
+        width: 100%;
+        height: 40px;
+        padding: 0 8px;
+        font-size: 0.82rem;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        box-sizing: border-box;
     }
 
     #tabPanel-accounts-costing .costing-btn-reset {
-        flex: 0 0 40px !important;
-        width: 40px !important;
-        min-width: 40px !important;
-        max-width: 40px !important;
-        height: 40px !important;
-        padding: 0 !important;
-        display: inline-flex !important;
-        align-items: center !important;
-        justify-content: center !important;
-        box-sizing: border-box !important;
-        font-size: 1.1rem !important;
+        flex: 0 0 40px;
+        width: 40px;
+        min-width: 40px;
+        max-width: 40px;
+        height: 40px;
+        padding: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        box-sizing: border-box;
+        font-size: 1.1rem;
     }
 
     /* Quick Presets Bar */
     #tabPanel-accounts-costing .costing-quick-presets-bar {
-        display: flex !important;
-        flex-direction: column !important;
-        align-items: stretch !important;
-        gap: 12px !important;
-        width: 100% !important;
-        margin-top: 14px !important;
-        box-sizing: border-box !important;
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 12px;
+        width: 100%;
+        margin-top: 14px;
+        box-sizing: border-box;
     }
 
     #tabPanel-accounts-costing .costing-quick-presets-bar .sales-period-pill {
-        width: 100% !important;
-        text-align: center !important;
-        justify-content: center !important;
-        box-sizing: border-box !important;
-        padding: 8px 12px !important;
+        width: 100%;
+        text-align: center;
+        justify-content: center;
+        box-sizing: border-box;
+        padding: 8px 12px;
     }
 
     #tabPanel-accounts-costing .costing-options-wrap {
-        display: flex !important;
-        flex-direction: column !important;
-        align-items: stretch !important;
-        gap: 10px !important;
-        width: 100% !important;
-        box-sizing: border-box !important;
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 10px;
+        width: 100%;
+        box-sizing: border-box;
     }
 
     #tabPanel-accounts-costing .costing-expenses-check {
-        width: 100% !important;
-        font-size: 0.85rem !important;
+        width: 100%;
+        font-size: 0.85rem;
     }
 
     #tabPanel-accounts-costing .costing-period-buttons-group {
-        display: grid !important;
-        grid-template-columns: repeat(4, 1fr) !important;
-        gap: 6px !important;
-        align-items: center !important;
-        width: 100% !important;
-        box-sizing: border-box !important;
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 6px;
+        align-items: center;
+        width: 100%;
+        box-sizing: border-box;
     }
 
     #tabPanel-accounts-costing .costing-period-label {
-        grid-column: 1 / -1 !important;
-        margin-bottom: 2px !important;
-        display: block !important;
-        font-size: 0.8rem !important;
+        grid-column: 1 / -1;
+        margin-bottom: 2px;
+        display: block;
+        font-size: 0.8rem;
     }
 
     #tabPanel-accounts-costing .costing-period-btn {
-        width: 100% !important;
-        min-width: 0 !important;
-        padding: 6px 2px !important;
-        font-size: 0.74rem !important;
-        text-align: center !important;
-        justify-content: center !important;
-        white-space: nowrap !important;
-        overflow: hidden !important;
-        text-overflow: ellipsis !important;
-        box-sizing: border-box !important;
+        width: 100%;
+        min-width: 0;
+        padding: 6px 2px;
+        font-size: 0.74rem;
+        text-align: center;
+        justify-content: center;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        box-sizing: border-box;
     }
 }
 
 @media (max-width: 440px) {
     #tabPanel-accounts-costing .costing-filter-actions {
-        gap: 5px !important;
+        gap: 5px;
     }
     #tabPanel-accounts-costing .costing-btn-show,
     #tabPanel-accounts-costing .costing-btn-excel {
-        font-size: 0.76rem !important;
-        padding: 0 4px !important;
-        gap: 3px !important;
+        font-size: 0.76rem;
+        padding: 0 4px;
+        gap: 3px;
     }
     #tabPanel-accounts-costing .costing-btn-show span:last-child,
     #tabPanel-accounts-costing .costing-btn-excel span:last-child {
-        overflow: hidden !important;
-        text-overflow: ellipsis !important;
-        white-space: nowrap !important;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
     }
     #tabPanel-accounts-costing .costing-btn-reset {
-        flex: 0 0 36px !important;
-        width: 36px !important;
-        min-width: 36px !important;
-        max-width: 36px !important;
-        height: 38px !important;
+        flex: 0 0 36px;
+        width: 36px;
+        min-width: 36px;
+        max-width: 36px;
+        height: 38px;
     }
     #tabPanel-accounts-costing .costing-period-buttons-group {
-        gap: 4px !important;
+        gap: 4px;
     }
     #tabPanel-accounts-costing .costing-period-btn {
-        font-size: 0.7rem !important;
-        padding: 5px 2px !important;
+        font-size: 0.7rem;
+        padding: 5px 2px;
     }
 }
 
@@ -3720,8 +3720,8 @@ a.gps-action-map-btn {
   font-size: 0.9rem;
 }
 [data-theme="dark"] .badge-missing-alert {
-  background: rgba(239, 68, 68, 0.2) !important;
-  color: #fca5a5 !important;
+  background: rgba(239, 68, 68, 0.2);
+  color: #fca5a5;
   border: 1px solid rgba(239, 68, 68, 0.4);
 }
 
@@ -3734,8 +3734,8 @@ a.gps-action-map-btn {
   font-size: 0.9rem;
 }
 [data-theme="dark"] .badge-missing-full {
-  background: rgba(34, 197, 94, 0.2) !important;
-  color: #86efac !important;
+  background: rgba(34, 197, 94, 0.2);
+  color: #86efac;
   border: 1px solid rgba(34, 197, 94, 0.4);
 }
 
@@ -3748,8 +3748,8 @@ a.gps-action-map-btn {
   font-size: 0.9rem;
 }
 [data-theme="dark"] .badge-missing-over {
-  background: rgba(14, 165, 233, 0.2) !important;
-  color: #7dd3fc !important;
+  background: rgba(14, 165, 233, 0.2);
+  color: #7dd3fc;
   border: 1px solid rgba(14, 165, 233, 0.4);
 }
 
@@ -3758,9 +3758,9 @@ a.gps-action-map-btn {
   color: var(--gray-700);
 }
 [data-theme="dark"] .badge-missing-line {
-  background: #232731 !important;
-  color: #cbd5e1 !important;
-  border: 1px solid #334155 !important;
+  background: #232731;
+  color: #cbd5e1;
+  border: 1px solid #334155;
 }
 
 /* Missing Days Modal Breakdown Items */
@@ -3778,51 +3778,51 @@ a.gps-action-map-btn {
   background: var(--gray-50);
 }
 [data-theme="dark"] .missing-day-weekend {
-  background: rgba(148, 163, 184, 0.08) !important;
-  color: #94a3b8 !important;
+  background: rgba(148, 163, 184, 0.08);
+  color: #94a3b8;
 }
 .missing-day-pm-weekend {
   background: var(--surface-subtle);
 }
 [data-theme="dark"] .missing-day-pm-weekend {
-  background: rgba(148, 163, 184, 0.1) !important;
-  color: #cbd5e1 !important;
+  background: rgba(148, 163, 184, 0.1);
+  color: #cbd5e1;
 }
 .missing-day-field {
   background: #f0fdf4;
 }
 [data-theme="dark"] .missing-day-field {
-  background: rgba(34, 197, 94, 0.12) !important;
-  color: #86efac !important;
+  background: rgba(34, 197, 94, 0.12);
+  color: #86efac;
 }
 .missing-day-office {
   background: #f0f9ff;
 }
 [data-theme="dark"] .missing-day-office {
-  background: rgba(14, 165, 233, 0.12) !important;
-  color: #7dd3fc !important;
+  background: rgba(14, 165, 233, 0.12);
+  color: #7dd3fc;
 }
 .missing-day-vacation {
   background: #fffbeb;
 }
 [data-theme="dark"] .missing-day-vacation {
-  background: rgba(245, 158, 11, 0.12) !important;
-  color: #fcd34d !important;
+  background: rgba(245, 158, 11, 0.12);
+  color: #fcd34d;
 }
 .missing-day-upcoming {
   background: var(--surface-subtle);
 }
 [data-theme="dark"] .missing-day-upcoming {
-  background: rgba(148, 163, 184, 0.08) !important;
-  color: #94a3b8 !important;
+  background: rgba(148, 163, 184, 0.08);
+  color: #94a3b8;
 }
 .missing-day-missing {
   background: #fef2f2;
 }
 [data-theme="dark"] .missing-day-missing {
-  background: rgba(239, 68, 68, 0.15) !important;
-  color: #fca5a5 !important;
-  border: 1px solid rgba(239, 68, 68, 0.3) !important;
+  background: rgba(239, 68, 68, 0.15);
+  color: #fca5a5;
+  border: 1px solid rgba(239, 68, 68, 0.3);
 }
 
 .missing-day-missing-text {
@@ -3830,7 +3830,7 @@ a.gps-action-map-btn {
   font-weight: bold;
 }
 [data-theme="dark"] .missing-day-missing-text {
-  color: #fca5a5 !important;
+  color: #fca5a5;
 }
 
 .badge-upcoming {
@@ -3838,8 +3838,8 @@ a.gps-action-map-btn {
   color: var(--text-muted);
 }
 [data-theme="dark"] .badge-upcoming {
-  background: rgba(148, 163, 184, 0.2) !important;
-  color: #cbd5e1 !important;
+  background: rgba(148, 163, 184, 0.2);
+  color: #cbd5e1;
 }
 
 .badge-pm-weekend {
@@ -3847,8 +3847,8 @@ a.gps-action-map-btn {
   color: var(--text-secondary);
 }
 [data-theme="dark"] .badge-pm-weekend {
-  background: rgba(148, 163, 184, 0.2) !important;
-  color: #cbd5e1 !important;
+  background: rgba(148, 163, 184, 0.2);
+  color: #cbd5e1;
 }
 
 /* Shared Import Preview Badges */
@@ -3860,8 +3860,8 @@ a.gps-action-map-btn {
   border-radius: 10px;
 }
 [data-theme="dark"] .badge-import-valid {
-  background: rgba(46, 125, 50, 0.25) !important;
-  color: #81c784 !important;
+  background: rgba(46, 125, 50, 0.25);
+  color: #81c784;
   border: 1px solid rgba(46, 125, 50, 0.4);
 }
 
@@ -3873,8 +3873,8 @@ a.gps-action-map-btn {
   border-radius: 10px;
 }
 [data-theme="dark"] .badge-import-invalid {
-  background: rgba(198, 40, 40, 0.25) !important;
-  color: #e57373 !important;
+  background: rgba(198, 40, 40, 0.25);
+  color: #e57373;
   border: 1px solid rgba(198, 40, 40, 0.4);
 }
 
@@ -3886,8 +3886,8 @@ a.gps-action-map-btn {
   border-radius: 6px;
 }
 [data-theme="dark"] .badge-import-total {
-  background: rgba(21, 101, 192, 0.25) !important;
-  color: #64b5f6 !important;
+  background: rgba(21, 101, 192, 0.25);
+  color: #64b5f6;
   border: 1px solid rgba(21, 101, 192, 0.4);
 }
 
@@ -3899,8 +3899,8 @@ a.gps-action-map-btn {
   border-radius: 6px;
 }
 [data-theme="dark"] .badge-import-valid-pill {
-  background: rgba(46, 125, 50, 0.25) !important;
-  color: #81c784 !important;
+  background: rgba(46, 125, 50, 0.25);
+  color: #81c784;
   border: 1px solid rgba(46, 125, 50, 0.4);
 }
 
@@ -3911,8 +3911,8 @@ a.gps-action-map-btn {
   border-radius: 6px;
 }
 [data-theme="dark"] .badge-import-invalid-pill {
-  background: rgba(198, 40, 40, 0.25) !important;
-  color: #e57373 !important;
+  background: rgba(198, 40, 40, 0.25);
+  color: #e57373;
   border: 1px solid rgba(198, 40, 40, 0.4);
 }
 /* --- END: Missing Days Report & Import Preview Theme Adapters --- */

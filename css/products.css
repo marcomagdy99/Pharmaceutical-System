@@ -367,7 +367,7 @@
 [data-theme="dark"] .product-name-cell,
 [data-theme="dark"] td.product-name-cell,
 [data-theme="dark"] .table tbody tr td.product-name-cell {
-    color: #f8fafc !important;
+    color: #f8fafc;
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
@@ -388,7 +388,7 @@
 }
 
 [data-theme="dark"] .product-mobile-name {
-    color: #f8fafc !important;
+    color: #f8fafc;
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 

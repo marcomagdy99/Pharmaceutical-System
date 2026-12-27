@@ -1021,8 +1021,8 @@
 }
 
 [data-theme="dark"] .org-node-card[style*="dashed"] {
-    background: #252219 !important;
-    border-color: #785a10 !important;
+    background: #252219;
+    border-color: #785a10;
 }
 
 /* ==========================================================================
