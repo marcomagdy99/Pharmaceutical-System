@@ -618,43 +618,26 @@ async function enforceMasterWriteGuards(incomingPayload, existingPayload, actor,
     const existingUserMap = new Map(existingUsers.filter((u) => u && u.id).map((u) => [String(u.id), u]));
 
     if (actorRole === 'hr') {
+      // Marco, 2026-12-28: HR must not edit users. The stored record wins
+      // for every field except leaveBalance, which HR manages for leave
+      // exceptions. New users HR sends are dropped, not created.
       if (existingUsers.length === 0) {
         next.users = [];
       } else if (Array.isArray(next.users)) {
-        const sanitized = [];
-        for (const u of next.users) {
-          if (!u || !u.id) continue;
-          const prev = existingUserMap.get(String(u.id));
-          const uNorm = normalizeRole(u.role);
-          const prevNorm = prev ? normalizeRole(prev.role) : '';
-          if (prevNorm === 'admin') {
-            sanitized.push(prev);
-            continue;
+        const incomingById = new Map(
+          next.users.filter((u) => u && u.id).map((u) => [String(u.id), u])
+        );
+        next.users = existingUsers.map((prev) => {
+          if (!prev || !prev.id) return prev;
+          const incoming = incomingById.get(String(prev.id));
+          if (!incoming || normalizeRole(prev.role) === 'admin') return prev;
+          if (incoming.leaveBalance && typeof incoming.leaveBalance === 'object') {
+            return { ...prev, leaveBalance: incoming.leaveBalance };
           }
-          if (uNorm === 'admin') {
-            return { statusCode: 403, error: 'Access Denied: HR cannot create or promote Administrator accounts.' };
-          }
-          const { password, ...cleanU } = u;
-          if (prev && !canAdministerUser('hr', prevNorm)) {
-            cleanU.role = prev.role;
-            cleanU.status = prev.status;
-            cleanU.managerId = prev.managerId;
-            if (prev.manager_id !== undefined) cleanU.manager_id = prev.manager_id;
-            if (prev.dmId !== undefined) cleanU.dmId = prev.dmId;
-            cleanU.lineId = prev.lineId;
-            cleanU.lineIds = prev.lineIds;
-            cleanU.areaId = prev.areaId;
-            cleanU.areaIds = prev.areaIds;
-            cleanU.productIds = prev.productIds;
-          }
-          sanitized.push(cleanU);
-        }
-        // Omission is not deletion: users HR did not send stay as stored.
-        const sentIds = new Set(sanitized.map((u) => String(u.id)));
-        for (const prev of existingUsers) {
-          if (prev && prev.id && !sentIds.has(String(prev.id))) sanitized.push(prev);
-        }
-        next.users = sanitized;
+          return prev;
+        });
+      } else {
+        next.users = existingUsers;
       }
     } else if (existingUsers.length > 0 && Array.isArray(next.users)) {
       next.users = existingUsers.map((existingU) => {
