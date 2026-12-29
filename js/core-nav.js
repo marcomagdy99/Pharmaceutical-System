@@ -297,6 +297,18 @@ function getNavPendingCount(itemId, user) {
   if (!user) return 0;
   const role = normalizeRole(user.role);
 
+  if (itemId === "chat") {
+    // Chat unread lives on the Team Chat tab, never in the bell.
+    if (window.ChatService && typeof window.ChatService.getTotalUnreadCount === "function") {
+      try { return window.ChatService.getTotalUnreadCount(user); } catch (e) { return 0; }
+    }
+    try {
+      const msgs = JSON.parse(localStorage.getItem("pharma_chat_messages_v1") || "[]");
+      return msgs.filter((m) => m && m.senderId !== user.id &&
+        !(Array.isArray(m.readBy) && m.readBy.includes(user.id))).length;
+    } catch (e) { return 0; }
+  }
+
   if (itemId === "plans-review") {
     if (role !== "district_manager" && role !== "line_manager" && role !== "business_unit" && role !== "admin") return 0;
     const allVisits = (window.store && window.store.visits && typeof window.store.visits.getAll === "function"
@@ -560,7 +572,7 @@ function renderTopbar(force = false) {
   const { isImpersonating, originalAdmin } = getImpersonationInfo();
   const originalAdminName = originalAdmin ? (originalAdmin.name || "Admin") : "";
 
-  const pendingBadgeSig = `${getNavPendingCount("plans-review", user)}_${getNavPendingCount("leaves", user)}`;
+  const pendingBadgeSig = `${getNavPendingCount("plans-review", user)}_${getNavPendingCount("leaves", user)}_${getNavPendingCount("chat", user)}`;
   const renderStateKey = `${user.id}_${user.name || ""}_${user.role}_${lang}_${activePage}_${theme}_${isImpersonating ? "imp" : "norm"}_${pendingBadgeSig}`;
   if (!force && topbarEl.dataset.renderedState === renderStateKey && topbarEl.querySelector(".pharma-topbar-top-row")) {
     if (typeof window.updateWorkflowNotifUI === "function") {

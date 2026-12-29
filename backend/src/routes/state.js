@@ -10,7 +10,7 @@ const { didShareDecisionChange, restoreLockedMoneyFields } = require('../utils/m
 const { scopeMasterPayload, mergeScopedMasterPayload } = require('../utils/masterScope');
 const { guardCatalogWrites } = require('../utils/masterCatalog');
 const { isRealCalendarDate } = require('../utils/visitDate');
-const { canReadChannel, canPostChannel } = require('../utils/chatAccess');
+const { canReadChannel, canPostChannel, listGroupChannels, parseDirectChannel, isChannelOwner, isDoctorInSenderScope } = require('../utils/chatAccess');
 const { assertStepAllowed, deriveEffectiveLeavePrevStatus } = require('../utils/workflowSteps');
 const { resolveLeaveInitialState, resolveLeaveTransition, activeRoleSet } = require('../utils/leaveChain');
 const { countLeaveWorkingDays, computeLeaveBalance } = require('../utils/leaveBalance');
@@ -1406,9 +1406,27 @@ async function ensureChatTable() {
       sender_role TEXT NOT NULL DEFAULT '',
       text TEXT NOT NULL DEFAULT '',
       timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       status TEXT NOT NULL DEFAULT 'sent',
       read_by JSONB NOT NULL DEFAULT '[]'::jsonb,
       shared_card JSONB
+    )
+  `);
+  await query(`ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`);
+  await query(`
+    CREATE TABLE IF NOT EXISTS chat_memberships (
+      user_id TEXT NOT NULL,
+      conversation_id TEXT NOT NULL,
+      joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (user_id, conversation_id)
+    )
+  `);
+  await query(`
+    CREATE TABLE IF NOT EXISTS chat_channel_names (
+      conversation_id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      updated_by TEXT NOT NULL DEFAULT '',
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `);
   await Promise.all([
@@ -1434,110 +1452,136 @@ function mapChatRow(r) {
 }
 
 async function buildChatAccessContext(user) {
-  const actorRole = normalizeRole(user && user.role);
-  if (actorRole === 'admin') {
-    return { subordinateIds: [], lineIds: [], ancestorIds: [], dmLineMap: {} };
-  }
-  const userId = String((user && user.id) || '');
-  const [subIds, masterRes] = await Promise.all([
-    actorRole !== 'medical_rep' && userId ? getSubordinateIds(userId) : Promise.resolve([]),
-    query(`SELECT payload FROM app_state WHERE key = 'master_data' LIMIT 1`).catch(() => ({ rows: [] }))
-  ]);
-  const payload = masterRes.rows[0]?.payload || null;
-  const lineSet = getActorLineSet(user, payload);
-
-  const ancestorIds = [];
-  const dmLineMap = {};
-  if (payload && Array.isArray(payload.users)) {
-    const userMap = new Map(payload.users.filter((u) => u && u.id != null).map((u) => [String(u.id), u]));
-    let cur = userMap.get(userId);
-    let hops = 0;
-    while (cur && hops < 10) {
-      const mgrId = String(cur.managerId || cur.dmId || '');
-      if (!mgrId || ancestorIds.includes(mgrId)) break;
-      ancestorIds.push(mgrId);
-      cur = userMap.get(mgrId);
-      hops++;
-    }
-
-    // For upper managers (BU / GM / LM), also include lines of their subordinates so line chat & district chat resolve
-    if (['business_unit', 'line_manager', 'general_manager'].includes(actorRole)) {
-      subIds.forEach((sid) => {
-        const su = userMap.get(String(sid));
-        if (!su) return;
-        if (su.lineId) lineSet.add(String(su.lineId));
-        if (Array.isArray(su.lineIds)) su.lineIds.forEach((l) => { if (l) lineSet.add(String(l)); });
-      });
-    }
-
-    payload.users.forEach((u) => {
-      if (!u || u.id == null) return;
-      const uid = String(u.id);
-      const uLines = new Set();
-      if (u.lineId) uLines.add(String(u.lineId));
-      if (Array.isArray(u.lineIds)) u.lineIds.forEach((l) => { if (l) uLines.add(String(l)); });
-      if (Array.isArray(payload.areas)) {
-        payload.areas.forEach((a) => {
-          if (a && a.lineId && (String(a.dmId || '') === uid || String(a.lmId || '') === uid)) {
-            uLines.add(String(a.lineId));
-          }
-        });
-      }
-      if (uLines.size > 0) {
-        dmLineMap[uid] = Array.from(uLines);
-      }
-    });
-  }
-
+  const masterRes = await query(`SELECT payload FROM app_state WHERE key = 'master_data' LIMIT 1`).catch(() => ({ rows: [] }));
+  const payload = masterRes.rows[0]?.payload || {};
   return {
-    subordinateIds: subIds.map(String),
-    lineIds: Array.from(lineSet),
-    ancestorIds,
-    dmLineMap
+    payload,
+    users: Array.isArray(payload.users) ? payload.users : [],
+    lines: Array.isArray(payload.productLines) ? payload.productLines : [],
+    areas: Array.isArray(payload.areas) ? payload.areas : []
   };
+}
+
+// Seed a joined_at row for every current group member and drop rows for
+// people who left, so a new/transferred member never sees history from
+// before they joined and a returner starts fresh. Runs on chat requests;
+// the pair set is small (users x their groups).
+async function syncChatMemberships(chatCtx, actor) {
+  // Never wipe joined_at rows on an empty/partial master payload.
+  if (!chatCtx.users.length || !chatCtx.lines.length) return [];
+  const channels = listGroupChannels(chatCtx, actor);
+  const userIds = [];
+  const convIds = [];
+  channels.forEach((c) => c.memberIds.forEach((uid) => { userIds.push(uid); convIds.push(c.id); }));
+  if (userIds.length > 0) {
+    await query(
+      `INSERT INTO chat_memberships (user_id, conversation_id)
+       SELECT * FROM unnest($1::text[], $2::text[])
+       ON CONFLICT (user_id, conversation_id) DO NOTHING`,
+      [userIds, convIds]
+    );
+    await query(
+      `DELETE FROM chat_memberships
+       WHERE (user_id, conversation_id) NOT IN (SELECT * FROM unnest($1::text[], $2::text[]))`,
+      [userIds, convIds]
+    );
+  } else {
+    await query(`DELETE FROM chat_memberships`);
+  }
+  return channels;
+}
+
+async function chatChannelMeta(userId, channelIds) {
+  const [namesRes, joinedRes] = await Promise.all([
+    channelIds.length
+      ? query(`SELECT conversation_id, name FROM chat_channel_names WHERE conversation_id = ANY($1::text[])`, [channelIds])
+      : Promise.resolve({ rows: [] }),
+    query(`SELECT conversation_id, joined_at FROM chat_memberships WHERE user_id = $1`, [userId])
+  ]);
+  const channelNames = {};
+  namesRes.rows.forEach((r) => { channelNames[r.conversation_id] = r.name; });
+  const joinedAt = {};
+  joinedRes.rows.forEach((r) => { joinedAt[r.conversation_id] = new Date(r.joined_at).toISOString(); });
+  return { channelNames, joinedAt };
 }
 
 router.get('/chat', requireAuth, async (req, res) => {
   try {
     await ensureChatTable();
     const userId = String(req.user.id || '');
+    const chatCtx = await buildChatAccessContext(req.user);
+    const groupChannels = await syncChatMemberships(chatCtx, req.user);
+    const myGroupIds = groupChannels.filter((c) => c.memberIds.includes(userId)).map((c) => c.id);
+
+    // Older-history page for one channel (scroll up).
+    const olderConv = String((req.query && req.query.conversationId) || '').trim();
+    const beforeRaw = req.query && req.query.before ? Date.parse(req.query.before) : NaN;
+    if (olderConv && !isNaN(beforeRaw)) {
+      if (!canReadChannel(olderConv, req.user, chatCtx)) {
+        return res.status(403).json({ error: 'Access Denied: not a member of this channel' });
+      }
+      const rowsRes = await query(
+        `SELECT cm.id, cm.conversation_id, cm.sender_id, cm.sender_name, cm.sender_role, cm.text, cm.timestamp, cm.status, cm.read_by, cm.shared_card
+         FROM chat_messages cm
+         LEFT JOIN chat_memberships m ON m.conversation_id = cm.conversation_id AND m.user_id = $3
+         WHERE cm.conversation_id = $1 AND cm.timestamp < $2
+           AND cm.timestamp >= COALESCE(m.joined_at, '-infinity'::timestamptz)
+         ORDER BY cm.timestamp DESC
+         LIMIT 100`,
+        [olderConv, new Date(beforeRaw).toISOString(), userId]
+      );
+      return res.json({
+        payload: rowsRes.rows.reverse().map(mapChatRow),
+        hasMore: rowsRes.rows.length >= 100
+      });
+    }
+
+    const directRes = await query(
+      `SELECT DISTINCT conversation_id FROM chat_messages WHERE conversation_id LIKE 'direct2.%'`
+    );
+    const myDirectIds = directRes.rows
+      .map((r) => String(r.conversation_id || ''))
+      .filter((cid) => {
+        const parts = parseDirectChannel(cid);
+        return parts && parts.includes(userId) && canReadChannel(cid, req.user, chatCtx);
+      });
+    const channelIds = [...myGroupIds, ...myDirectIds];
+    const meta = await chatChannelMeta(userId, channelIds);
+
     const sinceRaw = req.query && req.query.since ? Number(req.query.since) : 0;
-    const metaRes = await query(`SELECT EXTRACT(EPOCH FROM MAX(timestamp)) * 1000 AS max_ms FROM chat_messages`);
+    const metaRes = await query(`
+      SELECT EXTRACT(EPOCH FROM GREATEST(
+        COALESCE((SELECT MAX(updated_at) FROM chat_messages), '-infinity'::timestamptz),
+        COALESCE((SELECT MAX(updated_at) FROM chat_channel_names), '-infinity'::timestamptz)
+      )) * 1000 AS max_ms`);
     const maxMs = Math.floor(Number(metaRes.rows[0]?.max_ms || 0));
     if (sinceRaw > 0 && maxMs > 0 && maxMs <= sinceRaw) {
-      return res.json({ unchanged: true, updatedAt: new Date(maxMs).toISOString() });
+      return res.json({ unchanged: true, updatedAt: new Date(maxMs).toISOString(), channelIds, ...meta });
     }
-    const chatCtx = await buildChatAccessContext(req.user);
-    const groupIdsRes = await query(
-      `SELECT DISTINCT conversation_id FROM chat_messages WHERE conversation_id NOT LIKE 'direct_%'`
-    );
-    const allowedGroupIds = groupIdsRes.rows
-      .map((r) => String(r.conversation_id || ''))
-      .filter((cid) => cid && canReadChannel(cid, req.user, chatCtx));
-
-    const escUid = userId.replace(/[\\%_]/g, '\\$&');
-    // Newest 200 per channel, and newest 2000 overall. The per-channel window alone let
-    // the response grow with the number of channels a user belongs to: a user in fifty
-    // channels got ten thousand rows every time the chat screen loaded.
+    if (channelIds.length === 0) {
+      return res.json({ payload: [], updatedAt: new Date().toISOString(), channelIds, ...meta });
+    }
+    // Newest 200 per channel, newest 2000 overall, nothing from before joined_at.
     const rowsRes = await query(
       `SELECT id, conversation_id, sender_id, sender_name, sender_role, text, timestamp, status, read_by, shared_card
        FROM (
-         SELECT id, conversation_id, sender_id, sender_name, sender_role, text, timestamp, status, read_by, shared_card,
-                ROW_NUMBER() OVER (PARTITION BY conversation_id ORDER BY timestamp DESC) AS rn
-         FROM chat_messages
-         WHERE conversation_id = ANY($1::text[])
-            OR conversation_id LIKE $2 ESCAPE '\\'
-            OR conversation_id LIKE $3 ESCAPE '\\'
+         SELECT cm.id, cm.conversation_id, cm.sender_id, cm.sender_name, cm.sender_role, cm.text, cm.timestamp, cm.status, cm.read_by, cm.shared_card,
+                ROW_NUMBER() OVER (PARTITION BY cm.conversation_id ORDER BY cm.timestamp DESC) AS rn
+         FROM chat_messages cm
+         LEFT JOIN chat_memberships m ON m.conversation_id = cm.conversation_id AND m.user_id = $2
+         WHERE cm.conversation_id = ANY($1::text[])
+           AND cm.timestamp >= COALESCE(m.joined_at, '-infinity'::timestamptz)
        ) recent
        WHERE rn <= 200
        ORDER BY timestamp DESC
        LIMIT 2000`,
-      [allowedGroupIds, `direct_${escUid}_%`, `direct_%_${escUid}`]
+      [channelIds, userId]
     );
-    const visibleRows = rowsRes.rows.filter((r) => canReadChannel(r.conversation_id, req.user, chatCtx));
     return res.json({
-      payload: visibleRows.reverse().map(mapChatRow),
-      updatedAt: maxMs > 0 ? new Date(maxMs).toISOString() : new Date().toISOString()
+      payload: rowsRes.rows.reverse().map(mapChatRow),
+      updatedAt: maxMs > 0 ? new Date(maxMs).toISOString() : new Date().toISOString(),
+      channelIds,
+      ...meta
     });
   } catch (err) {
     console.error('[State] GET /chat error:', err);
@@ -1545,34 +1589,81 @@ router.get('/chat', requireAuth, async (req, res) => {
   }
 });
 
+// shortcut: in-memory per-instance rate limit; move to DB/Redis if chat
+// abuse ever needs a hard cross-instance cap.
+const chatSendLog = new Map();
+function chatRateLimited(userId) {
+  const now = Date.now();
+  const log = (chatSendLog.get(userId) || []).filter((t) => now - t < 60000);
+  if (log.length >= 20) { chatSendLog.set(userId, log); return true; }
+  log.push(now);
+  chatSendLog.set(userId, log);
+  return false;
+}
+
+function sanitizeSharedCard(raw, payload, actor, chatCtx) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  if (JSON.stringify(raw).length > 2000) return undefined;
+  const card = {
+    type: 'doctor',
+    id: String(raw.id || '').slice(0, 200),
+    title: String(raw.title || '').slice(0, 200),
+    subtitle: String(raw.subtitle || '').slice(0, 300)
+  };
+  if (!card.id || !card.title) return undefined;
+  const doctors = payload && Array.isArray(payload.doctors) ? payload.doctors : [];
+  const doctor = doctors.find((d) => d && String(d.id) === card.id);
+  if (!doctor) return undefined;
+  if (!isDoctorInSenderScope(doctor, actor, chatCtx)) return 'out_of_scope';
+  return sanitizeXssStringsDeep(card);
+}
+
 router.post('/chat', requireAuth, async (req, res) => {
   try {
     await ensureChatTable();
     const b = req.body || {};
     const conversationId = String(b.conversationId || '').trim();
     const rawText = String(b.text || '').trim().slice(0, 4000);
-    const text = sanitizeXssStringsDeep(rawText);
+    const text = sanitizeXssStringsDeep(rawText).trim();
     if (!conversationId || !text) {
       return res.status(400).json({ error: 'conversationId and text are required.' });
+    }
+    if (chatRateLimited(String(req.user.id))) {
+      return res.status(429).json({ error: 'Too many messages. Wait a minute and try again.' });
     }
     const chatCtx = await buildChatAccessContext(req.user);
     if (!canPostChannel(conversationId, req.user, chatCtx)) {
       return res.status(403).json({ error: 'Access Denied: not a member of this channel' });
     }
-    const id = String(b.id || `msg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
+    const sharedCard = b.sharedCard ? sanitizeSharedCard(b.sharedCard, chatCtx.payload, req.user, chatCtx) : null;
+    if (sharedCard === 'out_of_scope') {
+      return res.status(403).json({ error: 'Access Denied: this doctor is outside your scope.' });
+    }
+    if (sharedCard === undefined) {
+      return res.status(400).json({ error: 'Invalid shared card.' });
+    }
+    await syncChatMemberships(chatCtx, req.user);
+    const id = String(b.id || `msg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`).slice(0, 200);
     const senderId = String(req.user.id);
     const senderName = String(req.user.name || req.user.email || 'Employee');
     const senderRole = String(req.user.role || 'rep');
-    const safeTs = new Date();
     const readBy = [senderId];
-    const sharedCard = b.sharedCard && typeof b.sharedCard === 'object' ? sanitizeXssStringsDeep(b.sharedCard) : null;
 
-    await query(
-      `INSERT INTO chat_messages (id, conversation_id, sender_id, sender_name, sender_role, text, timestamp, status, read_by, shared_card)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, 'sent', $8::jsonb, $9::jsonb)
-       ON CONFLICT (id) DO NOTHING`,
-      [id, conversationId, senderId, senderName, senderRole, text, safeTs.toISOString(), JSON.stringify(readBy), sharedCard ? JSON.stringify(sharedCard) : null]
+    const insertRes = await query(
+      `INSERT INTO chat_messages (id, conversation_id, sender_id, sender_name, sender_role, text, timestamp, updated_at, status, read_by, shared_card)
+       VALUES ($1, $2, $3, $4, $5, $6, NOW(), NOW(), 'sent', $7::jsonb, $8::jsonb)
+       ON CONFLICT (id) DO NOTHING
+       RETURNING id`,
+      [id, conversationId, senderId, senderName, senderRole, text, JSON.stringify(readBy), sharedCard ? JSON.stringify(sharedCard) : null]
     );
+    if (insertRes.rows.length === 0) {
+      const existing = await query(`SELECT sender_id, conversation_id FROM chat_messages WHERE id = $1`, [id]);
+      const row = existing.rows[0];
+      if (row && String(row.sender_id) === senderId && row.conversation_id === conversationId) {
+        return res.json({ ok: true, id, duplicate: true });
+      }
+      return res.status(409).json({ error: 'Message id already used.' });
+    }
     return res.json({ ok: true, id });
   } catch (err) {
     console.error('[State] POST /chat error:', err);
@@ -1590,22 +1681,45 @@ router.post('/chat/read', requireAuth, async (req, res) => {
       return res.status(403).json({ error: 'Access Denied: not a member of this channel' });
     }
     const userId = String(req.user.id);
-    const isDirect = conversationId.startsWith('direct_');
+    const isDirect = conversationId.startsWith('direct2.');
 
     await query(
       `UPDATE chat_messages
-       SET read_by = CASE
-         WHEN NOT (read_by ? $2) THEN read_by || jsonb_build_array($2)
-         ELSE read_by
-       END,
-       status = CASE WHEN $3 THEN 'read' ELSE status END
-       WHERE conversation_id = $1 AND sender_id <> $2`,
+       SET read_by = read_by || jsonb_build_array($2),
+           status = CASE WHEN $3 THEN 'read' ELSE status END,
+           updated_at = NOW()
+       WHERE conversation_id = $1 AND sender_id <> $2 AND NOT (read_by ? $2)`,
       [conversationId, userId, isDirect]
     );
     return res.json({ ok: true });
   } catch (err) {
     console.error('[State] POST /chat/read error:', err);
     return res.status(500).json({ error: 'Failed to mark chat messages as read.' });
+  }
+});
+
+router.post('/chat/rename', requireAuth, async (req, res) => {
+  try {
+    await ensureChatTable();
+    const conversationId = String((req.body && req.body.conversationId) || '').trim();
+    const name = sanitizeXssStringsDeep(String((req.body && req.body.name) || '').trim().slice(0, 80)).trim();
+    if (!conversationId || !name) {
+      return res.status(400).json({ error: 'conversationId and name are required.' });
+    }
+    const chatCtx = await buildChatAccessContext(req.user);
+    if (!isChannelOwner(conversationId, req.user, chatCtx)) {
+      return res.status(403).json({ error: 'Access Denied: only a group owner can rename this group' });
+    }
+    await query(
+      `INSERT INTO chat_channel_names (conversation_id, name, updated_by, updated_at)
+       VALUES ($1, $2, $3, NOW())
+       ON CONFLICT (conversation_id) DO UPDATE SET name = EXCLUDED.name, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
+      [conversationId, name, String(req.user.id)]
+    );
+    return res.json({ ok: true, conversationId, name });
+  } catch (err) {
+    console.error('[State] POST /chat/rename error:', err);
+    return res.status(500).json({ error: 'Failed to rename group.' });
   }
 });
 

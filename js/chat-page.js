@@ -116,6 +116,9 @@
     const form = document.getElementById("chatFullMessageForm");
     const input = document.getElementById("chatFullTextInput");
     if (form && input) {
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); }
+      });
       form.addEventListener("submit", (e) => {
         e.preventDefault();
         const text = input.value.trim();
@@ -143,6 +146,33 @@
       });
     }
 
+    const renameBtn = document.getElementById("chatRenameGroupBtn");
+    if (renameBtn) {
+      renameBtn.addEventListener("click", async () => {
+        if (!activeConversationId) return;
+        const conv = window.ChatService.getConversations(currentUser).find((c) => c.id === activeConversationId);
+        if (!conv || !conv.isOwner) return;
+        const name = prompt("Group name:", conv.name);
+        if (name === null || !name.trim() || name.trim() === conv.name) return;
+        try {
+          await window.ChatService.renameConversation(activeConversationId, name.trim());
+          selectConversation(activeConversationId);
+        } catch (err) {
+          notifyChat(err.message || "Failed to rename group", "error");
+        }
+      });
+    }
+
+    // Load older messages on scroll to top
+    const area = document.getElementById("chatFullMessagesArea");
+    if (area) {
+      area.addEventListener("scroll", () => {
+        if (area.scrollTop < 40 && activeConversationId) {
+          window.ChatService.loadOlderMessages(activeConversationId);
+        }
+      });
+    }
+
     // Quick Share Doctor Card button
     const shareBtn = document.getElementById("chatQuickShareDoctorBtn");
     if (shareBtn) {
@@ -162,7 +192,7 @@
     if (currentTab === "direct") {
       convs = convs.filter((c) => c.type === "direct");
     } else if (currentTab === "group") {
-      convs = convs.filter((c) => c.type === "group" || c.type === "announcement");
+      convs = convs.filter((c) => c.type === "group");
     }
 
     // Filter by Search Query
@@ -170,7 +200,8 @@
       convs = convs.filter((c) => {
         const n = (c.name || "").toLowerCase();
         const na = (c.nameAr || "").toLowerCase();
-        return n.includes(searchQuery) || na.includes(searchQuery);
+        return n.includes(searchQuery) || na.includes(searchQuery) ||
+          (c.searchText && c.searchText.includes(searchQuery));
       });
     }
 
@@ -191,7 +222,7 @@
         const isActive = c.id === activeConversationId;
         const hasUnread = c.unreadCount > 0;
         const lastTxt = c.lastMessage ? c.lastMessage.text : "Start a conversation...";
-        const timeStr = c.lastMessage ? formatTime(c.lastMessage.timestamp) : "";
+        const timeStr = c.lastMessage ? formatListTime(c.lastMessage.timestamp) : "";
 
         return `
           <div class="pharma-chat-conv-card ${isActive ? "active-chat" : ""} ${hasUnread ? "has-unread" : ""}" data-conv-id="${escapeHtml(c.id)}" style="${isActive ? "border-color: #0d6efd; background: var(--surface-hover, #f1f5f9);" : ""}">
@@ -257,12 +288,15 @@
     if (badgeEl) badgeEl.textContent = conv.badge || (conv.type === "group" ? "Team Group" : "Direct");
     if (avatarEl) {
       avatarEl.textContent = getInitials(conv.name);
-      avatarEl.className = `pharma-chat-avatar-circle ${conv.type === "group" ? "bg-info text-white" : conv.type === "announcement" ? "bg-warning text-dark" : "bg-primary text-white"}`;
+      avatarEl.className = `pharma-chat-avatar-circle ${conv.type === "group" ? "bg-info text-white" : "bg-primary text-white"}`;
     }
     if (subEl) {
       const memberCount = Array.isArray(conv.participantIds) ? conv.participantIds.length : 0;
-      subEl.textContent = (conv.type === "group" || conv.type === "announcement") ? `${memberCount} members` : "Available online";
+      subEl.textContent = conv.type === "group" ? `${memberCount} members` : "";
     }
+
+    const renameBtn = document.getElementById("chatRenameGroupBtn");
+    if (renameBtn) renameBtn.classList.toggle("d-none", !conv.isOwner);
 
     // Handle canPost: hide message form & action buttons, show readonly banner if false
     const msgForm = document.getElementById("chatFullMessageForm");
@@ -319,6 +353,9 @@
       return;
     }
 
+    const nearBottom = area.scrollHeight - area.scrollTop - area.clientHeight < 120;
+    const prevScrollTop = area.scrollTop;
+    const prevScrollHeight = area.scrollHeight;
     // Group messages by Date
     let lastDate = "";
     let html = "";
@@ -345,11 +382,12 @@
         <div class="d-flex mb-2 ${isMe ? "justify-content-end" : "justify-content-start"}">
           <div class="pharma-chat-bubble ${isMe ? "outgoing" : "incoming"}">
             ${!isMe ? `<div class="pharma-chat-sender-name">${escapeHtml(m.senderName)} <span class="text-muted fw-normal" style="font-size:0.68rem;">(${escapeHtml(roleLabel)})</span></div>` : ""}
-            <div class="pharma-chat-text">${escapeHtml(m.text)}</div>
+            <div class="pharma-chat-text">${window.ChatService.formatMessageHtml(m.text)}</div>
             ${renderCardOrAttachment(m)}
             <div class="pharma-chat-time d-flex align-items-center justify-content-end gap-1">
               <span>${timeStr}</span>
               ${isMe ? `<span class="pharma-chat-checkmarks ${m.status === "read" ? "read" : (m.status === "failed" ? "text-danger" : "")}"${m.status === "failed" ? ` title="Failed to send"` : ""}>${m.status === "read" ? "✓✓" : (m.status === "failed" ? "!" : "✓")}</span>` : ""}
+              ${isMe && m.status === "failed" ? `<button type="button" class="pharma-chat-retry-btn" data-retry-id="${escapeHtml(m.id)}" title="Retry sending">Retry</button>` : ""}
             </div>
           </div>
         </div>
@@ -357,7 +395,14 @@
     });
 
     area.innerHTML = html;
-    area.scrollTop = area.scrollHeight;
+    area.querySelectorAll("[data-retry-id]").forEach((btn) => {
+      btn.addEventListener("click", () => window.ChatService.retryMessage(btn.getAttribute("data-retry-id")));
+    });
+    if (nearBottom || prevScrollHeight === 0) {
+      area.scrollTop = area.scrollHeight;
+    } else {
+      area.scrollTop = prevScrollTop + (area.scrollHeight - prevScrollHeight);
+    }
   }
 
   function renderCardOrAttachment(m) {
@@ -506,6 +551,17 @@
     if (emptyState) emptyState.classList.remove("d-none");
     if (activeContent) activeContent.classList.add("d-none");
     if (shareBtn) shareBtn.classList.add("d-none");
+  }
+
+  function formatListTime(isoStr) {
+    if (!isoStr) return "";
+    const d = new Date(isoStr);
+    if (isNaN(d.getTime())) return "";
+    const now = new Date();
+    if (d.toDateString() === now.toDateString()) return formatTime(isoStr);
+    const yesterday = new Date(now); yesterday.setDate(now.getDate() - 1);
+    if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
+    return d.toLocaleDateString([], { month: "short", day: "numeric" });
   }
 
   function formatTime(isoStr) {
