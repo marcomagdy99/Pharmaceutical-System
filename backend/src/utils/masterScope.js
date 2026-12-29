@@ -253,7 +253,7 @@ function scopeMasterPayload(payload, actor, role, ctx = {}) {
   // admin/hr; operational keys the client reads stay for everyone.
   if (scoped.companySettings && typeof scoped.companySettings === 'object' && actorRole !== 'hr') {
     const OPERATIONAL_SETTING_KEYS = new Set([
-      'branding','publicHolidays','requireGpsValidation','enforceGpsVerification',
+      'approvalWorkflows','branding','publicHolidays','requireGpsValidation','enforceGpsVerification',
       'gpsMaxDistanceMeters','isThursdayWeekend','secondaryWeekendMode','secondaryWeekendDay',
       'allowLeaveRollover','leaveRolloverMaxDays','leaveRolloverGraceMonths',
       'defaultDailyVisitsTarget','minPmVisitsPerDay','visitBacklogLimitDays',
