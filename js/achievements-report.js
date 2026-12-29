@@ -396,12 +396,22 @@ function populateAchAreas(filterUser) {
   defaultOpt.textContent = 'All Areas';
   areaSelect.appendChild(defaultOpt);
 
+  // Same area exists per line; on All Lines name the line in the label.
+  const achLineNameById = new Map(
+    (((window.store && window.store.productLines ? window.store.productLines.getAll() : null) || (window.MASTER_DATA && window.MASTER_DATA.productLines) || []))
+      .filter((l) => l && l.id).map((l) => [l.id, l.name])
+  );
+  areasToDisplay = areasToDisplay.slice().sort((x, y) =>
+    String(achLineNameById.get(x.lineId) || '').localeCompare(String(achLineNameById.get(y.lineId) || '')) ||
+    String(x.name || '').localeCompare(String(y.name || '')));
   areasToDisplay.forEach((a) => {
     const opt = document.createElement('option');
     opt.value = a.id;
     const isVacant = !a.repId;
     const vacantTag = isVacant ? ' [Vacant]' : '';
-    opt.textContent = `${a.name}${a.code ? ' (' + a.code + ')' : ''}${vacantTag}`;
+    const lineSuffix = (!selectedLineId || selectedLineId === 'all') && achLineNameById.get(a.lineId)
+      ? ` - ${achLineNameById.get(a.lineId)}` : '';
+    opt.textContent = `${a.name}${a.code ? ' (' + a.code + ')' : ''}${vacantTag}${lineSuffix}`;
     areaSelect.appendChild(opt);
   });
 

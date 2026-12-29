@@ -146,6 +146,16 @@
       });
     }
 
+    // Clicking a group header opens its members list
+    const headerInfo = document.getElementById("chatActiveHeaderInfo");
+    if (headerInfo) {
+      headerInfo.addEventListener("click", () => {
+        if (!activeConversationId) return;
+        const conv = window.ChatService.getConversations(currentUser).find((c) => c.id === activeConversationId);
+        if (conv && conv.type === "group") window.ChatService.openGroupMembers(conv);
+      });
+    }
+
     const renameBtn = document.getElementById("chatRenameGroupBtn");
     if (renameBtn) {
       renameBtn.addEventListener("click", async () => {
@@ -293,6 +303,12 @@
     if (subEl) {
       const memberCount = Array.isArray(conv.participantIds) ? conv.participantIds.length : 0;
       subEl.textContent = conv.type === "group" ? `${memberCount} members` : "";
+    }
+
+    const headerInfo = document.getElementById("chatActiveHeaderInfo");
+    if (headerInfo) {
+      headerInfo.classList.toggle("pharma-chat-header-clickable", conv.type === "group");
+      headerInfo.title = conv.type === "group" ? "View members" : "";
     }
 
     const renameBtn = document.getElementById("chatRenameGroupBtn");

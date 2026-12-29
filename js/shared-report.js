@@ -416,6 +416,22 @@ const REPORT_TAB_CONFIGS = {
 
 window.REPORT_TAB_CONFIGS = REPORT_TAB_CONFIGS;
 
+// Declared early: initializeReportsPage may activate a tab during script eval.
+const REPORT_LAZY_SCRIPTS = {
+  timeline: 'js/timeline-report.js',
+  doctors: 'js/doctors-report.js',
+  hospitals: 'js/hospitals-report.js',
+  pharmacies: 'js/pharmacies-report.js',
+  coverage: 'js/coverage-report.js',
+  'missing-days': 'js/missing-days-report.js',
+  sops: 'js/sops-report.js',
+  achievements: 'js/achievements-report.js',
+  'gps-tracing': 'js/gps-tracing-report.js',
+  sales: 'js/sales-report.js',
+  'accounts-costing': 'js/accounts-costing-report.js',
+};
+const reportScriptsLoaded = {};
+
 function initializeReportsPage() {
   // Merge directory translations
   if (window.translations) {
@@ -455,6 +471,10 @@ function initializeReportsPage() {
     switchReportTab('accounts-costing');
   } else if (requestedTab && ['sales', 'achievements', 'timeline', 'coverage', 'sops', 'doctors', 'hospitals', 'pharmacies', 'missing-days', 'gps-tracing', 'accounts-costing'].includes(requestedTab)) {
     switchReportTab(requestedTab);
+  } else {
+    // Sales is the default visible tab: run the same activation path so its
+    // lazy script loads and its filters (month/area/product/...) populate.
+    switchReportTab('sales');
   }
 
   if (typeof window.checkGpsTracingVisibility === 'function') {
@@ -575,51 +595,20 @@ function setupRolePermissions(user) {
     window[fn] = stub;
   }
 });
-const REPORT_LAZY_SCRIPTS = {
-  timeline: 'js/timeline-report.js',
-  doctors: 'js/doctors-report.js',
-  hospitals: 'js/hospitals-report.js',
-  pharmacies: 'js/pharmacies-report.js',
-  coverage: 'js/coverage-report.js',
-  'missing-days': 'js/missing-days-report.js',
-  sops: 'js/sops-report.js',
-  achievements: 'js/achievements-report.js',
-  'gps-tracing': 'js/gps-tracing-report.js',
-  sales: 'js/sales-report.js',
-  'accounts-costing': 'js/accounts-costing-report.js',
-};
-const reportScriptsLoaded = {};
 function ensureReportScript(tabKey) {
   const src = REPORT_LAZY_SCRIPTS[tabKey];
   if (!src || reportScriptsLoaded[tabKey] || !window.PharmLazy) return Promise.resolve(true);
-  return window.PharmLazy.loadReport(tabKey, src).then(() => {
+  // Achievements reuses sales-report.js helpers (getAllProductsFlat).
+  const deps = tabKey === 'achievements' ? ensureReportScript('sales') : Promise.resolve(true);
+  return deps.then(() => window.PharmLazy.loadReport(tabKey, src)).then(() => {
     reportScriptsLoaded[tabKey] = true;
     return true;
   });
 }
-function switchReportTab(tabKey) {
-  const curUser = typeof checkAuth === 'function' ? checkAuth() : null;
-  const curRole = curUser ? (window.normalizeRole ? window.normalizeRole(curUser.role) : String(curUser.role || '').toLowerCase()) : '';
-  if (curRole === 'hr') {
-    tabKey = 'accounts-costing';
-  }
-  document.querySelectorAll('.report-tab-btn').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.tab === tabKey);
-  });
-  document.querySelectorAll('.report-content-panel').forEach((panel) => {
-    panel.classList.toggle('active', panel.id === `tabPanel-${tabKey}`);
-  });
-  const currentUser = typeof checkAuth === 'function' ? checkAuth() : null;
-  setupRolePermissions(currentUser);
-  if (typeof populateUnifiedReportEmployeeFilters === 'function') {
-    populateUnifiedReportEmployeeFilters(currentUser, window.selectedReportLineId);
-  }
-  // Explicitly ensure the activated tab's employee hierarchy is refreshed
-  if (typeof populateTabHierarchyFilters === 'function') {
-    try {
-      populateTabHierarchyFilters(tabKey, currentUser, window.selectedReportLineId);
-    } catch (e) {}
-  }
+// Tab filter init lives in each tab's lazy script, so this must run again
+// after that script arrives -- calling it only at click time (before load)
+// silently no-ops and leaves month/area/product/... filters empty.
+function initReportTabFilters(tabKey, currentUser) {
   if (tabKey === 'sales') {
     if (typeof window.initPharmSalesFilters === 'function') window.initPharmSalesFilters(currentUser);
     if (typeof window.updatePharmSalesProductsForLine === 'function') window.updatePharmSalesProductsForLine(window.selectedReportLineId || 'all');
@@ -663,11 +652,37 @@ function switchReportTab(tabKey) {
       try { if (typeof window.onAccountsCostingLineChange === 'function') window.onAccountsCostingLineChange(); } catch (e) {}
     }
   }
+}
+function switchReportTab(tabKey) {
+  const curUser = typeof checkAuth === 'function' ? checkAuth() : null;
+  const curRole = curUser ? (window.normalizeRole ? window.normalizeRole(curUser.role) : String(curUser.role || '').toLowerCase()) : '';
+  if (curRole === 'hr') {
+    tabKey = 'accounts-costing';
+  }
+  document.querySelectorAll('.report-tab-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.tab === tabKey);
+  });
+  document.querySelectorAll('.report-content-panel').forEach((panel) => {
+    panel.classList.toggle('active', panel.id === `tabPanel-${tabKey}`);
+  });
+  const currentUser = typeof checkAuth === 'function' ? checkAuth() : null;
+  setupRolePermissions(currentUser);
+  if (typeof populateUnifiedReportEmployeeFilters === 'function') {
+    populateUnifiedReportEmployeeFilters(currentUser, window.selectedReportLineId);
+  }
+  // Explicitly ensure the activated tab's employee hierarchy is refreshed
+  if (typeof populateTabHierarchyFilters === 'function') {
+    try {
+      populateTabHierarchyFilters(tabKey, currentUser, window.selectedReportLineId);
+    } catch (e) {}
+  }
+  initReportTabFilters(tabKey, currentUser);
   if (typeof window.refreshActiveReportIfVisible === 'function') {
     window.refreshActiveReportIfVisible();
   }
   if (REPORT_LAZY_SCRIPTS[tabKey] && !reportScriptsLoaded[tabKey]) {
     ensureReportScript(tabKey).then(() => {
+      initReportTabFilters(tabKey, typeof checkAuth === 'function' ? checkAuth() : currentUser);
       if (typeof window.refreshActiveReportIfVisible === 'function') {
         window.refreshActiveReportIfVisible();
       }
@@ -695,6 +710,12 @@ function initAllFilters(user) {
   populateReportLineFilter(user);
   if (typeof initPharmSalesFilters === 'function') {
     initPharmSalesFilters(user);
+  }
+  if (typeof window.updatePharmSalesProductsForLine === 'function') {
+    window.updatePharmSalesProductsForLine(window.selectedReportLineId || 'all');
+  }
+  if (typeof window.populatePharmSalesAreas === 'function') {
+    window.populatePharmSalesAreas(user);
   }
   populateUnifiedReportEmployeeFilters(user, window.selectedReportLineId);
   if (typeof populateDoctorSpecialtyFilter === 'function') {
@@ -803,6 +824,10 @@ if (typeof document !== 'undefined') {
       populateReportLineFilter(u);
       const lineParam = window.selectedReportLineId !== undefined ? window.selectedReportLineId : 'all';
       populateUnifiedReportEmployeeFilters(u, lineParam);
+      // Filters populated before master data arrived stay empty unless
+      // refilled now that it has synced (no-ops until lazy scripts load).
+      initReportTabFilters('sales', u);
+      if (typeof window.populateAchAreas === 'function') window.populateAchAreas();
     }, 120);
   });
 }
@@ -1368,12 +1393,23 @@ function populateTabRepOptions(tabKey, user, lineId) {
       }
 
       if (vacantAreas.length > 0) {
+        // Same area exists per line; on "All Product Lines" name the line
+        // so entries don't look duplicated.
+        const showLine = !lineId || lineId === 'all';
+        const lineNameById = new Map(
+          (((window.store && window.store.productLines ? window.store.productLines.getAll() : null) || (window.MASTER_DATA && window.MASTER_DATA.productLines) || []))
+            .filter(l => l && l.id).map(l => [l.id, l.name])
+        );
+        vacantAreas.sort((x, y) =>
+          String(lineNameById.get(x.lineId) || '').localeCompare(String(lineNameById.get(y.lineId) || '')) ||
+          String(x.name || '').localeCompare(String(y.name || '')));
         const vacantGroup = document.createElement('optgroup');
         vacantGroup.label = 'Vacant Territory Areas';
         vacantAreas.forEach(a => {
           const opt = document.createElement('option');
           opt.value = `vacant:${a.id}`;
-          opt.textContent = `[Vacant] ${a.name}${a.code ? ' (' + a.code + ')' : ''}`;
+          const lineSuffix = showLine && lineNameById.get(a.lineId) ? ` - ${lineNameById.get(a.lineId)}` : '';
+          opt.textContent = `[Vacant] ${a.name}${a.code ? ' (' + a.code + ')' : ''}${lineSuffix}`;
           vacantGroup.appendChild(opt);
         });
         repSelect.appendChild(vacantGroup);

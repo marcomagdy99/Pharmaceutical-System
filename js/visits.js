@@ -1028,6 +1028,17 @@ function setupModalTargetFilter() {
   allOpt.value = "all";
 
   const activeLineId = document.getElementById("filterLine")?.value || "all";
+  // Same area exists per line; on All Lines name the line in the label.
+  const vacantLineNameById = new Map(
+    (((window.store && window.store.productLines ? window.store.productLines.getAll() : null) || (window.MASTER_DATA && window.MASTER_DATA.productLines) || []))
+      .filter((l) => l && l.id).map((l) => [l.id, l.name])
+  );
+  const vacantLineSuffix = (a) =>
+    activeLineId === "all" && vacantLineNameById.get(a.lineId)
+      ? ` - ${vacantLineNameById.get(a.lineId)}` : "";
+  const sortVacantByLine = (list) => list.sort((x, y) =>
+    String(vacantLineNameById.get(x.lineId) || "").localeCompare(String(vacantLineNameById.get(y.lineId) || "")) ||
+    String(x.name || "").localeCompare(String(y.name || "")));
   const normRoleFn = (u) => (window.normalizeRole ? window.normalizeRole(u && u.role) : String((u && u.role) || "").toLowerCase());
   const isRepFn = (u) => (window.isRepRole ? window.isRepRole(u) : normRoleFn(u) === "medical_rep");
 
@@ -1074,11 +1085,11 @@ function setupModalTargetFilter() {
       const mgrId = typeof getAreaManagerId === "function" ? getAreaManagerId(a, allUsers) : null;
       return mgrId === currentUser.id;
     });
-    myVacantAreas.forEach((va) => {
+    sortVacantByLine(myVacantAreas).forEach((va) => {
       const opt = document.createElement("option");
       opt.value = `vacant:${va.id}`;
       const vaName = va.name;
-      opt.textContent = `[Vacant] ${vaName}${va.code ? ' (' + va.code + ')' : ''}`;
+      opt.textContent = `[Vacant] ${vaName}${va.code ? ' (' + va.code + ')' : ''}${vacantLineSuffix(va)}`;
       filterSelect.appendChild(opt);
     });
   } else if (role === "line_manager") {
@@ -1098,6 +1109,7 @@ function setupModalTargetFilter() {
       lmVacant = lmVacant.filter((a) => !a.lineId || mgrLineIds.includes(a.lineId));
     }
 
+    sortVacantByLine(lmVacant);
     let myDms = allUsers.filter(
       (u) =>
         u.managerId === currentUser.id &&
@@ -1161,7 +1173,7 @@ function setupModalTargetFilter() {
         const vaName = va.name;
         const vaOpt = document.createElement("option");
         vaOpt.value = `vacant:${va.id}`;
-        vaOpt.textContent = `  ↳ [Vacant] ${vaName}${va.code ? ' (' + va.code + ')' : ''}`;
+        vaOpt.textContent = `  ↳ [Vacant] ${vaName}${va.code ? ' (' + va.code + ')' : ''}${vacantLineSuffix(va)}`;
         filterSelect.appendChild(vaOpt);
       });
     });
@@ -1171,7 +1183,7 @@ function setupModalTargetFilter() {
       const opt = document.createElement("option");
       opt.value = `vacant:${va.id}`;
       const vaName = va.name;
-      opt.textContent = `[Vacant] ${vaName}${va.code ? ' (' + va.code + ')' : ''}`;
+      opt.textContent = `[Vacant] ${vaName}${va.code ? ' (' + va.code + ')' : ''}${vacantLineSuffix(va)}`;
       filterSelect.appendChild(opt);
     });
   } else if (role === "business_unit" || role === "admin" || role === "general_manager") {
@@ -1187,6 +1199,7 @@ function setupModalTargetFilter() {
       buVacant = buVacant.filter((a) => a.lineId === activeLineId);
     }
 
+    sortVacantByLine(buVacant);
     const gmDownstream = role === "general_manager" && typeof window.getAllSubordinates === "function"
       ? window.getAllSubordinates(currentUser.id)
       : [];
@@ -1300,7 +1313,7 @@ function setupModalTargetFilter() {
           const vaName = va.name;
           const vaOpt = document.createElement("option");
           vaOpt.value = `vacant:${va.id}`;
-          vaOpt.textContent = `  ↳ [Vacant] ${vaName}${va.code ? ' (' + va.code + ')' : ''}`;
+          vaOpt.textContent = `  ↳ [Vacant] ${vaName}${va.code ? ' (' + va.code + ')' : ''}${vacantLineSuffix(va)}`;
           dmGrp.appendChild(vaOpt);
         });
       });
@@ -1315,7 +1328,7 @@ function setupModalTargetFilter() {
         const vaName = va.name;
         const vaOpt = document.createElement("option");
         vaOpt.value = `vacant:${va.id}`;
-        vaOpt.textContent = `[Vacant] ${vaName}${va.code ? ' (' + va.code + ')' : ''}`;
+        vaOpt.textContent = `[Vacant] ${vaName}${va.code ? ' (' + va.code + ')' : ''}${vacantLineSuffix(va)}`;
         vaGrp.appendChild(vaOpt);
       });
       filterSelect.appendChild(vaGrp);
@@ -1398,13 +1411,14 @@ function setupModalTargetFilter() {
       // 4. Vacant areas in PM's line
       const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
       const pmVacant = allAreas.filter((a) => !a.repId && a.lineId && effectiveLines.includes(a.lineId));
+      sortVacantByLine(pmVacant);
       if (pmVacant.length > 0) {
         const vaGrp = document.createElement("optgroup");
         vaGrp.label = "Vacant Areas";
         pmVacant.forEach((va) => {
           const vaOpt = document.createElement("option");
           vaOpt.value = `vacant:${va.id}`;
-          vaOpt.textContent = `[Vacant] ${va.name}${va.code ? ' (' + va.code + ')' : ''}`;
+          vaOpt.textContent = `[Vacant] ${va.name}${va.code ? ' (' + va.code + ')' : ''}${vacantLineSuffix(va)}`;
           vaGrp.appendChild(vaOpt);
         });
         filterSelect.appendChild(vaGrp);

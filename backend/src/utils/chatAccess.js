@@ -25,8 +25,21 @@ function isActiveUser(u) {
   return st !== 'inactive' && st !== 'suspended' && st !== 'disabled' && st !== 'deleted';
 }
 
-function managerIdOf(u) {
-  return String((u && (u.managerId || u.manager_id || u.dmId || u.dm_id)) || '');
+// A rep's DM is dmId when set; managerId may point at the LM above the DM.
+// Crediting reps to managerId first put every line rep in the LM-as-DM
+// group and leaked other DMs' per-line groups to each DM.
+function directManagerIdOf(u) {
+  if (!u) return '';
+  if (normalizeRoleLocal(u.role) === 'medical_rep') {
+    return String(u.dmId || u.dm_id || u.managerId || u.manager_id || '');
+  }
+  return String(u.managerId || u.manager_id || '');
+}
+
+function managerIdsOf(u) {
+  if (!u) return [];
+  return Array.from(new Set([u.managerId, u.manager_id, u.dmId, u.dm_id]
+    .filter((v) => v != null && String(v) !== '').map(String)));
 }
 
 // Effective product lines per user: explicit assignment, line-manager of a
@@ -62,21 +75,22 @@ function computeEffectiveLines(users, lines, areas) {
     if (normalizeRoleLocal(u.role) !== 'medical_rep') return;
     const set = eff.get(uid);
     if (set.size > 0) return;
-    const mgrLines = eff.get(managerIdOf(u));
+    const mgrLines = eff.get(directManagerIdOf(u));
     if (mgrLines && mgrLines.size > 0) set.add(Array.from(mgrLines).sort()[0]);
   });
   // Managers inherit subordinate lines until stable.
   for (let pass = 0; pass < 10; pass++) {
     let changed = false;
     byId.forEach((u, uid) => {
-      const mgrId = managerIdOf(u);
-      const mgr = byId.get(mgrId);
-      if (!mgr) return;
-      const mgrRole = normalizeRoleLocal(mgr.role);
-      if (!['district_manager', 'line_manager', 'business_unit'].includes(mgrRole)) return;
-      const mgrSet = eff.get(mgrId);
-      eff.get(uid).forEach((lid) => {
-        if (!mgrSet.has(lid)) { mgrSet.add(lid); changed = true; }
+      managerIdsOf(u).forEach((mgrId) => {
+        const mgr = byId.get(mgrId);
+        if (!mgr) return;
+        const mgrRole = normalizeRoleLocal(mgr.role);
+        if (!['district_manager', 'line_manager', 'business_unit'].includes(mgrRole)) return;
+        const mgrSet = eff.get(mgrId);
+        eff.get(uid).forEach((lid) => {
+          if (!mgrSet.has(lid)) { mgrSet.add(lid); changed = true; }
+        });
       });
     });
     if (!changed) break;
@@ -148,13 +162,13 @@ function listGroupChannels(ctx, actor) {
     if (role === 'line_manager') {
       eff.forEach((lid) => {
         const dms = membersWhere(dir, (x, r, xEff) =>
-          r === 'district_manager' && managerIdOf(x) === uid && xEff.has(lid));
+          r === 'district_manager' && directManagerIdOf(x) === uid && xEff.has(lid));
         if (dms.length === 0) return;
         push(`g2_lm_${uid}_${lid}`, 'lm_dms', `${lineNameOf(dir, lid)} DMs`, [uid, ...dms], [uid], lid);
       });
     }
     if (role === 'district_manager') {
-      const reps = membersWhere(dir, (x, r) => r === 'medical_rep' && managerIdOf(x) === uid);
+      const reps = membersWhere(dir, (x, r) => r === 'medical_rep' && directManagerIdOf(x) === uid);
       if (reps.length === 0) return;
       push(`g2_dmteam_${uid}`, 'dm_team', `${u.name || 'DM'} Team`, [uid, ...reps], [uid], null);
       if (eff.size > 1) {
@@ -197,10 +211,10 @@ function canDirectUsers(a, b, dir) {
   const rb = normalizeRoleLocal(b.role);
   if (ra === 'hr' || rb === 'hr') return true;
   if (ra === 'admin' || rb === 'admin') return false;
-  const ma = managerIdOf(a);
-  const mb = managerIdOf(b);
+  const ma = directManagerIdOf(a);
+  const mb = directManagerIdOf(b);
   if (ma && ma === mb) return true;
-  if (ma === String(b.id) || mb === String(a.id)) return true;
+  if (managerIdsOf(a).includes(String(b.id)) || managerIdsOf(b).includes(String(a.id))) return true;
   const ea = dir.eff.get(String(a.id)) || new Set();
   const eb = dir.eff.get(String(b.id)) || new Set();
   for (const lid of ea) if (eb.has(lid)) return true;
@@ -255,7 +269,7 @@ function isDoctorInSenderScope(doctor, actor, ctx = {}) {
     let changed = false;
     dir.users.forEach((u) => {
       if (!u || u.id == null || subtree.has(String(u.id))) return;
-      if (subtree.has(managerIdOf(u))) { subtree.add(String(u.id)); changed = true; }
+      if (managerIdsOf(u).some((id) => subtree.has(id))) { subtree.add(String(u.id)); changed = true; }
     });
     if (!changed) break;
   }
