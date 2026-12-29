@@ -12,8 +12,8 @@ const base = {
     { id: 'd2', name: 'Dr Two', repId: 'u_rep2', lineId: 'line_2' }
   ],
   announcements: [
-    { id: 'a1', title: 'Published', status: 'published', authorId: 'u_pm1', lineId: 'line_1' },
-    { id: 'a2', title: 'Other line', status: 'published', authorId: 'u_hr1', lineId: 'line_2' }
+    { id: 'a1', title: 'Published', status: 'published', authorId: 'u_pm1', target: 'line_team', targetLineId: 'line_1' },
+    { id: 'a2', title: 'Other line', status: 'published', authorId: 'u_hr1', target: 'all', targetLineId: null }
   ],
   productLines: [],
   areas: [],
@@ -61,15 +61,16 @@ dmDelete.doctors = dmDelete.doctors.filter((d) => d.id !== 'd1');
 guardCatalogWrites(dmDelete, base, { id: 'u_dm1', role: 'district_manager' }, 'district_manager', dmCtx);
 assert.ok(dmDelete.doctors.some((d) => d.id === 'd1'), 'stored catalog records must survive a non-admin push');
 
-// 6. Announcements are company-wide: a writer edits any of them, and the guard says
-//    so rather than reverting the change silently (round-11 finding 5).
+// 6. A PM edits announcements scoped to their own line, but a company-wide
+//    HR announcement is restored (Marco's rule, 2026-12-29: PM = own line only).
 const pmPayload = JSON.parse(JSON.stringify(base));
 pmPayload.announcements[0].title = 'PM edit';
 pmPayload.announcements[1].title = 'PM edit of HR notice';
 const pmGuard = guardCatalogWrites(pmPayload, base, { id: 'u_pm1', role: 'product_manager' }, 'product_manager', { subordinateIds: new Set(['u_pm1']), lineIds: new Set(['line_1']) });
 assert.strictEqual(pmPayload.announcements[0].title, 'PM edit');
-assert.strictEqual(pmPayload.announcements[1].title, 'PM edit of HR notice', 'a company-wide collection is not subtree-scoped');
-assert.deepStrictEqual(pmGuard.rejected, [], 'nothing was refused, so nothing is reported');
+assert.strictEqual(pmPayload.announcements[1].title, 'Other line', 'PM must not edit a company-wide announcement');
+assert.strictEqual(pmGuard.rejected.length, 1, 'the refused company-wide edit is reported');
+assert.strictEqual(pmGuard.rejected[0].collection, 'announcements');
 
 // 7. Admin is untouched
 const adminPayload = JSON.parse(JSON.stringify(base));
