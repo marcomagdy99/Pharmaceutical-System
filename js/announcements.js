@@ -1265,6 +1265,8 @@ function saveAnnouncement() {
 
   const safeImg = currentAnnouncementImage ? (safeImageUrl(currentAnnouncementImage) || null) : null;
   const prevAnnouncements = announcements.slice();
+  let savedAnnouncement = null;
+  let wasPublishedBefore = false;
 
   if (editAnnouncementId) {
     const index = announcements.findIndex((a) => a.id === editAnnouncementId);
@@ -1282,6 +1284,7 @@ function saveAnnouncement() {
       if (typeof showToast === "function") showToast("Permission Denied: You cannot modify this announcement.", "error");
       return;
     }
+    wasPublishedBefore = Boolean(existing.published);
     announcements[index] = {
       ...existing,
       title,
@@ -1294,6 +1297,7 @@ function saveAnnouncement() {
       published,
       image: safeImg,
     };
+    savedAnnouncement = announcements[index];
   } else {
     const newId = (typeof window.genId === "function")
       ? window.genId("ann_")
@@ -1316,6 +1320,7 @@ function saveAnnouncement() {
       readBy: currentUserId ? [currentUserId] : [],
     };
     announcements = [newAnn, ...announcements];
+    savedAnnouncement = newAnn;
   }
 
   if (!saveAnnouncementsToStorage()) {
@@ -1324,6 +1329,11 @@ function saveAnnouncement() {
     try { localStorage.setItem("pharmaAnnouncements", JSON.stringify(prevAnnouncements)); } catch (e) {}
     return;
   }
+  // Notify only on first publish: a brand-new published announcement, or a
+  // draft being published. Plain edits do not re-notify everyone.
+  if (savedAnnouncement && savedAnnouncement.published && !wasPublishedBefore) {
+    notifyAnnouncementAudience(savedAnnouncement);
+  }
   editAnnouncementId = null;
   closeModal("announcementModal");
   renderPage();
@@ -1331,6 +1341,33 @@ function saveAnnouncement() {
   } finally {
     if (saveBtn) saveBtn.disabled = false;
   }
+}
+
+/**
+ * Sends a bell notification to every user this announcement targets,
+ * so people learn about it without opening the announcements page.
+ */
+function notifyAnnouncementAudience(ann) {
+  if (!ann || !ann.published) return;
+  if (typeof window.addWorkflowNotification !== "function") return;
+  const allUsers = (window.store && window.store.users && typeof window.store.users.getAll === "function")
+    ? window.store.users.getAll()
+    : ((window.MASTER_DATA && window.MASTER_DATA.users) || []);
+  allUsers.forEach((u) => {
+    if (!u || !u.id || u.id === currentUserId) return;
+    if (String(u.status || "Active").toLowerCase() === "inactive") return;
+    if (!isAnnouncementVisibleToUser(ann, u)) return;
+    window.addWorkflowNotification({
+      userId: u.id,
+      type: "announcement",
+      title: "New Announcement",
+      message: ann.title,
+      link: "announcements.html",
+      icon: "📢",
+      badgeClass: "bg-primary",
+      actorName: currentUserName || null,
+    });
+  });
 }
 /**
  * Opens delete confirmation modal.
