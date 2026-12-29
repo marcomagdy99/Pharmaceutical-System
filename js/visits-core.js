@@ -648,10 +648,10 @@ function _getLmTeamIds(lmId, allUsers) {
 function _isVacantAreaAuthorized(areaObj, user, role, allUsers) {
   if (!areaObj || !user || !user.id) return false;
   if (role === "admin" || role === "hr") return true;
-  if (role === "product_manager") {
-    const pmLines = _getUserEffectiveLineIds(user);
-    return Boolean(areaObj.lineId && pmLines.includes(areaObj.lineId));
-  }
+  // Own lines only, BU/GM included: the same area exists per line and
+  // manager matching by area name leaks across lines, so gate on line first.
+  if (!areaObj.lineId || !_getUserEffectiveLineIds(user).includes(areaObj.lineId)) return false;
+  if (role === "product_manager") return true;
   const mgrId = typeof getAreaManagerId === "function" ? getAreaManagerId(areaObj, allUsers) : null;
   if (role === "general_manager") {
     const downstream = typeof window.getAllSubordinates === "function" ? window.getAllSubordinates(user.id) : [];

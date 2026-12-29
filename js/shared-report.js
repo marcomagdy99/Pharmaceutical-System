@@ -1356,6 +1356,12 @@ function populateTabRepOptions(tabKey, user, lineId) {
       if (lineId && lineId !== 'all') {
         vacantAreas = vacantAreas.filter(a => a.lineId === lineId);
       }
+      if (!isOpenRole) {
+        // Own lines only, BU/GM included: same area exists per line and
+        // manager matching by area name leaks across lines.
+        const ownLineIds = getEffectiveLineIdsForUser(effectiveUser);
+        vacantAreas = vacantAreas.filter(a => a.lineId && ownLineIds.has(a.lineId));
+      }
       if (isPM) {
         const pmLineIds = getEffectiveLineIdsForUser(effectiveUser);
         vacantAreas = vacantAreas.filter(a => a.lineId && pmLineIds.has(a.lineId));
@@ -1616,7 +1622,7 @@ window.getReportHierarchyFilterScope = function (tabKey) {
     const allAreasScope = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
     const targetVacant = allAreasScope.find(a => a && a.id === vacantAreaId);
     let canAccessVacant = false;
-    if (targetVacant && !isRep) {
+    if (targetVacant && !isRep && targetVacant.lineId && getEffectiveLineIdsForUser(user).has(targetVacant.lineId)) {
       const mgrId = typeof window.getAreaManagerId === 'function' ? window.getAreaManagerId(targetVacant, allUsers) : null;
       if (isPM) {
         const pmLineIds = getEffectiveLineIdsForUser(user);

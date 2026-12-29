@@ -737,10 +737,17 @@ function getAvailableAreas() {
     }
   }
 
+  // Own lines only (admin/HR full view): team areas are gathered partly by
+  // area name, which pulls in copies from other lines.
+  if (activeRole !== "admin" && activeRole !== "hr") {
+    const ownLineIds = _getUserEffectiveLineIds(activeUser);
+    finalAreas = finalAreas.filter((a) => a.lineId && ownLineIds.includes(a.lineId));
+  }
+
   // Filter by selected Line in the Line Filter dropdown
   const filterLineVal = document.getElementById("filterLine")?.value || "all";
   if (filterLineVal !== "all") {
-    finalAreas = finalAreas.filter((a) => !a.lineId || a.lineId === filterLineVal);
+    finalAreas = finalAreas.filter((a) => a.lineId === filterLineVal);
   }
 
   // Deduplicate by area ID

@@ -201,6 +201,18 @@ function getScopedDoctors(respectActiveFilters = true) {
       return [];
     }
 
+    // Own lines only (admin/HR full view): same area exists per line and
+    // manager matching by area name leaks across lines.
+    if (allowedAreaIds && role !== "admin" && role !== "hr") {
+      const ownLineIds = new Set((typeof window.getUserLines === "function" ? window.getUserLines(currentUser.id) : []).map((l) => l.id));
+      const areaById = new Map(allAreas.map((a) => [a.id, a]));
+      allowedAreaIds = allowedAreaIds.filter((id) => {
+        const a = areaById.get(id);
+        return a && a.lineId && ownLineIds.has(a.lineId);
+      });
+      allowedAreaNames = allowedAreaIds.map((id) => (areaById.get(id).name || "").toLowerCase().trim()).filter(Boolean);
+    }
+
     const lmFilter = document.getElementById("doctorLmSelect");
     const dmFilter = document.getElementById("doctorDmSelect");
     const repFilter = document.getElementById("doctorRepSelect");

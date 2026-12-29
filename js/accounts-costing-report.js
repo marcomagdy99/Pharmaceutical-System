@@ -305,16 +305,16 @@
       const districtReps = subUsers.filter((u) => getNormalizedRole(u) === "medical_rep");
       const districtRepIds = new Set([user.id, ...districtReps.map((r) => r.id)]);
 
-      const districtAreas = allAreas.filter((a) =>
-        a.dmId === user.id || a.managerId === user.id || districtRepIds.has(a.repId)
-      );
-      const districtAreaIds = new Set(districtAreas.map((a) => a.id));
-
       const dmLines = typeof window.getUserLines === "function" ? window.getUserLines(user.id) : [];
-      const districtLineIds = new Set(districtAreas.map((a) => a.lineId).filter(Boolean));
-      dmLines.forEach((l) => districtLineIds.add(l.id));
+      const districtLineIds = new Set(dmLines.map((l) => l.id));
       if (user.lineId) districtLineIds.add(user.lineId);
       if (Array.isArray(user.lineIds)) user.lineIds.forEach((lid) => districtLineIds.add(lid));
+      // Own lines only: same area exists per line, dmId/name matching leaks.
+      const districtAreas = allAreas.filter((a) =>
+        a.lineId && districtLineIds.has(a.lineId) &&
+        (a.dmId === user.id || a.managerId === user.id || districtRepIds.has(a.repId))
+      );
+      const districtAreaIds = new Set(districtAreas.map((a) => a.id));
 
       const allowedLines = allLines.filter((l) => districtLineIds.has(l.id));
 
@@ -385,6 +385,7 @@
       }).map((l) => l.id));
 
       const lmAreas = allAreas.filter((a) => {
+        if (!a.lineId || !myLineIds.has(a.lineId)) return false; // own lines only
         const isMulti = multiLmLines.has(a.lineId);
         if (isMulti) {
           const mgrId = typeof window.getAreaManagerId === "function" ? window.getAreaManagerId(a, allUsers) : (a.dmId || a.managerId);
@@ -450,14 +451,15 @@
       const gmReps = subUsers.filter((u) => getNormalizedRole(u) === "medical_rep");
       const gmRepIds = new Set([user.id, ...gmBuIds, ...gmLmIds, ...gmDmIds, ...gmReps.map((r) => r.id)]);
 
+      const gmLineIds = new Set();
+      (typeof window.getUserLines === "function" ? window.getUserLines(user.id) : []).forEach((l) => gmLineIds.add(l.id));
+      // Own lines only, like BU: never derive lines from leaked areas.
       const gmAreas = allAreas.filter((a) => {
+        if (!a.lineId || !gmLineIds.has(a.lineId)) return false;
         const mgrId = typeof window.getAreaManagerId === "function" ? window.getAreaManagerId(a, allUsers) : (a.dmId || a.managerId);
         return gmRepIds.has(a.repId) || subIds.has(a.buId) || (mgrId && (gmDmIds.has(mgrId) || subIds.has(mgrId)));
       });
       const gmAreaIds = new Set(gmAreas.map((a) => a.id));
-      const gmLineIds = new Set();
-      (typeof window.getUserLines === "function" ? window.getUserLines(user.id) : []).forEach((l) => gmLineIds.add(l.id));
-      gmAreas.forEach((a) => { if (a.lineId) gmLineIds.add(a.lineId); });
       const gmLines = allLines.filter((l) => gmLineIds.has(l.id));
       const gmDoctorIds = new Set(
         allDoctors.filter((d) => gmAreaIds.has(d.areaId) || gmRepIds.has(d.repId)).map((d) => String(d.id))

@@ -357,7 +357,7 @@ function buildCoverageDataset() {
     if (isRep) return false;
     if (userLineIds.length === 0) return false;
     const areaLine = vacantArea.lineId || null;
-    if (areaLine && !userLineIds.includes(areaLine)) return false;
+    if (!areaLine || !userLineIds.includes(areaLine)) return false;
     if (isPM) return Boolean(areaLine && userLineIds.includes(areaLine));
     const mgrId = typeof window.getAreaManagerId === 'function'
       ? window.getAreaManagerId(vacantArea, allUsers)
