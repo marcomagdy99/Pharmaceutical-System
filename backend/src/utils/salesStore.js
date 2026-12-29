@@ -533,7 +533,7 @@ async function getSalesSummaryRows() {
       SUM(quantity)::float8 AS quantity,
       SUM(value)::float8 AS value
     FROM distributor_sales_records
-    WHERE zeroed_by_bulk = FALSE
+    WHERE zeroed_by_bulk = FALSE AND product_id IS NOT NULL
     GROUP BY sales_month, product_id, line_id, area_id, rep_id, dm_id, lm_id, sales_type, distributor_id
   `);
   return res.rows.map((r, idx) => ({

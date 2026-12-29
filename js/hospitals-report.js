@@ -314,9 +314,11 @@ function getScopedHospitals(respectActiveFilters = true, opts = null) {
     }
   }
 
-  const selectedLineId = window.selectedReportLineId !== undefined
+  const rawSelectedLineId = window.selectedReportLineId !== undefined
     ? window.selectedReportLineId
     : (document.getElementById('reportLineFilter')?.value ?? 'all');
+  // '' (no line chosen yet) and 'none' mean all lines, not a specific line.
+  const selectedLineId = (!rawSelectedLineId || rawSelectedLineId === 'none') ? 'all' : rawSelectedLineId;
   if (selectedLineId !== 'all') {
     const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
     hosps = hosps.filter((h) => {

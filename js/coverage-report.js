@@ -450,7 +450,8 @@ function buildCoverageDataset() {
 
     if (isVacantFilter) {
       targetList = filterVacantAreaTargets(selectedRep, targetList);
-    } else if (selectedRep === 'all') {
+    } else if (selectedRep === 'all' || selectedRep === user.id) {
+      // Selecting yourself as DM means your whole team, same as 'all'.
       targetList = targetList.filter((d) => d.repId && allowedIds.has(d.repId));
       const selfHasTargets = targetList.some((t) => t.repId === user.id);
       scopedReps = selfHasTargets ? [user, ...teamReps] : teamReps;
@@ -469,7 +470,8 @@ function buildCoverageDataset() {
 
     if (isVacantFilter) {
       targetList = filterVacantAreaTargets(selectedRep, targetList);
-    } else if (selectedRep === 'all') {
+    } else if (selectedRep === 'all' || selectedRep === user.id) {
+      // Selecting yourself as LM means your whole team, same as 'all'.
       targetList = targetList.filter((d) => d.repId && allowedIds.has(d.repId));
       scopedReps = reps.length ? reps : dms;
     } else if (selectedRep === 'all_dms') {

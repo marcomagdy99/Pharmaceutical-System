@@ -105,10 +105,9 @@ router.post('/pharmacy-sales', requireAuth, async (req, res) => {
       sqlParams.push(selectedProduct);
       sqlWhere.push(`product_id = $${sqlParams.length}`);
     }
-    if (selectedLine !== 'all') {
-      sqlParams.push([selectedLine]);
-      sqlWhere.push(`line_id = ANY($${sqlParams.length}::text[])`);
-    }
+    // No raw line_id SQL prefilter: a row's effective line comes from its
+    // product/area (getEffectiveLineId below), and the stored line_id can
+    // disagree, which silently dropped rows the client fallback kept.
     if (selectedArea !== 'all') {
       sqlParams.push([selectedArea]);
       sqlWhere.push(`area_id = ANY($${sqlParams.length}::text[])`);

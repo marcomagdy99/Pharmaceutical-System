@@ -11,6 +11,11 @@ const { resolveStoredChain } = require('../utils/policyEngine');
 const { isApprovalChainStrict } = require('../utils/featureFlags');
 const { resolveActorLineIds, isOutsideActorScope } = require('../utils/actorLines');
 const { mapServiceRow } = require('../utils/seedMappers');
+const {
+  resolveHierarchy, approverIdForStatus, resolveFirstApprover,
+  mergePreservingNonNull, buildApprovalNotification, upsertNotification,
+  loadApproverContext, displayName
+} = require('../utils/approverResolve');
 
 const router = express.Router();
 
@@ -18,14 +23,15 @@ function genId(prefix) {
   return `${prefix}${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
 }
 
-async function syncServiceIntoMaster(client, mappedService, updatedBy) {
+async function syncServiceIntoMaster(client, mappedService, updatedBy, opts = {}) {
   const mRes = await client.query(`SELECT payload FROM app_state WHERE key = 'master_data' FOR UPDATE`);
   if (mRes.rows.length === 0) return;
   const payload = mRes.rows[0].payload && typeof mRes.rows[0].payload === 'object' ? mRes.rows[0].payload : {};
   const list = Array.isArray(payload.services) ? payload.services.slice() : [];
   const idx = list.findIndex((s) => s && String(s.id) === String(mappedService.id));
   if (idx >= 0) {
-    const merged = { ...list[idx], ...mappedService };
+    // A null from the row must not erase the client's nextApproverId (dual-write race).
+    const merged = mergePreservingNonNull(list[idx], mappedService, opts.allowNullFields || []);
     if (
       mappedService.isShared &&
       Array.isArray(list[idx].shares) && list[idx].shares.length > 0 &&
@@ -38,6 +44,7 @@ async function syncServiceIntoMaster(client, mappedService, updatedBy) {
     list.unshift(mappedService);
   }
   payload.services = list;
+  for (const notif of opts.notifications || []) upsertNotification(payload, notif);
   await client.query(
     `UPDATE app_state SET payload = $1::jsonb, updated_at = NOW(), updated_by = $2 WHERE key = 'master_data'`,
     [JSON.stringify(payload), updatedBy]
@@ -173,6 +180,71 @@ router.post('/', requireAuth, async (req, res) => {
     const id = body.id ? String(body.id).trim() : genId('srv_');
     const updatedBy = req.user.email || req.user.id || 'system';
 
+    // Same dual-write race as expenses: resolve the first approver (and each
+    // share's approver) server-side and insert the deterministic bell
+    // notification here instead of inserting NULL next_approver_id.
+    const approverCtx = await loadApproverContext(client);
+    const creatorName = displayName(approverCtx.users, req.user.id, req.user.name || '');
+    const firstNotifications = [];
+    let firstApproverId = null;
+    const shareApprovers = new Map();
+    if (shares.length > 0) {
+      const notified = new Set();
+      shares.forEach((sh, i) => {
+        if (!sh || !sh.lineId) return;
+        const hierarchy = resolveHierarchy(approverCtx.users, approverCtx.areas, {
+          lineId: String(sh.lineId), areaId: sh.areaId ? String(sh.areaId) : null,
+          requesterId: sh.repId ? String(sh.repId) : req.user.id
+        });
+        if (sh.dmId) hierarchy.dmId = String(sh.dmId);
+        if (sh.lmId) hierarchy.lmId = String(sh.lmId);
+        const first = resolveFirstApprover(wf.chain, hierarchy, approverCtx.users, req.user.id);
+        shareApprovers.set(i, first);
+        if (first.approverId && String(first.approverId) !== String(req.user.id) && !notified.has(String(first.approverId))) {
+          notified.add(String(first.approverId));
+          firstNotifications.push(buildApprovalNotification({
+            kind: 'service', id, status: first.status, approverId: first.approverId,
+            type: 'shared_service_approval',
+            title: 'Shared Service Request Pending Approval',
+            message: `A shared service request (${title}) totaling ${cost.toLocaleString('en-US')} EGP is awaiting your approval.`,
+            actorName: creatorName, icon: '⏳'
+          }));
+        }
+      });
+    } else if (Array.isArray(wf.chain) && wf.chain.length > 0) {
+      const hierarchy = resolveHierarchy(approverCtx.users, approverCtx.areas, {
+        lineId: requestedLineId, areaId: requestedAreaId, requesterId: req.user.id
+      });
+      const first = resolveFirstApprover(wf.chain, hierarchy, approverCtx.users, req.user.id);
+      if (first.status !== wf.initialStatus) {
+        const approvals = {};
+        for (const step of first.chain) approvals[step] = { status: 'pending' };
+        wf = { ...wf, chain: first.chain, initialStatus: first.status, approvals };
+      }
+      firstApproverId = first.approverId;
+      if (firstApproverId && String(firstApproverId) !== String(req.user.id)) {
+        firstNotifications.push(buildApprovalNotification({
+          kind: 'service', id, status: wf.initialStatus, approverId: firstApproverId,
+          title: 'Service Request Pending Approval',
+          message: `${creatorName} submitted a service request (${title}) for ${cost.toLocaleString('en-US')} EGP awaiting your approval.`,
+          actorName: creatorName, icon: '📋'
+        }));
+      }
+    } else if (wf.initialStatus === 'pending_admin') {
+      const hierarchy = resolveHierarchy(approverCtx.users, approverCtx.areas, {
+        lineId: requestedLineId, areaId: requestedAreaId, requesterId: req.user.id
+      });
+      firstApproverId = approverIdForStatus('pending_admin', hierarchy, approverCtx.users, req.user.id);
+      if (firstApproverId && String(firstApproverId) !== String(req.user.id)) {
+        firstNotifications.push(buildApprovalNotification({
+          kind: 'service', id, status: wf.initialStatus, approverId: firstApproverId,
+          title: 'Service Request Pending Approval',
+          message: `${creatorName} submitted a service request (${title}) for ${cost.toLocaleString('en-US')} EGP awaiting your approval.`,
+          actorName: creatorName, icon: '📋'
+        }));
+      }
+    }
+
     await client.query('BEGIN');
     const ins = await client.query(
       `INSERT INTO services (
@@ -195,7 +267,7 @@ router.post('/', requireAuth, async (req, res) => {
         serviceDate,
         shares.length > 0,
         wf.initialStatus,
-        null,
+        firstApproverId,
         body.notes ? String(body.notes) : null
       ]
     );
@@ -221,8 +293,8 @@ router.post('/', requireAuth, async (req, res) => {
           sh.lmId ? String(sh.lmId) : null,
           pct,
           amt,
-          wf.initialStatus,
-          null,
+          (shareApprovers.get(i) && shareApprovers.get(i).status) || wf.initialStatus,
+          (shareApprovers.get(i) && shareApprovers.get(i).approverId) || null,
           JSON.stringify([])
         ]
       );
@@ -230,7 +302,7 @@ router.post('/', requireAuth, async (req, res) => {
     }
     const mapped = mapServiceRow({ ...ins.rows[0], shares: createdShares });
     mapped.approvals = wf.approvals;
-    await syncServiceIntoMaster(client, mapped, updatedBy);
+    await syncServiceIntoMaster(client, mapped, updatedBy, { notifications: firstNotifications });
     await client.query('COMMIT');
     return res.status(201).json({ ok: true, service: mapped });
   } catch (err) {
@@ -341,9 +413,32 @@ router.post('/:id/decision', requireAuth, async (req, res) => {
     }
     const nextStatus = decided.nextStatus;
 
+    let nextApproverId = null;
+    const decisionNotifications = [];
+    if (String(nextStatus).startsWith('pending_')) {
+      const ctx = await loadApproverContext(client);
+      const hierarchy = resolveHierarchy(ctx.users, ctx.areas, {
+        lineId: prev.lineId || null, areaId: prev.areaId || null, requesterId: prev.requesterId
+      });
+      nextApproverId = approverIdForStatus(nextStatus, hierarchy, ctx.users, prev.requesterId);
+      if (nextApproverId) {
+        const actorName = displayName(ctx.users, req.user.id, req.user.name || '');
+        const stepTitles = {
+          pending_lm: 'Service Request Pending Line Manager Approval',
+          pending_bu: 'Service Request Pending BU Manager Approval',
+          pending_pm: 'Marketing Service Request Pending PM Review'
+        };
+        decisionNotifications.push(buildApprovalNotification({
+          kind: 'service', id, status: nextStatus, approverId: nextApproverId,
+          title: stepTitles[nextStatus] || 'Service Request Pending Approval',
+          message: `${actorName} approved service request (${prev.title || ''}), awaiting your review.`,
+          actorName, icon: '⏳'
+        }));
+      }
+    }
     const upd = await client.query(
-      `UPDATE services SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING *`,
-      [nextStatus, id]
+      `UPDATE services SET status = $1, next_approver_id = $2, updated_at = NOW() WHERE id = $3 RETURNING *`,
+      [nextStatus, nextApproverId, id]
     );
     if (nextStatus === 'cancelled') {
       await client.query(
@@ -360,7 +455,10 @@ router.post('/:id/decision', requireAuth, async (req, res) => {
       updatedRow.shares = Array.isArray(shListRes.rows) ? shListRes.rows : [];
     }
     const mapped = mapServiceRow(updatedRow);
-    await syncServiceIntoMaster(client, mapped, updatedBy);
+    await syncServiceIntoMaster(client, mapped, updatedBy, {
+      notifications: decisionNotifications,
+      allowNullFields: ['nextApproverId']
+    });
     await client.query('COMMIT');
     return res.json({ ok: true, service: mapped });
   } catch (err) {
@@ -492,9 +590,33 @@ router.post('/:id/shares/:shareId/decision', requireAuth, async (req, res) => {
     const approvedBy = Array.isArray(share.approved_by) ? share.approved_by.slice() : [];
     approvedBy.push({ by: req.user.id, role, decision: nextShareStatus, at: new Date().toISOString() });
 
+    let nextShareApproverId = null;
+    const shareNotifications = [];
+    if (String(nextShareStatus).startsWith('pending_')) {
+      const ctx = await loadApproverContext(client);
+      const hierarchy = resolveHierarchy(ctx.users, ctx.areas, {
+        lineId: share.line_id || null, areaId: share.area_id || null,
+        requesterId: share.rep_id || null
+      });
+      if (share.dm_id) hierarchy.dmId = String(share.dm_id);
+      if (share.lm_id) hierarchy.lmId = String(share.lm_id);
+      nextShareApproverId = approverIdForStatus(nextShareStatus, hierarchy, ctx.users, share.rep_id);
+      if (nextShareApproverId && String(nextShareApproverId) !== String(req.user.id)) {
+        const actorName = displayName(ctx.users, req.user.id, req.user.name || '');
+        const svcTitleRes = await client.query(`SELECT title FROM services WHERE id = $1 LIMIT 1`, [id]);
+        const svcTitle = (svcTitleRes.rows[0] && svcTitleRes.rows[0].title) || '';
+        shareNotifications.push(buildApprovalNotification({
+          kind: 'service', id, status: nextShareStatus, approverId: nextShareApproverId,
+          type: 'shared_service_approval',
+          title: 'Shared Service Request Pending Approval',
+          message: `Shared service request (${svcTitle}) is now awaiting your approval.`,
+          actorName, icon: '⏳', link: 'activities.html#services'
+        }));
+      }
+    }
     const upd = await client.query(
-      `UPDATE service_shares SET status = $1, approved_by = $2::jsonb WHERE id = $3 AND service_id = $4 RETURNING *`,
-      [nextShareStatus, JSON.stringify(approvedBy), shareId, id]
+      `UPDATE service_shares SET status = $1, approved_by = $2::jsonb, next_approver_id = $3 WHERE id = $4 AND service_id = $5 RETURNING *`,
+      [nextShareStatus, JSON.stringify(approvedBy), nextShareApproverId, shareId, id]
     );
 
     const svcRes = await client.query(
@@ -522,7 +644,7 @@ router.post('/:id/shares/:shareId/decision', requireAuth, async (req, res) => {
           svcRow.status = parentStatus;
         }
       }
-      await syncServiceIntoMaster(client, mapServiceRow(svcRow), updatedBy);
+      await syncServiceIntoMaster(client, mapServiceRow(svcRow), updatedBy, { notifications: shareNotifications });
     }
     await client.query('COMMIT');
     return res.json({ ok: true, share: upd.rows[0] });

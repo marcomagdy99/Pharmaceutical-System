@@ -115,9 +115,18 @@
     font-size: 13px;
     margin-right: 8px;
   }
+  #tableView .table th:last-child,
+  #tableView .table td.user-actions-cell {
+    position: sticky;
+    right: 0;
+    z-index: 3;
+    background-color: var(--surface-card);
+    box-shadow: -2px 0 5px rgba(0, 0, 0, 0.08);
+    min-width: 160px;
+  }
   .user-actions-cell {
     white-space: nowrap;
-    min-width: 105px;
+    min-width: 160px;
   }
   .user-actions-cell .btn {
     padding: 4px 6px;

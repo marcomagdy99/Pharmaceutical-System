@@ -3034,7 +3034,7 @@
 
 [data-theme="dark"] .sales-filter-field select:disabled,
 [data-theme="dark"] .sales-filter-field input:disabled {
-    background-color: var(--gray-100, #222731);
+    background-color: var(--surface-alt);
     border-color: var(--border-main);
     color: var(--gray-500, #9da5b1);
 }
@@ -3059,7 +3059,7 @@
 }
 
 [data-theme="dark"] .report-table th {
-    background-color: var(--gray-100, #222731);
+    background-color: var(--surface-alt);
     color: var(--gray-700, #dee2e6);
     border-color: var(--border-main);
 }
@@ -3081,7 +3081,7 @@
 }
 
 [data-theme="dark"] .timeline-stat-chip {
-    background: var(--gray-100, #222731);
+    background: var(--surface-alt);
     border-color: var(--border-main);
     color: var(--text-primary);
 }
@@ -3092,7 +3092,7 @@
 }
 
 [data-theme="dark"] #coverageSummaryTable th {
-    background: var(--gray-100, #222731);
+    background: var(--surface-alt);
     color: var(--gray-700, #dee2e6);
     border-color: var(--border-main);
 }

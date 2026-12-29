@@ -21,6 +21,8 @@
 
     if (!modal || !titleEl || !msgEl || !confirmBtn) return;
     confirmBtn.onclick = executeDecisionConfirm;
+    const dismissBtn = typeof modal.querySelector === "function" ? modal.querySelector(".app-modal-footer .btn-secondary") : null;
+    if (dismissBtn) dismissBtn.textContent = "Cancel";
     const commentLbl = document.getElementById("decisionCommentLabel");
     if (commentInp) commentInp.value = "";
     if (commentLbl) commentLbl.style.display = type === "activity" ? "none" : "block";
@@ -120,7 +122,8 @@
       titleEl.textContent = Core.t("confirmCancelTitle") || "Confirm Cancellation";
       msgEl.textContent = Core.t("confirmCancelMsg") || "Are you sure you want to cancel this request?";
       confirmBtn.className = "btn btn-danger";
-      confirmBtn.textContent = Core.t("btnCancelRequest") || "Cancel";
+      confirmBtn.textContent = "Cancel Request";
+      if (dismissBtn) dismissBtn.textContent = "Keep Request";
     } else if (decision === "disburse") {
       titleEl.textContent = Core.t("confirmDisbursementTitle") || "Confirm Disbursement";
       msgEl.textContent = (Core.t("confirmDisburseMsg") || "Are you sure you want to disburse {amount} to employee {name}?")
