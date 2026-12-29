@@ -3865,8 +3865,9 @@
           action: notif.action || null,
         };
         window.MASTER_DATA.notifications.unshift(fullNotif);
-        if (window.MASTER_DATA.notifications.length > 200) {
-          window.MASTER_DATA.notifications.length = 200;
+        // Cap is generous: one company-wide announcement notifies every user.
+        if (window.MASTER_DATA.notifications.length > 2000) {
+          window.MASTER_DATA.notifications.length = 2000;
         }
         autoSave("notifications", "create", fullNotif);
         if (typeof window.updateWorkflowNotifUI === "function") {
