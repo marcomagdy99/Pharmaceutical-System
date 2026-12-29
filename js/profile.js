@@ -750,12 +750,15 @@ function loadUserProfile() {
       if (thursdayToggle) thursdayToggle.checked = secDay === "thursday";
       if (backlogSelect) backlogSelect.value = String(currentSettings.visitBacklogLimitDays !== undefined ? currentSettings.visitBacklogLimitDays : 2);
       if (expirySelect) expirySelect.value = String(currentSettings.plannedVisitExpiryDays !== undefined ? currentSettings.plannedVisitExpiryDays : 7);
+      const missingDeductionInput = document.getElementById("missingDaysTargetDeductionInput");
+      if (missingDeductionInput) missingDeductionInput.value = currentSettings.missingDaysTargetDeduction !== undefined ? currentSettings.missingDaysTargetDeduction : 0;
 
       const allowRollover = currentSettings.allowLeaveRollover !== false;
       if (rolloverToggle) rolloverToggle.checked = allowRollover;
       if (rolloverGrace) rolloverGrace.value = String(currentSettings.leaveRolloverGraceMonths !== undefined ? currentSettings.leaveRolloverGraceMonths : 3);
       if (rolloverMax) rolloverMax.value = currentSettings.leaveRolloverMaxDays !== undefined ? currentSettings.leaveRolloverMaxDays : 5;
       if (rolloverOpts) rolloverOpts.style.display = allowRollover ? "block" : "none";
+      renderTargetPrivateDefaults(currentSettings);
     } else {
       adminCompanyCard.style.display = "none";
     }
@@ -1055,6 +1058,50 @@ window.onSecondaryWeekendChange = function() {
   }
 };
 
+function renderTargetPrivateDefaults(settings) {
+  const container = document.getElementById("targetPrivateDefaultsContainer");
+  if (!container) return;
+  const lines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.MASTER_DATA && window.MASTER_DATA.productLines) || []);
+  const defaults = (settings && settings.targetPrivatePercentByLine) || {};
+  container.replaceChildren();
+  lines.forEach((line) => {
+    const group = document.createElement("div");
+    group.className = "form-group";
+    const label = document.createElement("label");
+    label.className = "form-label";
+    label.style.cssText = "font-size: 0.85rem; font-weight: 600;";
+    label.textContent = line.name + " — Private %";
+    const wrap = document.createElement("div");
+    wrap.style.cssText = "display: flex; align-items: center; gap: 8px;";
+    const input = document.createElement("input");
+    input.type = "number";
+    input.className = "form-control target-private-default-input";
+    input.dataset.lineId = line.id;
+    input.min = "0"; input.max = "100"; input.step = "0.5";
+    input.placeholder = "e.g. 60";
+    if (defaults[line.id] !== undefined && defaults[line.id] !== null) input.value = defaults[line.id];
+    const pct = document.createElement("span");
+    pct.style.cssText = "font-weight: 700; color: var(--gray-600);";
+    pct.textContent = "%";
+    wrap.append(input, pct);
+    group.append(label, wrap);
+    container.appendChild(group);
+  });
+}
+
+function collectTargetPrivateDefaults() {
+  const out = {};
+  let invalid = false;
+  document.querySelectorAll(".target-private-default-input").forEach((input) => {
+    const raw = String(input.value || "").trim();
+    if (raw === "") return;
+    const val = parseFloat(raw);
+    if (!Number.isFinite(val) || val < 0 || val > 100) { invalid = true; return; }
+    out[input.dataset.lineId] = val;
+  });
+  return invalid ? null : out;
+}
+
 async function handleSaveCompanySettings(e) {
   if (e) e.preventDefault();
   const user = (window.checkAuth && window.checkAuth()) || {};
@@ -1096,7 +1143,21 @@ async function handleSaveCompanySettings(e) {
   const isThursdayWeekend = secondaryWeekendDay === "thursday";
 
   const visitBacklogLimitDays = backlogSelect ? Math.max(0, parseInt(backlogSelect.value, 10) || 0) : 2;
+  const targetPrivatePercentByLine = collectTargetPrivateDefaults();
+  if (targetPrivatePercentByLine === null) {
+    if (typeof showToast === "function") showToast("Private % defaults must be between 0 and 100.", "error");
+    return;
+  }
   const plannedVisitExpiryDays = expirySelect ? Math.max(1, parseInt(expirySelect.value, 10) || 7) : 7;
+  const missingDeductionInput = document.getElementById("missingDaysTargetDeductionInput");
+  const parsedMissingDeduction = missingDeductionInput ? parseFloat(missingDeductionInput.value) : NaN;
+  if (missingDeductionInput && (!Number.isFinite(parsedMissingDeduction) || parsedMissingDeduction < 0 || parsedMissingDeduction > 31)) {
+    if (typeof showToast === "function") showToast("Missing Days Target F.D Deduction must be between 0 and 31 days.", "error");
+    return;
+  }
+  const missingDaysTargetDeduction = Number.isFinite(parsedMissingDeduction)
+    ? Math.round(parsedMissingDeduction * 10) / 10
+    : 0;
 
   const rawPrev = ((window.store && window.store.companySettings)
     ? window.store.companySettings.get()
@@ -1120,6 +1181,8 @@ async function handleSaveCompanySettings(e) {
       pastVisitGraceDays: visitBacklogLimitDays,
       plannedVisitExpiryDays,
       plannedExpiryDays: plannedVisitExpiryDays,
+      missingDaysTargetDeduction,
+      targetPrivatePercentByLine,
     });
     try {
       localStorage.setItem("pharma_company_settings", JSON.stringify(updatedSettings));

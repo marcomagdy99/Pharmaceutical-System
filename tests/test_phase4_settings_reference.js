@@ -38,6 +38,7 @@ require.cache[authMwPath] = {
   filename: authMwPath,
   loaded: true,
   exports: {
+    normalizeRole: (role) => String(role || '').toLowerCase().trim(),
     requireAuth: (req, _res, next) => next(),
     requireRoles: (allowed) => (req, res, next) => {
       const r = String((req.user && req.user.role) || '').toLowerCase();
@@ -123,6 +124,29 @@ function runChain(router, method, routePath, req) {
   assert.strictEqual(docRes.body.entity, 'doctors');
   assert.strictEqual(docRes.body.totalRows, 2);
   assert.strictEqual(docRes.body.rows.length, 2);
+
+  // 6. Batch D: unscoped Directory reference rows are Admin/HR only; other
+  // roles must use their scoped master payload, not page the full table.
+  for (const entity of ['doctors', 'hospitals', 'pharmacies']) {
+    const repRes = await runChain(refRouter, 'get', '/:entity', {
+      user: { id: 'u_rep', role: 'medical_rep' },
+      params: { entity },
+      query: {}
+    });
+    assert.strictEqual(repRes.status, 403, `rep must not read reference ${entity}`);
+  }
+  const hrRes = await runChain(refRouter, 'get', '/:entity', {
+    user: { id: 'u_hr', role: 'hr' },
+    params: { entity: 'doctors' },
+    query: {}
+  });
+  assert.strictEqual(hrRes.status, 200, 'HR keeps full Directory reference view');
+  const repAreas = await runChain(refRouter, 'get', '/:entity', {
+    user: { id: 'u_rep', role: 'medical_rep' },
+    params: { entity: 'areas' },
+    query: {}
+  });
+  assert.strictEqual(repAreas.status, 200, 'non-Directory reference entities stay readable');
 
   console.log('test_phase4_settings_reference.js PASSED');
 })().catch((err) => {

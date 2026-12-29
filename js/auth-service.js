@@ -274,6 +274,7 @@
         localStorage.removeItem("pharma_master_updated_at");
         localStorage.removeItem("pharma_master_updated_at_iso");
         localStorage.removeItem("pharma_master_data");
+        localStorage.removeItem("pharma_directory_scope_version");
         localStorage.removeItem("pharma_sales_data");
         localStorage.removeItem("pharma_distributor_sales");
         localStorage.removeItem("pharma_expenses_data");
@@ -569,6 +570,7 @@
         localStorage.removeItem("pharma_master_updated_at");
         localStorage.removeItem("pharma_master_updated_at_iso");
         localStorage.removeItem("pharma_master_data");
+        localStorage.removeItem("pharma_directory_scope_version");
         localStorage.removeItem("pharma_sales_data");
         localStorage.removeItem("pharma_distributor_sales");
         localStorage.removeItem("pharma_expenses_data");

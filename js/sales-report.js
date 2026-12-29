@@ -33,15 +33,17 @@ async function fetchAllPharmSalesPages(fetchPage) {
   const MAX_PAGES = 200;
   const collected = [];
   let total = null;
+  let serverTruncated = false;
   for (let page = 1; page <= MAX_PAGES; page += 1) {
     const data = await fetchPage(page);
     if (!data) break;
     const pageRows = Array.isArray(data.rows) ? data.rows : [];
     collected.push(...pageRows);
     if (typeof data.totalRows === 'number') total = data.totalRows;
+    if (data.truncated) serverTruncated = true;
     if (pageRows.length < PAGE_SIZE) break;
   }
-  return { rows: collected, total: total, truncated: typeof total === 'number' && collected.length < total };
+  return { rows: collected, total: total, truncated: typeof total === 'number' && collected.length < total, serverTruncated: serverTruncated };
 }
 
 function populateUploadControls() {
@@ -973,6 +975,26 @@ function applyPharmSalesViewAndSort(rows) {
   return resultRows;
 }
 
+function getPharmSalesRequestBody() {
+  const yearVal = document.getElementById('pharmSalesYearSelect')?.value || '';
+  const selectedMonths = typeof getSelectedPharmSalesMonths === 'function' ? getSelectedPharmSalesMonths() : [];
+  const lmVal = document.getElementById('pharmSalesLmSelect')?.value || 'all';
+  const dmVal = document.getElementById('pharmSalesDmSelect')?.value || 'all';
+  const repVal = document.getElementById('pharmSalesRepSelect')?.value || 'all';
+  return {
+    monthKeys: yearVal ? selectedMonths.map((m) => `${yearVal}-${m}`) : [],
+    selectedProduct: document.getElementById('pharmSalesProductSelect')?.value || 'all',
+    selectedDistributor: document.getElementById('pharmSalesDistributorSelect')?.value || 'all',
+    selectedLine: window.selectedReportLineId || document.getElementById('reportLineFilter')?.value || 'all',
+    selectedArea: document.getElementById('pharmSalesAreaSelect')?.value || 'all',
+    selectedRep: repVal !== 'all' ? repVal : (dmVal !== 'all' ? dmVal : (lmVal !== 'all' ? lmVal : 'all')),
+    salesType: document.getElementById('pharmSalesTypeSelect')?.value || 'all',
+    searchQuery: (document.getElementById('pharmSalesSearchInput')?.value || '').trim(),
+    viewMode: document.getElementById('pharmSalesViewMode')?.value || 'detailed',
+    sortBy: document.getElementById('pharmSalesSortSelect')?.value || 'date_desc',
+  };
+}
+
 async function renderSalesReport(keepPage = false) {
   if (!keepPage) pharmSalesCurrentPage = 1;
   const prompt = document.getElementById('salesPromptContainer');
@@ -1018,19 +1040,6 @@ async function renderSalesReport(keepPage = false) {
       try { _pharmSalesAbortCtrl.abort(); } catch (_) {}
     }
     _pharmSalesAbortCtrl = typeof AbortController === 'function' ? new AbortController() : null;
-    const productSelect = document.getElementById('pharmSalesProductSelect');
-    const distSelect = document.getElementById('pharmSalesDistributorSelect');
-    const lineSelect = document.getElementById('reportLineFilter');
-    const areaSelect = document.getElementById('pharmSalesAreaSelect');
-    const salesTypeSelect = document.getElementById('pharmSalesTypeSelect');
-    const searchInput = document.getElementById('pharmSalesSearchInput');
-    const viewModeSelect = document.getElementById('pharmSalesViewMode');
-    const sortSelect = document.getElementById('pharmSalesSortSelect');
-    const lmSelect = document.getElementById('pharmSalesLmSelect');
-    const dmSelect = document.getElementById('pharmSalesDmSelect');
-    const repSelect = document.getElementById('pharmSalesRepSelect');
-    const selectedRep = (repSelect && repSelect.value !== 'all') ? repSelect.value : ((dmSelect && dmSelect.value !== 'all') ? dmSelect.value : ((lmSelect && lmSelect.value !== 'all') ? lmSelect.value : 'all'));
-    const monthKeys = yearVal ? selectedMonths.map((m) => `${yearVal}-${m}`) : [];
     tbody.innerHTML = `<tr><td colspan="9" style="text-align:center; padding: 24px; color: var(--gray-500);">Loading report from server...</td></tr>`;
     ['kpiTotalActual', 'kpiTotalTarget', 'kpiAchievement', 'kpiActiveReps'].forEach((id) => {
       const el = document.getElementById(id);
@@ -1041,20 +1050,10 @@ async function renderSalesReport(keepPage = false) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
         signal: _pharmSalesAbortCtrl ? _pharmSalesAbortCtrl.signal : undefined,
-        body: JSON.stringify({
-          monthKeys,
-          selectedProduct: productSelect ? productSelect.value : 'all',
-          selectedDistributor: distSelect ? distSelect.value : 'all',
-          selectedLine: window.selectedReportLineId || (lineSelect ? lineSelect.value : 'all'),
-          selectedArea: areaSelect ? areaSelect.value : 'all',
-          selectedRep,
-          salesType: salesTypeSelect ? salesTypeSelect.value : 'all',
-          searchQuery: searchInput ? searchInput.value.trim() : '',
-          viewMode: viewModeSelect ? viewModeSelect.value : 'detailed',
-          sortBy: sortSelect ? sortSelect.value : 'date_desc',
+        body: JSON.stringify(Object.assign({}, getPharmSalesRequestBody(), {
           page: pharmSalesCurrentPage,
           pageSize: PHARM_SALES_PAGE_SIZE
-        })
+        }))
       });
       if (seq !== _pharmSalesFetchSeq) return;
       if (res.ok) {
@@ -1114,6 +1113,101 @@ async function renderSalesReport(keepPage = false) {
   renderPharmSalesRowsToDom(pageRows, resultRows.length, totalQuantity, totalValue, pharmacySet.size, totalPages);
 }
 
+let _pharmSalesPrintRestorePage = null;
+
+/**
+ * Print needs every filtered Pharmacies Sales row, not the 100-row screen page.
+ * Server mode pulls all pages with the same request body as Export; local mode
+ * renders the full filtered set. Restore puts the screen page back afterwards.
+ */
+async function preparePharmSalesPrint() {
+  const results = document.getElementById('salesResultsContainer');
+  if (!results || results.style.display === 'none') {
+    await renderSalesReport(true);
+  }
+  const selectedMonths = typeof getSelectedPharmSalesMonths === 'function' ? getSelectedPharmSalesMonths() : [];
+  if (selectedMonths.length === 0) return false;
+  _pharmSalesPrintRestorePage = pharmSalesCurrentPage;
+
+  const token = (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('pharma_jwt'))
+    || (typeof localStorage !== 'undefined' && localStorage.getItem('pharma_jwt')) || '';
+  if (window.USE_SUPABASE_BACKEND && window.PHARMA_API_BASE && token
+    && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+    try {
+      const requestBody = getPharmSalesRequestBody();
+      let firstPageData = null;
+      const pageResult = await fetchAllPharmSalesPages(async (page) => {
+        const res = await fetch(`${window.PHARMA_API_BASE}/api/reports/pharmacy-sales`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify(Object.assign({}, requestBody, { page, pageSize: 250 })),
+        });
+        if (!res.ok) throw new Error('pharmacy-sales print failed: ' + res.status);
+        const data = await res.json();
+        if (!firstPageData) firstPageData = data;
+        return data;
+      });
+      if (pageResult.serverTruncated && typeof showToast === 'function') {
+        showToast('Server capped the printout at 50,000 rows. Narrow the filters for the rest.', 'warning');
+      }
+      if (pageResult.truncated && typeof showToast === 'function') {
+        showToast(`Printout holds ${pageResult.rows.length} of ${pageResult.total} rows. Narrow the filters for the rest.`, 'warning');
+      }
+      pharmSalesCurrentPage = 1;
+      renderPharmSalesRowsToDom(
+        pageResult.rows,
+        pageResult.rows.length,
+        Number(firstPageData && firstPageData.totalQuantity) || 0,
+        Number(firstPageData && firstPageData.totalValue) || 0,
+        Number(firstPageData && firstPageData.uniquePharmacies) || 0,
+        1
+      );
+      return true;
+    } catch (err) {
+      console.warn('[SalesReport] Server print fallback to local:', err);
+      if (typeof showToast === 'function') {
+        showToast('Server print unavailable; printing cached local data.', 'warning');
+      }
+    }
+  }
+
+  const rows = getFilteredPharmSalesRows();
+  let totalValue = 0;
+  let totalQuantity = 0;
+  const pharmacySet = new Set();
+  rows.forEach((row) => {
+    totalValue += parseFloat(row.value) || 0;
+    totalQuantity += parseFloat(row.quantity) || 0;
+    const pharmKey = (row.pharmacyCode && String(row.pharmacyCode).trim())
+      ? `code:${String(row.pharmacyCode).trim().toLowerCase()}`
+      : (row.pharmacyName && String(row.pharmacyName).trim()
+        ? `name:${String(row.pharmacyName).trim().toLowerCase()}`
+        : null);
+    if (pharmKey) pharmacySet.add(pharmKey);
+  });
+  const resultRows = applyPharmSalesViewAndSort(rows);
+  pharmSalesCurrentPage = 1;
+  renderPharmSalesRowsToDom(
+    resultRows,
+    resultRows.length,
+    Math.round(totalQuantity * 100) / 100,
+    Math.round(totalValue * 100) / 100,
+    pharmacySet.size,
+    1
+  );
+  return true;
+}
+
+async function restorePharmSalesPrint() {
+  if (_pharmSalesPrintRestorePage === null) return;
+  pharmSalesCurrentPage = _pharmSalesPrintRestorePage;
+  _pharmSalesPrintRestorePage = null;
+  await renderSalesReport(true);
+}
+
+window.preparePharmSalesPrint = preparePharmSalesPrint;
+window.restorePharmSalesPrint = restorePharmSalesPrint;
+
 let _pharmSearchTimer = null;
 window.onPharmSalesSearchInput = function () {
   clearTimeout(_pharmSearchTimer);
@@ -1165,7 +1259,7 @@ function ensureXlsxLoaded() {
   if (_xlsxLoadPromise) return _xlsxLoadPromise;
   _xlsxLoadPromise = new Promise((resolve, reject) => {
     const s = document.createElement('script');
-    s.src = 'js/xlsx.full.min.js?v=' + (window.PHARMA_VERSION || 'v2.3.11');
+    s.src = 'js/xlsx.full.min.js?v=' + (window.PHARMA_VERSION || 'v2.3.19');
     s.onload = () => resolve(true);
     s.onerror = () => {
       _xlsxLoadPromise = null;
@@ -1482,37 +1576,24 @@ async function exportSalesReport() {
   const token = (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('pharma_jwt')) || (typeof localStorage !== 'undefined' && localStorage.getItem('pharma_jwt')) || '';
   if (window.USE_SUPABASE_BACKEND && window.PHARMA_API_BASE && token && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
     try {
-      const yearValExp = document.getElementById('pharmSalesYearSelect')?.value || '';
-      const selMonthsExp = typeof getSelectedPharmSalesMonths === 'function' ? getSelectedPharmSalesMonths() : [];
-      const lmVal = document.getElementById('pharmSalesLmSelect')?.value || 'all';
-      const dmVal = document.getElementById('pharmSalesDmSelect')?.value || 'all';
-      const repVal = document.getElementById('pharmSalesRepSelect')?.value || 'all';
-      const selectedRepExp = repVal !== 'all' ? repVal : (dmVal !== 'all' ? dmVal : (lmVal !== 'all' ? lmVal : 'all'));
-            const exportBody = {
-          monthKeys: yearValExp ? selMonthsExp.map((m) => `${yearValExp}-${m}`) : [],
-          selectedProduct: document.getElementById('pharmSalesProductSelect')?.value || 'all',
-          selectedDistributor: document.getElementById('pharmSalesDistributorSelect')?.value || 'all',
-          selectedLine: window.selectedReportLineId || document.getElementById('reportLineFilter')?.value || 'all',
-          selectedArea: document.getElementById('pharmSalesAreaSelect')?.value || 'all',
-          selectedRep: selectedRepExp,
-          salesType: document.getElementById('pharmSalesTypeSelect')?.value || 'all',
-          searchQuery: (document.getElementById('pharmSalesSearchInput')?.value || '').trim(),
-          viewMode: document.getElementById('pharmSalesViewMode')?.value || 'detailed',
-          sortBy: document.getElementById('pharmSalesSortSelect')?.value || 'date_desc',
-      };
+      const exportBody = getPharmSalesRequestBody();
       const pageResult = await fetchAllPharmSalesPages(async (page) => {
         const res = await fetch(`${window.PHARMA_API_BASE}/api/reports/pharmacy-sales`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
           body: JSON.stringify(Object.assign({}, exportBody, { page: page, pageSize: 250 }))
         });
-        return res.ok ? res.json() : null;
+        if (!res.ok) throw new Error('pharmacy-sales export failed: ' + res.status);
+        return res.json();
       });
       rows = pageResult.rows;
+      if (pageResult.serverTruncated && typeof showToast === 'function') {
+        showToast('Server capped the export at 50,000 rows. Narrow the filters for the rest.', 'warning');
+      }
       if (pageResult.truncated && typeof showToast === 'function') {
         showToast(`Export holds ${pageResult.rows.length} of ${pageResult.total} rows. Narrow the filters for the rest.`, 'warning');
       }
-    } catch (e) {}
+    } catch (e) { rows = null; if (typeof showToast === 'function') showToast('Server export failed, exporting local data instead.', 'warning'); }
   }
   if (!Array.isArray(rows)) {
     rows = applyPharmSalesViewAndSort(getFilteredPharmSalesRows());
@@ -1604,6 +1685,51 @@ function getAllProductsFlat() {
     });
   });
   return out;
+}
+
+function getLinePrivatePercentDefault(lineId) {
+  const settings = (window.store && window.store.companySettings ? window.store.companySettings.get() : (window.MASTER_DATA && window.MASTER_DATA.companySettings)) || {};
+  const byLine = settings.targetPrivatePercentByLine || {};
+  const val = Number(byLine[lineId]);
+  return Number.isFinite(val) && val >= 0 && val <= 100 ? val : null;
+}
+
+function currentTargetLineId() {
+  const areaSelect = document.getElementById('targetAreaSelect') || document.getElementById('targetRepSelect');
+  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
+  const area = areaSelect ? allAreas.find((a) => a.id === areaSelect.value) : null;
+  if (area && area.lineId) return area.lineId;
+  const prodSelect = document.getElementById('targetProductSelect');
+  const prod = prodSelect ? getAllProductsFlat().find((x) => x.id === prodSelect.value) : null;
+  return prod ? prod.lineId : null;
+}
+
+function applyTargetPrivateDefault() {
+  const input = document.getElementById('targetPrivatePercentInput');
+  if (!input || input.dataset.manual === 'true') { updateTargetSplitPreview(); return; }
+  const def = getLinePrivatePercentDefault(currentTargetLineId());
+  input.value = def === null ? '' : def;
+  updateTargetSplitPreview();
+}
+
+function onTargetPrivatePercentInput() {
+  const input = document.getElementById('targetPrivatePercentInput');
+  if (input) input.dataset.manual = 'true';
+  updateTargetSplitPreview();
+}
+
+function updateTargetSplitPreview() {
+  const preview = document.getElementById('targetSplitPreview');
+  if (!preview) return;
+  const input = document.getElementById('targetPrivatePercentInput');
+  const pct = parseFloat(input ? input.value : '');
+  const value = parseFloat((document.getElementById('targetComputedValueDisplay') || {}).value) || 0;
+  if (!Number.isFinite(pct)) {
+    preview.textContent = 'No line default set in Settings — enter Private % for this target.';
+    return;
+  }
+  const privateValue = Math.round(value * pct) / 100;
+  preview.textContent = `Private ${privateValue.toLocaleString()} / Bulk ${(Math.round((value - privateValue) * 100) / 100).toLocaleString()}`;
 }
 
 window.populateTargetLineFilter = function () {
@@ -1717,6 +1843,7 @@ function populateTargetAreaSelect(filterLineId = 'all') {
     areaSelect.dataset.targetAreaBound = 'true';
     areaSelect.addEventListener('change', () => {
       updateTargetProductSelectForArea(areaSelect.value);
+      applyTargetPrivateDefault();
     });
   }
 }
@@ -1784,7 +1911,7 @@ function renderTargetsTable(filterLineId) {
 
   tbody.replaceChildren();
   if (!targets.length) {
-    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding: 16px; color: var(--gray-500); font-style: italic;">No targets set yet.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="9" style="text-align:center; padding: 16px; color: var(--gray-500); font-style: italic;">No targets set yet.</td></tr>`;
     return;
   }
 
@@ -1813,6 +1940,7 @@ function renderTargetsTable(filterLineId) {
       <td>${units.toLocaleString()}</td>
       <td>${unitPrice.toLocaleString()}</td>
       <td style="font-weight:700;">${storedValue.toLocaleString()}</td>
+      <td>${t.privatePercent != null && Number.isFinite(Number(t.privatePercent)) ? Number(t.privatePercent) + '%' + (t.privatePercentSource === 'override' || t.privatePercentSource === 'import' ? ' *' : '') : '<span class="badge bg-secondary">No split</span>'}</td>
       <td style="text-align:end; white-space:nowrap;">
         <button type="button" class="btn btn-sm btn-light text-primary" data-action="edit-target" data-target-id="${window.escapeHtml(t.id)}" title="Edit"><svg class="btn-svg-icon" viewBox="0 0 24 24"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg></button>
         <button type="button" class="btn btn-sm btn-light text-danger" data-action="delete-target" data-target-id="${window.escapeHtml(t.id)}" title="Delete"><svg class="btn-svg-icon" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg></button>
@@ -1886,6 +2014,9 @@ function resetTargetForm() {
   if (cancelBtn) cancelBtn.style.display = 'none';
   const areaSelect = document.getElementById('targetAreaSelect') || document.getElementById('targetRepSelect');
   updateTargetProductSelectForArea(areaSelect ? areaSelect.value : null);
+  const pctInput = document.getElementById('targetPrivatePercentInput');
+  if (pctInput) { pctInput.dataset.manual = 'false'; pctInput.value = ''; }
+  applyTargetPrivateDefault();
 }
 
 function onTargetProductSelectChange() {
@@ -1897,6 +2028,7 @@ function onTargetProductSelectChange() {
     priceInput.value = prod.price;
   }
   updateComputedTargetValue();
+  applyTargetPrivateDefault();
 }
 
 function updateComputedTargetValue() {
@@ -1906,6 +2038,7 @@ function updateComputedTargetValue() {
   const units = parseFloat(unitsEl ? unitsEl.value : 0) || 0;
   const price = parseFloat(priceEl ? priceEl.value : 0) || 0;
   if (compValEl) compValEl.value = Math.round(units * price * 100) / 100;
+  updateTargetSplitPreview();
 }
 
 function editTarget(id) {
@@ -1953,6 +2086,12 @@ function editTarget(id) {
   document.getElementById('targetUnitsInput').value = t.targetUnits;
   document.getElementById('targetUnitPriceInput').value = t.unitPrice;
   document.getElementById('targetComputedValueDisplay').value = t.target != null ? t.target : (parseFloat(t.targetUnits) || 0) * (parseFloat(t.unitPrice) || 0);
+  const pctInput = document.getElementById('targetPrivatePercentInput');
+  if (pctInput) {
+    pctInput.dataset.manual = 'true';
+    pctInput.value = t.privatePercent != null && Number.isFinite(Number(t.privatePercent)) ? Number(t.privatePercent) : '';
+  }
+  updateTargetSplitPreview();
   const label = document.getElementById('saveTargetBtnLabel');
   if (label) label.textContent = 'Update Target';
   const cancelBtn = document.getElementById('cancelTargetEditBtn');
@@ -1974,9 +2113,16 @@ function saveTarget() {
   const units = parseFloat(document.getElementById('targetUnitsInput').value);
   const unitPrice = parseFloat(document.getElementById('targetUnitPriceInput').value);
   const targetValue = parseFloat(document.getElementById('targetComputedValueDisplay').value);
+  const pctInput = document.getElementById('targetPrivatePercentInput');
+  const privatePercent = parseFloat(pctInput ? pctInput.value : '');
 
   if (!areaId || !productId || !month || !year || isNaN(units) || units < 0 || isNaN(unitPrice) || unitPrice < 0 || isNaN(targetValue) || targetValue < 0) {
     if (typeof showToast === 'function') showToast('Fill in Area, Product, Month, Year, Target Units, Unit Price, and a valid Target Value (all non-negative).', 'warning');
+    return;
+  }
+
+  if (!Number.isFinite(privatePercent) || privatePercent < 0 || privatePercent > 100) {
+    if (typeof showToast === 'function') showToast('Enter Private % (0-100), or set a line default in Settings.', 'warning');
     return;
   }
 
@@ -2007,15 +2153,20 @@ function saveTarget() {
   }
 
   if (window.store && window.store.targets) {
+    const lineId = (area && area.lineId) || currentTargetLineId();
+    const lineDefault = getLinePrivatePercentDefault(lineId);
     window.store.targets.save({
       id: editId || undefined,
       areaId,
       repId,
+      lineId,
       productId,
       month: monthKey,
       targetUnits: units,
       unitPrice: unitPrice,
       target: targetValue,
+      privatePercent,
+      privatePercentSource: lineDefault !== null && privatePercent === lineDefault ? 'line-default' : 'override',
     });
   }
 
@@ -2046,6 +2197,260 @@ function deleteTarget(id) {
   if (typeof showToast === 'function') showToast('Target deleted.', 'info');
 }
 
+// --- Targets Excel template + import (Admin only) ---
+// Columns: Employee Code | Month | Product | Target Value | Private %
+// Vacant Areas use "VACANT:<area code> - <Area Name>" in Employee Code so
+// the Area is readable in the sheet; the target stays linked to the Area.
+// Import also accepts the older VACANT:<area code> form. Past months in
+// the current year stay editable/importable (a wrong entry can be fixed);
+// only the Settings default is non-retroactive. Private % empty = line
+// default from Settings at import time; a value is an override. Either
+// way the percentage is stored
+// as a snapshot on the month's target.
+let _pendingTargetsImport = null;
+
+function targetsImportMonthKey() {
+  const month = (document.getElementById('targetMonthSelect') || {}).value;
+  const year = (document.getElementById('targetYearSelect') || {}).value;
+  return month && year ? `${year}-${month}` : null;
+}
+
+async function downloadTargetsTemplate() {
+  const user = typeof checkAuth === 'function' ? checkAuth() : null;
+  if (!isTargetsAdminUser(user)) { showToast('Permission Denied: Admin only.', 'error'); return; }
+  const monthKey = targetsImportMonthKey();
+  if (!monthKey) { showToast('Select Month and Year first.', 'warning'); return; }
+  const lineFilter = (document.getElementById('targetLineFilterSelect') || {}).value || 'all';
+  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
+  const allUsers = (window.store && window.store.users ? window.store.users.getAll() : []);
+  const products = getAllProductsFlat();
+  const existing = (window.store && window.store.targets ? window.store.targets.getAll() : []);
+  const rows = [];
+  allAreas
+    .filter((a) => lineFilter === 'all' || a.lineId === lineFilter)
+    .forEach((area) => {
+      const rep = allUsers.find((u) => u.id === area.repId);
+      const code = rep ? (rep.employeeCode || rep.code || rep.id) : `VACANT:${area.code || area.id} - ${area.name}`;
+      products.filter((prod) => prod.lineId === area.lineId).forEach((prod) => {
+        const cur = existing.find((t) => t.areaId === area.id && t.productId === prod.id && t.month === monthKey);
+        const pct = cur && cur.privatePercent != null && Number.isFinite(Number(cur.privatePercent))
+          ? Number(cur.privatePercent)
+          : getLinePrivatePercentDefault(area.lineId);
+        rows.push([code, monthKey, prod.name, cur ? (parseFloat(cur.target) || 0) : '', pct === null ? '' : pct]);
+      });
+    });
+  const headers = ['Employee Code', 'Month', 'Product', 'Target Value', 'Private %'];
+  try { await ensureXlsxLoaded(); } catch (_) { /* CSV fallback below */ }
+  if (typeof window.XLSX !== 'undefined' && window.XLSX.utils) {
+    const wb = window.XLSX.utils.book_new();
+    const ws = window.XLSX.utils.aoa_to_sheet([headers, ...rows]);
+    ws['!cols'] = [{ wch: 32 }, { wch: 12 }, { wch: 34 }, { wch: 16 }, { wch: 12 }];
+    window.XLSX.utils.book_append_sheet(wb, ws, 'Targets');
+    const notes = window.XLSX.utils.aoa_to_sheet([
+      ['How to fill this sheet'],
+      ['Employee Code: the rep code. Vacant Areas are prefilled as "VACANT:<area code> - <Area Name>" (keep it as is) and the target stays linked to the Area. The older VACANT:<area code> form is also accepted.'],
+      ['Month: YYYY-MM. Past months in the current year can be imported/edited to fix a wrong entry. Product: keep the prefilled name.'],
+      ['Target Value: monthly total target. Leave empty to skip the row; 0 is a real zero target.'],
+      ['Private %: share of the total for Private (Bulk is the rest). Empty = line default from Settings. 60, 60% and 0.6 are all read as 60%.'],
+      ['The percentage is stored with that month, so changing the Settings default later does not change saved months.']
+    ]);
+    notes['!cols'] = [{ wch: 130 }];
+    window.XLSX.utils.book_append_sheet(wb, notes, 'Notes');
+    window.XLSX.writeFile(wb, `targets-template-${monthKey}.xlsx`);
+  } else if (window.ExportService) {
+    window.ExportService.downloadExcelOrCsv(`targets-template-${monthKey}`, headers, rows, 'Targets');
+  }
+}
+
+function triggerTargetsImport() {
+  const user = typeof checkAuth === 'function' ? checkAuth() : null;
+  if (!isTargetsAdminUser(user)) { showToast('Permission Denied: Admin only.', 'error'); return; }
+  const input = document.getElementById('targetsImportFileInput');
+  if (input) input.click();
+}
+
+function normalizeTargetImportText(v) {
+  return String(v == null ? '' : v).trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function parseTargetImportMonth(raw) {
+  if (raw instanceof Date && !isNaN(raw)) {
+    return `${raw.getFullYear()}-${String(raw.getMonth() + 1).padStart(2, '0')}`;
+  }
+  const s = String(raw == null ? '' : raw).trim();
+  let m = s.match(/^(\d{4})-(\d{1,2})/);
+  if (m) {
+    const mo = parseInt(m[2], 10);
+    if (mo >= 1 && mo <= 12) return `${m[1]}-${String(mo).padStart(2, '0')}`;
+    return null;
+  }
+  m = s.match(/^(\d{1,2})[/-](\d{4})$/);
+  if (m) {
+    const mo = parseInt(m[1], 10);
+    if (mo >= 1 && mo <= 12) return `${m[2]}-${String(mo).padStart(2, '0')}`;
+  }
+  return null;
+}
+
+function parseTargetImportPercent(raw) {
+  if (raw === null || raw === undefined || String(raw).trim() === '') return { empty: true };
+  const s = String(raw).trim().replace(/%$/, '');
+  const val = parseFloat(s);
+  if (!Number.isFinite(val) || val < 0 || val > 100) return { error: true };
+  // 0.6 means 60% (Excel percent cells arrive as fractions); 1 means 100%.
+  return { value: val > 0 && val <= 1 ? Math.round(val * 10000) / 100 : val };
+}
+
+function validateTargetsImportRows(aoa) {
+  const errors = [];
+  const warnings = [];
+  const validByKey = new Map();
+  let skippedBlank = 0;
+  if (!aoa.length) return { valid: [], errors: ['The sheet is empty.'], warnings, skippedBlank };
+  const header = aoa[0].map(normalizeTargetImportText);
+  const col = {
+    code: header.findIndex((h) => h.includes('employee') || h === 'code'),
+    month: header.findIndex((h) => h.includes('month')),
+    product: header.findIndex((h) => h.includes('product')),
+    value: header.findIndex((h) => h.includes('target')),
+    pct: header.findIndex((h) => h.includes('private'))
+  };
+  if (col.code < 0 || col.month < 0 || col.product < 0 || col.value < 0) {
+    return { valid: [], errors: ['Missing columns. Expected: Employee Code | Month | Product | Target Value | Private %'], warnings, skippedBlank };
+  }
+  const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
+  const allUsers = (window.store && window.store.users ? window.store.users.getAll() : []);
+  const products = getAllProductsFlat();
+
+  aoa.slice(1).forEach((row, idx) => {
+    const rowNo = idx + 2;
+    if (!row || row.every((c) => c === null || c === undefined || String(c).trim() === '')) return;
+    const rawValue = row[col.value];
+    if (rawValue === null || rawValue === undefined || String(rawValue).trim() === '') { skippedBlank++; return; }
+    const value = parseFloat(String(rawValue).replace(/,/g, ''));
+    if (!Number.isFinite(value) || value < 0) { errors.push(`Row ${rowNo}: Target Value must be a non-negative number.`); return; }
+    const monthKey = parseTargetImportMonth(row[col.month]);
+    if (!monthKey) { errors.push(`Row ${rowNo}: Month must be YYYY-MM.`); return; }
+    const productName = normalizeTargetImportText(row[col.product]);
+    const productCandidates = products.filter((prod) => normalizeTargetImportText(prod.name) === productName);
+    if (!productCandidates.length) { errors.push(`Row ${rowNo}: Product "${row[col.product]}" not found.`); return; }
+
+    const codeRaw = String(row[col.code] == null ? '' : row[col.code]).trim();
+    let areaCandidates = [];
+    let repId = null;
+    if (/^vacant\b/i.test(codeRaw)) {
+      // Accepts "VACANT:<code> - <Area Name>", "VACANT:<code>",
+      // "VACANT - <Area Name> (<code>)" and "VACANT - <Area Name>".
+      const rest = codeRaw.replace(/^vacant\s*[:\-]?\s*/i, '').trim();
+      const parenCode = (rest.match(/\(([^)]+)\)\s*$/) || [])[1];
+      const areaCode = (parenCode || rest.split(/\s+-\s+/)[0]).trim().toLowerCase();
+      const areaName = normalizeTargetImportText(rest.replace(/\s*\([^)]+\)\s*$/, '').split(/\s+-\s+/).pop());
+      areaCandidates = allAreas.filter((a) => !a.repId && (String(a.code || '').toLowerCase() === areaCode || String(a.id).toLowerCase() === areaCode || normalizeTargetImportText(a.name) === areaName));
+      if (!areaCandidates.length) { errors.push(`Row ${rowNo}: Vacant Area "${codeRaw}" not found (or it has a rep now).`); return; }
+    } else {
+      const rep = allUsers.find((u) => String(u.employeeCode || u.code || '').toLowerCase() === codeRaw.toLowerCase());
+      if (!rep) { errors.push(`Row ${rowNo}: Employee Code "${codeRaw}" not found.`); return; }
+      repId = rep.id;
+      areaCandidates = allAreas.filter((a) => a.repId === rep.id);
+      if (!areaCandidates.length) { errors.push(`Row ${rowNo}: ${rep.name} has no Area assigned.`); return; }
+    }
+    const matches = [];
+    areaCandidates.forEach((area) => {
+      productCandidates.filter((prod) => prod.lineId === area.lineId).forEach((prod) => matches.push({ area, prod }));
+    });
+    if (!matches.length) { errors.push(`Row ${rowNo}: Product does not belong to the line of this rep/area.`); return; }
+    if (matches.length > 1) { errors.push(`Row ${rowNo}: Ambiguous — rep/area matches more than one Area in this line. Enter this target manually in Manage Targets.`); return; }
+    const { area, prod } = matches[0];
+
+    const pctParsed = col.pct >= 0 ? parseTargetImportPercent(row[col.pct]) : { empty: true };
+    if (pctParsed.error) { errors.push(`Row ${rowNo}: Private % must be between 0 and 100.`); return; }
+    let privatePercent;
+    let source;
+    if (pctParsed.empty) {
+      privatePercent = getLinePrivatePercentDefault(area.lineId);
+      source = 'line-default';
+      if (privatePercent === null) { errors.push(`Row ${rowNo}: Private % is empty and this line has no default in Settings.`); return; }
+    } else {
+      privatePercent = pctParsed.value;
+      source = privatePercent === getLinePrivatePercentDefault(area.lineId) ? 'line-default' : 'import';
+    }
+    const key = `${area.id}||${prod.id}||${monthKey}`;
+    if (validByKey.has(key)) warnings.push(`Row ${rowNo}: duplicate of an earlier row for the same Area/Product/Month — last row wins.`);
+    validByKey.set(key, {
+      areaId: area.id,
+      repId: area.repId || null,
+      lineId: area.lineId,
+      productId: prod.id,
+      month: monthKey,
+      target: value,
+      unitPrice: prod.price !== null ? prod.price : 0,
+      targetUnits: prod.price ? Math.round((value / prod.price) * 100) / 100 : 0,
+      privatePercent,
+      privatePercentSource: source
+    });
+  });
+  return { valid: Array.from(validByKey.values()), errors, warnings, skippedBlank };
+}
+
+function renderTargetsImportResult(result, confirmedCount) {
+  const box = document.getElementById('targetsImportResult');
+  if (!box) return;
+  const esc = window.escapeHtml || ((x) => String(x));
+  const lines = [];
+  if (confirmedCount !== null && confirmedCount !== undefined) {
+    lines.push(`<div class="alert alert-success" style="padding:8px 12px;">Imported ${confirmedCount} target(s).</div>`);
+  } else if (result.valid.length) {
+    lines.push(`<div style="padding:8px 12px; border:1px solid var(--border-color, #dee2e6); border-radius:8px;">
+      ${result.valid.length} row(s) ready to import${result.skippedBlank ? `, ${result.skippedBlank} blank row(s) skipped` : ''}.
+      <button type="button" class="btn btn-primary btn-sm" style="margin-inline-start:8px;" onclick="confirmTargetsImport()">Confirm Import</button>
+    </div>`);
+  } else {
+    lines.push(`<div class="alert alert-warning" style="padding:8px 12px;">No valid rows to import${result.skippedBlank ? ` (${result.skippedBlank} blank row(s) skipped)` : ''}.</div>`);
+  }
+  result.warnings.forEach((w) => lines.push(`<div class="text-warning small">${esc(w)}</div>`));
+  result.errors.forEach((e) => lines.push(`<div class="text-danger small">${esc(e)}</div>`));
+  box.innerHTML = lines.join('');
+}
+
+async function handleTargetsImportFile(event) {
+  const file = event && event.target && event.target.files ? event.target.files[0] : null;
+  if (event && event.target) event.target.value = '';
+  if (!file) return;
+  const ext = file.name ? file.name.split('.').pop().toLowerCase() : '';
+  if (!['xlsx', 'xls', 'csv'].includes(ext)) { showToast('Only .xlsx, .xls and .csv files are supported.', 'error'); return; }
+  if (file.size > 10 * 1024 * 1024) { showToast('File is too large. Maximum supported size is 10MB.', 'error'); return; }
+  try {
+    await ensureXlsxLoaded();
+    const buf = await file.arrayBuffer();
+    const wb = window.XLSX.read(buf, { type: 'array', cellDates: true });
+    const sheet = wb.Sheets[wb.SheetNames[0]];
+    const aoa = window.XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+    if (aoa.length > 20001) { showToast('Too many rows. Maximum is 20,000.', 'error'); return; }
+    _pendingTargetsImport = validateTargetsImportRows(aoa);
+    renderTargetsImportResult(_pendingTargetsImport, null);
+  } catch (err) {
+    showToast('Could not read this file: ' + (err && err.message ? err.message : err), 'error');
+  }
+}
+
+async function confirmTargetsImport() {
+  const user = typeof checkAuth === 'function' ? checkAuth() : null;
+  if (!isTargetsAdminUser(user)) { showToast('Permission Denied: Admin only.', 'error'); return; }
+  if (!_pendingTargetsImport || !_pendingTargetsImport.valid.length) return;
+  const result = _pendingTargetsImport;
+  result.valid.forEach((t) => window.store.targets.save({ ...t }));
+  _pendingTargetsImport = null;
+  if (typeof window.saveDataToStorage === 'function') window.saveDataToStorage();
+  if (typeof window.pushLocalToCloud === 'function') await window.pushLocalToCloud(true);
+  renderTargetsTable();
+  renderTargetsImportResult(result, result.valid.length);
+  if (window.__saveFailed || window.__masterPushDirty) {
+    showToast('Targets saved locally only — server sync failed.', 'error');
+  } else {
+    showToast(`Imported ${result.valid.length} target(s).`, 'success');
+  }
+}
+
 // Expose Targets Modal functions to window for global access
 window.openTargetsModal = openTargetsModal;
 window.closeTargetsModal = closeTargetsModal;
@@ -2057,3 +2462,9 @@ window.updateComputedTargetValue = updateComputedTargetValue;
 window.onTargetProductSelectChange = onTargetProductSelectChange;
 window.populateTargetFormSelects = populateTargetFormSelects;
 window.renderTargetsTable = renderTargetsTable;
+window.onTargetPrivatePercentInput = onTargetPrivatePercentInput;
+window.downloadTargetsTemplate = downloadTargetsTemplate;
+window.triggerTargetsImport = triggerTargetsImport;
+window.handleTargetsImportFile = handleTargetsImportFile;
+window.confirmTargetsImport = confirmTargetsImport;
+window.validateTargetsImportRows = validateTargetsImportRows;

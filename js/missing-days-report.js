@@ -528,15 +528,82 @@ function getSafeSystemDate() {
   }
 
   /**
+   * Working weight of one calendar date under the admin weekend/holiday policy:
+   * Friday, a full secondary weekend, and a public holiday weigh 0; a PM-only
+   * secondary weekend weighs 0.5; every other date weighs 1.
+   */
+  function getMissingDayWeight(dateStr, dateObj, companySettings, holidaysSet) {
+    const settings = companySettings || {};
+    const secDay = settings.secondaryWeekendDay || (settings.isThursdayWeekend ? "thursday" : "none");
+    const secMode = settings.secondaryWeekendMode || "full_day";
+    const parsed = dateObj instanceof Date && !isNaN(dateObj.getTime()) ? dateObj : parseLocalDate(dateStr);
+    if (!parsed) return 0;
+    const dayOfWeek = parsed.getDay(); // 0: Sun, 1: Mon, ..., 4: Thu, 5: Fri, 6: Sat
+    const cleanDate = String(dateStr || formatDateForInput(parsed)).slice(0, 10);
+    const holidays = holidaysSet instanceof Set ? holidaysSet : new Set(getPublicHolidaysList(settings));
+    if (dayOfWeek === 5 || holidays.has(cleanDate)) return 0;
+    const isSecondary = (secDay === "saturday" && dayOfWeek === 6) || (secDay === "thursday" && dayOfWeek === 4);
+    if (isSecondary) return secMode === "pm_only" ? 0.5 : 0;
+    return 1;
+  }
+
+  function getMissingVisitHalf(visit) {
+    if (!visit) return null;
+    const period = String(visit.period || visit.shift || "").trim().toLowerCase();
+    if (period === "am" || period === "morning") return "am";
+    if (period === "pm" || period === "afternoon" || period === "evening") return "pm";
+    const rawTime = String(visit.time || visit.insertionTime || "").trim();
+    const match = rawTime.match(/^(\d{1,2}):(\d{2})/);
+    if (!match) return null;
+    let hour = Number(match[1]);
+    const suffix = rawTime.match(/(am|pm)\b/i);
+    if (suffix) {
+      const isPm = suffix[1].toLowerCase() === "pm";
+      if (hour === 12) hour = isPm ? 12 : 0;
+      else if (isPm) hour += 12;
+    }
+    return hour < 12 ? "am" : "pm";
+  }
+
+  /**
+   * Actual F.D weight for the completed visits on one date. Weekend/holiday
+   * visits weigh 0 (Marco, 2026-12-29); on a PM-only secondary weekend only an
+   * AM (or untimed) visit earns the half day.
+   */
+  function getMissingFieldDateWeight(dateStr, visits, companySettings, holidaysSet) {
+    const dayWeight = getMissingDayWeight(dateStr, parseLocalDate(dateStr), companySettings, holidaysSet);
+    if (dayWeight <= 0 || !Array.isArray(visits) || visits.length === 0) return 0;
+    if (dayWeight === 0.5) {
+      const hasWorkingHalfVisit = visits.some((visit) => getMissingVisitHalf(visit) !== "pm");
+      return hasWorkingHalfVisit ? 0.5 : 0;
+    }
+    return 1;
+  }
+
+  /**
+   * Admin Settings deduction from Target F.D. Default 0: no automatic day is
+   * removed unless Marco configures one.
+   */
+  function getMissingDaysTargetDeduction(companySettings) {
+    const raw = companySettings ? companySettings.missingDaysTargetDeduction : undefined;
+    const parsed = raw === undefined || raw === null || raw === "" ? 0 : Number(raw);
+    if (!Number.isFinite(parsed) || parsed <= 0) return 0;
+    return Math.min(31, Math.round(parsed * 10) / 10);
+  }
+
+  function calculateMissingTargetFd(workingDays, companySettings) {
+    const wd = Number(workingDays) || 0;
+    if (wd <= 0) return 0;
+    return Math.max(0, Math.round((wd - getMissingDaysTargetDeduction(companySettings)) * 10) / 10);
+  }
+
+  /**
    * Calculates Working Days (W.D) in date range excluding company-defined weekends and public holidays.
    * If secondary weekend is pm_only (half-day off), each such day contributes 0.5 to working days.
    */
   function calculateWorkingDays(startDate, endDate, companySettings) {
     if (!startDate || !endDate || startDate > endDate) return 0;
-    const secDay = companySettings?.secondaryWeekendDay || (companySettings?.isThursdayWeekend ? "thursday" : "none");
-    const secMode = companySettings?.secondaryWeekendMode || "full_day";
-    const holidays = getPublicHolidaysList(companySettings);
-
+    const holidaysSet = new Set(getPublicHolidaysList(companySettings));
     let workingDays = 0;
     const cur = new Date(startDate.getTime());
     let safetyCounter = 0;
@@ -544,21 +611,7 @@ function getSafeSystemDate() {
 
     while (cur <= endDate && safetyCounter < maxDays) {
       safetyCounter++;
-      const dStr = formatDateForInput(cur);
-      const dayOfWeek = cur.getDay(); // 0: Sun, 1: Mon, ..., 4: Thu, 5: Fri, 6: Sat
-
-      if (dayOfWeek === 5) {
-        // Friday is statutory full weekend
-      } else if ((secDay === "saturday" && dayOfWeek === 6) || (secDay === "thursday" && dayOfWeek === 4)) {
-        if (secMode === "pm_only" && !holidays.includes(dStr)) {
-          workingDays += 0.5; // AM work, PM off
-        }
-        // if full_day -> 0
-      } else if (holidays.includes(dStr)) {
-        // Statutory public holiday: 0 working days
-      } else {
-        workingDays += 1;
-      }
+      workingDays += getMissingDayWeight(formatDateForInput(cur), cur, companySettings, holidaysSet);
       cur.setDate(cur.getDate() + 1);
     }
     return workingDays;
@@ -785,7 +838,7 @@ function getSafeSystemDate() {
         }
       }
 
-      const repTargetFd = repWorkingDays > 0 ? Math.max(1, repWorkingDays > 20 ? repWorkingDays - 1 : repWorkingDays) : 0;
+      const repTargetFd = calculateMissingTargetFd(repWorkingDays, companySettings);
 
       // 4. Calculate Actual Field Days (Completed visits count per day in range)
       const repVisits = (!effectiveEndDate) ? [] : (visitsByRepId.get(rep.id) || []).filter((v) => {
@@ -797,17 +850,24 @@ function getSafeSystemDate() {
         return vStat === "completed" || vStat === "executed";
       });
 
-      // Map visits by date (normalized to YYYY-MM-DD)
+      // Map visits by date (normalized to YYYY-MM-DD), then weigh each date by
+      // the working policy so weekend/holiday visits never inflate Actual F.D.
       const visitsByDate = {};
       repVisits.forEach((v) => {
         const rawD = v.date || v.visitDate;
         const dStr = rawD ? String(rawD).slice(0, 10) : "";
-        if (dStr) visitsByDate[dStr] = (visitsByDate[dStr] || 0) + 1;
+        if (!dStr) return;
+        if (!visitsByDate[dStr]) visitsByDate[dStr] = [];
+        visitsByDate[dStr].push(v);
       });
 
-      // Days where rep achieved field visit activity (1 or more visits)
-      const fieldDates = Object.keys(visitsByDate).filter((d) => visitsByDate[d] >= 1);
-      const actualFd = fieldDates.length;
+      const fieldDateWeights = {};
+      Object.keys(visitsByDate).forEach((dStr) => {
+        const weight = getMissingFieldDateWeight(dStr, visitsByDate[dStr], companySettings, holidaysSet);
+        if (weight > 0) fieldDateWeights[dStr] = weight;
+      });
+      const fieldDates = Object.keys(fieldDateWeights);
+      const actualFd = Math.round(fieldDates.reduce((sum, dStr) => sum + fieldDateWeights[dStr], 0) * 10) / 10;
 
       // 5. Calculate Non-Field Days (Office / Meetings / Activities — excluding "Visit" type & weekends/holidays)
       let nonFd = 0;
@@ -826,19 +886,18 @@ function getSafeSystemDate() {
           if (!hasNonVisitAct) return;
           const actDate = parseLocalDate(actDateStr);
           if (!actDate) return;
-          const dow = actDate.getDay();
-          const isFri = dow === 5;
-          const isSecFull = secModeSetting === "full_day" && ((secDaySetting === "saturday" && dow === 6) || (secDaySetting === "thursday" && dow === 4));
-          const isHol = holidaysSet.has(actDateStr);
-          if (isFri || isSecFull || isHol) return;
+          if (getMissingDayWeight(actDateStr, actDate, companySettings, holidaysSet) <= 0) return;
           if (actDate >= repEffectiveStart && actDate <= effectiveEndDate) {
-            if (!visitsByDate[actDateStr]) {
+            if (!fieldDateWeights[actDateStr]) {
               nonFdDates.push(actDateStr);
             }
           }
         });
       }
-      nonFd = nonFdDates.length;
+      nonFd = Math.round(nonFdDates.reduce(
+        (sum, dStr) => sum + getMissingDayWeight(dStr, parseLocalDate(dStr), companySettings, holidaysSet),
+        0
+      ) * 10) / 10;
 
       // 6. Calculate Vacations in range (deduplicated, approved only, excluding field and office days)
       let vacationDays = 0;
@@ -891,7 +950,7 @@ function getSafeSystemDate() {
       // The table shows the signed value (negative rows read as Over), so the KPI
       // must add the same number or the two disagree.
       sumTotalMissing = Math.round((sumTotalMissing + missing) * 10) / 10;
-      sumActualFd += actualFd;
+      sumActualFd = Math.round((sumActualFd + actualFd) * 10) / 10;
 
       const sMonthShort = startDate.toLocaleString("en", { month: "short" });
       const eMonthShort = endDate.toLocaleString("en", { month: "short" });
@@ -918,6 +977,7 @@ function getSafeSystemDate() {
         vacationDays,
         missing,
         fieldDates,
+        fieldDateWeights,
         nonFdDates,
         vacationDates,
         effectiveStartDate: repEffectiveStart,

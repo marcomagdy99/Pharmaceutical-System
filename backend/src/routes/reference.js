@@ -1,7 +1,7 @@
 'use strict';
 const express = require('express');
 const { query } = require('../config/db');
-const { requireAuth } = require('../middleware/auth');
+const { requireAuth, normalizeRole } = require('../middleware/auth');
 
 const router = express.Router();
 
@@ -38,6 +38,16 @@ const ENTITY_CONFIG = Object.freeze({
   }
 });
 
+// Directory reference rows are unscoped, so only the roles that already
+// receive the full Directory may read them; other roles use the scoped
+// master payload (Batch D, Marco 2026-12-29).
+const DIRECTORY_ENTITIES = new Set(['doctors', 'hospitals', 'pharmacies']);
+function canReadReferenceEntity(entity, role) {
+  if (!DIRECTORY_ENTITIES.has(entity)) return true;
+  const normalized = normalizeRole(role);
+  return normalized === 'admin' || normalized === 'hr';
+}
+
 router.get('/:entity', requireAuth, async (req, res) => {
   try {
     const entity = String(req.params.entity || '').trim();
@@ -46,6 +56,9 @@ router.get('/:entity', requireAuth, async (req, res) => {
       return res.status(400).json({
         error: `Invalid reference entity "${entity}". Allowed: ${Object.keys(ENTITY_CONFIG).join(', ')}.`
       });
+    }
+    if (!canReadReferenceEntity(entity, req.user && req.user.role)) {
+      return res.status(403).json({ error: 'Access Denied: Directory reference data is restricted.' });
     }
 
     const whereSql = cfg.softDelete ? ' WHERE deleted_at IS NULL' : '';
@@ -73,3 +86,4 @@ router.get('/:entity', requireAuth, async (req, res) => {
 });
 
 module.exports = router;
+module.exports.canReadReferenceEntity = canReadReferenceEntity;

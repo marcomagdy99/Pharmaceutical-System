@@ -16,6 +16,70 @@
     "Conference": '<svg class="badge-svg-icon" viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>',
   };
 
+
+  let selectedDailyUserId = null;
+
+  function getDailyViewableUsers(currentUser) {
+    if (!currentUser) return [];
+    const role = Core.getNormalizedRole ? Core.getNormalizedRole(currentUser) : String(currentUser.role || "").toLowerCase();
+    let subs = [];
+    if ([Core.ROLES.DM, Core.ROLES.LM, Core.ROLES.BU, Core.ROLES.GM].includes(role) && typeof window.getAllSubordinates === "function") {
+      subs = window.getAllSubordinates(currentUser.id) || [];
+    } else if (typeof Core.getSubordinatesForUser === "function") {
+      subs = Core.getSubordinatesForUser(currentUser) || [];
+    }
+    const byId = new Map();
+    subs.forEach((u) => {
+      if (!u || !u.id || u.id === currentUser.id) return;
+      if (String(u.status || "Active").toLowerCase() !== "active") return;
+      byId.set(String(u.id), u);
+    });
+    const rank = { business_unit: 1, general_manager: 1, line_manager: 2, product_manager: 2, district_manager: 3, medical_rep: 4, hr: 5 };
+    return Array.from(byId.values()).sort((a, b) => {
+      const ra = rank[Core.getNormalizedRole ? Core.getNormalizedRole(a) : a.role] || 9;
+      const rb = rank[Core.getNormalizedRole ? Core.getNormalizedRole(b) : b.role] || 9;
+      return ra - rb || String(a.name || a.id).localeCompare(String(b.name || b.id));
+    });
+  }
+
+  function resolveDailyViewUser(currentUser) {
+    const subs = getDailyViewableUsers(currentUser);
+    const wrap = document.getElementById("dailyEmployeeFilterWrap");
+    const select = document.getElementById("dailyEmployeeSelect");
+    if (!selectedDailyUserId || (selectedDailyUserId !== currentUser.id && !subs.some((u) => String(u.id) === String(selectedDailyUserId)))) {
+      selectedDailyUserId = currentUser.id;
+    }
+    if (wrap && select) {
+      if (subs.length === 0) {
+        wrap.style.display = "none";
+      } else {
+        wrap.style.display = "";
+        const options = [currentUser, ...subs];
+        const sig = options.map((u) => u.id).join("|");
+        if (select.dataset.optionsSig !== sig) {
+          select.dataset.optionsSig = sig;
+          select.innerHTML = options.map((u) => {
+            const label = u.id === currentUser.id
+              ? `${Core.getUserDisplayName(u.id)} (You)`
+              : `${Core.getUserDisplayName(u.id)} - ${Core.getUserRoleLabel(u.role)}`;
+            return `<option value="${Core.escapeHTML(u.id)}">${Core.escapeHTML(label)}</option>`;
+          }).join("");
+        }
+        select.value = selectedDailyUserId;
+      }
+    }
+    const isSelf = String(selectedDailyUserId) === String(currentUser.id);
+    document.querySelectorAll("#pane-activities .log-btn").forEach((btn) => {
+      btn.style.display = isSelf ? "" : "none";
+    });
+    return selectedDailyUserId;
+  }
+
+  function onDailyEmployeeChange(userId) {
+    selectedDailyUserId = userId || null;
+    renderActivitiesView();
+  }
+
   function renderDailyActivities() {
     renderActivitiesView();
   }
@@ -29,7 +93,7 @@
     }
     const curDate = Core._state.currentDate;
     const curDateStr = Core.formatDate(curDate);
-    const userId = Core._state.currentUser?.id;
+    const userId = Core._state.currentUser ? resolveDailyViewUser(Core._state.currentUser) : null;
 
     const dateDisp = document.getElementById("currentDateDisplay");
     if (dateDisp) {
@@ -138,7 +202,7 @@
 
     const weekStart = Core.getWeekStart(Core._state.currentDate);
     const curDateStr = Core.formatDate(Core._state.currentDate);
-    const userId = Core._state.currentUser?.id;
+    const userId = Core._state.currentUser ? resolveDailyViewUser(Core._state.currentUser) : null;
     if (!userId) return;
 
     const companySettings = ((window.store && window.store.companySettings && typeof window.store.companySettings.get === "function")
@@ -376,5 +440,7 @@
     closeActivityModal,
     handleActivitySubmit,
     deleteCurrentActivity,
+    onDailyEmployeeChange,
+    getDailyViewableUsers,
   };
 })(window);

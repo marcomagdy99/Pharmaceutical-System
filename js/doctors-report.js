@@ -455,8 +455,8 @@ function renderDoctorsReport() {
       if (typeof window.getScopedHospitals === "function") {
         scopedHospitals = window.getScopedHospitals(false, { ignoreTabFilters: true }) || [];
       } else {
-        const rawHospitals = (window.store && window.store.hospitals ? window.store.hospitals.getAll() : (window.MASTER_DATA && window.MASTER_DATA.hospitals)) || [];
-        scopedHospitals = rawHospitals;
+        // Hospitals script not loaded yet: never fall back to unscoped list.
+        scopedHospitals = [];
       }
 
       const currentSelectedLine = window.selectedReportLineId !== undefined
@@ -608,6 +608,7 @@ function openDoctorModal(docId = null) {
 
   const modal = document.getElementById("doctorModal");
   if (!modal) return;
+  const _t = document.getElementById("doctorModalTitle"); if (_t) _t.textContent = docId ? "Edit Doctor" : "Add Doctor";
 
   const idInput = document.getElementById("doctorId");
   const nameInput = document.getElementById("doctorNameInput");

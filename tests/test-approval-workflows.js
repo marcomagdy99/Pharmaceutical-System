@@ -203,7 +203,7 @@ test("Commercial workflow with BU Threshold: omits BU if cost is below threshold
   assert.strictEqual(expensiveSteps[2].role, "bu");
 });
 
-test("Commercial submitter auto-skip: Rep starts at DM, DM starts at LM, LM starts at BU, BU auto-approved", () => {
+test("Commercial submitter auto-skip: Rep starts at DM, DM starts at LM, LM starts at BU, BU parks on Admin (strict empty chain)", () => {
   const rep = mockUsers.find(u => u.id === "rep1");
   const dm = mockUsers.find(u => u.id === "dm1");
   const lm = mockUsers.find(u => u.id === "lm1");
@@ -223,8 +223,9 @@ test("Commercial submitter auto-skip: Rep starts at DM, DM starts at LM, LM star
   assert.strictEqual(lmInit.nextApproverId, "bu1");
 
   const buInit = WE.resolveInitialServiceStatus(srv, bu);
-  assert.strictEqual(buInit.status, "approved");
-  assert.strictEqual(buInit.isFinal, true);
+  assert.strictEqual(buInit.status, "pending_admin");
+  assert.strictEqual(buInit.nextApproverId, "admin1");
+  assert.strictEqual(buInit.isFinal, false);
 });
 
 test("Advance commercial service sequentially through DM -> LM -> BU -> Approved", () => {

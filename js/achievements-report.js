@@ -178,7 +178,7 @@ function populateAchFilters() {
   ensureAchMonthCheckboxes();
 
   if (yearSelect && !yearSelect.dataset.populated) {
-    if (yearSelect.options.length === 0) {
+    if (!Array.from(yearSelect.options).some((o) => o.value === String(now.getFullYear()))) {
       const currentYear = String(now.getFullYear());
       const curYearNum = now.getFullYear();
       const defaultYears = [String(curYearNum - 1), String(curYearNum), String(curYearNum + 1)];
@@ -816,11 +816,20 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
   const activeAchType = achSalesTypeSelect ? achSalesTypeSelect.value : 'all';
   if (activeAchType === "private") {
     salesRows = salesRows.filter((s) => s.salesType !== "bulk");
-    targets = targets.filter((t) => !t.salesType || t.salesType !== "bulk");
   } else if (activeAchType === "bulk") {
     salesRows = salesRows.filter((s) => s.salesType === "bulk");
-    targets = targets.filter((t) => t.salesType === "bulk");
   }
+  // Targets are monthly totals split by the privatePercent snapshot stored
+  // on each record (Marco, 2026-12-29): Private denominator is
+  // total x privatePercent, Bulk is the rest, so changing the line default
+  // in Settings never rewrites past months. Legacy records without a
+  // snapshot keep their old behaviour (all Private, no Bulk denominator).
+  const targetSplitFactor = (t) => {
+    if (activeAchType !== "private" && activeAchType !== "bulk") return 1;
+    const pct = Number(t && t.privatePercent);
+    const privatePct = Number.isFinite(pct) ? Math.min(100, Math.max(0, pct)) : 100;
+    return (activeAchType === "private" ? privatePct : 100 - privatePct) / 100;
+  };
 
   const curAllowedLineIds = (typeof getPharmSalesAllowedLineIds === 'function')
     ? getPharmSalesAllowedLineIds(curUser)
@@ -850,6 +859,11 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
       return prod && curAllowedLineIds.includes(prod.lineId);
     });
     salesRows = salesRows.filter((s) => keepKnownProduct(s) && curAllowedLineIds.includes(productsMap.get(s.productId).lineId));
+  }
+  if ((userRole === 'product_manager' || userRole === 'pm') && Array.isArray(curUser.productIds) && curUser.productIds.length) {
+    const pmProd = new Set(curUser.productIds.map(String));
+    targets = targets.filter((t) => pmProd.has(String(t.productId)));
+    salesRows = salesRows.filter((s) => pmProd.has(String(s.productId)));
   }
   window.__achUnknownProductRows = unknownProductRowCount;
 
@@ -938,11 +952,12 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
     }
     const parsedTarget = t.target != null && t.target !== "" ? parseFloat(t.target) : NaN;
     const tVal = !isNaN(parsedTarget) && parsedTarget >= 0 ? parsedTarget : ((parseFloat(t.targetUnits) || 0) * (parseFloat(t.unitPrice) || 0));
-    cellMap[key].tUnit += parseFloat(t.targetUnits) || 0;
-    cellMap[key].tValue += tVal;
+    const splitFactor = targetSplitFactor(t);
+    cellMap[key].tUnit += (parseFloat(t.targetUnits) || 0) * splitFactor;
+    cellMap[key].tValue += tVal * splitFactor;
     if (t.month) {
       if (!cellMap[key].byMonth[t.month]) cellMap[key].byMonth[t.month] = { target: 0, actual: 0 };
-      cellMap[key].byMonth[t.month].target += tVal;
+      cellMap[key].byMonth[t.month].target += tVal * splitFactor;
     }
   });
 

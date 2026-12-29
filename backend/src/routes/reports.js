@@ -113,10 +113,8 @@ router.post('/pharmacy-sales', requireAuth, async (req, res) => {
       sqlParams.push([selectedArea]);
       sqlWhere.push(`area_id = ANY($${sqlParams.length}::text[])`);
     }
-    if (selectedRep && selectedRep !== 'all' && selectedRep !== 'all_dms' && selectedRep !== 'all_reps' && !selectedRep.startsWith('vacant:')) {
-      sqlParams.push([selectedRep]);
-      sqlWhere.push(`rep_id = ANY($${sqlParams.length}::text[])`);
-    }
+    // No rep_id SQL prefilter: selectedRep may be a DM/LM whose team rows
+    // carry the reps' ids, so team filtering happens in repFilterFn below.
 
     const PHARMACY_SALES_LIMIT = 50000;
     const [masterRes, salesRes] = await Promise.all([
@@ -215,7 +213,7 @@ router.post('/pharmacy-sales', requireAuth, async (req, res) => {
         const vacantAreaId = selectedRep.split(':')[1];
         const va = areaById.get(vacantAreaId);
         const vaName = va && va.name ? String(va.name).toLowerCase().trim() : null;
-        repFilterFn = (r) => r.areaId === vacantAreaId || (vaName && r.area && String(r.area).toLowerCase().trim() === vaName);
+        repFilterFn = (r) => r.areaId === vacantAreaId || (vaName && va && r.lineId === va.lineId && r.area && String(r.area).toLowerCase().trim() === vaName);
       } else if (selectedRep === 'all_dms') {
         const dms = new Set(allUsers.filter((u) => normalizeRole(u.role) === 'district_manager').map((u) => u.id));
         const dmReps = new Set(allUsers.filter((u) => u.managerId && dms.has(u.managerId)).map((u) => u.id));
@@ -228,10 +226,10 @@ router.post('/pharmacy-sales', requireAuth, async (req, res) => {
         const targetRole = targetUser ? normalizeRole(targetUser.role) : '';
         if (targetRole === 'line_manager') {
           const dms = new Set(allUsers.filter((u) => u.managerId === selectedRep).map((u) => u.id));
-          const reps = new Set(allUsers.filter((u) => u.managerId === selectedRep || dms.has(u.managerId)).map((u) => u.id));
+          const reps = new Set(allUsers.filter((u) => u.managerId === selectedRep || u.dmId === selectedRep || dms.has(u.managerId) || dms.has(u.dmId)).map((u) => u.id));
           repFilterFn = (r) => r.lmId === selectedRep || (r.dmId && dms.has(r.dmId)) || (r.repId && reps.has(r.repId));
         } else if (targetRole === 'district_manager') {
-          const reps = new Set(allUsers.filter((u) => u.managerId === selectedRep).map((u) => u.id));
+          const reps = new Set(allUsers.filter((u) => u.managerId === selectedRep || u.dmId === selectedRep).map((u) => u.id));
           const dmAreas = new Set(allAreas.filter((a) => (a.repId && reps.has(a.repId)) || a.dmId === selectedRep).map((a) => a.id));
           repFilterFn = (r) => r.dmId === selectedRep || (r.repId && reps.has(r.repId)) || (r.areaId && dmAreas.has(r.areaId));
         } else {

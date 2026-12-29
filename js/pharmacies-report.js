@@ -472,6 +472,7 @@ function openPharmacyModal(pharmId = null) {
 
   const modal = document.getElementById("pharmacyModal");
   if (!modal) return;
+  const _t = document.getElementById("pharmacyModalTitle"); if (_t) _t.textContent = pharmId ? "Edit Pharmacy" : "Add Pharmacy";
 
   const idInput = document.getElementById("pharmacyId");
   const nameInput = document.getElementById("pharmacyNameInput");

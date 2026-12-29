@@ -1042,6 +1042,11 @@
         area.repName = null;
 
         this.reassignAreaCustomers(areaId, null, area.name);
+        if (Array.isArray(window.MASTER_DATA && window.MASTER_DATA.targets)) {
+          window.MASTER_DATA.targets.forEach((t) => {
+            if (t && t.areaId === areaId) t.repId = null;
+          });
+        }
         if (store.distributorSales && typeof store.distributorSales.rematchAreaSales === "function") {
           store.distributorSales.rematchAreaSales(areaId, null);
         }
@@ -1818,6 +1823,41 @@
       getById(id) {
         return this.getAll().find((r) => r.id === id);
       },
+      _resolveApproverId(item, status) {
+        const allUsers = (store.users ? store.users.getAll() : (window.MASTER_DATA.users || []));
+        const repUser = allUsers.find((u) => u.id === (item.repId || item.userId || item.requesterId));
+        const active = (u) => u && String(u.status || "Active").toLowerCase() === "active";
+        const ancestors = [];
+        const seen = new Set();
+        const queue = repUser ? [repUser] : [];
+        while (queue.length > 0) {
+          const current = queue.shift();
+          for (const parentId of [current.managerId, current.dmId]) {
+            if (!parentId || seen.has(String(parentId))) continue;
+            seen.add(String(parentId));
+            const parent = allUsers.find((u) => String(u.id) === String(parentId));
+            if (parent) { ancestors.push(parent); queue.push(parent); }
+          }
+        }
+        let recipient = null;
+        if (status === "pending_dm" || status === "pending") {
+          recipient = ancestors.find((u) => active(u) && normalizeRoleLocal(u.role) === "district_manager") || null;
+        } else if (status === "pending_lm") {
+          recipient = ancestors.find((u) => active(u) && normalizeRoleLocal(u.role) === "line_manager") || null;
+        } else if (status === "pending_bu") {
+          recipient = ancestors.find((u) => active(u) && normalizeRoleLocal(u.role) === "business_unit") || null;
+          if (!recipient && repUser) {
+            const repLines = typeof window.getUserLines === "function" ? window.getUserLines(repUser.id) : (Array.isArray(repUser.lineIds) && repUser.lineIds.length ? repUser.lineIds : (repUser.lineId ? [repUser.lineId] : []));
+            recipient = allUsers.find((u) => {
+              if (!active(u) || normalizeRoleLocal(u.role) !== "business_unit") return false;
+              const uLines = typeof window.getUserLines === "function" ? window.getUserLines(u.id) : (Array.isArray(u.lineIds) && u.lineIds.length ? u.lineIds : (u.lineId ? [u.lineId] : []));
+              return uLines.some((lid) => repLines.includes(lid));
+            }) || null;
+          }
+        }
+        if (!recipient) recipient = allUsers.find((u) => active(u) && normalizeRoleLocal(u.role) === "admin") || null;
+        return recipient ? recipient.id : null;
+      },
       submit(req) {
         if (!window.MASTER_DATA.accountLocationRequests) {
           window.MASTER_DATA.accountLocationRequests = [];
@@ -1900,32 +1940,10 @@
         autoSave("accountLocationRequests", "create", item);
 
         if (typeof window.addWorkflowNotification === "function" && initialStatus !== "approved") {
-          const allUsers = (store.users ? store.users.getAll() : (window.MASTER_DATA.users || []));
-          const repUser = allUsers.find((u) => u.id === item.repId);
-          const fallbackAdmin = allUsers.find((u) => normalizeRoleLocal(u.role) === "admin");
-          let recipientId = null;
-          if (initialStatus === "pending_dm") {
-            recipientId = (repUser && (repUser.dmId || repUser.managerId)) || null;
-          } else if (initialStatus === "pending_lm") {
-            const mgr = repUser && repUser.managerId ? allUsers.find((u) => u.id === repUser.managerId) : null;
-            recipientId = (mgr && normalizeRoleLocal(mgr.role) === "line_manager") ? mgr.id : (mgr && mgr.managerId ? mgr.managerId : null);
-          } else if (initialStatus === "pending_bu") {
-            const activeBus = allUsers.filter((u) => normalizeRoleLocal(u.role) === "business_unit" && String(u.status || "Active").toLowerCase() === "active");
-            const repLineIds = repUser ? (typeof window.getUserLines === "function" ? window.getUserLines(repUser.id) : (Array.isArray(repUser.lineIds) && repUser.lineIds.length ? repUser.lineIds : (repUser.lineId ? [repUser.lineId] : []))) : [];
-            const buUser =
-              (repUser && activeBus.find((u) => typeof window.isUserInSubtree === "function" ? window.isUserInSubtree(repUser.id, u.id) : _isUserInSubtreeLocal(repUser.id, u.id, allUsers))) ||
-              (repLineIds.length ? activeBus.find((u) => {
-                const uLines = typeof window.getUserLines === "function" ? window.getUserLines(u.id) : (Array.isArray(u.lineIds) && u.lineIds.length ? u.lineIds : (u.lineId ? [u.lineId] : []));
-                return uLines.some((lid) => repLineIds.includes(lid));
-              }) : null) ||
-              activeBus[0] ||
-              null;
-            recipientId = buUser ? buUser.id : null;
-          }
-          if (!recipientId) recipientId = fallbackAdmin ? fallbackAdmin.id : null;
-
+          const recipientId = this._resolveApproverId(item, initialStatus);
           if (recipientId) {
             window.addWorkflowNotification({
+              id: `notif_req_location_${item.id}_${initialStatus}_${recipientId}`,
               userId: recipientId,
               type: "location_pin_request",
               title: item.requestType === "relocation" ? "Clinic Relocation Request" : "Clinic Location Pin Request",
@@ -1934,7 +1952,7 @@
               icon: "📍",
               badgeClass: "bg-warning",
               actorName: item.repName,
-              action: "submitted"
+              action: "pending_approval"
             });
           }
         }
@@ -2076,7 +2094,9 @@
         };
 
         let nextStatus = null;
-        if (role === "admin" || role === "business_unit") {
+        if (role === "admin") {
+          nextStatus = "approved";
+        } else if (role === "business_unit" && item.status === "pending_bu") {
           nextStatus = "approved";
         } else if (role === "line_manager" && (item.status === "pending" || item.status === "pending_dm" || item.status === "pending_lm")) {
           nextStatus = wf.requireBu ? "pending_bu" : "approved";
@@ -2128,6 +2148,24 @@
               badgeClass: "bg-success",
               actorName: actorUser ? actorUser.name : "Manager",
               action: "approved"
+            });
+          }
+        }
+
+        if (item.status !== "approved" && typeof window.addWorkflowNotification === "function") {
+          const recipientId = this._resolveApproverId(item, item.status);
+          if (recipientId && recipientId !== (actorUser && actorUser.id)) {
+            window.addWorkflowNotification({
+              id: `notif_req_location_${item.id}_${item.status}_${recipientId}`,
+              userId: recipientId,
+              type: "location_pin_request",
+              title: item.requestType === "relocation" ? "Clinic Relocation Request" : "Clinic Location Pin Request",
+              message: `${actorUser ? actorUser.name : "Manager"} approved a stage of the GPS pin request for ${item.targetName}, awaiting your approval.`,
+              link: "activities.html#locations",
+              icon: "📍",
+              badgeClass: "bg-warning",
+              actorName: actorUser ? actorUser.name : "Manager",
+              action: "pending_approval"
             });
           }
         }
@@ -3660,6 +3698,8 @@
             isThursdayWeekend: false,
             visitBacklogLimitDays: 2,
             plannedVisitExpiryDays: 7,
+            missingDaysTargetDeduction: 0,
+            targetPrivatePercentByLine: {},
             approvalWorkflows: {
               commercialServices: {
                 requireDm: true,
@@ -3745,6 +3785,12 @@
           }
           if (window.MASTER_DATA.companySettings.plannedVisitExpiryDays === undefined) {
             window.MASTER_DATA.companySettings.plannedVisitExpiryDays = 7;
+          }
+          if (window.MASTER_DATA.companySettings.missingDaysTargetDeduction === undefined) {
+            window.MASTER_DATA.companySettings.missingDaysTargetDeduction = 0;
+          }
+          if (!window.MASTER_DATA.companySettings.targetPrivatePercentByLine || typeof window.MASTER_DATA.companySettings.targetPrivatePercentByLine !== "object") {
+            window.MASTER_DATA.companySettings.targetPrivatePercentByLine = {};
           }
           if (!window.MASTER_DATA.companySettings.approvalWorkflows) {
             window.MASTER_DATA.companySettings.approvalWorkflows = {
@@ -3849,6 +3895,10 @@
       },
       add(notif) {
         if (!window.MASTER_DATA.notifications) window.MASTER_DATA.notifications = [];
+        if (notif && notif.id) {
+          const existing = window.MASTER_DATA.notifications.find((n) => n && String(n.id) === String(notif.id));
+          if (existing) return existing;
+        }
         const fullNotif = {
           id: notif.id || nextStoreId("notif_"),
           userId: notif.userId || null,

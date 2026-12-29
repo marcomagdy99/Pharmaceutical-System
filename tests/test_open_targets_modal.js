@@ -128,6 +128,7 @@ elements['targetYearSelect'].value = '2026';
 elements['targetUnitsInput'].value = '500';
 elements['targetUnitPriceInput'].value = '40';
 elements['targetComputedValueDisplay'].value = '20000';
+elements['targetPrivatePercentInput'].value = '60';
 
 window.saveTarget();
 
@@ -139,6 +140,7 @@ const savedTarget = global.store.targets.find(
 assert(savedTarget, 'Target should be saved in store.targets');
 assert.strictEqual(savedTarget.targetUnits, 500);
 assert.strictEqual(savedTarget.target, 20000);
+assert.strictEqual(savedTarget.privatePercent, 60, 'Private % snapshot stored with the month target');
 
 console.log('Testing closeTargetsModal()...');
 window.closeTargetsModal();

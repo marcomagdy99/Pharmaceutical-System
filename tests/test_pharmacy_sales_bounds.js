@@ -72,7 +72,7 @@ function runHandler(body) {
   assert.strictEqual(r1.status, 200);
   assert.ok(lastSalesSql.includes('line_id = ANY('), 'SQL must push line_id = ANY');
   assert.ok(lastSalesSql.includes('area_id = ANY('), 'SQL must push area_id = ANY');
-  assert.ok(lastSalesSql.includes('rep_id = ANY('), 'SQL must push rep_id = ANY');
+  assert.strictEqual(lastSalesSql.includes('rep_id = ANY('), false, 'no rep_id prefilter: DM/LM team rows carry rep ids, team filter is post-SQL');
   assert.ok(/LIMIT\s+50000/i.test(lastSalesSql), 'SQL must enforce LIMIT 50000');
   assert.strictEqual(r1.body.truncated, undefined);
 

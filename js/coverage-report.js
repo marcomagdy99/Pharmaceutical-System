@@ -609,7 +609,12 @@ function buildCoverageDataset() {
     const candidates = rawTarget.id
       ? (visitsByDocId.get(rawTarget.id) || (rawTarget.name ? (visitsByName.get(rawTarget.name) || []) : []))
       : (rawTarget.name ? (visitsByName.get(rawTarget.name) || []) : []);
-    const matchingVisits = candidates.filter((v) => !(rawTarget.repId && v.repId && v.repId !== rawTarget.repId));
+    const matchingVisits = candidates.filter((v) => {
+      if (!rawTarget.repId || !v.repId || v.repId === rawTarget.repId) return true;
+      // Joint visit: companion (doubleWith) counts for the doctor's owner.
+      if (v.doubleWithUserId === rawTarget.repId) return true;
+      return Array.isArray(v.doubleWithUserIds) && v.doubleWithUserIds.includes(rawTarget.repId);
+    });
 
     const clsUpper = String(rawTarget.class || '').toUpperCase();
     // Each doctor is measured by their own line's call frequency, not the
@@ -757,15 +762,54 @@ function renderCoverageReportView() {
   }
   if (detailsTbody) detailsTbody.replaceChildren();
 
-  // 1. Build & render Summary Table rows
+  // 1. Build & render Summary Table rows as an exact partition of targetList.
+  // KPI cards below read these same grand totals, so manager-owned, inactive,
+  // unassigned, or otherwise unscoped owners cannot make Summary and KPI differ.
   let grandDoctors = 0;
   let grandVisited = 0;
   let grandUnvisited = 0;
   let grandActualVisits = 0;
   const renderedRepRows = [];
+  const coveredTargets = new Set();
 
   const scopedRepIdsSet = new Set(scopedReps.filter(Boolean).map((r) => r.id));
   const isSingleSpecificRep = Boolean(selectedRep && selectedRep !== 'all' && selectedRep !== 'all_reps' && selectedRep !== 'all_dms' && !String(selectedRep).startsWith('vacant:'));
+
+  const addSummaryTargets = (rep, repTargets, territoryOverride) => {
+    const freshTargets = (repTargets || []).filter((target) => !coveredTargets.has(target));
+    freshTargets.forEach((target) => coveredTargets.add(target));
+    const existingRow = renderedRepRows.find((row) => row.rep && rep && row.rep.id === rep.id && !row.rep._isVacantGroup);
+    if (existingRow) {
+      existingRow.repTargets.push(...freshTargets);
+      existingRow.doctorsCount = existingRow.repTargets.length;
+      existingRow.visitedCount = existingRow.repTargets.filter((t) => t._visitsCount > 0).length;
+      existingRow.unvisitedCount = existingRow.doctorsCount - existingRow.visitedCount;
+      existingRow.actualVisitsCount = existingRow.repTargets.reduce((acc, t) => acc + (t._actualVisitsCount || 0), 0);
+      existingRow.avgFrequency = existingRow.visitedCount > 0
+        ? (existingRow.actualVisitsCount / existingRow.visitedCount).toFixed(2)
+        : '0.00';
+      if (!territoryOverride) existingRow.territory = getEmployeeTerritory(existingRow.rep, existingRow.repTargets);
+    } else {
+      const doctorsCount = freshTargets.length;
+      const visitedCount = freshTargets.filter((t) => t._visitsCount > 0).length;
+      const actualVisitsCount = freshTargets.reduce((acc, t) => acc + (t._actualVisitsCount || 0), 0);
+      renderedRepRows.push({
+        rep,
+        territory: territoryOverride || getEmployeeTerritory(rep, freshTargets),
+        doctorsCount,
+        visitedCount,
+        unvisitedCount: doctorsCount - visitedCount,
+        actualVisitsCount,
+        avgFrequency: visitedCount > 0 ? (actualVisitsCount / visitedCount).toFixed(2) : '0.00',
+        repTargets: freshTargets,
+      });
+    }
+    const freshVisited = freshTargets.filter((t) => t._visitsCount > 0).length;
+    grandDoctors += freshTargets.length;
+    grandVisited += freshVisited;
+    grandUnvisited += freshTargets.length - freshVisited;
+    grandActualVisits += freshTargets.reduce((acc, t) => acc + (t._actualVisitsCount || 0), 0);
+  };
 
   scopedReps.forEach((rep) => {
     if (!rep) return;
@@ -781,55 +825,28 @@ function renderCoverageReportView() {
     } else {
       repTargets = targetList.filter((d) => d.repId === rep.id || (!d.repId && scopedReps.length === 1 && isSingleSpecificRep));
     }
-
-    const doctorsCount = repTargets.length;
-    const visitedCount = repTargets.filter((t) => t._visitsCount > 0).length;
-    const unvisitedCount = doctorsCount - visitedCount;
-    const actualVisitsCount = repTargets.reduce((acc, t) => acc + (t._actualVisitsCount || 0), 0);
-    const avgFrequency = visitedCount > 0 ? (actualVisitsCount / visitedCount).toFixed(2) : '0.00';
-    const territory = getEmployeeTerritory(rep, repTargets);
-
-    grandDoctors += doctorsCount;
-    grandVisited += visitedCount;
-    grandUnvisited += unvisitedCount;
-    grandActualVisits += actualVisitsCount;
-
-    renderedRepRows.push({
-      rep,
-      territory,
-      doctorsCount,
-      visitedCount,
-      unvisitedCount,
-      actualVisitsCount,
-      avgFrequency,
-      repTargets,
-    });
+    addSummaryTargets(rep, repTargets);
   });
 
-  if (!scopedReps.some((r) => r && r._isVacantGroup) && !(scopedReps.length === 1 && isSingleSpecificRep)) {
-    const unassignedTargets = targetList.filter((d) => !d.repId);
-    if (unassignedTargets.length > 0) {
-      const uDocs = unassignedTargets.length;
-      const uVisited = unassignedTargets.filter((t) => t._visitsCount > 0).length;
-      const uUnvisited = uDocs - uVisited;
-      const uActual = unassignedTargets.reduce((acc, t) => acc + (t._actualVisitsCount || 0), 0);
-      const uAvgFreq = uVisited > 0 ? (uActual / uVisited).toFixed(2) : '0.00';
-      grandDoctors += uDocs;
-      grandVisited += uVisited;
-      grandUnvisited += uUnvisited;
-      grandActualVisits += uActual;
-      renderedRepRows.push({
-        rep: { id: '__unassigned__', name: 'Vacant / Unassigned' },
-        territory: 'Vacant / Unassigned',
-        doctorsCount: uDocs,
-        visitedCount: uVisited,
-        unvisitedCount: uUnvisited,
-        actualVisitsCount: uActual,
-        avgFrequency: uAvgFreq,
-        repTargets: unassignedTargets,
-      });
+  const leftoverByOwner = new Map();
+  targetList.forEach((target) => {
+    if (coveredTargets.has(target)) return;
+    const ownerId = target.repId || '__unassigned__';
+    if (!leftoverByOwner.has(ownerId)) leftoverByOwner.set(ownerId, []);
+    leftoverByOwner.get(ownerId).push(target);
+  });
+  leftoverByOwner.forEach((ownerTargets, ownerId) => {
+    if (ownerId === '__unassigned__') {
+      addSummaryTargets(
+        { id: '__unassigned__', name: 'Vacant / Unassigned' },
+        ownerTargets,
+        'Vacant / Unassigned'
+      );
+      return;
     }
-  }
+    const owner = (allUsers || []).find((u) => u && u.id === ownerId) || { id: ownerId, name: 'Vacant / Unassigned' };
+    addSummaryTargets(owner, ownerTargets);
+  });
 
   if (summaryTbody) {
     if (renderedRepRows.length === 0) {
@@ -847,7 +864,7 @@ function renderCoverageReportView() {
         const safeRepName = _covEsc(row.rep.name || 'Rep');
         const tr = document.createElement('tr');
         tr.innerHTML = `
-          <td style="font-weight: 700; color: var(--gray-900);">${safeRepName}</td>
+          <td style="font-weight: 700; color: var(--text-primary);">${safeRepName}</td>
           <td style="font-weight: 600; color: var(--gray-700);">${_covEsc(row.territory)}</td>
           <td>
             <button
@@ -1018,7 +1035,7 @@ function renderCoverageReportView() {
     if (detailsTargets.length === 0) {
       detailsTbody.innerHTML = `
         <tr>
-          <td colspan="6" style="text-align: center; padding: 30px; color: var(--gray-500); font-style: italic;">
+          <td colspan="7" style="text-align: center; padding: 30px; color: var(--gray-500); font-style: italic;">
             No targets match the selected drill-down filter.
           </td>
         </tr>
@@ -1027,7 +1044,7 @@ function renderCoverageReportView() {
       detailsTargets.forEach((target) => {
         const matchingVisits = target._matchingVisits || [];
         const visitsCount = target._visitsCount || 0;
-        const targetFreq = target._targetFreq || 1;
+        const targetFreq = (target._targetFreq ?? 1);
 
         let timestampsHtml = '';
         if (matchingVisits.length > 0) {
@@ -1064,6 +1081,10 @@ function renderCoverageReportView() {
           timestampsHtml = `<span style="color: var(--gray-400); font-style: italic; font-size: 0.8rem;">No visits in this period</span>`;
         }
 
+        const targetOwner = target.repId
+          ? (allUsers || []).find((u) => u && u.id === target.repId)
+          : null;
+        const repName = targetOwner ? targetOwner.name : 'Vacant / Unassigned';
         const clsRaw = target.class != null ? String(target.class).trim() : '';
         const clsUpper = clsRaw.toUpperCase();
         const isHosp = clsRaw.toLowerCase() === 'hospital';
@@ -1075,6 +1096,7 @@ function renderCoverageReportView() {
           <td>
             <strong>${_covEsc(target.name || '')}</strong>
           </td>
+          <td style="font-weight: 600; color: var(--gray-700);">${_covEsc(repName)}</td>
           <td>
             <span class="badge" style="background: ${badgeBg}; color: white; padding: 2px 8px; border-radius: 6px; font-weight: bold; font-size: 0.75rem;">
               ${_covEsc(classLabel)}
@@ -1094,16 +1116,15 @@ function renderCoverageReportView() {
     }
   }
 
-  // 5. Update KPI Cards for the overall selected scope
+  // 5. Update KPI Cards from the exact Summary partition above.
   let totalTargetFreq = 0;
-  let totalVisitsExecuted = 0;
-  let coveredTargetsCount = 0;
-
-  targetList.forEach((t) => {
-    totalTargetFreq += (t._targetFreq || 1);
-    totalVisitsExecuted += (t._visitsCount || 0);
-    if ((t._visitsCount || 0) > 0) coveredTargetsCount++;
+  renderedRepRows.forEach((row) => {
+    row.repTargets.forEach((t) => {
+      totalTargetFreq += ((t._targetFreq ?? 1));
+    });
   });
+  const totalVisitsExecuted = grandActualVisits;
+  const coveredTargetsCount = grandVisited;
 
   const overallCoveragePct = _covCoveragePct(totalVisitsExecuted, totalTargetFreq);
   const totalTargetFreqShown = _covRound2(totalTargetFreq);
@@ -1118,7 +1139,7 @@ function renderCoverageReportView() {
   if (elOverall) elOverall.textContent = `${overallCoveragePct}%`;
   if (elExecuted) elExecuted.textContent = totalVisitsExecuted.toLocaleString();
   if (elTarget) elTarget.textContent = totalTargetFreqShown.toLocaleString();
-  if (elTargetsCount) elTargetsCount.textContent = `${coveredTargetsCount} / ${targetList.length}`;
+  if (elTargetsCount) elTargetsCount.textContent = `${coveredTargetsCount} / ${grandDoctors}`;
   if (elPeriodSubtext) elPeriodSubtext.textContent = `${startDate} ~ ${endDate}`;
   if (elTargetsSubtext) elTargetsSubtext.textContent = 'Doctors/Hospitals Visited';
 
@@ -1134,20 +1155,23 @@ function exportCoverageReport() {
   const dataset = buildCoverageDataset();
   if (!dataset) return;
 
-  const { startDate, endDate, targetList } = dataset;
+  const { startDate, endDate, targetList, allUsers } = dataset;
+  const userById = new Map((allUsers || []).filter(Boolean).map((u) => [u.id, u]));
 
   let totalTarget = 0;
   let totalExecuted = 0;
 
-  let csv = 'Target Name,Area,Class,Specialty,Target Visits,Actual Visits\n';
+  let csv = 'Target Name,Rep,Area,Class,Specialty,Target Visits,Actual Visits\n';
   targetList.forEach((target) => {
     const visitsCount = target._visitsCount || 0;
-    const targetFreq = target._targetFreq || 1;
+    const targetFreq = (target._targetFreq ?? 1);
+    const owner = target.repId ? userById.get(target.repId) : null;
     totalTarget += targetFreq;
     totalExecuted += visitsCount;
 
     csv += [
       _covCsvCell(target.name || ''),
+      _covCsvCell(owner ? owner.name : 'Vacant / Unassigned'),
       _covCsvCell(target.area || ''),
       _covCsvCell(target.class || ''),
       _covCsvCell(target.specialty || ''),
@@ -1162,6 +1186,7 @@ function exportCoverageReport() {
     _covCsvCell('Total Period Coverage'),
     _covCsvCell(`${startDate} to ${endDate}`),
     _covCsvCell(`${overallCoverage}%`),
+    '',
     '',
     totalTargetShown,
     totalExecuted,

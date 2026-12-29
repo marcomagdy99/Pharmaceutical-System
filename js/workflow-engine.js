@@ -151,13 +151,26 @@
           const settings = window.store.companySettings.get();
           if (settings && settings.approvalWorkflows) {
             const raw = settings.approvalWorkflows;
+            const canonical = (defaults, cfg) => {
+              const out = { ...defaults, ...(cfg || {}) };
+              const aliases = {
+                requireDM: "requireDm", requireLM: "requireLm", requireBU: "requireBu",
+                requirePM: "requirePm", requireHR: "requireHr", requireGM: "requireGm",
+                buThreshold: "buThresholdAmount", buRule: "buThresholdMode",
+                buThresholdEnabled: "requireBuThreshold", smartSkip: "autoSkipSubmitterRole",
+              };
+              for (const [from, to] of Object.entries(aliases)) {
+                if (cfg && cfg[from] !== undefined && cfg[to] === undefined) out[to] = cfg[from];
+              }
+              return out;
+            };
             return {
-              commercialServices: { ...DEFAULT_WORKFLOWS.commercialServices, ...(raw.commercialServices || {}) },
-              marketingServices: { ...DEFAULT_WORKFLOWS.marketingServices, ...(raw.marketingServices || {}) },
-              expenses: { ...DEFAULT_WORKFLOWS.expenses, ...(raw.expenses || {}) },
-              leaves: { ...DEFAULT_WORKFLOWS.leaves, ...(raw.leaves || {}) },
-              plans: { ...DEFAULT_WORKFLOWS.plans, ...(raw.plans || {}) },
-              relocation: { ...DEFAULT_WORKFLOWS.relocation, ...(raw.relocation || {}) },
+              commercialServices: canonical(DEFAULT_WORKFLOWS.commercialServices, raw.commercialServices),
+              marketingServices: canonical(DEFAULT_WORKFLOWS.marketingServices, raw.marketingServices),
+              expenses: canonical(DEFAULT_WORKFLOWS.expenses, raw.expenses),
+              leaves: canonical(DEFAULT_WORKFLOWS.leaves, raw.leaves),
+              plans: canonical(DEFAULT_WORKFLOWS.plans, raw.plans),
+              relocation: canonical(DEFAULT_WORKFLOWS.relocation, raw.relocation),
             };
           }
         }
@@ -198,7 +211,11 @@
       if (rep) {
         if (this.userMatchesTier(rep, "dm")) {
           dmUser = rep;
-        } else if (repDirectMgrId) {
+        } else if (rep.dmId) {
+          // managerId may point at the LM while dmId names the DM.
+          dmUser = allUsers.find((u) => u.id === rep.dmId && this.userMatchesTier(u, "dm") && _isUserActive(u)) || null;
+        }
+        if (!dmUser && repDirectMgrId) {
           dmUser = allUsers.find((u) => u.id === repDirectMgrId && this.userMatchesTier(u, "dm") && _isUserActive(u)) || null;
         }
       }
@@ -286,105 +303,119 @@
         if (cfg.requirePm !== false) steps.push({ role: "pm", status: "pending_pm" });
         if (cfg.requireDm) steps.push({ role: "dm", status: "pending_dm" });
         if (cfg.requireLm) steps.push({ role: "lm", status: "pending_lm" });
-        const needsBu = cfg.requireBu !== false && (cfg.buThresholdMode !== "threshold" || cost >= threshold10k);
+        const needsBu = cfg.requireBu !== false && (cfg.buThresholdMode === "all" || cfg.buThresholdMode === "always" || !cfg.buThresholdMode || (cfg.buThresholdMode === "threshold" && cost >= threshold10k));
         if (needsBu) steps.push({ role: "bu", status: "pending_bu" });
       } else {
         if (cfg.requireDm !== false) steps.push({ role: "dm", status: "pending_dm" });
         if (cfg.requireLm !== false) steps.push({ role: "lm", status: "pending_lm" });
-        const needsBu = cfg.requireBu !== false && (cfg.buThresholdMode !== "threshold" || cost >= threshold5k);
+        const needsBu = cfg.requireBu !== false && (cfg.buThresholdMode === "all" || cfg.buThresholdMode === "always" || !cfg.buThresholdMode || (cfg.buThresholdMode === "threshold" && cost >= threshold5k));
         if (needsBu) steps.push({ role: "bu", status: "pending_bu" });
       }
 
       return steps;
     },
 
-    /**
-     * Determines initial status and next approver when a service request is newly submitted.
-     */
-    resolveInitialServiceStatus(service, submitterUser) {
-      const steps = this.getServiceSteps(service);
-      const isMarketing = service && (service.department === "marketing");
-      const workflows = this.getWorkflows();
-      const cfg = isMarketing ? (workflows.marketingServices || DEFAULT_WORKFLOWS.marketingServices) : (workflows.commercialServices || DEFAULT_WORKFLOWS.commercialServices);
-      const hierarchy = this.resolveHierarchy(service.lineId, service.areaId, submitterUser ? submitterUser.id : null);
+    _allUsers() {
+      return (window.store && window.store.users && window.store.users.getAll()) || (window.MASTER_DATA && window.MASTER_DATA.users) || [];
+    },
 
-      const submitterBase = this.getUserBaseRole(submitterUser);
-      if (submitterBase === "admin") {
-        return { status: "approved", nextApproverId: null, isFinal: true };
+    _applySmartSkip(steps, cfg, submitterBase, moduleKey) {
+      if (!cfg || cfg.autoSkipSubmitterRole === false) return steps.slice();
+      let remove = [];
+      if (submitterBase === "district_manager") remove = ["dm"];
+      else if (submitterBase === "line_manager") remove = ["dm", "lm"];
+      else if (submitterBase === "product_manager") remove = ["pm", "dm", "lm"];
+      else if (submitterBase === "business_unit") remove = ["dm", "lm", "bu", "pm"];
+      else if (submitterBase === "hr") remove = ["dm", "lm", "hr"];
+      else if (submitterBase === "admin") {
+        return moduleKey === "expenses" ? [{ role: "hr", status: "pending_hr" }] : [];
       }
+      return steps.filter((step) => !remove.includes(step.role));
+    },
 
-      const routeToAdmin = () => {
-        const allUsers = (window.store && window.store.users && window.store.users.getAll()) || (window.MASTER_DATA && window.MASTER_DATA.users) || [];
-        const adminUser = allUsers.find((u) => this.getUserBaseRole(u) === "admin" && _isUserActive(u) && (!submitterUser || u.id !== submitterUser.id)) || null;
-        return {
-          status: "pending_admin",
-          nextApproverId: adminUser ? adminUser.id : null,
-          isFinal: false,
-        };
-      };
+    _applyVacancy(steps) {
+      const allUsers = this._allUsers();
+      if (!Array.isArray(allUsers) || allUsers.length === 0) return steps.slice();
+      return steps.filter((step) => allUsers.some((u) => _isUserActive(u) && this.userMatchesTier(u, step.role)));
+    },
 
-      if (steps.length === 0) {
-        if (submitterBase === "business_unit") {
-          return { status: "approved", nextApproverId: null, isFinal: true };
-        }
-        return routeToAdmin();
-      }
+    _routeToAdmin(submitterUser) {
+      const adminUser = this._allUsers().find((u) => this.getUserBaseRole(u) === "admin" && _isUserActive(u) && (!submitterUser || u.id !== submitterUser.id)) || null;
+      return { status: "pending_admin", nextApproverId: adminUser ? adminUser.id : null, isFinal: false };
+    },
 
-      if (submitterBase === "hr" || submitterBase === "general_manager") {
-        return routeToAdmin();
-      }
-
-      // Check auto-skip if enabled based on role
-      let startIndex = 0;
-      if (cfg.autoSkipSubmitterRole !== false) {
-        if (submitterBase === "business_unit") {
-          return { status: "approved", nextApproverId: null, isFinal: true };
-        }
-        if (submitterBase === "line_manager") {
-          // Skip dm and lm steps; preserve pm if this is a marketing request
-          const nextIndex = steps.findIndex((s) => s.role !== "dm" && s.role !== "lm");
-          startIndex = nextIndex >= 0 ? nextIndex : steps.length;
-        } else if (submitterBase === "district_manager") {
-          // Skip dm step, proceed to LM (or PM/BU)
-          const lmIndex = steps.findIndex((s) => s.role !== "dm");
-          startIndex = lmIndex >= 0 ? lmIndex : steps.length;
-        } else if (submitterBase === "product_manager") {
-          // Skip pm step
-          const nextIndex = steps.findIndex((s) => s.role !== "pm");
-          startIndex = nextIndex >= 0 ? nextIndex : steps.length;
-        }
-      }
-
+    _resolveInitialSteps(steps, hierarchy, submitterUser) {
+      let remaining = steps.slice();
       const hasDirectBuNoLm = Boolean(
-        !hierarchy.lmId &&
-        hierarchy.buId &&
+        !hierarchy.lmId && hierarchy.buId &&
         ((hierarchy.dmUser && hierarchy.dmUser.managerId === hierarchy.buId) ||
           (!hierarchy.dmUser && submitterUser && submitterUser.managerId === hierarchy.buId))
       );
-      while (
-        startIndex < steps.length &&
-        ((steps[startIndex].role === "dm" && !hierarchy.dmId) ||
-          (steps[startIndex].role === "lm" && hasDirectBuNoLm))
-      ) {
-        startIndex++;
+      // A missing DM/LM chair in this requester's own hierarchy is skipped to
+      // the next configured step (the server's vacant-DM decision rule does
+      // the same); a configured PM/BU/HR step with nobody to take it stays
+      // pending with no approver so submission fails closed.
+      while (remaining.length > 0 &&
+        ((remaining[0].role === "dm" && !hierarchy.dmId) ||
+         (remaining[0].role === "lm" && hasDirectBuNoLm))) {
+        remaining.shift();
       }
-
-      if (startIndex >= steps.length) {
-        return routeToAdmin();
-      }
-
-      const targetStep = steps[startIndex];
+      if (remaining.length === 0) return this._routeToAdmin(submitterUser);
+      const targetStep = remaining[0];
       let approverId = null;
       if (targetStep.role === "dm") approverId = hierarchy.dmId;
       else if (targetStep.role === "lm") approverId = hierarchy.lmId;
       else if (targetStep.role === "bu") approverId = hierarchy.buId;
       else if (targetStep.role === "pm") approverId = hierarchy.pmId;
+      else if (targetStep.role === "hr") {
+        const hr = this._allUsers().find((u) => this.userMatchesTier(u, "hr") && _isUserActive(u) && (!submitterUser || u.id !== submitterUser.id));
+        approverId = hr ? hr.id : null;
+      }
+      return { status: targetStep.status, nextApproverId: approverId, isFinal: false };
+    },
 
-      return {
-        status: targetStep.status,
-        nextApproverId: approverId,
-        isFinal: false,
-      };
+    /**
+     * Determines initial status and next approver when a service request is newly submitted.
+     * Mirrors the server chain (policyEngine.resolveInitialWorkflowState +
+     * vacancy rule); an empty chain parks on Admin (APPROVAL_CHAIN_STRICT).
+     */
+    resolveInitialServiceStatus(service, submitterUser) {
+      const isMarketing = service && (service.department === "marketing");
+      const workflows = this.getWorkflows();
+      const cfg = isMarketing ? (workflows.marketingServices || DEFAULT_WORKFLOWS.marketingServices) : (workflows.commercialServices || DEFAULT_WORKFLOWS.commercialServices);
+      const hierarchy = this.resolveHierarchy(service.lineId, service.areaId, submitterUser ? submitterUser.id : null);
+      const submitterBase = this.getUserBaseRole(submitterUser);
+      let steps = this._applySmartSkip(this.getServiceSteps(service), cfg, submitterBase, isMarketing ? "marketingServices" : "commercialServices");
+      steps = this._applyVacancy(steps);
+      return this._resolveInitialSteps(steps, hierarchy, submitterUser);
+    },
+
+    getExpenseSteps(expense) {
+      const cfg = this.getWorkflows().expenses || DEFAULT_WORKFLOWS.expenses;
+      const amount = Number((expense && expense.amount) || 0);
+      const threshold = (cfg.buThresholdAmount !== undefined && cfg.buThresholdAmount !== null && cfg.buThresholdAmount !== "")
+        ? Number(cfg.buThresholdAmount) : 0;
+      const steps = [];
+      if (cfg.requireDm !== false) steps.push({ role: "dm", status: "pending_dm" });
+      if (cfg.requireLm !== false) steps.push({ role: "lm", status: "pending_lm" });
+      if (cfg.requireBu === true || (cfg.requireBuThreshold && amount >= threshold)) {
+        steps.push({ role: "bu", status: "pending_bu" });
+      }
+      if (cfg.requireHr !== false) steps.push({ role: "hr", status: "pending_hr" });
+      return steps;
+    },
+
+    /**
+     * Initial status/next approver for a new expense, from admin Settings
+     * (approvalWorkflows.expenses), mirroring the server chain.
+     */
+    resolveInitialExpenseStatus(expense, submitterUser) {
+      const cfg = this.getWorkflows().expenses || DEFAULT_WORKFLOWS.expenses;
+      const hierarchy = this.resolveHierarchy(expense && expense.lineId, expense && expense.areaId, submitterUser ? submitterUser.id : null);
+      const submitterBase = this.getUserBaseRole(submitterUser);
+      let steps = this._applySmartSkip(this.getExpenseSteps(expense), cfg, submitterBase, "expenses");
+      steps = this._applyVacancy(steps);
+      return this._resolveInitialSteps(steps, hierarchy, submitterUser);
     },
 
     /**

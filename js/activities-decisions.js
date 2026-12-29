@@ -116,6 +116,11 @@
         .replace("{name}", requesterName);
       confirmBtn.className = "btn btn-danger";
       confirmBtn.textContent = Core.t("btnReject") || "Reject";
+    } else if (decision === "cancel") {
+      titleEl.textContent = Core.t("confirmCancelTitle") || "Confirm Cancellation";
+      msgEl.textContent = Core.t("confirmCancelMsg") || "Are you sure you want to cancel this request?";
+      confirmBtn.className = "btn btn-danger";
+      confirmBtn.textContent = Core.t("btnCancelRequest") || "Cancel";
     } else if (decision === "disburse") {
       titleEl.textContent = Core.t("confirmDisbursementTitle") || "Confirm Disbursement";
       msgEl.textContent = (Core.t("confirmDisburseMsg") || "Are you sure you want to disburse {amount} to employee {name}?")
@@ -197,7 +202,7 @@
         }
         Core.safeShowToast("Location request rejected.", "info");
       } else {
-        const updatedLoc = window.store.accountLocationRequests.approve(requestId, Core._state.currentUser);
+        const updatedLoc = window.store.accountLocationRequests.approve(requestId, Core._state.currentUser, comment);
         if (!updatedLoc) {
           Core.safeShowToast("Action denied or failed to approve location request.", "danger");
           return;
@@ -256,7 +261,14 @@
 
       const actorName = Core.getUserDisplayName(Core._state.currentUser.id);
 
-      if (decision === "reject") {
+      if (decision === "cancel") {
+        const updatedExp = Core.StoreAdapter.updateExpenseStatus(requestId, "cancelled", Core._state.currentUser, comment, null);
+        if (!updatedExp) {
+          Core.safeShowToast(Core.t("saveFailed") || "Failed to cancel expense claim.", "danger");
+          closeDecisionModal();
+          return;
+        }
+      } else if (decision === "reject") {
         const updatedExp = Core.StoreAdapter.updateExpenseStatus(requestId, Core.REQUEST_STATUS.REJECTED, Core._state.currentUser, comment);
         if (!updatedExp) {
           Core.safeShowToast(Core.t("saveFailed") || "Failed to update expense status.", "danger");
@@ -378,6 +390,7 @@
           else if (nextStatus === Core.REQUEST_STATUS.PENDING_HR) stepTitle = "Expense Claim Pending HR Approval";
 
           Core.dispatchWorkflowNotification({
+            id: `notif_req_expense_${exp.id}_${nextStatus}_${nextApproverId}`,
             userId: nextApproverId,
             type: "expense_approval",
             title: stepTitle,
@@ -407,6 +420,8 @@
       if (window.ActivitiesExpenses && window.ActivitiesExpenses.renderExpensesTab) {
         window.ActivitiesExpenses.renderExpensesTab();
       }
+      Core.safeShowToast("Expense decision saved.", "success");
+      closeDecisionModal();
     } else if (type === "service") {
       const services = Core.StoreAdapter.getServices();
       const rawSrv = services.find((s) => String(s.id) === String(requestId));
@@ -424,6 +439,37 @@
       }
 
       const actorName = Core.getUserDisplayName(Core._state.currentUser.id);
+
+      if (decision === "cancel") {
+        let updatedSrv = null;
+        if (srv.isShared && Array.isArray(srv.shares) && srv.shares.length > 0) {
+          srv.shares.forEach((sh) => {
+            const st = String(sh.status || "").toLowerCase();
+            if (st === "pending" || st.startsWith("pending_")) {
+              sh.status = "cancelled";
+              sh.nextApproverId = null;
+            }
+          });
+          srv.status = "cancelled";
+          srv.nextApproverId = null;
+          if (!srv.history) srv.history = [];
+          srv.history.push({ action: "cancelled", at: new Date().toISOString(), by: Core._state.currentUser.id, role: Core._state.currentUser.role, comment: comment || "" });
+          updatedSrv = Core.StoreAdapter.updateService(srv);
+        } else {
+          updatedSrv = Core.StoreAdapter.updateServiceStatus(requestId, "cancelled", Core._state.currentUser, comment, null);
+        }
+        if (!updatedSrv) {
+          Core.safeShowToast(Core.t("saveFailed") || "Failed to cancel service request.", "danger");
+          closeDecisionModal();
+          return;
+        }
+        if (window.ActivitiesServices && window.ActivitiesServices.renderServicesTab) {
+          window.ActivitiesServices.renderServicesTab();
+        }
+        closeDecisionModal();
+        Core.safeShowToast(Core.t("successAction") || "Action completed successfully.", "success");
+        return;
+      }
 
       if (srv.isShared && Array.isArray(srv.shares) && srv.shares.length > 0) {
         const userRole = getRole(Core._state.currentUser);
@@ -688,6 +734,7 @@
               ) {
                 notifiedNextApprovers.add(sh.nextApproverId);
                 Core.dispatchWorkflowNotification({
+                  id: `notif_req_service_${srv.id}_${sh.status}_${sh.nextApproverId}`,
                   userId: sh.nextApproverId,
                   type: "shared_service_approval",
                   title: "Shared Service Request Pending Approval",
@@ -853,6 +900,7 @@
             else if (nextStatus === Core.REQUEST_STATUS.PENDING_GM || nextStatus === "pending_gm") stepTitle = "Service Request Pending General Manager Approval";
 
             Core.dispatchWorkflowNotification({
+              id: `notif_req_service_${srv.id}_${nextStatus}_${nextApproverId}`,
               userId: nextApproverId,
               type: "service_approval",
               title: stepTitle,

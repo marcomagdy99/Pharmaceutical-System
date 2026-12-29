@@ -32,6 +32,7 @@
     PENDING_SHARED: "pending_shared",
     APPROVED: "approved",
     REJECTED: "rejected",
+    CANCELLED: "cancelled",
     DISBURSED: "disbursed",
   });
 
@@ -227,6 +228,10 @@
       "waitingHr": "Waiting for HR",
       "approvedLabel": "Approved",
       "rejectedLabel": "Rejected",
+      "statusCancelled": "Cancelled",
+      "btnCancelRequest": "Cancel",
+      "confirmCancelTitle": "Confirm Cancellation",
+      "confirmCancelMsg": "Are you sure you want to cancel this request?",
       "disbursedLabel": "Disbursed",
       "statusPending": "Pending",
       "confirmApprovalTitle": "Confirm Approval",
@@ -361,6 +366,8 @@
       "budgetUsedLabel": "Used",
       "budgetCommittedLabel": "Committed",
       "receiptUnavailableExpired": "Receipt unavailable, link expired",
+      "pendingInRequests": "Pending in Requests",
+      "saveFailed": "Failed to save. Please try again.",
       "btnGetReceiptLink": "Get link"
     }
   };
@@ -620,7 +627,7 @@
       }
       const action = stLower === "rejected"
         ? "reject_expense"
-        : (stLower === "disbursed" ? "disburse_expense" : "approve_expense");
+        : (stLower === "cancelled" ? "cancel_expense" : (stLower === "disbursed" ? "disburse_expense" : "approve_expense"));
       if (!isActionAuthorized(action, existing, actor)) {
         console.warn(`[ActivitiesCore] Denied updateExpenseStatus(${action}) for user '${actor.id}'.`);
         return null;
@@ -631,9 +638,10 @@
         return null;
       }
       if (window.store && window.store.expenses) {
+        const prevExpenseStatus = existing.status;
         const updated = window.store.expenses.updateStatus(existing.id, stLower, actor, comment, nextApproverId);
         if (updated && window.ClaimsApi && typeof window.ClaimsApi.isEnabled === "function" && window.ClaimsApi.isEnabled()) {
-          Promise.resolve(window.ClaimsApi.decideExpense(existing.id, stLower, existing.status, comment)).catch((err) => {
+          Promise.resolve(window.ClaimsApi.decideExpense(existing.id, stLower, prevExpenseStatus, comment)).catch((err) => {
             console.warn("[ClaimsApi] Failed to mirror decideExpense:", err && err.message ? err.message : err);
             if (typeof window.showToast === "function") {
               window.showToast("Expense decision saved locally, but failed to sync to the server. Please retry.", "warning");
@@ -699,7 +707,7 @@
           const stLower = String(srvObj.status || "").toLowerCase();
           const anyShareRejected = Array.isArray(srvObj.shares) && Array.isArray(existing.shares) &&
             srvObj.shares.some((sh, i) => existing.shares[i] && sh.status === REQUEST_STATUS.REJECTED && existing.shares[i].status !== REQUEST_STATUS.REJECTED);
-          const action = (stLower === "rejected" || anyShareRejected) ? "reject_service" : "approve_service";
+          const action = stLower === "cancelled" ? "cancel_service" : ((stLower === "rejected" || anyShareRejected) ? "reject_service" : "approve_service");
           if (!isActionAuthorized(action, existing, actor)) {
             console.warn(`[ActivitiesCore] Denied saveService status transition (${action}) for user '${actor.id}'.`);
             return null;
@@ -711,11 +719,20 @@
       }
       if (window.store && window.store.services) {
         if (srvObj.id && typeof window.store.services.getById === "function" && window.store.services.getById(srvObj.id)) {
-          const before = window.store.services.getById(srvObj.id);
+          const before = JSON.parse(JSON.stringify(window.store.services.getById(srvObj.id) || {}));
           const updatedSrv = window.store.services.update(srvObj.id, srvObj);
           // Mirror share decisions through the dedicated API so the server
           // chain guard sees them; a failure is surfaced, not swallowed.
-          if (updatedSrv && Array.isArray(srvObj.shares) && window.ClaimsApi && typeof window.ClaimsApi.isEnabled === "function" && window.ClaimsApi.isEnabled()) {
+          if (updatedSrv && String(srvObj.status || "").toLowerCase() === "cancelled" && String(before.status || "").toLowerCase() !== "cancelled" && window.ClaimsApi && typeof window.ClaimsApi.isEnabled === "function" && window.ClaimsApi.isEnabled()) {
+            // Parent cancel closes every share server-side; mirroring each
+            // share would fail the share-owner check for other lines' shares.
+            Promise.resolve(window.ClaimsApi.decideService(srvObj.id, "cancelled", before.status)).catch((err) => {
+              console.warn("[ClaimsApi] Failed to mirror cancelService:", err && err.message ? err.message : err);
+              if (typeof window.showToast === "function") {
+                window.showToast("Service cancellation saved locally, but the server did not confirm it. Please retry.", "warning");
+              }
+            });
+          } else if (updatedSrv && Array.isArray(srvObj.shares) && window.ClaimsApi && typeof window.ClaimsApi.isEnabled === "function" && window.ClaimsApi.isEnabled()) {
             const beforeById = new Map((Array.isArray(before.shares) ? before.shares : []).map((sh) => [String(sh && sh.id), sh]));
             srvObj.shares.forEach((sh) => {
               const prev = sh && beforeById.get(String(sh.id));
@@ -774,15 +791,16 @@
         console.warn(`[ActivitiesCore] Denied updateServiceStatus: invalid status '${newStatus}'.`);
         return null;
       }
-      const action = stLower === "rejected" ? "reject_service" : "approve_service";
+      const action = stLower === "rejected" ? "reject_service" : (stLower === "cancelled" ? "cancel_service" : "approve_service");
       if (!isActionAuthorized(action, existing, actor)) {
         console.warn(`[ActivitiesCore] Denied updateServiceStatus(${action}) for user '${actor.id}'.`);
         return null;
       }
       if (window.store && window.store.services) {
+        const prevServiceStatus = existing.status;
         const updated = window.store.services.updateStatus(existing.id, stLower, actor, comment, nextApproverId);
         if (updated && window.ClaimsApi && typeof window.ClaimsApi.isEnabled === "function" && window.ClaimsApi.isEnabled()) {
-          Promise.resolve(window.ClaimsApi.decideService(existing.id, stLower, existing.status)).catch((err) => {
+          Promise.resolve(window.ClaimsApi.decideService(existing.id, stLower, prevServiceStatus)).catch((err) => {
             console.warn("[ClaimsApi] Failed to mirror decideService:", err && err.message ? err.message : err);
             if (typeof window.showToast === "function") {
               window.showToast("Service decision saved locally, but failed to sync to the server. Please retry.", "warning");
@@ -1051,6 +1069,10 @@
     const resourceOwnerId = resource && (resource.requesterId || resource.repId || resource.userId);
     const isLmSharedBypass = role === ROLES.LM && (action === "approve_service" || action === "reject_service") && resource && resource.isShared && Array.isArray(resource.shares);
     const isBuSharedBypass = role === ROLES.BU && (action === "approve_service" || action === "reject_service") && resource && resource.isShared && Array.isArray(resource.shares);
+    if (action === "cancel_expense" || action === "cancel_service") {
+      const st = String((resource && resource.status) || "").toLowerCase();
+      return Boolean(resourceOwnerId && resourceOwnerId === user.id && (st === "pending" || st.startsWith("pending_")));
+    }
     if (resourceOwnerId && resourceOwnerId === user.id && !isLmSharedBypass && !isBuSharedBypass) {
       return false;
     }
@@ -1185,8 +1207,20 @@
       if (!targetRepId) return false;
       if (typeof window.canApproveFor === "function" && window.canApproveFor(targetRepId)) {
         if (role === ROLES.DM) return resource.status === "pending" || resource.status === "pending_dm";
-        if (role === ROLES.LM) return resource.status === "pending" || resource.status === "pending_dm" || resource.status === "pending_lm";
-        if (role === ROLES.BU) return true;
+        if (role === ROLES.LM) {
+          if (resource.status === "pending_lm") return true;
+          if (resource.status !== "pending" && resource.status !== "pending_dm") return false;
+          const wf = (window.store && window.store.companySettings && typeof window.store.companySettings.get === "function"
+            && window.store.companySettings.get() && window.store.companySettings.get().approvalWorkflows
+            && window.store.companySettings.get().approvalWorkflows.relocation) || {};
+          if (wf.requireDm === false || wf.requireDM === false) return true;
+          const targetUser = getUserById(targetRepId);
+          const dmId = targetUser && (targetUser.dmId || targetUser.managerId);
+          const dmUser = dmId ? getUserById(dmId) : null;
+          const hasActiveDm = Boolean(dmUser && getNormalizedRole(dmUser) === ROLES.DM && String(dmUser.status || "Active").toLowerCase() === "active");
+          return !hasActiveDm;
+        }
+        if (role === ROLES.BU) return resource.status === "pending_bu";
       }
       return false;
     }

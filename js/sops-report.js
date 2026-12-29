@@ -90,7 +90,7 @@ function getSafeSystemDate() {
       updateSopsMonthDropdownLabel();
     }
 
-    if (yearSelect && yearSelect.options.length === 0) {
+    if (yearSelect && yearSelect.options.length <= 1) {
       const startY = curYear - 2;
       const endY = curYear + 1;
       for (let y = startY; y <= endY; y++) {
@@ -377,10 +377,26 @@ function isSopsVisitInsideLeave(visit, leaves) {
 }
 
 /**
- * A visit counts towards SOPs unless it falls on a full rest day, or in the half of
- * the day a half-day holiday takes off.
+ * Pharmacy visits are not part of the SOPs work calculation (Marco, 2026-12-29).
+ * The markers mirror the rest of the app: explicit type/period first, then the
+ * legacy pharmacy id prefix on whichever target reference the record carries.
+ */
+function isSopsPharmacyVisit(visit) {
+  if (!visit) return false;
+  const targetType = String(visit.targetType || visit.type || '').trim().toLowerCase();
+  const period = String(visit.period || '').trim().toLowerCase();
+  const visitClass = String(visit.class || '').trim().toLowerCase();
+  if (targetType === 'pharmacy' || period === 'pharmacy' || period === 'pharm' || visitClass === 'pharmacy') return true;
+  const targetRef = String(visit.doctorId || visit.targetId || visit.pharmacyId || '').trim().toLowerCase();
+  return targetRef.startsWith('pharm');
+}
+
+/**
+ * A visit counts towards SOPs unless it is a pharmacy visit, falls on a full rest
+ * day, or falls in the half of the day a half-day holiday takes off.
  */
 function isSopsVisitCounted(visit, settings, publicHolidays) {
+  if (isSopsPharmacyVisit(visit)) return false;
   const dateStr = String((visit && (visit.date || visit.visitDate)) || '').slice(0, 10);
   const offPart = getSopsDayOffPart(dateStr, settings, publicHolidays);
   if (!offPart) return true;
@@ -388,6 +404,142 @@ function isSopsVisitCounted(visit, settings, publicHolidays) {
   const visitHalf = getSopsVisitHalf(visit);
   if (!visitHalf) return true;
   return visitHalf !== offPart;
+}
+
+function normalizeSopsActivityPeriod(value) {
+  const raw = String(value || '').trim().toLowerCase();
+  if (raw === 'am' || raw === 'morning') return 'am';
+  if (raw === 'pm' || raw === 'afternoon' || raw === 'evening') return 'pm';
+  return null;
+}
+
+function getSopsRecordPeriod(record, explicitPeriod) {
+  const explicit = normalizeSopsActivityPeriod(explicitPeriod);
+  if (explicit) return explicit;
+  if (!record || typeof record !== 'object') return null;
+  return normalizeSopsActivityPeriod(
+    record.period || record.shift || record.halfDaySide || record.dayPart || record.timePeriod
+  );
+}
+
+function isSopsHalfRecord(record) {
+  if (!record || typeof record !== 'object') return false;
+  const duration = String(record.durationType || record.dayDuration || record.duration || '').trim().toLowerCase();
+  return duration === 'half' || duration === 'half_day' || duration === '0.5'
+    || Number(record.days) === 0.5 || Number(record.weight) === 0.5 || record.isHalfDay === true;
+}
+
+function classifySopsActivityType(type, strictObjectTypes) {
+  const raw = String(type || '').trim().toLowerCase();
+  if (!raw || raw === 'visit') return null;
+  if (raw.includes('office') || raw.includes('training') || raw.includes('meeting')) return 'office';
+  if (!strictObjectTypes) return 'activity';
+  if (raw.includes('conference') || raw.includes('symposium') || raw.includes('activity') || raw.includes('event')) return 'activity';
+  return null;
+}
+
+/**
+ * Weight Daily Activities / Office Work by the half they occupy. One AM or PM
+ * record is 0.5, AM + PM is 1, and the same half is never charged twice across
+ * activity, office work, an approved service, a leave, or a half-working day.
+ */
+function computeSopsActivityWeights(userActivities, approvedServices, options) {
+  const opts = options || {};
+  const monthPrefix = String(opts.monthPrefix || '');
+  const effectiveStartStr = String(opts.effectiveStartStr || '');
+  const workingDateStrings = opts.workingDateStrings instanceof Set ? opts.workingDateStrings : new Set();
+  const halfWorkingDates = opts.halfWorkingDates instanceof Set ? opts.halfWorkingDates : new Set();
+  const halfWorkingOffParts = opts.halfWorkingOffParts instanceof Map ? opts.halfWorkingOffParts : new Map();
+  const deductedVacationWeights = opts.deductedVacationWeights instanceof Map ? opts.deductedVacationWeights : new Map();
+  const leaves = Array.isArray(opts.leaves) ? opts.leaves : [];
+  const byDate = new Map();
+
+  const entryFor = (dateStr) => {
+    if (!byDate.has(dateStr)) {
+      byDate.set(dateStr, { am: null, pm: null, unspecifiedOffice: 0, unspecifiedActivity: 0 });
+    }
+    return byDate.get(dateStr);
+  };
+  const setSlot = (entry, period, category) => {
+    if (!entry[period] || category === 'office') entry[period] = category;
+  };
+  const addRecord = (dateStr, category, record, explicitPeriod) => {
+    const cleanDate = String(dateStr || '').slice(0, 10);
+    if (!category || !cleanDate) return;
+    if (monthPrefix && !cleanDate.startsWith(monthPrefix)) return;
+    if (effectiveStartStr && cleanDate < effectiveStartStr) return;
+    if (!workingDateStrings.has(cleanDate)) return;
+    const entry = entryFor(cleanDate);
+    const period = getSopsRecordPeriod(record, explicitPeriod);
+    if (period) {
+      setSlot(entry, period, category);
+    } else if (isSopsHalfRecord(record)) {
+      if (category === 'office') entry.unspecifiedOffice = Math.max(entry.unspecifiedOffice, 0.5);
+      else entry.unspecifiedActivity = Math.max(entry.unspecifiedActivity, 0.5);
+    } else {
+      setSlot(entry, 'am', category);
+      setSlot(entry, 'pm', category);
+    }
+  };
+  const acceptedStatus = (record) => {
+    const status = String((record && record.status) || 'approved').trim().toLowerCase();
+    return status === 'approved' || status === 'completed' || status === 'logged';
+  };
+
+  if (Array.isArray(userActivities)) {
+    userActivities.forEach((act) => {
+      if (!act || typeof act !== 'object' || !acceptedStatus(act)) return;
+      const category = classifySopsActivityType(act.type || act.activityType, false);
+      addRecord(act.date || act.activityDate, category, act, null);
+    });
+  } else if (userActivities && typeof userActivities === 'object') {
+    Object.entries(userActivities).forEach(([dateStr, periods]) => {
+      if (!periods || typeof periods !== 'object') return;
+      Object.entries(periods).forEach(([periodKey, periodValue]) => {
+        const records = Array.isArray(periodValue) ? periodValue : [periodValue];
+        records.forEach((act) => {
+          if (!act || typeof act !== 'object' || !acceptedStatus(act)) return;
+          const category = classifySopsActivityType(act.type || act.activityType, true);
+          addRecord(dateStr, category, act, periodKey);
+        });
+      });
+    });
+  }
+
+  (Array.isArray(approvedServices) ? approvedServices : []).forEach((srv) => {
+    if (!srv || typeof srv !== 'object') return;
+    addRecord(srv.date || srv.eventDate, 'activity', srv, null);
+  });
+
+  let activities = 0;
+  let officeWork = 0;
+  byDate.forEach((entry, dateStr) => {
+    const maxWeight = halfWorkingDates.has(dateStr) ? 0.5 : 1;
+    let remaining = Math.max(0, maxWeight - (deductedVacationWeights.get(dateStr) || 0));
+    if (remaining <= 0) return;
+    const offPart = halfWorkingOffParts.get(dateStr) || null;
+    const closed = getSopsLeaveClosedHalves(leaves, dateStr);
+    const addWeight = (category, requested) => {
+      const weight = Math.min(remaining, requested);
+      if (weight <= 0) return;
+      if (category === 'office') officeWork += weight;
+      else activities += weight;
+      remaining -= weight;
+    };
+
+    ['am', 'pm'].forEach((period) => {
+      if (!entry[period] || closed[period]) return;
+      if (maxWeight === 0.5 && offPart && period === offPart) return;
+      addWeight(entry[period], 0.5);
+    });
+    addWeight('office', entry.unspecifiedOffice);
+    addWeight('activity', entry.unspecifiedActivity);
+  });
+
+  return {
+    activities: Math.round(activities * 100) / 100,
+    officeWork: Math.round(officeWork * 100) / 100,
+  };
 }
 
 function computeMonthWorkingDays(year, monthInt) {
@@ -417,6 +569,7 @@ function computeMonthWorkingDays(year, monthInt) {
     let officialHolidaysCount = 0;
     const workingDateStrings = new Set();
     const halfWorkingDates = new Set();
+    const halfWorkingOffParts = new Map();
 
     for (let d = 1; d <= daysInMonth; d++) {
       const cur = new Date(year, monthInt - 1, d);
@@ -436,6 +589,7 @@ function computeMonthWorkingDays(year, monthInt) {
           statutoryWorkingDays += 0.5;
           workingDateStrings.add(dateStr);
           halfWorkingDates.add(dateStr);
+          halfWorkingOffParts.set(dateStr, getSopsDayOffPart(dateStr, companySettings, publicHolidays));
         } else if (isFriday || (isSecondary && secMode === 'full_day')) {
           weekendDaysCount++;
         }
@@ -449,6 +603,7 @@ function computeMonthWorkingDays(year, monthInt) {
           statutoryWorkingDays += 0.5;
           workingDateStrings.add(dateStr);
           halfWorkingDates.add(dateStr);
+          halfWorkingOffParts.set(dateStr, getSopsDayOffPart(dateStr, companySettings, publicHolidays));
         }
       } else {
         statutoryWorkingDays += 1;
@@ -463,6 +618,7 @@ function computeMonthWorkingDays(year, monthInt) {
       officialHolidaysCount,
       workingDateStrings,
       halfWorkingDates,
+      halfWorkingOffParts,
       secDay,
       secMode
     };
@@ -671,10 +827,6 @@ function computeMonthWorkingDays(year, monthInt) {
         // 1. Vacations in month
         let monthVacations = 0;
         const deductedVacationWeights = new Map();
-        const isFullyOnLeave = (dStr) => {
-          const maxW = (mCal.halfWorkingDates && mCal.halfWorkingDates.has(dStr)) ? 0.5 : 1;
-          return (deductedVacationWeights.get(dStr) || 0) >= maxW;
-        };
         const repLeaves = userApprovedLeaves.filter((l) => {
           const sStr = String(l.startDate || '').slice(0, 10);
           const eStr = String(l.endDate || l.startDate || '').slice(0, 10);
@@ -712,72 +864,21 @@ function computeMonthWorkingDays(year, monthInt) {
           }
         });
 
-        // 2. Activities & Office work in month
+        // 2. Activities & Office work in month: AM/PM records weigh 0.5 each.
         let monthActivities = 0;
         let monthOffice = 0;
-        const distinctActDates = new Set();
-        const distinctOfficeDates = new Set();
-
         try {
-          if (Array.isArray(userActivities)) {
-            userActivities.forEach((act) => {
-              const actDate = String(act.date || act.activityDate || '').slice(0, 10);
-              const status = (act.status || 'approved').toLowerCase();
-              if (!actDate.startsWith(mPrefix) || actDate < effectiveStartStr || (status !== 'approved' && status !== 'completed' && status !== 'logged')) return;
-              if (!mCal.workingDateStrings.has(actDate) || isFullyOnLeave(actDate)) return;
-              const type = (act.type || act.activityType || '').toLowerCase().trim();
-              if (!type || type === 'visit') return;
-              if (type.includes('office') || type.includes('training') || type.includes('meeting')) {
-                distinctOfficeDates.add(actDate);
-              } else {
-                distinctActDates.add(actDate);
-              }
-            });
-          } else if (userActivities && typeof userActivities === 'object') {
-            Object.entries(userActivities).forEach(([dateStr, periods]) => {
-              const cleanDate = String(dateStr).slice(0, 10);
-              if (!cleanDate.startsWith(mPrefix) || cleanDate < effectiveStartStr) return;
-              if (!mCal.workingDateStrings.has(cleanDate) || isFullyOnLeave(cleanDate)) return;
-              if (!periods || typeof periods !== 'object') return;
-              Object.values(periods).forEach((pAct) => {
-                if (!pAct || typeof pAct !== 'object') return;
-                const status = (pAct.status || 'approved').toLowerCase();
-                if (status !== 'approved' && status !== 'completed' && status !== 'logged') return;
-                const type = (pAct.type || pAct.activityType || '').toLowerCase();
-                if (type.includes('office') || type.includes('training') || type.includes('meeting')) {
-                  distinctOfficeDates.add(cleanDate);
-                } else if (type.includes('conference') || type.includes('symposium') || type.includes('activity') || type.includes('event')) {
-                  distinctActDates.add(cleanDate);
-                }
-              });
-            });
-          }
-
-          // B) Approved Medical Services / Standalone Congresses
-          if (userApprovedServices.length > 0) {
-            userApprovedServices.forEach((srv) => {
-              const srvDate = String(srv.date || srv.eventDate || '').slice(0, 10);
-              if (!srvDate.startsWith(mPrefix) || srvDate < effectiveStartStr) return;
-              if (!mCal.workingDateStrings.has(srvDate) || isFullyOnLeave(srvDate) || distinctOfficeDates.has(srvDate)) return;
-              distinctActDates.add(srvDate);
-            });
-          }
-
-          // Avoid double counting between office work and activity on same date
-          distinctOfficeDates.forEach((d) => {
-            if (distinctActDates.has(d)) distinctActDates.delete(d);
+          const weights = computeSopsActivityWeights(userActivities, userApprovedServices, {
+            monthPrefix: mPrefix,
+            effectiveStartStr,
+            workingDateStrings: mCal.workingDateStrings,
+            halfWorkingDates: mCal.halfWorkingDates,
+            halfWorkingOffParts: mCal.halfWorkingOffParts,
+            deductedVacationWeights,
+            leaves: repLeaves,
           });
-
-          distinctActDates.forEach((d) => {
-            const maxW = (mCal.halfWorkingDates && mCal.halfWorkingDates.has(d)) ? 0.5 : 1;
-            const remW = Math.max(0, maxW - (deductedVacationWeights.get(d) || 0));
-            monthActivities += remW;
-          });
-          distinctOfficeDates.forEach((d) => {
-            const maxW = (mCal.halfWorkingDates && mCal.halfWorkingDates.has(d)) ? 0.5 : 1;
-            const remW = Math.max(0, maxW - (deductedVacationWeights.get(d) || 0));
-            monthOffice += remW;
-          });
+          monthActivities = weights.activities;
+          monthOffice = weights.officeWork;
         } catch (actErr) {
           console.warn('[SOPs Activities Warning]:', actErr);
         }
@@ -1114,6 +1215,8 @@ function computeMonthWorkingDays(year, monthInt) {
    * Export SOPs Report to standard CSV / Excel format
    */
   function exportSopsReport() {
+    // Rebuild from current filters so file name and rows always match.
+    if (typeof renderSopsReport === 'function') renderSopsReport();
     if (!currentSopsData || !currentSopsData.length) {
       if (typeof showToast === 'function') showToast('No data to export', 'warning');
       return;

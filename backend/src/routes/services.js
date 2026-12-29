@@ -288,6 +288,18 @@ router.post('/:id/decision', requireAuth, async (req, res) => {
         : decision === 'disbursed'
           ? 'disburse'
           : 'approve';
+    if (role === 'product_manager' || role === 'hr') {
+      const mRes = await client.query(`SELECT payload FROM app_state WHERE key = 'master_data' LIMIT 1`);
+      const master = (mRes.rows[0] && mRes.rows[0].payload) || {};
+      const lines = resolveActorLineIds(req.user, master);
+      const ownRequest = String(prev.requesterId || '') === String(req.user.id);
+      const pmInScope = role === 'product_manager' && String(prev.department || '').toLowerCase() === 'marketing'
+        && prev.lineId && lines.has(String(prev.lineId));
+      if (!ownRequest && !pmInScope) {
+        await client.query('ROLLBACK');
+        return res.status(403).json({ error: 'Access Denied: service belongs outside your lines.' });
+      }
+    }
     if (['district_manager', 'line_manager', 'business_unit'].includes(role)) {
       const subIds = await getSubordinateIds(req.user.id, client);
       const subSet = new Set([String(req.user.id), ...subIds.map(String)]);
@@ -297,7 +309,7 @@ router.post('/:id/decision', requireAuth, async (req, res) => {
       }
     }
     const srvDept = String(prev.department || '').trim().toLowerCase();
-    const policyKey = srvDept === 'marketing' ? 'marketingServices' : 'services';
+    const policyKey = srvDept === 'marketing' ? 'marketingServices' : 'commercialServices';
     let dynamicChain = chainFor(policyKey);
     try {
       const cfgRes = await client.query(`SELECT settings FROM company_settings WHERE id = 'default' LIMIT 1`);
@@ -333,6 +345,12 @@ router.post('/:id/decision', requireAuth, async (req, res) => {
       `UPDATE services SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING *`,
       [nextStatus, id]
     );
+    if (nextStatus === 'cancelled') {
+      await client.query(
+        `UPDATE service_shares SET status = 'cancelled', next_approver_id = NULL WHERE service_id = $1 AND status LIKE 'pending%'`,
+        [id]
+      );
+    }
     const updatedRow = upd.rows[0];
     if (updatedRow && updatedRow.is_shared) {
       const shListRes = await client.query(
@@ -438,7 +456,7 @@ router.post('/:id/shares/:shareId/decision', requireAuth, async (req, res) => {
       const pRes = await client.query(`SELECT department, requester_id, cost FROM services WHERE id = $1 LIMIT 1`, [id]);
       const pRow = (pRes.rows && pRes.rows[0]) || null;
       const pDept = String((pRow && pRow.department) || '').trim().toLowerCase();
-      const pPolicyKey = pDept === 'marketing' ? 'marketingServices' : 'services';
+      const pPolicyKey = pDept === 'marketing' ? 'marketingServices' : 'commercialServices';
       const cfgRes = await client.query(`SELECT settings FROM company_settings WHERE id = 'default' LIMIT 1`);
       const policies = (cfgRes.rows && cfgRes.rows[0] && cfgRes.rows[0].settings) || null;
       const stored = resolveStoredChain(pPolicyKey, { status: prevStatus, cost: pRow ? pRow.cost : 0 }, policies);
