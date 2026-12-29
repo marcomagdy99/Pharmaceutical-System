@@ -996,3 +996,25 @@
 .pharma-chat-app-container .small { font-size: 0.85em; }
 .pharma-chat-app-container .border-bottom { border-bottom: 1px solid var(--border-main); }
 .pharma-chat-app-container .badge { border-radius: 6px; }
+
+.pharma-chat-retry-btn {
+  border: 1px solid currentColor;
+  background: transparent;
+  color: #dc3545;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 1px 8px;
+  cursor: pointer;
+}
+textarea.pharma-chat-bottom-input,
+#chatFullTextInput {
+  resize: none;
+  max-height: 96px;
+}
+.pharma-chat-bubble-text a,
+.pharma-chat-text a {
+  color: inherit;
+  text-decoration: underline;
+  word-break: break-all;
+}

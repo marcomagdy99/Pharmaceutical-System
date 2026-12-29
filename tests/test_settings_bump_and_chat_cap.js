@@ -81,7 +81,7 @@ function masterStub({ bumpFails = false } = {}) {
   {
     const rows = Array.from({ length: 2500 }, (_, i) => ({
       id: `m${i}`,
-      conversation_id: 'group_announcements',
+      conversation_id: 'g2_line_line_1',
       sender_id: 'u_rep1',
       sender_name: 'Rep One',
       sender_role: 'medical_rep',
@@ -93,9 +93,14 @@ function masterStub({ bumpFails = false } = {}) {
     }));
     const { router, queryCalls } = loadStateRoute({
       query: async (sql) => {
-        if (/SELECT DISTINCT conversation_id FROM chat_messages/i.test(sql)) {
-          return { rows: [{ conversation_id: 'group_announcements' }], rowCount: 1 };
+        if (/FROM app_state/i.test(sql)) {
+          return { rows: [{ payload: {
+            users: [{ id: 'u_rep1', role: 'medical_rep', lineId: 'line_1' }],
+            productLines: [{ id: 'line_1', name: 'Line 1' }],
+            areas: []
+          } }], rowCount: 1 };
         }
+        if (/max_ms/i.test(sql)) return { rows: [{ max_ms: 1766311500000 }], rowCount: 1 };
         if (/FROM chat_messages/i.test(sql) && /ROW_NUMBER\(\)/i.test(sql)) {
           // Model the LIMIT the database applies.
           const limitMatch = /LIMIT (\d+)/.exec(sql);

@@ -12,6 +12,7 @@
     MESSAGES: "pharma_chat_messages_v1",
     CONVERSATIONS: "pharma_chat_conversations_v1",
     LAST_ACTIVE: "pharma_chat_last_active_conv",
+    NAMES: "pharma_chat_channel_names_v1",
   };
 
   // Helper for unique ID generation
@@ -23,6 +24,86 @@
     if (!u || !u.id) return false;
     const st = String(u.status || "Active").toLowerCase().trim();
     return st !== "inactive" && st !== "suspended" && st !== "disabled";
+  }
+
+
+  function normRole(u) {
+    const r = String((u && u.role) || "").toLowerCase().trim();
+    if (window.normalizeRole) return window.normalizeRole(r);
+    return { dm: "district_manager", lm: "line_manager", bu: "business_unit", gm: "general_manager", pm: "product_manager", rep: "medical_rep", administrator: "admin" }[r] || r;
+  }
+  function managerIdOf(u) { return String((u && (u.managerId || u.manager_id || u.dmId || u.dm_id)) || ""); }
+
+  // Mirrors backend chatAccess.computeEffectiveLines: explicit lines, line
+  // manager of a line, area assignment, managers inherit subordinate lines.
+  function computeEffLines(users, lines, areas) {
+    const eff = new Map();
+    users.forEach((u) => {
+      if (!u || !u.id) return;
+      const set = new Set();
+      if (u.lineId) set.add(String(u.lineId));
+      if (Array.isArray(u.lineIds)) u.lineIds.forEach((l) => { if (l) set.add(String(l)); });
+      eff.set(String(u.id), set);
+    });
+    lines.forEach((l) => {
+      if (l && l.id && l.lineManagerId && eff.has(String(l.lineManagerId))) eff.get(String(l.lineManagerId)).add(String(l.id));
+    });
+    areas.forEach((a) => {
+      if (!a || !a.lineId) return;
+      [a.repId, a.dmId, a.lmId, a.buId].forEach((uid) => {
+        if (uid && eff.has(String(uid))) eff.get(String(uid)).add(String(a.lineId));
+      });
+    });
+    const byId = new Map(users.filter((u) => u && u.id).map((u) => [String(u.id), u]));
+    byId.forEach((u, uid) => {
+      if (normRole(u) !== "medical_rep" || eff.get(uid).size > 0) return;
+      const mgrLines = eff.get(managerIdOf(u));
+      if (mgrLines && mgrLines.size > 0) eff.get(uid).add(Array.from(mgrLines).sort()[0]);
+    });
+    for (let pass = 0; pass < 10; pass++) {
+      let changed = false;
+      byId.forEach((u) => {
+        const mgr = byId.get(managerIdOf(u));
+        if (!mgr || !["district_manager", "line_manager", "business_unit"].includes(normRole(mgr))) return;
+        const mgrSet = eff.get(String(mgr.id));
+        eff.get(String(u.id)).forEach((lid) => { if (!mgrSet.has(lid)) { mgrSet.add(lid); changed = true; } });
+      });
+      if (!changed) break;
+    }
+    byId.forEach((u, uid) => {
+      const role = normRole(u);
+      if (role === "general_manager") lines.forEach((l) => { if (l && l.id) eff.get(uid).add(String(l.id)); });
+      if (role === "admin" || role === "hr") eff.set(uid, new Set());
+    });
+    return eff;
+  }
+
+  function canDirectUsers(a, b, eff) {
+    if (!a || !b || String(a.id) === String(b.id)) return false;
+    if (!isActiveChatUser(a) || !isActiveChatUser(b)) return false;
+    const ra = normRole(a), rb = normRole(b);
+    if (ra === "hr" || rb === "hr") return true;
+    if (ra === "admin" || rb === "admin") return false;
+    const ma = managerIdOf(a), mb = managerIdOf(b);
+    if (ma && ma === mb) return true;
+    if (ma === String(b.id) || mb === String(a.id)) return true;
+    const ea = eff.get(String(a.id)) || new Set();
+    const eb = eff.get(String(b.id)) || new Set();
+    for (const lid of ea) if (eb.has(lid)) return true;
+    return false;
+  }
+
+  // Escape first, then linkify http(s) URLs and phone numbers.
+  function linkifyChatText(text) {
+    return escapeHtml(text)
+      .replace(/https?:\/\/[^\s<]+/g, (url) => {
+        const clean = url.replace(/[.,;:!?)]+$/, "");
+        const tail = url.slice(clean.length);
+        return `<a href="${clean}" target="_blank" rel="noopener noreferrer">${clean}</a>${tail}`;
+      })
+      .replace(/(^|\s)(\+?\d[\d\s-]{7,}\d)/g, (m, pre, num) =>
+        `${pre}<a href="tel:${num.replace(/[\s-]/g, "")}">${num}</a>`)
+      .replace(/\n/g, "<br>");
   }
 
   class ChatServiceEngine {
@@ -54,6 +135,7 @@
             this.dispatchChange(this.activeConversationId, null);
           }
         });
+        window.addEventListener("online", () => { this.retryFailedMessages(); this.syncFromServer(); });
         const pollMs = window.location && /chat\.html/i.test(window.location.pathname || "") ? 12000 : 30000;
         setTimeout(() => { this.syncFromServer(); }, 800);
         setInterval(() => {
@@ -68,9 +150,10 @@
       if (this._isSyncing) return;
       if (typeof window === "undefined" || !window.USE_SUPABASE_BACKEND) return;
       if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+      if (this._syncBlockedUntil && Date.now() < this._syncBlockedUntil) return;
       const jwt = this._getApiToken();
       const base = this._getApiBase();
-      if (!jwt || !base || jwt === this._unauthorizedJwt) return;
+      if (!jwt || !base) return;
       this._isSyncing = true;
       try {
         const qs = this._lastSyncMs > 0 ? `?since=${this._lastSyncMs}` : "";
@@ -78,18 +161,23 @@
           headers: { Authorization: `Bearer ${jwt}` }
         });
         if (res.status === 401) {
-          this._unauthorizedJwt = jwt;
+          // Session may renew (cookie mode); back off one minute, never stall forever.
+          this._syncBlockedUntil = Date.now() + 60000;
           return;
         }
         if (!res.ok) return;
-        this._unauthorizedJwt = null;
+        this._syncBlockedUntil = 0;
         const data = await res.json();
-        if (data && data.unchanged) return;
-        if (data && Array.isArray(data.payload)) {
+        if (!data) return;
+        let changed = this._applyServerMeta(data);
+        if (data.unchanged) {
+          if (changed) this.dispatchChange(this.activeConversationId, null);
+          return;
+        }
+        if (Array.isArray(data.payload)) {
           const local = this.getAllStoredMessages();
           const byId = new Map();
           local.forEach((m) => { if (m && m.id) byId.set(m.id, m); });
-          let changed = false;
           data.payload.forEach((srvMsg) => {
             if (!srvMsg || !srvMsg.id) return;
             const prev = byId.get(srvMsg.id);
@@ -112,14 +200,51 @@
           if (changed) {
             const merged = Array.from(byId.values()).sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
             this.saveAllMessages(merged);
-            this.dispatchChange(this.activeConversationId, null);
           }
         }
+        if (changed) this.dispatchChange(this.activeConversationId, null);
+        this.retryFailedMessages();
       } catch (e) {
         // Offline / transient network error
       } finally {
         this._isSyncing = false;
       }
+    }
+
+    // Channel names, joined-at cutoffs and the actor's current channel list:
+    // purge local messages from channels the user left or from before joining.
+    _applyServerMeta(data) {
+      let changed = false;
+      if (data.channelNames && typeof data.channelNames === "object") {
+        try {
+          const uid = (typeof window.checkAuth === "function" && window.checkAuth()?.id) || "";
+          const prev = localStorage.getItem(STORAGE_KEYS.NAMES);
+          const next = JSON.stringify({ userId: uid, names: data.channelNames });
+          if (prev !== next) { localStorage.setItem(STORAGE_KEYS.NAMES, next); changed = true; }
+        } catch (e) {}
+      }
+      if (Array.isArray(data.channelIds)) {
+        const allowed = new Set(data.channelIds);
+        const joinedAt = data.joinedAt || {};
+        const local = this.getAllStoredMessages();
+        const kept = local.filter((m) => {
+          if (!m || !allowed.has(m.conversationId)) return m && m.status === "failed" && allowed.has(m.conversationId);
+          const joined = joinedAt[m.conversationId];
+          if (joined && Date.parse(m.timestamp) < Date.parse(joined)) return false;
+          return true;
+        });
+        if (kept.length !== local.length) { this.saveAllMessages(kept); changed = true; }
+      }
+      if (changed) this._convCache = null;
+      return changed;
+    }
+
+    getChannelNames() {
+      try {
+        const parsed = JSON.parse(localStorage.getItem(STORAGE_KEYS.NAMES) || "{}");
+        const uid = (typeof window.checkAuth === "function" && window.checkAuth()?.id) || "";
+        return parsed && parsed.userId === uid && parsed.names ? parsed.names : {};
+      } catch (e) { return {}; }
     }
 
     initStore() {
@@ -132,7 +257,8 @@
           try {
             const parsed = JSON.parse(raw);
             if (Array.isArray(parsed)) {
-              const cleaned = parsed.filter((m) => !m.id || !String(m.id).startsWith("msg_init_"));
+              const cleaned = parsed.filter((m) => m && m.conversationId &&
+                (String(m.conversationId).startsWith("g2_") || String(m.conversationId).startsWith("direct2.")));
               if (cleaned.length !== parsed.length) {
                 localStorage.setItem(STORAGE_KEYS.MESSAGES, JSON.stringify(cleaned));
               }
@@ -155,7 +281,7 @@
 
     saveAllMessages(messages) {
       try {
-        const MAX_PER_CONV = 150;
+        const MAX_PER_CONV = 600;
         const list = Array.isArray(messages) ? messages : [];
         const byConv = new Map();
         list.forEach((m) => {
@@ -166,7 +292,13 @@
         let toSave = [];
         byConv.forEach((arr) => {
           arr.sort((a, b) => (Date.parse(a.timestamp) || 0) - (Date.parse(b.timestamp) || 0));
-          toSave.push(...(arr.length > MAX_PER_CONV ? arr.slice(arr.length - MAX_PER_CONV) : arr));
+          if (arr.length > MAX_PER_CONV) {
+            const failed = arr.filter((m) => m.status === "failed");
+            const rest = arr.filter((m) => m.status !== "failed");
+            toSave.push(...failed, ...rest.slice(Math.max(0, rest.length - (MAX_PER_CONV - failed.length))));
+          } else {
+            toSave.push(...arr);
+          }
         });
         toSave.sort((a, b) => (Date.parse(a.timestamp) || 0) - (Date.parse(b.timestamp) || 0));
         localStorage.setItem(STORAGE_KEYS.MESSAGES, JSON.stringify(toSave));
@@ -193,317 +325,128 @@
       if (this._convCache && this._convCache.userId === currentUser.id && (nowMs - this._convCache.ts) < 250) {
         return this._convCache.data;
       }
-
+      const me = String(currentUser.id);
       const allUsersRaw = (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
       const allUsers = allUsersRaw.filter(isActiveChatUser);
-      const userRole = (window.normalizeRole ? window.normalizeRole(currentUser.role) : (currentUser.role || "").toLowerCase());
-      const allMessages = this.getAllStoredMessages();
-
+      const lines = (window.store && window.store.productLines ? window.store.productLines.getAll() : (window.MASTER_DATA && window.MASTER_DATA.productLines) || []);
+      const areas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
+      const eff = computeEffLines(allUsersRaw, lines, areas);
+      const myEff = eff.get(me) || new Set();
+      const myRole = normRole(currentUser);
+      const names = this.getChannelNames();
       const conversations = [];
-
-      // 1. Company Announcements Group (Global)
-      conversations.push({
-        id: "group_announcements",
-        type: "announcement",
-        category: "group",
-        name: "Company Announcements",
-        nameAr: "إعلانات وتعليمات الشركة",
-        badge: "Company-Wide",
-        badgeClass: "badge-announcement",
-        avatarIcon: "📢",
-        avatarClass: "avatar-announcement",
-        participantIds: allUsers.map((u) => u.id),
-        canPost: ["admin", "hr"].includes(userRole),
-      });
-
-      // 2. Direct Manager Conversation (if user has a manager)
-      const directManagerId = currentUser.managerId || currentUser.dmId;
-      if (directManagerId) {
-        const mgr = allUsers.find((u) => u.id === directManagerId);
-        if (mgr) {
-          const convId = this.getDirectConvId(currentUser.id, mgr.id);
-          conversations.push({
-            id: convId,
-            type: "direct",
-            category: "direct",
-            targetUserId: mgr.id,
-            name: `${mgr.name} (${mgr.role ? mgr.role.toUpperCase() : "Manager"})`,
-            nameAr: `${mgr.nameAr || mgr.name} (المدير المباشر)`,
-            badge: "Direct Manager",
-            badgeClass: "badge-direct",
-            avatarIcon: getInitials(mgr.name),
-            avatarClass: "avatar-direct",
-            participantIds: [currentUser.id, mgr.id],
-            canPost: true,
-          });
-        }
-      }
-
-      // 3. District Team Groups
-      const dmUsersForGroups = [];
-      if (userRole === "district_manager" || userRole === "dm") {
-        dmUsersForGroups.push(currentUser);
-      } else if (userRole === "medical_rep" || userRole === "rep") {
-        const myMgr = allUsers.find((u) => u.id === (currentUser.managerId || currentUser.dmId));
-        if (myMgr) dmUsersForGroups.push(myMgr);
-      } else if (userRole === "line_manager" || userRole === "lm") {
-        const myDMs = allUsers.filter((u) => {
-          const ur = window.normalizeRole ? window.normalizeRole(u.role) : String(u.role || "").toLowerCase();
-          return u.managerId === currentUser.id && (ur === "district_manager" || ur === "dm");
-        });
-        dmUsersForGroups.push(...myDMs);
-        const hasDirectReps = allUsers.some((u) => {
-          const ur = window.normalizeRole ? window.normalizeRole(u.role) : String(u.role || "").toLowerCase();
-          return (u.managerId === currentUser.id || u.dmId === currentUser.id) && (ur === "medical_rep" || ur === "rep");
-        });
-        if (hasDirectReps) dmUsersForGroups.push(currentUser);
-      } else if (userRole === "general_manager" || userRole === "gm" || userRole === "business_unit" || userRole === "bu") {
-        const mySubs = typeof window.getAllSubordinates === "function" ? window.getAllSubordinates(currentUser.id) : [];
-        const mySubDMs = mySubs.filter((u) => {
-          const ur = window.normalizeRole ? window.normalizeRole(u.role) : String(u.role || "").toLowerCase();
-          return ur === "district_manager" || ur === "dm";
-        });
-        dmUsersForGroups.push(...mySubDMs);
-      } else if (["admin", "hr"].includes(userRole)) {
-        const allDMs = allUsers.filter((u) => {
-          const ur = window.normalizeRole ? window.normalizeRole(u.role) : String(u.role || "").toLowerCase();
-          return ur === "district_manager" || ur === "dm";
-        });
-        dmUsersForGroups.push(...allDMs);
-      }
-
-      dmUsersForGroups.forEach((dmUser) => {
-        const dmId = dmUser.id;
-        const dmNormRole = window.normalizeRole ? window.normalizeRole(dmUser.role) : String(dmUser.role || "").toLowerCase();
-        const isLmTeam = dmNormRole === "line_manager" || dmNormRole === "lm";
-        const districtReps = allUsers.filter((u) => u.managerId === dmId || u.dmId === dmId);
-        const mgrChainIds = [];
-        if (dmUser.managerId && allUsers.some((u) => u.id === dmUser.managerId)) {
-          mgrChainIds.push(dmUser.managerId);
-          const lmObj = allUsers.find((u) => u.id === dmUser.managerId);
-          if (lmObj && lmObj.managerId && allUsers.some((u) => u.id === lmObj.managerId)) {
-            mgrChainIds.push(lmObj.managerId);
-          }
-        }
-        const teamName = isLmTeam ? `${dmUser.name}'s Line Team` : `${dmUser.name}'s District Team`;
-        const teamNameAr = isLmTeam ? `فريق لاين (${dmUser.nameAr || dmUser.name})` : `فريق منطقة (${dmUser.nameAr || dmUser.name})`;
+      const lineName = (lid) => {
+        const l = lines.find((x) => x && String(x.id) === String(lid));
+        return (l && (l.name || l.nameAr)) || `Line ${lid}`;
+      };
+      const membersWhere = (fn) => allUsers.filter((u) => fn(u, normRole(u), eff.get(String(u.id)) || new Set())).map((u) => String(u.id));
+      const ownersOfLine = (lid) => membersWhere((u, role, e) =>
+        role === "general_manager" || ((role === "business_unit" || role === "line_manager") && e.has(String(lid))));
+      const addGroup = (id, defaultName, badge, memberIds, ownerIds) => {
+        if (!memberIds.includes(me)) return;
         conversations.push({
-          id: `group_district_${dmId}`,
-          type: "group",
-          category: "group",
-          name: teamName,
-          nameAr: teamNameAr,
-          badge: isLmTeam ? "Line Team" : "District Team",
-          badgeClass: "badge-district",
-          avatarIcon: "👥",
-          avatarClass: "avatar-district",
-          participantIds: Array.from(new Set([dmId, ...districtReps.map((r) => r.id), ...mgrChainIds])),
-          canPost: true,
+          id, type: "group", category: "group",
+          name: names[id] || defaultName, defaultName, nameAr: names[id] || defaultName,
+          badge, badgeClass: "badge-line", avatarIcon: "👥", avatarClass: "avatar-line",
+          participantIds: memberIds, ownerIds, isOwner: ownerIds.includes(me), canPost: true,
         });
-      });
+      };
 
-      // 4. Product Line Groups
-      let userLines = [];
-      if (typeof window.getUserLines === "function") {
-        try {
-          userLines = window.getUserLines(currentUser.id) || [];
-        } catch (e) {}
-      }
-
-      const allProductLines = (window.store && window.store.productLines
-        ? window.store.productLines.getAll()
-        : (window.MASTER_DATA && window.MASTER_DATA.productLines) || []);
-
-      if ((!userLines || userLines.length === 0) && allProductLines.length > 0) {
-        const uLineIds = Array.isArray(currentUser.lineIds) && currentUser.lineIds.length > 0 ? currentUser.lineIds : (currentUser.lineId ? [currentUser.lineId] : []);
-        userLines = allProductLines.filter((l) => uLineIds.includes(l.id));
-      }
-
-      // Admin and HR see all lines (GM and BU remain scoped to their subordinates' lines)
-      if (["admin", "hr"].includes(userRole)) {
-        userLines = allProductLines;
-      }
-
-      // Friendly fallback dictionary for standard system product lines
-      if (!userLines || userLines.length === 0) {
-        const uLineIds = Array.isArray(currentUser.lineIds) && currentUser.lineIds.length > 0 ? currentUser.lineIds : (currentUser.lineId ? [currentUser.lineId] : []);
-        const fallbackNames = {
-          "line_1790626000001": { name: "Pioneers Line", nameAr: "خط الرواد (Pioneers)" },
-          "line_1790626000002": { name: "Challengers Line", nameAr: "خط المتحدين (Challengers)" },
-          "line1": { name: "Pioneers Line", nameAr: "خط الرواد (Pioneers)" },
-          "line2": { name: "Challengers Line", nameAr: "خط المتحدين (Challengers)" },
-        };
-        userLines = [];
-        uLineIds.forEach((lid) => {
-          const fb = fallbackNames[lid] || { name: `Line ${lid}`, nameAr: `خط ${lid}` };
-          userLines.push({ id: lid, name: fb.name, nameAr: fb.nameAr });
+      // Per-line all-hands + managers groups (admin/HR are in no groups).
+      if (myRole !== "admin" && myRole !== "hr") {
+        lines.forEach((line) => {
+          if (!line || !line.id) return;
+          const lid = String(line.id);
+          if (!myEff.has(lid)) return;
+          const owners = ownersOfLine(lid);
+          addGroup(`g2_line_${lid}`, lineName(lid), "Product Line",
+            membersWhere((u, role, e) => e.has(lid) &&
+              ["general_manager", "business_unit", "line_manager", "district_manager", "medical_rep", "product_manager"].includes(role)),
+            owners);
+          addGroup(`g2_managers_${lid}`, `${lineName(lid)} Managers`, "Managers",
+            membersWhere((u, role, e) => e.has(lid) &&
+              ["general_manager", "business_unit", "line_manager", "district_manager", "product_manager"].includes(role)),
+            owners);
         });
-      }
-
-      userLines.forEach((lineObj) => {
-        const lid = lineObj.id;
-        const lineName = lineObj.name || lineObj.nameAr || `Line ${lid}`;
-        const lineNameAr = lineObj.nameAr || lineObj.name || `مجموعة خط ${lineName}`;
-        const lineUsers = allUsers.filter((u) => {
-          if (typeof window.getUserLines === "function" && u.id) {
-            try {
-              const resolved = window.getUserLines(u.id);
-              if (Array.isArray(resolved) && resolved.some((l) => l && l.id === lid)) return true;
-            } catch (e) {}
-          }
-          const uLids = Array.isArray(u.lineIds) && u.lineIds.length > 0 ? u.lineIds : (u.lineId ? [u.lineId] : []);
-          return uLids.includes(lid);
-        });
-
-        conversations.push({
-          id: `group_line_${lid}`,
-          type: "group",
-          category: "group",
-          name: `${lineName} Team Group`,
-          nameAr: `مجموعة ${lineNameAr}`,
-          badge: "Product Line",
-          badgeClass: "badge-line",
-          avatarIcon: "🧬",
-          avatarClass: "avatar-line",
-          participantIds: lineUsers.map((u) => u.id),
-          canPost: true,
-        });
-      });
-
-      // 5. Direct Conversations with Subordinates (if user is a Manager)
-      const directSubordinates = allUsers.filter((u) => (u.managerId === currentUser.id || u.dmId === currentUser.id) && u.id !== currentUser.id);
-      directSubordinates.forEach((sub) => {
-        const convId = this.getDirectConvId(currentUser.id, sub.id);
-        const exists = conversations.some((c) => c.id === convId);
-        if (!exists) {
-          conversations.push({
-            id: convId,
-            type: "direct",
-            category: "direct",
-            targetUserId: sub.id,
-            name: `${sub.name} (${sub.employeeCode || sub.role || "Team"})`,
-            nameAr: `${sub.nameAr || sub.name}`,
-            badge: sub.role ? sub.role.toUpperCase() : "Member",
-            badgeClass: "badge-direct",
-            avatarIcon: getInitials(sub.name),
-            avatarClass: "avatar-direct",
-            participantIds: [currentUser.id, sub.id],
-            canPost: true,
+        // LM group with his DMs, per line.
+        allUsers.forEach((u) => {
+          if (normRole(u) !== "line_manager") return;
+          (eff.get(String(u.id)) || new Set()).forEach((lid) => {
+            const dms = membersWhere((x, role, e) =>
+              role === "district_manager" && managerIdOf(x) === String(u.id) && e.has(lid));
+            if (dms.length === 0) return;
+            addGroup(`g2_lm_${u.id}_${lid}`, `${lineName(lid)} DMs`, "DMs",
+              [String(u.id), ...dms], [String(u.id)]);
           });
-        }
-      });
-
-      // 6. Direct Conversation with HR (Available for all employees)
-      if (userRole !== "hr") {
-        const hrUsers = allUsers.filter((u) => {
-          const r = window.normalizeRole ? window.normalizeRole(u.role) : (u.role || "").toLowerCase();
-          return r === "hr";
         });
-        hrUsers.forEach((hr) => {
-          const convId = this.getDirectConvId(currentUser.id, hr.id);
-          const exists = conversations.some((c) => c.id === convId);
-          if (!exists) {
-            conversations.push({
-              id: convId,
-              type: "direct",
-              category: "direct",
-              targetUserId: hr.id,
-              name: `HR Support - ${hr.name}`,
-              nameAr: `الدعم والموارد البشرية - ${hr.nameAr || hr.name}`,
-              badge: "HR Support",
-              badgeClass: "badge-hr",
-              avatarIcon: "🛡️",
-              avatarClass: "avatar-hr",
-              participantIds: [currentUser.id, hr.id],
-              canPost: true,
+        // DM team group, plus per-line groups when the DM covers >1 line.
+        allUsers.forEach((u) => {
+          if (normRole(u) !== "district_manager") return;
+          const reps = membersWhere((x, role) => role === "medical_rep" && managerIdOf(x) === String(u.id));
+          if (reps.length === 0) return;
+          addGroup(`g2_dmteam_${u.id}`, `${u.name || "DM"} Team`, "District Team",
+            [String(u.id), ...reps], [String(u.id)]);
+          const dmEff = eff.get(String(u.id)) || new Set();
+          if (dmEff.size > 1) {
+            dmEff.forEach((lid) => {
+              const lineReps = reps.filter((rid) => (eff.get(rid) || new Set()).has(lid));
+              if (lineReps.length === 0) return;
+              addGroup(`g2_dmline_${u.id}_${lid}`, `${lineName(lid)} - ${u.name || "DM"}`, "District Team",
+                [String(u.id), ...lineReps], [String(u.id)]);
             });
           }
         });
       }
 
-      // 7. Discover any existing direct conversations from stored/synced messages (e.g., HR Support replies, past managers)
-      const existingConvIds = new Set(conversations.map((c) => c.id));
-      allMessages.forEach((m) => {
-        if (!m || !m.conversationId || existingConvIds.has(m.conversationId)) return;
-        const cid = String(m.conversationId);
-        if (!cid.startsWith("direct_")) return;
-        const parts = cid.slice(7).split("_");
-        // Find peerId if currentUser.id matches one side of direct_<id1>_<id2>
-        let peerId = null;
-        if (cid.startsWith(`direct_${currentUser.id}_`)) {
-          peerId = cid.slice(`direct_${currentUser.id}_`.length);
-        } else if (cid.endsWith(`_${currentUser.id}`)) {
-          peerId = cid.slice(7, cid.length - `_${currentUser.id}`.length);
-        } else if (m.senderId === currentUser.id && parts.length >= 2) {
-          peerId = parts.find((p) => p !== currentUser.id) || null;
-        }
-        if (!peerId || peerId === currentUser.id) return;
-        const peer = allUsersRaw.find((u) => u && u.id === peerId);
-        const peerName = peer ? (peer.name || peer.username) : (m.senderId === peerId ? m.senderName : peerId);
-        const peerNameAr = peer ? (peer.nameAr || peer.name) : peerName;
-        const peerRole = peer ? (peer.role || "") : (m.senderId === peerId ? m.senderRole : "");
-        existingConvIds.add(cid);
+      // Direct conversations: same line, same direct manager, manager/report, HR.
+      const meObj = allUsersRaw.find((u) => u && String(u.id) === me) || currentUser;
+      allUsers.forEach((peer) => {
+        if (String(peer.id) === me) return;
+        if (!canDirectUsers(meObj, peer, eff)) return;
+        const role = normRole(peer);
         conversations.push({
-          id: cid,
-          type: "direct",
-          category: "direct",
-          targetUserId: peerId,
-          name: `${peerName}${peerRole ? ` (${String(peerRole).toUpperCase()})` : ""}`,
-          nameAr: peerNameAr,
-          badge: userRole === "hr" ? "Employee Inquiry" : "Direct",
-          badgeClass: userRole === "hr" ? "badge-hr" : "badge-direct",
-          avatarIcon: getInitials(peerName),
-          avatarClass: "avatar-direct",
-          participantIds: [currentUser.id, peerId],
-          canPost: true,
+          id: this.getDirectConvId(me, peer.id),
+          type: "direct", category: "direct", targetUserId: peer.id,
+          name: role === "hr" ? `HR Support - ${peer.name}` : `${peer.name} (${String(peer.role || "").toUpperCase()})`,
+          nameAr: peer.nameAr || peer.name,
+          badge: role === "hr" ? "HR Support" : "Direct",
+          badgeClass: role === "hr" ? "badge-hr" : "badge-direct",
+          avatarIcon: getInitials(peer.name), avatarClass: "avatar-direct",
+          participantIds: [me, String(peer.id)], ownerIds: [], isOwner: false, canPost: true,
         });
       });
 
-      // Attach lastMessage and unreadCounts (pre-grouped O(M + C))
+      // Last message, unread, and in-message search text.
+      const allMessages = this.getAllStoredMessages();
       const messagesByConv = new Map();
       allMessages.forEach((m) => {
         if (!m || !m.conversationId) return;
         if (!messagesByConv.has(m.conversationId)) messagesByConv.set(m.conversationId, []);
         messagesByConv.get(m.conversationId).push(m);
       });
-
       conversations.forEach((conv) => {
-        const msgs = messagesByConv.get(conv.id) || [];
-        if (msgs.length > 0) {
-          // Sort chronologically
-          msgs.sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
-          conv.lastMessage = msgs[msgs.length - 1];
-        } else {
-          conv.lastMessage = null;
-        }
-
-        // Compute unread count for current user (support multi-user readBy)
-        const unread = msgs.filter((m) => {
-          if (m.senderId === currentUser.id) return false;
-          if (Array.isArray(m.readBy)) {
-            return !m.readBy.includes(currentUser.id);
-          }
-          return m.status !== "read";
-        }).length;
-        conv.unreadCount = unread;
+        const msgs = (messagesByConv.get(conv.id) || []).sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+        conv.lastMessage = msgs.length > 0 ? msgs[msgs.length - 1] : null;
+        conv.unreadCount = msgs.filter((m) =>
+          m.senderId !== me && !(Array.isArray(m.readBy) && m.readBy.includes(me))).length;
+        conv.searchText = msgs.map((m) => String(m.text || "")).join("\n").toLowerCase();
       });
-
-      // Sort conversations: unread first, then by last message timestamp
       conversations.sort((a, b) => {
         if (a.unreadCount > 0 && b.unreadCount === 0) return -1;
         if (b.unreadCount > 0 && a.unreadCount === 0) return 1;
         const timeA = a.lastMessage ? new Date(a.lastMessage.timestamp).getTime() : 0;
         const timeB = b.lastMessage ? new Date(b.lastMessage.timestamp).getTime() : 0;
-        return timeB - timeA;
+        if (timeB !== timeA) return timeB - timeA;
+        if (a.type !== b.type) return a.type === "group" ? -1 : 1;
+        return String(a.name).localeCompare(String(b.name));
       });
-
       this._convCache = { userId: currentUser.id, ts: Date.now(), data: conversations };
       return conversations;
     }
 
     getDirectConvId(uid1, uid2) {
       const sorted = [String(uid1), String(uid2)].sort();
-      return `direct_${sorted[0]}_${sorted[1]}`;
+      return `direct2.${encodeURIComponent(sorted[0])}.${encodeURIComponent(sorted[1])}`;
     }
 
     getMessages(conversationId) {
@@ -530,77 +473,125 @@
       if (!currentUser || !currentUser.id) {
         throw new Error("Must be logged in to send messages");
       }
-      if (!text || !String(text).trim()) {
-        return null;
-      }
+      if (!text || !String(text).trim()) return null;
       text = String(text).trim().slice(0, 4000);
+      const conv = this.getConversations(currentUser).find((c) => c.id === conversationId);
+      if (!conv) throw new Error("Access denied: You are not a participant in this conversation.");
+      if (conv.canPost === false) throw new Error("Permission denied: You do not have permission to post in this channel.");
 
-      // Security & Permission Enforcement: Check membership and canPost
-      const convs = this.getConversations(currentUser);
-      const conv = convs.find((c) => c.id === conversationId);
-      if (!conv) {
-        throw new Error("Access denied: You are not a participant in this conversation.");
-      }
-      if (conv.canPost === false) {
-        throw new Error("Permission denied: You do not have permission to post in this channel.");
-      }
-
-      const all = this.getAllStoredMessages();
-      const now = new Date();
       const newMsg = {
         id: genId("msg_"),
         conversationId,
         senderId: currentUser.id,
         senderName: currentUser.name || "Employee",
         senderRole: currentUser.role || "rep",
-        text: text.trim(),
-        timestamp: now.toISOString(),
+        text,
+        timestamp: new Date().toISOString(),
         status: "sent",
         readBy: [currentUser.id],
         sharedCard: options.sharedCard || null,
       };
-
+      const all = this.getAllStoredMessages();
       all.push(newMsg);
       this.saveAllMessages(all);
-
-      // Push to backend asynchronously when Cloud API is active
-      if (typeof window !== "undefined" && window.USE_SUPABASE_BACKEND) {
-        const jwt = this._getApiToken();
-        const base = this._getApiBase();
-        if (jwt && base) {
-          fetch(`${base}/api/state/chat`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
-            body: JSON.stringify(newMsg)
-          })
-            .then((res) => {
-              if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            })
-            .catch(() => {
-              newMsg.status = "failed";
-              const latest = this.getAllStoredMessages();
-              const idx = latest.findIndex((m) => m && m.id === newMsg.id);
-              if (idx >= 0) {
-                latest[idx].status = "failed";
-                this.saveAllMessages(latest);
-              }
-              this.dispatchChange(conversationId, newMsg);
-            });
-        } else {
-          newMsg.status = "failed";
-          const latest = this.getAllStoredMessages();
-          const idx = latest.findIndex((m) => m && m.id === newMsg.id);
-          if (idx >= 0) {
-            latest[idx].status = "failed";
-            this.saveAllMessages(latest);
-          }
-        }
-      }
-
-      // Notify in-process listeners
+      this._postMessage(newMsg);
       this.dispatchChange(conversationId, newMsg);
-
       return newMsg;
+    }
+
+    _setMessageStatus(id, status) {
+      const latest = this.getAllStoredMessages();
+      const idx = latest.findIndex((m) => m && m.id === id);
+      if (idx >= 0 && latest[idx].status !== status) {
+        latest[idx].status = status;
+        this.saveAllMessages(latest);
+        this.dispatchChange(latest[idx].conversationId, latest[idx]);
+      }
+    }
+
+    async _postMessage(msg) {
+      if (typeof window === "undefined" || !window.USE_SUPABASE_BACKEND) return;
+      const jwt = this._getApiToken();
+      const base = this._getApiBase();
+      if (!jwt || !base) { this._setMessageStatus(msg.id, "failed"); return; }
+      try {
+        const res = await fetch(`${base}/api/state/chat`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
+          body: JSON.stringify(msg)
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        this._setMessageStatus(msg.id, "sent");
+      } catch (e) {
+        this._setMessageStatus(msg.id, "failed");
+      }
+    }
+
+    retryMessage(messageId) {
+      const msg = this.getAllStoredMessages().find((m) => m && m.id === messageId);
+      if (!msg || msg.status !== "failed") return;
+      this._setMessageStatus(msg.id, "sent");
+      this._postMessage(msg);
+    }
+
+    retryFailedMessages() {
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+      const now = Date.now();
+      if (this._lastRetryMs && now - this._lastRetryMs < 15000) return;
+      const failed = this.getAllStoredMessages().filter((m) => m && m.status === "failed");
+      if (failed.length === 0) return;
+      this._lastRetryMs = now;
+      failed.forEach((m) => this.retryMessage(m.id));
+    }
+
+    async loadOlderMessages(conversationId) {
+      const msgs = this.getMessages(conversationId);
+      if (msgs.length === 0 || this._loadingOlder) return 0;
+      const jwt = this._getApiToken();
+      const base = this._getApiBase();
+      if (!jwt || !base || !window.USE_SUPABASE_BACKEND) return 0;
+      this._loadingOlder = true;
+      try {
+        const before = encodeURIComponent(msgs[0].timestamp);
+        const res = await fetch(`${base}/api/state/chat?conversationId=${encodeURIComponent(conversationId)}&before=${before}`, {
+          headers: { Authorization: `Bearer ${jwt}` }
+        });
+        if (!res.ok) return 0;
+        const data = await res.json();
+        const older = Array.isArray(data.payload) ? data.payload : [];
+        if (older.length > 0) {
+          const byId = new Map(this.getAllStoredMessages().map((m) => [m.id, m]));
+          older.forEach((m) => { if (!byId.has(m.id)) byId.set(m.id, m); });
+          this.saveAllMessages(Array.from(byId.values()));
+          this.dispatchChange(conversationId, null);
+        }
+        return older.length;
+      } catch (e) {
+        return 0;
+      } finally {
+        this._loadingOlder = false;
+      }
+    }
+
+    async renameConversation(conversationId, name) {
+      const jwt = this._getApiToken();
+      const base = this._getApiBase();
+      if (!jwt || !base) throw new Error("Not connected");
+      const res = await fetch(`${base}/api/state/chat/rename`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
+        body: JSON.stringify({ conversationId, name })
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
+      const names = this.getChannelNames();
+      names[conversationId] = name;
+      const uid = (typeof window.checkAuth === "function" && window.checkAuth()?.id) || "";
+      try { localStorage.setItem(STORAGE_KEYS.NAMES, JSON.stringify({ userId: uid, names })); } catch (e) {}
+      this._convCache = null;
+      this.dispatchChange(conversationId, null);
     }
 
     markAsRead(conversationId, userId) {
@@ -609,7 +600,7 @@
         return;
       }
       const all = this.getAllStoredMessages();
-      const isDirect = String(conversationId).startsWith("direct_");
+      const isDirect = String(conversationId).startsWith("direct2.");
       let updated = false;
       all.forEach((m) => {
         if (m.conversationId === conversationId && m.senderId !== userId) {
@@ -672,35 +663,11 @@
       });
     }
 
-    playNotificationSound() {
-      try {
-        if (!this.audioCtx) {
-          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-          if (!AudioContextClass) return;
-          this.audioCtx = new AudioContextClass();
-        }
-        if (this.audioCtx.state === "suspended") {
-          this.audioCtx.resume();
-        }
-        const osc = this.audioCtx.createOscillator();
-        const gain = this.audioCtx.createGain();
-        osc.type = "sine";
-        osc.frequency.setValueAtTime(587.33, this.audioCtx.currentTime); // D5
-        osc.frequency.exponentialRampToValueAtTime(880, this.audioCtx.currentTime + 0.1); // A5
-        gain.gain.setValueAtTime(0.08, this.audioCtx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, this.audioCtx.currentTime + 0.15);
-        osc.connect(gain);
-        gain.connect(this.audioCtx.destination);
-        osc.start();
-        osc.stop(this.audioCtx.currentTime + 0.15);
-      } catch (e) {
-        // AudioContext disabled or not permitted
-      }
-    }
   }
 
   // Instantiate and expose globally
   window.ChatService = new ChatServiceEngine();
+  window.ChatService.formatMessageHtml = linkifyChatText;
 
   // ==========================================================================
   // Global Floating Chat Widget Injector
@@ -736,7 +703,7 @@
             </div>
             <div class="pharma-chat-header-titles">
               <div id="pharmaChatPopupTitle" class="pharma-chat-header-title">PharmaCare Team Chat</div>
-              <div id="pharmaChatPopupSubtitle" class="pharma-chat-header-sub">Online • Field & Medical Team</div>
+              <div id="pharmaChatPopupSubtitle" class="pharma-chat-header-sub">Field & Medical Team</div>
             </div>
           </div>
           <div class="pharma-chat-header-actions">
@@ -781,7 +748,7 @@
 
           <!-- Input Bar -->
           <form id="pharmaChatPopupForm" class="pharma-chat-bottom-input-bar">
-            <input type="text" id="pharmaChatPopupInput" class="pharma-chat-bottom-input" placeholder="Type a message..." autocomplete="off" />
+            <textarea id="pharmaChatPopupInput" class="pharma-chat-bottom-input" placeholder="Type a message... (Shift+Enter for new line)" rows="1"></textarea>
             <button type="submit" class="pharma-chat-send-btn" title="Send Message">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
             </button>
@@ -864,6 +831,9 @@
     }
 
     if (form && input) {
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); }
+      });
       form.addEventListener("submit", (e) => {
         e.preventDefault();
         const text = input.value.trim();
@@ -898,11 +868,15 @@
   }
 
   function updateFloatingUnreadBadge() {
-    const badge = document.getElementById("pharmaChatUnreadBadge");
-    if (!badge) return;
     const user = (typeof window.checkAuth === "function" ? window.checkAuth() : null);
     if (!user) return;
     const total = window.ChatService.getTotalUnreadCount(user);
+    document.querySelectorAll('a[href="chat.html"] .nav-pending-badge').forEach((el) => {
+      el.textContent = total > 99 ? "99+" : total;
+      el.style.display = total > 0 ? "" : "none";
+    });
+    const badge = document.getElementById("pharmaChatUnreadBadge");
+    if (!badge) return;
     if (total > 0) {
       badge.textContent = total > 99 ? "99+" : total;
       badge.classList.remove("pharma-chat-hidden");
@@ -928,7 +902,7 @@
     if (msgsView) msgsView.classList.add("pharma-chat-hidden");
     if (backBtn) backBtn.classList.add("pharma-chat-hidden");
     if (title) title.textContent = "PharmaCare Team Chat";
-    if (sub) sub.textContent = "Online • Field & Medical Team";
+    if (sub) sub.textContent = "Field & Medical Team";
     if (avatar) avatar.textContent = "💬";
 
     renderPopupConversationsList(currentPopupSearchQuery);
@@ -945,7 +919,7 @@
 
     // Filter by tab
     if (currentPopupTab === "group") {
-      convs = convs.filter((c) => c.type === "group" || c.type === "announcement");
+      convs = convs.filter((c) => c.type === "group");
     } else if (currentPopupTab === "direct") {
       convs = convs.filter((c) => c.type === "direct");
     }
@@ -954,7 +928,8 @@
     const q = (query || "").toLowerCase().trim();
     if (q) {
       convs = convs.filter((c) => {
-        return (c.name && c.name.toLowerCase().includes(q)) || (c.nameAr && c.nameAr.toLowerCase().includes(q));
+        return (c.name && c.name.toLowerCase().includes(q)) || (c.nameAr && c.nameAr.toLowerCase().includes(q)) ||
+          (c.searchText && c.searchText.includes(q));
       });
     }
 
@@ -972,7 +947,7 @@
       .map((c) => {
         const hasUnread = c.unreadCount > 0;
         const lastTxt = c.lastMessage ? c.lastMessage.text : "Start a conversation...";
-        const timeStr = c.lastMessage ? formatChatTime(c.lastMessage.timestamp) : "";
+        const timeStr = c.lastMessage ? formatChatListTime(c.lastMessage.timestamp) : "";
 
         return `
           <div class="pharma-chat-conv-card ${hasUnread ? "has-unread" : ""}" data-conv-id="${escapeHtml(c.id)}">
@@ -1074,6 +1049,9 @@
       return;
     }
 
+    const nearBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 120;
+    const prevScrollTop = container.scrollTop;
+    const prevScrollHeight = container.scrollHeight;
     container.innerHTML = messages
       .map((m) => {
         const isMe = m.senderId === user.id;
@@ -1082,11 +1060,12 @@
           <div class="pharma-chat-bubble-row ${isMe ? "outgoing" : "incoming"}">
             <div class="pharma-chat-bubble ${isMe ? "outgoing" : "incoming"}">
               ${!isMe ? `<div class="pharma-chat-sender-name">${escapeHtml(m.senderName)}</div>` : ""}
-              <div class="pharma-chat-bubble-text">${escapeHtml(m.text)}</div>
+              <div class="pharma-chat-bubble-text">${linkifyChatText(m.text)}</div>
               ${renderWidgetSharedCard(m)}
               <div class="pharma-chat-bubble-meta">
                 <span>${timeStr}</span>
-                ${isMe ? `<span class="pharma-chat-checkmarks ${m.status === "read" ? "read" : ""}">${m.status === "read" ? "✓✓" : "✓"}</span>` : ""}
+                ${isMe ? `<span class="pharma-chat-checkmarks ${m.status === "read" ? "read" : (m.status === "failed" ? "text-danger" : "")}"${m.status === "failed" ? ' title="Failed to send"' : ""}>${m.status === "read" ? "✓✓" : (m.status === "failed" ? "!" : "✓")}</span>` : ""}
+                ${isMe && m.status === "failed" ? `<button type="button" class="pharma-chat-retry-btn" data-retry-id="${escapeHtml(m.id)}" title="Retry sending">Retry</button>` : ""}
               </div>
             </div>
           </div>
@@ -1094,7 +1073,22 @@
       })
       .join("");
 
-    container.scrollTop = container.scrollHeight;
+    container.querySelectorAll("[data-retry-id]").forEach((btn) => {
+      btn.addEventListener("click", () => window.ChatService.retryMessage(btn.getAttribute("data-retry-id")));
+    });
+    if (nearBottom || prevScrollHeight === 0) {
+      container.scrollTop = container.scrollHeight;
+    } else {
+      container.scrollTop = prevScrollTop + (container.scrollHeight - prevScrollHeight);
+    }
+    if (!container.dataset.olderBound) {
+      container.dataset.olderBound = "true";
+      container.addEventListener("scroll", () => {
+        if (container.scrollTop < 40 && currentPopupConvId) {
+          window.ChatService.loadOlderMessages(currentPopupConvId);
+        }
+      });
+    }
   }
 
   function renderWidgetSharedCard(m) {
@@ -1111,6 +1105,18 @@
   }
 
   // Utilities
+  function formatChatListTime(isoStr) {
+    if (!isoStr) return "";
+    const d = new Date(isoStr);
+    if (isNaN(d.getTime())) return "";
+    const now = new Date();
+    const sameDay = d.toDateString() === now.toDateString();
+    const yesterday = new Date(now); yesterday.setDate(now.getDate() - 1);
+    if (sameDay) return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
+    return d.toLocaleDateString([], { month: "short", day: "numeric" });
+  }
+
   function formatChatTime(isoStr) {
     if (!isoStr) return "";
     const d = new Date(isoStr);
