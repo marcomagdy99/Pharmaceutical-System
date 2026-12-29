@@ -1262,7 +1262,7 @@ function ensureXlsxLoaded() {
   if (_xlsxLoadPromise) return _xlsxLoadPromise;
   _xlsxLoadPromise = new Promise((resolve, reject) => {
     const s = document.createElement('script');
-    s.src = 'js/xlsx.full.min.js?v=' + (window.PHARMA_VERSION || 'v2.3.21');
+    s.src = 'js/xlsx.full.min.js?v=' + (window.PHARMA_VERSION || 'v2.3.22');
     s.onload = () => resolve(true);
     s.onerror = () => {
       _xlsxLoadPromise = null;
@@ -2201,7 +2201,9 @@ function deleteTarget(id) {
 }
 
 // --- Targets Excel template + import (Admin only) ---
-// Columns: Employee Code | Month | Product | Target Value | Private %
+// Columns: Employee Code | Area | Month | Product | Target Value | Private %
+// Area disambiguates reps holding more than one Area; older 5-column
+// sheets without Area are still accepted.
 // Vacant Areas use "VACANT:<area code> - <Area Name>" in Employee Code so
 // the Area is readable in the sheet; the target stays linked to the Area.
 // Import also accepts the older VACANT:<area code> form. Past months in
@@ -2239,19 +2241,21 @@ async function downloadTargetsTemplate() {
         const pct = cur && cur.privatePercent != null && Number.isFinite(Number(cur.privatePercent))
           ? Number(cur.privatePercent)
           : getLinePrivatePercentDefault(area.lineId);
-        rows.push([code, monthKey, prod.name, cur ? (parseFloat(cur.target) || 0) : '', pct === null ? '' : pct]);
+        const areaLabel = area.code ? `${area.name} (${area.code})` : area.name;
+        rows.push([code, areaLabel, monthKey, prod.name, cur ? (parseFloat(cur.target) || 0) : '', pct === null ? '' : pct]);
       });
     });
-  const headers = ['Employee Code', 'Month', 'Product', 'Target Value', 'Private %'];
+  const headers = ['Employee Code', 'Area', 'Month', 'Product', 'Target Value', 'Private %'];
   try { await ensureXlsxLoaded(); } catch (_) { /* CSV fallback below */ }
   if (typeof window.XLSX !== 'undefined' && window.XLSX.utils) {
     const wb = window.XLSX.utils.book_new();
     const ws = window.XLSX.utils.aoa_to_sheet([headers, ...rows]);
-    ws['!cols'] = [{ wch: 32 }, { wch: 12 }, { wch: 34 }, { wch: 16 }, { wch: 12 }];
+    ws['!cols'] = [{ wch: 32 }, { wch: 28 }, { wch: 12 }, { wch: 34 }, { wch: 16 }, { wch: 12 }];
     window.XLSX.utils.book_append_sheet(wb, ws, 'Targets');
     const notes = window.XLSX.utils.aoa_to_sheet([
       ['How to fill this sheet'],
       ['Employee Code: the rep code. Vacant Areas are prefilled as "VACANT:<area code> - <Area Name>" (keep it as is) and the target stays linked to the Area. The older VACANT:<area code> form is also accepted.'],
+      ['Area: prefilled with the Area name and code. Keep it — a rep can hold more than one Area, and this column says which Area the target belongs to. Older sheets without this column still import when the rep has only one matching Area.'],
       ['Month: YYYY-MM. Past months in the current year can be imported/edited to fix a wrong entry. Product: keep the prefilled name.'],
       ['Target Value: monthly total target. Leave empty to skip the row; 0 is a real zero target.'],
       ['Private %: share of the total for Private (Bulk is the rest). Empty = line default from Settings. 60, 60% and 0.6 are all read as 60%.'],
@@ -2313,13 +2317,14 @@ function validateTargetsImportRows(aoa) {
   const header = aoa[0].map(normalizeTargetImportText);
   const col = {
     code: header.findIndex((h) => h.includes('employee') || h === 'code'),
+    area: header.findIndex((h) => h === 'area' || h.includes('area name') || h.includes('area code')),
     month: header.findIndex((h) => h.includes('month')),
     product: header.findIndex((h) => h.includes('product')),
     value: header.findIndex((h) => h.includes('target')),
     pct: header.findIndex((h) => h.includes('private'))
   };
   if (col.code < 0 || col.month < 0 || col.product < 0 || col.value < 0) {
-    return { valid: [], errors: ['Missing columns. Expected: Employee Code | Month | Product | Target Value | Private %'], warnings, skippedBlank };
+    return { valid: [], errors: ['Missing columns. Expected: Employee Code | Area | Month | Product | Target Value | Private %'], warnings, skippedBlank };
   }
   const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
   const allUsers = (window.store && window.store.users ? window.store.users.getAll() : []);
@@ -2357,12 +2362,25 @@ function validateTargetsImportRows(aoa) {
       areaCandidates = allAreas.filter((a) => a.repId === rep.id);
       if (!areaCandidates.length) { errors.push(`Row ${rowNo}: ${rep.name} has no Area assigned.`); return; }
     }
+    const areaRaw = col.area >= 0 ? String(row[col.area] == null ? '' : row[col.area]).trim() : '';
+    if (areaRaw) {
+      const areaNorm = normalizeTargetImportText(areaRaw);
+      const paren = (areaRaw.match(/\(([^)]+)\)\s*$/) || [])[1];
+      const namePart = normalizeTargetImportText(areaRaw.replace(/\s*\([^)]+\)\s*$/, ''));
+      areaCandidates = areaCandidates.filter((a) =>
+        normalizeTargetImportText(a.name) === areaNorm ||
+        normalizeTargetImportText(a.name) === namePart ||
+        String(a.code || '').toLowerCase() === areaRaw.toLowerCase() ||
+        String(a.id).toLowerCase() === areaRaw.toLowerCase() ||
+        (paren && (String(a.code || '').toLowerCase() === paren.trim().toLowerCase() || String(a.id).toLowerCase() === paren.trim().toLowerCase())));
+      if (!areaCandidates.length) { errors.push(`Row ${rowNo}: Area "${areaRaw}" is not assigned to this rep (or is not vacant).`); return; }
+    }
     const matches = [];
     areaCandidates.forEach((area) => {
       productCandidates.filter((prod) => prod.lineId === area.lineId).forEach((prod) => matches.push({ area, prod }));
     });
     if (!matches.length) { errors.push(`Row ${rowNo}: Product does not belong to the line of this rep/area.`); return; }
-    if (matches.length > 1) { errors.push(`Row ${rowNo}: Ambiguous — rep/area matches more than one Area in this line. Enter this target manually in Manage Targets.`); return; }
+    if (matches.length > 1) { errors.push(`Row ${rowNo}: Ambiguous — rep matches more than one Area in this line. Fill the Area column to say which Area this target belongs to.`); return; }
     const { area, prod } = matches[0];
 
     const pctParsed = col.pct >= 0 ? parseTargetImportPercent(row[col.pct]) : { empty: true };

@@ -106,6 +106,30 @@ assert.ok(salesSrc.includes('VACANT:${area.code || area.id} - ${area.name}'),
 assert.ok(!/past month|previous month/i.test(extract(salesSrc, 'function saveTarget() {', 'function deleteTarget')),
   'saveTarget does not block past months');
 
+// Area column: a rep can hold more than one Area in the same line.
+areas.push({ id: 'area_4', name: 'Giza VI', code: '212', lineId: 'line_1', repId: 'u_rep1' });
+const header6 = ['Employee Code', 'Area', 'Month', 'Product', 'Target Value', 'Private %'];
+const areaCol = validate([
+  header6,
+  ['REP-001', 'Giza IV (661)', '2026-04', 'Cholerose 10MG', 1000, 60],
+  ['REP-001', '212', '2026-04', 'Cholerose 10MG', 2000, 60],
+  ['REP-001', 'Giza V', '2026-04', 'Cholerose 10MG', 3000, 60],
+  ['VACANT:211 - Giza V', 'Giza V (211)', '2026-04', 'Cholerose 10MG', 4000, 60]
+]);
+assert.strictEqual(areaCol.valid.length, 3, JSON.stringify(areaCol));
+assert.strictEqual(areaCol.errors.length, 1, areaCol.errors.join(' | '));
+assert.ok(/not assigned/.test(areaCol.errors[0]), 'wrong Area for rep rejected');
+assert.ok(areaCol.valid.find((t) => t.areaId === 'area_1'));
+assert.ok(areaCol.valid.find((t) => t.areaId === 'area_4'));
+assert.ok(areaCol.valid.find((t) => t.areaId === 'area_2' && t.repId === null), 'vacant row carries Area');
+// Without Area column the multi-Area rep is ambiguous, with guidance.
+const ambiguous = validate([header, ['REP-001', '2026-04', 'Cholerose 10MG', 1000, 60]]);
+assert.strictEqual(ambiguous.valid.length, 0);
+assert.ok(/Area column/.test(ambiguous.errors[0]), ambiguous.errors[0]);
+areas.pop();
+assert.ok(salesSrc.includes("['Employee Code', 'Area', 'Month', 'Product', 'Target Value', 'Private %']"),
+  'template has Area column');
+
 // Achievements denominators come from the stored snapshot.
 assert.ok(achSrc.includes('targetSplitFactor'), 'achievements splits target by snapshot');
 assert.ok(/privatePercent/.test(achSrc), 'achievements reads privatePercent snapshot');
