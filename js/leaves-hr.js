@@ -1369,6 +1369,15 @@ window.initHrAllLeavesControl = initHrAllLeavesControl;
 window.populateHrAllLeavesFilter = populateHrAllLeavesFilter;
 window.renderHrAllLeaves = renderHrAllLeaves;
 
+// Master data can arrive after first paint (cloud sync); re-render the
+// declared holidays when it lands, or the list stays empty on open.
+document.addEventListener("pharma:storage:synced", () => {
+  try { renderDeclaredHolidaysList(); } catch (err) {}
+});
+document.addEventListener("pharma:cloud:ready", () => {
+  try { renderDeclaredHolidaysList(); } catch (err) {}
+});
+
 document.addEventListener("languageChanged", () => {
   const role = window.normalizeRole
     ? window.normalizeRole(currentUser.role)
