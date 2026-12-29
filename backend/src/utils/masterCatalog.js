@@ -42,6 +42,7 @@ function itemLineIds(item) {
   if (!item || typeof item !== 'object') return [];
   const ids = [];
   if (item.lineId) ids.push(String(item.lineId));
+  if (item.targetLineId) ids.push(String(item.targetLineId));
   if (Array.isArray(item.lineIds)) item.lineIds.forEach((id) => { if (id) ids.push(String(id)); });
   return ids;
 }
@@ -94,6 +95,15 @@ function guardCatalogWrites(payload, base, actor, actorRole, ctx = {}) {
       continue;
     }
     const scoped = SUBTREE_SCOPED_COLLECTIONS.has(key);
+    // A product manager may only write announcements scoped to their own
+    // line(s), mirroring the UI rule; HR/admin keep company-wide reach.
+    const pmAnnouncement = key === 'announcements' && actorRole === 'product_manager';
+    const pmAllowedTargets = new Set(['line_team', 'dm_lm_bu', 'lm_bu', 'bu', 'rep']);
+    const pmMayWrite = (rec) => {
+      if (!pmAnnouncement) return true;
+      if (!rec || !rec.targetLineId || !scope.lineIds.has(String(rec.targetLineId))) return false;
+      return !rec.target || pmAllowedTargets.has(rec.target);
+    };
     const baseById = new Map();
     for (const rec of baseArr) {
       if (rec && rec.id !== undefined && rec.id !== null) baseById.set(String(rec.id), rec);
@@ -107,15 +117,30 @@ function guardCatalogWrites(payload, base, actor, actorRole, ctx = {}) {
       seen.add(id);
       const prev = baseById.get(id);
       if (!prev) {
-        if (!scoped || isItemInActorScope(rec, scope)) {
+        if ((!scoped || isItemInActorScope(rec, scope)) && pmMayWrite(rec)) {
           kept.push(rec);
         } else {
           rejected.push({ collection: key, id, action: 'create', reason: 'out_of_subtree' });
         }
         continue;
       }
-      if (!scoped || isItemInActorScope(prev, scope)) {
+      if ((!scoped || isItemInActorScope(prev, scope)) && pmMayWrite(prev) && pmMayWrite(rec)) {
         kept.push(rec);
+      } else if (key === 'announcements') {
+        // Keep the stored announcement, but still accept read receipts:
+        // marking an announcement read is how every role writes readBy.
+        const merged = { ...prev };
+        if (Array.isArray(rec.readBy)) {
+          const ids = new Set((Array.isArray(prev.readBy) ? prev.readBy : []).map(String));
+          if (actorId) ids.add(actorId);
+          merged.readBy = Array.from(ids);
+        }
+        kept.push(merged);
+        const { readBy: _r, ...recRest } = rec;
+        const { readBy: _p, ...prevRest } = prev;
+        if (JSON.stringify(recRest) !== JSON.stringify(prevRest)) {
+          rejected.push({ collection: key, id, action: 'update', reason: 'out_of_subtree' });
+        }
       } else {
         kept.push(prev);
         if (JSON.stringify(rec) !== JSON.stringify(prev)) {
