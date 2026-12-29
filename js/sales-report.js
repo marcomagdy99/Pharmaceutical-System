@@ -507,7 +507,10 @@ function getFilteredPharmSalesRows() {
   const monthKeys = selectedYear ? selectedMonths.map((m) => `${selectedYear}-${m}`) : [];
   const allowedLineIds = getPharmSalesAllowedLineIds(user);
 
-  let rows = (window.store && window.store.distributorSales ? window.store.distributorSales.getAll() : []).slice();
+  // Match the server report: unmatched-product (no productId) and
+  // bulk-zeroed rows never count, in the fallback either.
+  let rows = (window.store && window.store.distributorSales ? window.store.distributorSales.getAll() : [])
+    .filter((r) => r && r.productId && !r.zeroedByBulk);
 
   if (selectedMonths.length === 0) {
     return [];
@@ -1259,7 +1262,7 @@ function ensureXlsxLoaded() {
   if (_xlsxLoadPromise) return _xlsxLoadPromise;
   _xlsxLoadPromise = new Promise((resolve, reject) => {
     const s = document.createElement('script');
-    s.src = 'js/xlsx.full.min.js?v=' + (window.PHARMA_VERSION || 'v2.3.19');
+    s.src = 'js/xlsx.full.min.js?v=' + (window.PHARMA_VERSION || 'v2.3.20');
     s.onload = () => resolve(true);
     s.onerror = () => {
       _xlsxLoadPromise = null;

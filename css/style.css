@@ -1428,8 +1428,40 @@ a.btn-outline:hover,
 a.btn-outline:focus,
 a.btn-outline:active,
 a.btn-outline:visited { 
-  background: var(--gray-100); 
+  background: var(--surface-hover); 
   color: var(--text-primary); 
+}
+.btn-danger,
+a.btn-danger {
+  background: var(--danger, #dc3545);
+  border: 1px solid var(--danger, #dc3545);
+  color: #ffffff;
+}
+.btn-danger:hover,
+.btn-danger:focus,
+.btn-danger:active,
+a.btn-danger:hover,
+a.btn-danger:focus,
+a.btn-danger:active {
+  background: #bb2d3b;
+  border-color: #b02a37;
+  color: #ffffff;
+}
+.btn-success,
+a.btn-success {
+  background: var(--success, #198754);
+  border: 1px solid var(--success, #198754);
+  color: #ffffff;
+}
+.btn-success:hover,
+.btn-success:focus,
+.btn-success:active,
+a.btn-success:hover,
+a.btn-success:focus,
+a.btn-success:active {
+  background: #157347;
+  border-color: #146c43;
+  color: #ffffff;
 }
 .btn-sm,
 a.btn-sm { 

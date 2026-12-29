@@ -11,6 +11,11 @@ const { resolveStoredChain } = require('../utils/policyEngine');
 const { restoreLockedMoneyFields } = require('../utils/moneyLock');
 const { resolveActorLineIds, isOutsideActorScope } = require('../utils/actorLines');
 const { mapExpenseRow } = require('../utils/seedMappers');
+const {
+  resolveHierarchy, approverIdForStatus, resolveFirstApprover,
+  mergePreservingNonNull, buildApprovalNotification, upsertNotification,
+  loadApproverContext, displayName
+} = require('../utils/approverResolve');
 
 // Only https URLs or plain storage paths may be stored as a receipt reference;
 // javascript:/data: values would become stored XSS when rendered.
@@ -29,15 +34,17 @@ function genId(prefix) {
   return `${prefix}${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
 }
 
-async function syncExpenseIntoMaster(client, mappedExpense, updatedBy) {
+async function syncExpenseIntoMaster(client, mappedExpense, updatedBy, opts = {}) {
   const mRes = await client.query(`SELECT payload FROM app_state WHERE key = 'master_data' FOR UPDATE`);
   if (mRes.rows.length === 0) return;
   const payload = mRes.rows[0].payload && typeof mRes.rows[0].payload === 'object' ? mRes.rows[0].payload : {};
   const list = Array.isArray(payload.expenses) ? payload.expenses.slice() : [];
   const idx = list.findIndex((e) => e && String(e.id) === String(mappedExpense.id));
-  if (idx >= 0) list[idx] = { ...list[idx], ...mappedExpense };
+  // A null from the row must not erase the client's nextApproverId (dual-write race).
+  if (idx >= 0) list[idx] = mergePreservingNonNull(list[idx], mappedExpense, opts.allowNullFields || []);
   else list.unshift(mappedExpense);
   payload.expenses = list;
+  if (opts.notification) upsertNotification(payload, opts.notification);
   await client.query(
     `UPDATE app_state SET payload = $1::jsonb, updated_at = NOW(), updated_by = $2 WHERE key = 'master_data'`,
     [JSON.stringify(payload), updatedBy]
@@ -130,6 +137,50 @@ router.post('/', requireAuth, async (req, res) => {
     const id = body.id ? String(body.id).trim() : genId('exp_');
     const updatedBy = req.user.email || req.user.id || 'system';
 
+    // Resolve the first approver server-side (same hierarchy/Settings chain
+    // the client uses) instead of inserting NULL: the null used to sync over
+    // the client's DM id and the client's notification-carrying master PUT
+    // then 409'd, so the approver's bell never fired.
+    let firstApproverId = null;
+    let firstNotification = null;
+    if (Array.isArray(wf.chain) && wf.chain.length > 0) {
+      const ctx = await loadApproverContext(client);
+      const hierarchy = resolveHierarchy(ctx.users, ctx.areas, {
+        lineId: requestedLineId, areaId: requestedAreaId, requesterId: req.user.id
+      });
+      const first = resolveFirstApprover(wf.chain, hierarchy, ctx.users, req.user.id);
+      if (first.status !== wf.initialStatus) {
+        const approvals = {};
+        for (const step of first.chain) approvals[step] = { status: 'pending' };
+        wf = { ...wf, chain: first.chain, initialStatus: first.status, approvals };
+      }
+      firstApproverId = first.approverId;
+      if (firstApproverId) {
+        const reqName = displayName(ctx.users, req.user.id, req.user.name || '');
+        firstNotification = buildApprovalNotification({
+          kind: 'expense', id, status: wf.initialStatus, approverId: firstApproverId,
+          title: 'Expense Claim Pending Approval',
+          message: `${reqName} submitted an expense claim of ${amount.toLocaleString('en-US')} EGP (${category}) awaiting your approval.`,
+          actorName: reqName, icon: '💵'
+        });
+      }
+    } else if (wf.initialStatus === 'pending_admin') {
+      const ctx = await loadApproverContext(client);
+      const hierarchy = resolveHierarchy(ctx.users, ctx.areas, {
+        lineId: requestedLineId, areaId: requestedAreaId, requesterId: req.user.id
+      });
+      firstApproverId = approverIdForStatus('pending_admin', hierarchy, ctx.users, req.user.id);
+      if (firstApproverId) {
+        const reqName = displayName(ctx.users, req.user.id, req.user.name || '');
+        firstNotification = buildApprovalNotification({
+          kind: 'expense', id, status: wf.initialStatus, approverId: firstApproverId,
+          title: 'Expense Claim Pending Approval',
+          message: `${reqName} submitted an expense claim of ${amount.toLocaleString('en-US')} EGP (${category}) awaiting your approval.`,
+          actorName: reqName, icon: '💵'
+        });
+      }
+    }
+
     await client.query('BEGIN');
     const ins = await client.query(
       `INSERT INTO expenses (
@@ -146,14 +197,14 @@ router.post('/', requireAuth, async (req, res) => {
         Math.round(amount * 100) / 100,
         expenseDate,
         wf.initialStatus,
-        null,
+        firstApproverId,
         sanitizeReceiptRef(body.receiptPath || body.receiptUrl),
         body.notes ? String(body.notes) : null
       ]
     );
     const mapped = mapExpenseRow(ins.rows[0]);
     mapped.approvals = wf.approvals;
-    await syncExpenseIntoMaster(client, mapped, updatedBy);
+    await syncExpenseIntoMaster(client, mapped, updatedBy, { notification: firstNotification });
     await client.query('COMMIT');
     return res.status(201).json({ ok: true, expense: mapped });
   } catch (err) {
@@ -246,13 +297,38 @@ router.patch('/:id', requireAuth, async (req, res) => {
       }
     }
 
+    // A chain change moves the pending step, so the approver moves with it.
+    let patchApproverId = prev.nextApproverId || null;
+    let patchNotification = null;
+    if (nextExpenseStatus !== prev.status) {
+      patchApproverId = null;
+      if (String(nextExpenseStatus).startsWith('pending_')) {
+        const ctx = await loadApproverContext(client);
+        const hierarchy = resolveHierarchy(ctx.users, ctx.areas, {
+          lineId: prev.lineId || null, areaId: prev.areaId || null, requesterId: prev.requesterId
+        });
+        patchApproverId = approverIdForStatus(nextExpenseStatus, hierarchy, ctx.users, prev.requesterId);
+        if (patchApproverId) {
+          const actorName = displayName(ctx.users, req.user.id, req.user.name || '');
+          patchNotification = buildApprovalNotification({
+            kind: 'expense', id, status: nextExpenseStatus, approverId: patchApproverId,
+            title: 'Expense Claim Pending Approval',
+            message: `${actorName} submitted an expense claim of ${Number(candidate.amount || 0).toLocaleString('en-US')} EGP (${candidate.category}) awaiting your approval.`,
+            actorName, icon: '💵'
+          });
+        }
+      }
+    }
     const upd = await client.query(
-      `UPDATE expenses SET amount = $1, category = $2, notes = $3, status = $4, updated_at = NOW() WHERE id = $5 RETURNING *`,
-      [candidate.amount, candidate.category, candidate.notes || null, nextExpenseStatus, id]
+      `UPDATE expenses SET amount = $1, category = $2, notes = $3, status = $4, next_approver_id = $5, updated_at = NOW() WHERE id = $6 RETURNING *`,
+      [candidate.amount, candidate.category, candidate.notes || null, nextExpenseStatus, patchApproverId, id]
     );
     const mapped = mapExpenseRow(upd.rows[0]);
     if (nextExpenseApprovals !== undefined) mapped.approvals = nextExpenseApprovals;
-    await syncExpenseIntoMaster(client, mapped, updatedBy);
+    await syncExpenseIntoMaster(client, mapped, updatedBy, {
+      notification: patchNotification,
+      allowNullFields: nextExpenseStatus !== prev.status ? ['nextApproverId'] : []
+    });
     await client.query('COMMIT');
     if (typeof writeAuditLog === 'function') {
       await writeAuditLog({
@@ -365,13 +441,42 @@ router.post('/:id/decision', requireAuth, async (req, res) => {
     }
     const nextStatus = decided.nextStatus;
 
+    // The next approver (null when final) and their bell notification are
+    // written here, in the same transaction, so they no longer depend on
+    // the client's master PUT winning the dual-write race.
+    let nextApproverId = null;
+    let nextNotification = null;
+    if (String(nextStatus).startsWith('pending_')) {
+      const ctx = await loadApproverContext(client);
+      const hierarchy = resolveHierarchy(ctx.users, ctx.areas, {
+        lineId: prev.lineId || null, areaId: prev.areaId || null, requesterId: prev.requesterId
+      });
+      nextApproverId = approverIdForStatus(nextStatus, hierarchy, ctx.users, prev.requesterId);
+      if (nextApproverId) {
+        const actorName = displayName(ctx.users, req.user.id, req.user.name || '');
+        const stepTitles = {
+          pending_lm: 'Expense Claim Pending Line Manager Approval',
+          pending_bu: 'Expense Claim Pending BU Manager Approval',
+          pending_hr: 'Expense Claim Pending HR Approval'
+        };
+        nextNotification = buildApprovalNotification({
+          kind: 'expense', id, status: nextStatus, approverId: nextApproverId,
+          title: stepTitles[nextStatus] || 'Expense Claim Pending Review',
+          message: `${actorName} approved expense claim of ${Number(prev.amount || 0).toLocaleString('en-US')} EGP submitted by ${displayName(ctx.users, prev.requesterId)}, awaiting your approval.`,
+          actorName, icon: '⏳', link: 'activities.html#expenses'
+        });
+      }
+    }
     const rejReason = decision === 'rejected' ? comment : prev.rejectionReason;
     const upd = await client.query(
-      `UPDATE expenses SET status = $1, rejection_reason = $2, updated_at = NOW() WHERE id = $3 RETURNING *`,
-      [nextStatus, rejReason || null, id]
+      `UPDATE expenses SET status = $1, rejection_reason = $2, next_approver_id = $3, updated_at = NOW() WHERE id = $4 RETURNING *`,
+      [nextStatus, rejReason || null, nextApproverId, id]
     );
     const mapped = mapExpenseRow(upd.rows[0]);
-    await syncExpenseIntoMaster(client, mapped, updatedBy);
+    await syncExpenseIntoMaster(client, mapped, updatedBy, {
+      notification: nextNotification,
+      allowNullFields: ['nextApproverId']
+    });
     await client.query('COMMIT');
     if (typeof writeAuditLog === 'function') {
       await writeAuditLog({
