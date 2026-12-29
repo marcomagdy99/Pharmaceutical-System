@@ -1072,11 +1072,10 @@ function setupModalTargetFilter() {
     const allAreas = (window.store && window.store.areas ? window.store.areas.getAll() : (window.MASTER_DATA && window.MASTER_DATA.areas) || []);
     const mgrLines = window.getUserLines ? window.getUserLines(currentUser.id) : [];
     const mgrLineIds = mgrLines.map((l) => l.id);
-    let dmVacant = allAreas.filter((a) => !a.repId);
+    // Own lines only: same area exists per line, name matching leaks.
+    let dmVacant = allAreas.filter((a) => !a.repId && a.lineId && mgrLineIds.includes(a.lineId));
     if (activeLineId !== "all") {
       dmVacant = dmVacant.filter((a) => a.lineId === activeLineId);
-    } else if (mgrLineIds.length > 0) {
-      dmVacant = dmVacant.filter((a) => !a.lineId || mgrLineIds.includes(a.lineId));
     }
     const myVacantAreas = dmVacant.filter((a) => {
       if (typeof window.isAreaManagedByDm === "function") {
@@ -1103,10 +1102,9 @@ function setupModalTargetFilter() {
     const mgrLines = window.getUserLines ? window.getUserLines(currentUser.id) : [];
     const mgrLineIds = mgrLines.map((l) => l.id);
     let lmVacant = allAreas.filter((a) => !a.repId && _isVacantAreaAuthorized(a, currentUser, role, allUsers));
+    lmVacant = lmVacant.filter((a) => a.lineId && mgrLineIds.includes(a.lineId));
     if (activeLineId !== "all") {
       lmVacant = lmVacant.filter((a) => a.lineId === activeLineId);
-    } else if (mgrLineIds.length > 0) {
-      lmVacant = lmVacant.filter((a) => !a.lineId || mgrLineIds.includes(a.lineId));
     }
 
     sortVacantByLine(lmVacant);

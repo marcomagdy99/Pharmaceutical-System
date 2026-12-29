@@ -866,14 +866,16 @@ function getAreaManagerId(area, allUsers = []) {
     const areaNameLower = String(area.name || "").toLowerCase().trim();
 
     const allDocs = (window.MASTER_DATA && window.MASTER_DATA.doctors) || [];
-    const docWithRep = allDocs.find((d) => (d.areaId === area.id || (d.area && String(d.area).toLowerCase().trim() === areaNameLower)) && d.repId);
+    // Name match must respect line: same area name exists per line.
+    const sameLine = (x) => !x.lineId || !area.lineId || x.lineId === area.lineId;
+    const docWithRep = allDocs.find((d) => (d.areaId === area.id || (d.area && String(d.area).toLowerCase().trim() === areaNameLower && sameLine(d))) && d.repId);
     if (docWithRep) {
       const docRep = userList.find((u) => u.id === docWithRep.repId);
       if (docRep && (docRep.dmId || docRep.managerId)) return docRep.dmId || docRep.managerId;
     }
 
     const allSales = (window.store && window.store.distributorSales ? window.store.distributorSales.getAll() : (window.MASTER_DATA && window.MASTER_DATA.sales) || []);
-    const saleWithDm = allSales.find((s) => (s.areaId === area.id || (s.area && String(s.area).toLowerCase().trim() === areaNameLower)) && s.dmId);
+    const saleWithDm = allSales.find((s) => (s.areaId === area.id || (s.area && String(s.area).toLowerCase().trim() === areaNameLower && sameLine(s))) && s.dmId);
     if (saleWithDm) return saleWithDm.dmId;
 
     if (area.lineId) {

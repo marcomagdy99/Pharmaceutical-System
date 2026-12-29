@@ -174,6 +174,18 @@ function getScopedHospitals(respectActiveFilters = true, opts = null) {
       return [];
     }
 
+    // Own lines only (admin/HR full view): same area exists per line and
+    // manager matching by area name leaks across lines.
+    if (allowedAreaIds && role !== "admin" && role !== "hr") {
+      const ownLineIds = new Set((typeof window.getUserLines === "function" ? window.getUserLines(currentUser.id) : []).map((l) => l.id));
+      const areaById = new Map(allAreas.map((a) => [a.id, a]));
+      allowedAreaIds = allowedAreaIds.filter((id) => {
+        const a = areaById.get(id);
+        return a && a.lineId && ownLineIds.has(a.lineId);
+      });
+      allowedAreaNames = allowedAreaIds.map((id) => (areaById.get(id).name || "").toLowerCase().trim()).filter(Boolean);
+    }
+
     const ignoreTabFilters = Boolean(opts && opts.ignoreTabFilters);
     const lmFilter = ignoreTabFilters ? null : document.getElementById("hospitalLmSelect");
     const dmFilter = ignoreTabFilters ? null : document.getElementById("hospitalDmSelect");

@@ -289,7 +289,7 @@ function populateAchAreas(filterUser) {
   } else {
     const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
     const curRole = curUser ? (window.normalizeRole ? window.normalizeRole(curUser.role) : (curUser.role || '').toLowerCase()) : '';
-    const isAdminViewer = curRole === 'admin' || curRole === 'administrator';
+    const isAdminViewer = curRole === 'admin' || curRole === 'administrator' || curRole === 'hr';
     if (curUser && (curRole === 'district_manager' || curRole === 'dm')) {
       const repsUnderDM = allUsers.filter((u) => u.managerId === curUser.id || u.dmId === curUser.id).map((u) => u.id);
       areasToDisplay = allAreas.filter((a) => {
@@ -345,7 +345,7 @@ function populateAchAreas(filterUser) {
   if (curUser && !isRep && selectedRepVal && selectedRepVal !== 'all' && selectedRepVal !== 'all_reps' && selectedRepVal !== 'all_dms') {
     const allUsersScope = (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
     const viewerRole = window.normalizeRole ? window.normalizeRole(curUser.role) : String(curUser.role || '').toLowerCase();
-    const isAdminViewer = viewerRole === 'admin' || viewerRole === 'administrator';
+    const isAdminViewer = viewerRole === 'admin' || viewerRole === 'administrator' || viewerRole === 'hr';
     if (!isAdminViewer) {
       let viewerAllowedIds = null;
       if (viewerRole === 'district_manager' || viewerRole === 'dm') {
@@ -382,6 +382,16 @@ function populateAchAreas(filterUser) {
       if (viewerAllowedIds) {
         areasToDisplay = areasToDisplay.filter((a) => viewerAllowedIds.has(a.id));
       }
+    }
+  }
+
+  // Vacant areas: own lines only (admin/HR full view). Same area exists
+  // per line and manager matching by name leaks across lines.
+  if (curUser) {
+    const viewerRole = window.normalizeRole ? window.normalizeRole(curUser.role) : String(curUser.role || '').toLowerCase();
+    if (viewerRole !== 'admin' && viewerRole !== 'administrator' && viewerRole !== 'hr') {
+      const ownLineIds = getAchUserLineIds(curUser);
+      areasToDisplay = areasToDisplay.filter((a) => a.repId || (a.lineId && ownLineIds.includes(a.lineId)));
     }
   }
 
