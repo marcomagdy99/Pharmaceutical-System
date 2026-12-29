@@ -63,7 +63,7 @@ function scopeUserDirectoryEntry(u, actorId, actorRole, subSet) {
   if (uid && (uid === actorId || subSet.has(uid))) {
     return safe;
   }
-  const { phone, leaveBalance, leave_balance, dailyTarget, daily_target, ...publicDir } = safe;
+  const { phone, email, leaveBalance, leave_balance, dailyTarget, daily_target, ...publicDir } = safe;
   return publicDir;
 }
 
@@ -247,6 +247,25 @@ function scopeMasterPayload(payload, actor, role, ctx = {}) {
     scoped.quizzes = stripAnswers(scoped.quizzes);
   }
 
+  // companySettings goes out whole to every role today. Strip the parts only
+  // admin/HR screens use: approval workflow definitions (the server derives
+  // chains itself) and any future unknown admin keys stay visible only to
+  // admin/hr; operational keys the client reads stay for everyone.
+  if (scoped.companySettings && typeof scoped.companySettings === 'object' && actorRole !== 'hr') {
+    const OPERATIONAL_SETTING_KEYS = new Set([
+      'branding','publicHolidays','requireGpsValidation','enforceGpsVerification',
+      'gpsMaxDistanceMeters','isThursdayWeekend','secondaryWeekendMode','secondaryWeekendDay',
+      'allowLeaveRollover','leaveRolloverMaxDays','leaveRolloverGraceMonths',
+      'defaultDailyVisitsTarget','minPmVisitsPerDay','visitBacklogLimitDays',
+      'plannedVisitExpiryDays','enforceVisitTimeConflict'
+    ]);
+    const filteredSettings = {};
+    for (const [k, v] of Object.entries(scoped.companySettings)) {
+      if (OPERATIONAL_SETTING_KEYS.has(k)) filteredSettings[k] = v;
+    }
+    scoped.companySettings = filteredSettings;
+  }
+
   if (scoped._activitiesByUser && typeof scoped._activitiesByUser === 'object' && !Array.isArray(scoped._activitiesByUser)) {
     if (actorRole !== 'hr') {
       const filteredActs = {};
@@ -306,7 +325,7 @@ function mergeScopedMasterPayload(base, incoming, actor, role, ctx = {}) {
       const prevU = baseUserMap.get(uid);
       if (!prevU) return u;
       const restored = { ...u };
-      for (const field of ['phone', 'leaveBalance', 'leave_balance', 'dailyTarget', 'daily_target']) {
+      for (const field of ['phone', 'email', 'leaveBalance', 'leave_balance', 'dailyTarget', 'daily_target']) {
         if (restored[field] === undefined && prevU[field] !== undefined) {
           restored[field] = prevU[field];
         }
