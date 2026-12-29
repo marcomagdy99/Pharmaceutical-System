@@ -112,4 +112,25 @@ assert.ok(/privatePercent/.test(achSrc), 'achievements reads privatePercent snap
 assert.ok(!/targets = targets\.filter\(\(t\) => !t\.salesType/.test(achSrc),
   'old total-denominator filter is gone');
 
+// Regression: handleTargetsImportFile must wrap file.arrayBuffer() in a
+// Uint8Array — SheetJS type:'array' parses a raw ArrayBuffer as an empty
+// sheet, so every upload failed with "Missing columns" (found 2026-12-29
+// by generating a real template file and re-importing it).
+assert.ok(salesSrc.includes('window.XLSX.read(new Uint8Array(buf)'),
+  'targets import wraps ArrayBuffer in Uint8Array');
+{
+  const xlsxSandbox = { console };
+  xlsxSandbox.window = xlsxSandbox;
+  vm.runInNewContext(fs.readFileSync(path.join(repoRoot, 'js/xlsx.full.min.js'), 'utf8'), xlsxSandbox);
+  const X = xlsxSandbox.XLSX;
+  const wb = X.utils.book_new();
+  X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet([header, ['REP-001', '2026-12', 'Cholerose 10MG', 1000, 60]]), 'Targets');
+  const buf = Buffer.from(X.write(wb, { type: 'buffer', bookType: 'xlsx' }));
+  const arrayBuffer = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+  const parsed = X.read(new Uint8Array(arrayBuffer), { type: 'array', cellDates: true });
+  const aoa = X.utils.sheet_to_json(parsed.Sheets[parsed.SheetNames[0]], { header: 1, defval: '' });
+  assert.strictEqual(JSON.stringify(aoa[0]), JSON.stringify(header), 'uploaded sheet header survives the read path');
+  assert.strictEqual(validate(aoa).valid.length, 1, 'uploaded sheet validates');
+}
+
 console.log('PASS: targets Private/Bulk split, vacant import, per-row errors');
