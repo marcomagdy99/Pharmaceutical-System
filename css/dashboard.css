@@ -1688,8 +1688,9 @@
 }
 
 [data-theme="dark"] .dm-team-rep-tag {
-    background: var(--text-primary);
-    color: var(--text-muted);
+    background: var(--surface-hover, #262c36);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
 }
 
 .dm-team-modal-footer {
