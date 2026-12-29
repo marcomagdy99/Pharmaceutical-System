@@ -9,14 +9,7 @@
   <title data-i18n="pageTitle">Leaves Management - PharmaCare</title>
 
   <!-- Immediate synchronous theme execution to eliminate Flash of Light Theme -->
-  <script>
-      (function() {
-          try {
-              var theme = localStorage.getItem('pharmaTheme') || 'light';
-              document.documentElement.setAttribute('data-theme', theme);
-          } catch(e) {}
-      })();
-  </script>
+  <script src="js/theme-init.js?v=v2.3.4"></script>
 
   <!-- Google Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -25,31 +18,31 @@
   <!-- Bootstrap CSS -->
   
   <!-- Bootstrap Icons -->
-  <link rel="stylesheet" href="css/fontawesome.min.css?v=v2.3.3">
+  <link rel="stylesheet" href="css/fontawesome.min.css?v=v2.3.4">
   <!-- Custom Styles -->
-  <link rel="stylesheet" href="css/bootstrap.min.css?v=v2.3.3" />
-    <link rel="stylesheet" href="css/style.css?v=v2.3.3">
-    <link rel="stylesheet" href="css/chat.css?v=v2.3.3">
-  <link rel="stylesheet" href="css/leaves.css?v=v2.3.3">
+  <link rel="stylesheet" href="css/bootstrap.min.css?v=v2.3.4" />
+    <link rel="stylesheet" href="css/style.css?v=v2.3.4">
+    <link rel="stylesheet" href="css/chat.css?v=v2.3.4">
+  <link rel="stylesheet" href="css/leaves.css?v=v2.3.4">
   <!-- Core configuration and topbar logic loaded in head for instant synchronous paint -->
           <!-- Core Application & Store -->
-    <script src="js/firebase-config.js?v=v2.3.3" defer></script>
-    <script src="js/auth-service.js?v=v2.3.3" defer></script>
-  <script src="js/core-time.js?v=v2.3.3" defer></script>
-  <script src="js/core-default-data.js?v=v2.3.3" defer></script>
-  <script src="js/core-persistence.js?v=v2.3.3" defer></script>
-  <script src="js/core-helpers.js?v=v2.3.3" defer></script>
-  <script src="js/core-engines.js?v=v2.3.3" defer></script>
-  <script src="js/core-nav.js?v=v2.3.3" defer></script>
-  <script src="js/core-shell.js?v=v2.3.3" defer></script>
-  <script src="js/app.js?v=v2.3.3" defer></script>
-    <script src="js/store.js?v=v2.3.3" defer></script>
-    <script src="js/chat-service.js?v=v2.3.3" defer></script>
+    <script src="js/firebase-config.js?v=v2.3.4" defer></script>
+    <script src="js/auth-service.js?v=v2.3.4" defer></script>
+  <script src="js/core-time.js?v=v2.3.4" defer></script>
+  <script src="js/core-default-data.js?v=v2.3.4" defer></script>
+  <script src="js/core-persistence.js?v=v2.3.4" defer></script>
+  <script src="js/core-helpers.js?v=v2.3.4" defer></script>
+  <script src="js/core-engines.js?v=v2.3.4" defer></script>
+  <script src="js/core-nav.js?v=v2.3.4" defer></script>
+  <script src="js/core-shell.js?v=v2.3.4" defer></script>
+  <script src="js/app.js?v=v2.3.4" defer></script>
+    <script src="js/store.js?v=v2.3.4" defer></script>
+    <script src="js/chat-service.js?v=v2.3.4" defer></script>
     <!-- Firebase SDKs for Realtime Cloud Sync -->
-    <script src="js/firebase-sync.js?v=v2.3.3" defer></script>
+    <script src="js/firebase-sync.js?v=v2.3.4" defer></script>
     <!-- Centralized Cache Invalidation & Force Reload helper -->
-    <script src="js/version.js?v=v2.3.3"></script>
-    <script src="js/cache-bust.js?v=v2.3.3" defer></script>
+    <script src="js/version.js?v=v2.3.4"></script>
+    <script src="js/cache-bust.js?v=v2.3.4" defer></script>
   </head>
 <body>
 
@@ -59,7 +52,7 @@
     <main class="main-content">
             <!-- Unified Topbar Strip -->
       <header class="topbar" id="topbar">
-        <script>if (typeof renderTopbar === "function") renderTopbar();</script>
+        <script src="js/topbar-init.js?v=v2.3.4"></script>
       </header>
 
       <!-- Main Content -->
@@ -75,19 +68,7 @@
               <span id="currentUserRoleBadge" class="badge bg-primary p-2">Role</span>
               <span id="currentUserNameDisplay" class="fw-bold">User Name</span>
             </div>
-            <script>
-              (function() {
-                try {
-                  var u = JSON.parse(sessionStorage.getItem('pharmaUser') || localStorage.getItem('pharmaUser') || '{}');
-                  if (u && u.name) {
-                    var rb = document.getElementById('currentUserRoleBadge');
-                    var nd = document.getElementById('currentUserNameDisplay');
-                    if (rb) rb.textContent = u.role ? u.role.toUpperCase() : '';
-                    if (nd) nd.textContent = u.name;
-                  }
-                } catch(e) {}
-              })();
-            </script>
+            <script src="js/leaves-inline.js?v=v2.3.4"></script>
           </div>
 
           <!-- Leave Balances Cards -->
@@ -464,20 +445,7 @@
                     </div>
                   </div>
                 </div>
-          <script>
-            (function() {
-              try {
-                var u = JSON.parse(sessionStorage.getItem('pharmaUser') || localStorage.getItem('pharmaUser') || '{}');
-                var r = (u.role || '').toLowerCase();
-                if (r === 'hr' || r === 'admin') {
-                  var s1 = document.getElementById('hrHolidaySection');
-                  var s2 = document.getElementById('hrAllLeavesSection');
-                  if (s1) s1.style.display = 'flex';
-                  if (s2) s2.style.display = 'flex';
-                }
-              } catch(e) {}
-            })();
-          </script>
+          
 
                 <div class="card-body p-0">
                   <div class="table-responsive">
@@ -556,11 +524,11 @@
   </div>
 
   
-  <script src="js/workflow-engine.js?v=v2.3.3" defer></script>
-  <script src="js/leaves-core.js?v=v2.3.3" defer></script>
-  <script src="js/leaves-hr.js?v=v2.3.3" defer></script>
-  <script src="js/leaves.js?v=v2.3.3" defer></script>
-    <script src="js/bootstrap.bundle.min.js?v=v2.3.3" defer></script>
-      <script src="js/pretty-select.js?v=v2.3.3" defer></script>
+  <script src="js/workflow-engine.js?v=v2.3.4" defer></script>
+  <script src="js/leaves-core.js?v=v2.3.4" defer></script>
+  <script src="js/leaves-hr.js?v=v2.3.4" defer></script>
+  <script src="js/leaves.js?v=v2.3.4" defer></script>
+    <script src="js/bootstrap.bundle.min.js?v=v2.3.4" defer></script>
+      <script src="js/pretty-select.js?v=v2.3.4" defer></script>
   </body>
 </html>
