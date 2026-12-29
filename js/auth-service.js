@@ -503,10 +503,10 @@
     const role = normalizeRole(user.role);
 
     const restrictions = {
-      "users.html": ["admin", "hr"],
+      "users.html": ["admin"],
       "distributors.html": ["admin"],
-      "areas.html": ["admin", "hr", "business_unit"],
-      "products.html": ["admin", "product_manager"],
+      "areas.html": ["admin"],
+      "products.html": ["admin"],
       "plans-review.html": ["admin", "general_manager", "district_manager", "line_manager", "business_unit"],
       "quizzes.html": ["admin", "general_manager", "business_unit", "line_manager", "district_manager", "medical_rep", "rep", "product_manager"],
       "reports.html": ["admin", "hr", "general_manager", "business_unit", "line_manager", "district_manager", "medical_rep", "rep", "product_manager"],
@@ -517,7 +517,7 @@
       try {
         if (typeof sessionStorage !== "undefined") sessionStorage.setItem("pharma_rbac_denied", "true");
       } catch (e) {}
-      const targetRedirect = !user._unverified && role === "hr" ? "users.html" : "index.html";
+      const targetRedirect = "index.html";
       if (typeof window.location.replace === "function") {
         window.location.replace(targetRedirect);
       }
