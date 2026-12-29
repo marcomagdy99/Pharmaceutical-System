@@ -1262,7 +1262,7 @@ function ensureXlsxLoaded() {
   if (_xlsxLoadPromise) return _xlsxLoadPromise;
   _xlsxLoadPromise = new Promise((resolve, reject) => {
     const s = document.createElement('script');
-    s.src = 'js/xlsx.full.min.js?v=' + (window.PHARMA_VERSION || 'v2.3.20');
+    s.src = 'js/xlsx.full.min.js?v=' + (window.PHARMA_VERSION || 'v2.3.21');
     s.onload = () => resolve(true);
     s.onerror = () => {
       _xlsxLoadPromise = null;
@@ -2425,7 +2425,9 @@ async function handleTargetsImportFile(event) {
   try {
     await ensureXlsxLoaded();
     const buf = await file.arrayBuffer();
-    const wb = window.XLSX.read(buf, { type: 'array', cellDates: true });
+    // SheetJS type:'array' needs a Uint8Array; a raw ArrayBuffer parses as
+    // an empty sheet (every other import in the app wraps it the same way).
+    const wb = window.XLSX.read(new Uint8Array(buf), { type: 'array', cellDates: true });
     const sheet = wb.Sheets[wb.SheetNames[0]];
     const aoa = window.XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
     if (aoa.length > 20001) { showToast('Too many rows. Maximum is 20,000.', 'error'); return; }
