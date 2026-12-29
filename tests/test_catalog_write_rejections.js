@@ -60,18 +60,18 @@ const clone = (v) => JSON.parse(JSON.stringify(v));
   }
   console.log('ok 2 - HR can edit a PM announcement');
 
-  // 3. A DM editing a doctor outside their subtree is still refused, and now says so.
+  // 3. Directory is admin-only: a DM editing any doctor is refused at collection level.
   {
     const payload = clone(base);
     payload.doctors[1].name = 'Renamed by a DM who does not own it';
     const result = guardCatalogWrites(payload, base, { id: 'u_dm1' }, 'district_manager', { subordinateIds: ['u_dm1', 'u_rep1'] });
     assert.strictEqual(payload.doctors[1].name, 'Dr Two', 'the record is restored');
     assert.strictEqual(result.rejected.length, 1);
-    assert.strictEqual(result.rejected[0].id, 'd2');
-    assert.strictEqual(result.rejected[0].action, 'update');
-    assert.strictEqual(result.rejected[0].reason, 'out_of_subtree');
+    assert.strictEqual(result.rejected[0].collection, 'doctors');
+    assert.strictEqual(result.rejected[0].action, 'collection');
+    assert.strictEqual(result.rejected[0].reason, 'role_cannot_write_collection');
   }
-  console.log('ok 3 - an out-of-subtree edit is refused with the record named');
+  console.log('ok 3 - a DM doctor edit is refused, directory is admin-only');
 
   // 4. Deleting a stored record through a master push is refused and reported.
   {
@@ -79,7 +79,7 @@ const clone = (v) => JSON.parse(JSON.stringify(v));
     payload.doctors = payload.doctors.filter((d) => d.id !== 'd1');
     const result = guardCatalogWrites(payload, base, { id: 'u_dm1' }, 'district_manager', { subordinateIds: ['u_dm1', 'u_rep1'] });
     assert.ok(payload.doctors.some((d) => d.id === 'd1'), 'the record survives');
-    const deletion = result.rejected.find((r) => r.id === 'd1' && r.action === 'delete');
+    const deletion = result.rejected.find((r) => r.collection === 'doctors' && r.action === 'collection');
     assert.ok(deletion, 'the deletion is reported');
   }
   console.log('ok 4 - a deletion through the master push is refused and reported');
@@ -119,7 +119,7 @@ const clone = (v) => JSON.parse(JSON.stringify(v));
     assert.strictEqual(result.statusCode, 200, JSON.stringify(result.body));
     assert.ok(Array.isArray(result.body.catalogRejected), 'the body names the refused changes');
     assert.strictEqual(result.body.catalogRejected.length, 1);
-    assert.strictEqual(result.body.catalogRejected[0].id, 'd2');
+    assert.strictEqual(result.body.catalogRejected[0].collection, 'doctors');
     const insert = clientCalls.find((c) => /INSERT INTO app_state/i.test(c.sql));
     const written = JSON.parse(insert.params[0]);
     assert.strictEqual(written.doctors[1].name, 'Dr Two', 'the stored record is untouched');

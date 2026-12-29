@@ -180,8 +180,14 @@
 
   function normalizeTimeSortKey(raw) {
     const s = String(raw || "00:00").trim();
-    const m = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?/);
-    if (m) return `${m[1].padStart(2, "0")}:${m[2]}:${m[3] || "00"}`;
+    const m = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?/i);
+    if (m) {
+      let h = parseInt(m[1], 10);
+      const ap = (m[4] || "").toUpperCase();
+      if (ap === "PM" && h < 12) h += 12;
+      if (ap === "AM" && h === 12) h = 0;
+      return `${String(h).padStart(2, "0")}:${m[2]}:${m[3] || "00"}`;
+    }
     return s;
   }
 
@@ -453,7 +459,7 @@
           repSelect.appendChild(opt);
         });
         repSelect.disabled = false;
-        repSelect.value = eligibleReps.length > 0 ? eligibleReps[0].id : "all";
+        repSelect.value = "all";
       }
     }
 
@@ -664,6 +670,8 @@
       visits = visits.filter((v) => v.gpsStatus === "no_target_coords");
     } else if (selectedGpsFilter === "permission_denied") {
       visits = visits.filter((v) => v.gpsStatus === "permission_denied");
+    } else if (selectedGpsFilter !== "all") {
+      visits = visits.filter((v) => v.gpsStatus === selectedGpsFilter);
     }
 
     // Sort Chronologically by Visit Time (Ascending) to build daily route

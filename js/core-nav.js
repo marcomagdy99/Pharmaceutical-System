@@ -293,9 +293,150 @@ function getNavItemsForRole(role) {
   return { primaryNavItems, managementNavItems };
 }
 
+
+function getRequestsPendingCount(user) {
+  if (!user || !user.id) return 0;
+  const role = normalizeRole(user.role);
+  if (role === "medical_rep" || role === "general_manager") return 0;
+  const data = window.MASTER_DATA || {};
+  const users = (window.store && window.store.users && typeof window.store.users.getAll === "function"
+    ? window.store.users.getAll() : data.users) || [];
+  const userById = new Map(users.filter((u) => u && u.id != null).map((u) => [String(u.id), u]));
+  const expenses = (window.store && window.store.expenses && typeof window.store.expenses.getAll === "function"
+    ? window.store.expenses.getAll() : data.expenses) || [];
+  const services = (window.store && window.store.services && typeof window.store.services.getAll === "function"
+    ? window.store.services.getAll() : data.services) || [];
+  const locations = (window.store && window.store.accountLocationRequests && typeof window.store.accountLocationRequests.getAll === "function"
+    ? window.store.accountLocationRequests.getAll() : data.accountLocationRequests) || [];
+  const myLines = (() => {
+    if (typeof window.getUserLines === "function") {
+      const lines = window.getUserLines(user.id);
+      if (Array.isArray(lines) && lines.length > 0) return lines.map((l) => String(l && l.id ? l.id : l)).filter(Boolean);
+    }
+    if (Array.isArray(user.lineIds) && user.lineIds.length > 0) return user.lineIds.map(String);
+    return user.lineId ? [String(user.lineId)] : [];
+  })();
+  const isPending = (st) => st === "pending" || String(st || "").startsWith("pending_");
+  const ownerOf = (item) => String((item && (item.requesterId || item.repId || item.userId)) || "");
+  const isAncestorOf = (ownerId) => {
+    if (!ownerId || ownerId === String(user.id)) return false;
+    const seen = new Set();
+    const queue = [String(ownerId)];
+    while (queue.length > 0) {
+      const current = userById.get(queue.shift());
+      if (!current) continue;
+      for (const parentId of [current.managerId, current.dmId]) {
+        if (!parentId) continue;
+        const pid = String(parentId);
+        if (pid === String(user.id)) return true;
+        if (!seen.has(pid)) { seen.add(pid); queue.push(pid); }
+      }
+    }
+    return false;
+  };
+  const stepRole = { pending_dm: "district_manager", pending_lm: "line_manager", pending_bu: "business_unit", pending_pm: "product_manager", pending_hr: "hr", pending_admin: "admin" };
+  let count = 0;
+
+  for (const exp of expenses) {
+    if (!exp || !isPending(String(exp.status || "").toLowerCase())) continue;
+    const ownerId = ownerOf(exp);
+    if (!ownerId || ownerId === String(user.id)) continue;
+    const st = String(exp.status).toLowerCase();
+    if (role === "admin") { count++; continue; }
+    if (stepRole[st] !== role) continue;
+    if (role === "hr") { count++; continue; }
+    if (String(exp.nextApproverId || "") === String(user.id) || isAncestorOf(ownerId)) count++;
+  }
+
+  for (const srv of services) {
+    if (!srv) continue;
+    const parentStatus = String(srv.status || "").toLowerCase();
+    if (["approved", "accepted", "rejected", "cancelled", "canceled", "disbursed"].includes(parentStatus)) continue;
+    const ownerId = ownerOf(srv);
+    const isSelfRequester = ownerId === String(user.id);
+    if (srv.isShared && Array.isArray(srv.shares) && srv.shares.length > 0) {
+      const mine = srv.shares.some((sh) => {
+        if (!sh || !isPending(String(sh.status || "").toLowerCase())) return false;
+        const st = String(sh.status).toLowerCase();
+        if (role === "admin") return !isSelfRequester;
+        if (role === "district_manager") return !isSelfRequester && st === "pending_dm" && String(sh.dmId || "") === String(user.id);
+        if (role === "line_manager") return st === "pending_lm" && String(sh.lmId || "") === String(user.id) && String(sh.repId || "") !== String(user.id) && (!isSelfRequester || Boolean(sh.dmId && String(sh.dmId) !== String(user.id)));
+        if (role === "business_unit") return st === "pending_bu" && myLines.includes(String(sh.lineId || "")) && String(sh.repId || "") !== String(user.id) && (!isSelfRequester || Boolean(sh.lmId || sh.dmId));
+        if (role === "product_manager") return !isSelfRequester && String(srv.department || "").toLowerCase() === "marketing" && st === "pending_pm" && myLines.includes(String(sh.lineId || "")) && String(sh.repId || "") !== String(user.id);
+        return false;
+      });
+      if (mine) count++;
+      continue;
+    }
+    if (!isPending(parentStatus) || !ownerId || isSelfRequester) continue;
+    if (role === "admin") { count++; continue; }
+    if (stepRole[parentStatus] !== role) continue;
+    if (role === "product_manager") {
+      if (String(srv.department || "").toLowerCase() === "marketing" && myLines.includes(String(srv.lineId || ""))) count++;
+    } else if (String(srv.nextApproverId || "") === String(user.id) || isAncestorOf(ownerId)) {
+      count++;
+    }
+  }
+
+  const relocationCfg = (data.companySettings && data.companySettings.approvalWorkflows && data.companySettings.approvalWorkflows.relocation) || {};
+  for (const req of locations) {
+    if (!req) continue;
+    const st = String(req.status || "pending").toLowerCase();
+    if (!isPending(st)) continue;
+    const ownerId = ownerOf(req);
+    if (!ownerId || ownerId === String(user.id)) continue;
+    if (role === "admin") { count++; continue; }
+    if (!isAncestorOf(ownerId)) continue;
+    if (role === "district_manager" && (st === "pending" || st === "pending_dm")) count++;
+    else if (role === "line_manager" && st === "pending_lm") count++;
+    else if (role === "line_manager" && (st === "pending" || st === "pending_dm")) {
+      if (relocationCfg.requireDm === false || relocationCfg.requireDM === false) count++;
+      else {
+        const owner = userById.get(ownerId);
+        const dmId = owner && (owner.dmId || owner.managerId);
+        const dmUser = dmId ? userById.get(String(dmId)) : null;
+        const hasActiveDm = Boolean(dmUser && normalizeRole(dmUser.role) === "district_manager" && String(dmUser.status || "Active").toLowerCase() === "active");
+        if (!hasActiveDm) count++;
+      }
+    }
+    else if (role === "business_unit" && st === "pending_bu") count++;
+  }
+
+  return count;
+}
+window.getRequestsPendingCount = getRequestsPendingCount;
+
+
+function updateRequestsNavBadge(user) {
+  const currentUser = user || (typeof checkAuth === "function" ? checkAuth() : null);
+  if (!currentUser || typeof document === "undefined") return;
+  const total = getRequestsPendingCount(currentUser);
+  document.querySelectorAll('a[href="activities.html"]').forEach((link) => {
+    let el = link.querySelector(".nav-pending-badge");
+    if (total > 0) {
+      if (!el) {
+        el = document.createElement("span");
+        el.className = link.classList.contains("sidebar-nav-link")
+          ? "badge bg-danger rounded-pill nav-pending-badge sidebar-pending-badge ms-auto"
+          : "nav-pending-badge";
+        link.appendChild(el);
+      }
+      el.textContent = total > 99 ? "99+" : String(total);
+      el.style.display = "";
+    } else if (el) {
+      el.remove();
+    }
+  });
+}
+window.updateRequestsNavBadge = updateRequestsNavBadge;
+
 function getNavPendingCount(itemId, user) {
   if (!user) return 0;
   const role = normalizeRole(user.role);
+
+  if (itemId === "activities") {
+    try { return getRequestsPendingCount(user); } catch (e) { return 0; }
+  }
 
   if (itemId === "chat") {
     // Chat unread lives on the Team Chat tab, never in the bell.
@@ -565,6 +706,7 @@ function renderTopbar(force = false) {
   if (!user) {
     return;
   }
+  updateRequestsNavBadge(user);
   const lang = "en";
   const activePage = window.currentActivePage || resolveActivePage();
   const theme = document.documentElement.getAttribute("data-theme") || "light";
@@ -572,7 +714,7 @@ function renderTopbar(force = false) {
   const { isImpersonating, originalAdmin } = getImpersonationInfo();
   const originalAdminName = originalAdmin ? (originalAdmin.name || "Admin") : "";
 
-  const pendingBadgeSig = `${getNavPendingCount("plans-review", user)}_${getNavPendingCount("leaves", user)}_${getNavPendingCount("chat", user)}`;
+  const pendingBadgeSig = `${getNavPendingCount("plans-review", user)}_${getNavPendingCount("leaves", user)}_${getNavPendingCount("chat", user)}_${getNavPendingCount("activities", user)}`;
   const renderStateKey = `${user.id}_${user.name || ""}_${user.role}_${lang}_${activePage}_${theme}_${isImpersonating ? "imp" : "norm"}_${pendingBadgeSig}`;
   if (!force && topbarEl.dataset.renderedState === renderStateKey && topbarEl.querySelector(".pharma-topbar-top-row")) {
     if (typeof window.updateWorkflowNotifUI === "function") {

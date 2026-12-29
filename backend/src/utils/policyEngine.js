@@ -187,6 +187,7 @@ function validateVisitAgainstPolicies(visit, userRole, policies, targetPoint = n
 function resolveInitialWorkflowState(moduleKey, requesterRole, amountOrCost, policies) {
   const wfRoot = (policies && policies.approvalWorkflows) || {};
   const cfg = wfRoot[moduleKey]
+    || (moduleKey === 'services' ? (wfRoot.commercialServices || {}) : null)
     || (['gpsRequests', 'accountLocationRequests', 'rescheduleRequests'].includes(moduleKey) ? (wfRoot.relocation || {}) : {});
   const smartSkip = (cfg.smartSkip !== undefined ? cfg.smartSkip : cfg.autoSkipSubmitterRole) !== false;
   const needDm = cfg.requireDM !== undefined ? cfg.requireDM : cfg.requireDm;

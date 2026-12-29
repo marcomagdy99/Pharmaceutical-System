@@ -8,10 +8,10 @@
     <link rel="manifest" href="manifest.json">
     <title>PharmaCare - Reports & Analytics</title>
     <!-- Immediate synchronous theme execution to eliminate Flash of Light Theme (FOUC) -->
-    <script src="js/theme-init.js?v=v2.3.11"></script>
+    <script src="js/theme-init.js?v=v2.3.19"></script>
     <!-- Centralized Cache Invalidation & Force Reload helper -->
-    <script src="js/version.js?v=v2.3.11"></script>
-    <script src="js/cache-bust.js?v=v2.3.11" defer></script>
+    <script src="js/version.js?v=v2.3.19"></script>
+    <script src="js/cache-bust.js?v=v2.3.19" defer></script>
     <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -20,24 +20,24 @@
       rel="stylesheet"
     />
     <!-- Styles -->
-    <link rel="stylesheet" href="css/style.css?v=v2.3.11" />
-    <link rel="stylesheet" href="css/reports.css?v=v2.3.11" />
+    <link rel="stylesheet" href="css/style.css?v=v2.3.19" />
+    <link rel="stylesheet" href="css/reports.css?v=v2.3.19" />
     <!-- Core configuration and topbar logic loaded in head for instant synchronous paint -->
             <!-- Core Application & Store -->
-    <script src="js/firebase-config.js?v=v2.3.11" defer></script>
-    <script src="js/auth-service.js?v=v2.3.11" defer></script>
-  <script src="js/core-time.js?v=v2.3.11" defer></script>
-  <script src="js/core-default-data.js?v=v2.3.11" defer></script>
-  <script src="js/core-persistence.js?v=v2.3.11" defer></script>
-  <script src="js/core-helpers.js?v=v2.3.11" defer></script>
-  <script src="js/core-engines.js?v=v2.3.11" defer></script>
-  <script src="js/core-nav.js?v=v2.3.11" defer></script>
-  <script src="js/core-shell.js?v=v2.3.11" defer></script>
-  <script src="js/app.js?v=v2.3.11" defer></script>
-    <script src="js/store.js?v=v2.3.11" defer></script>
+    <script src="js/firebase-config.js?v=v2.3.19" defer></script>
+    <script src="js/auth-service.js?v=v2.3.19" defer></script>
+  <script src="js/core-time.js?v=v2.3.19" defer></script>
+  <script src="js/core-default-data.js?v=v2.3.19" defer></script>
+  <script src="js/core-persistence.js?v=v2.3.19" defer></script>
+  <script src="js/core-helpers.js?v=v2.3.19" defer></script>
+  <script src="js/core-engines.js?v=v2.3.19" defer></script>
+  <script src="js/core-nav.js?v=v2.3.19" defer></script>
+  <script src="js/core-shell.js?v=v2.3.19" defer></script>
+  <script src="js/app.js?v=v2.3.19" defer></script>
+    <script src="js/store.js?v=v2.3.19" defer></script>
     <!-- Firebase SDKs for Realtime Cloud Sync -->
-    <script src="js/firebase-sync.js?v=v2.3.11" defer></script>
-    <script src="js/sales-api.js?v=v2.3.11" defer></script>
+    <script src="js/firebase-sync.js?v=v2.3.19" defer></script>
+    <script src="js/sales-api.js?v=v2.3.19" defer></script>
   </head>
   <body>
     <div class="app">
@@ -47,7 +47,7 @@
       <main class="main-content">
         <!-- Unified Topbar Strip -->
         <header class="topbar" id="topbar">
-          <script src="js/topbar-init.js?v=v2.3.11"></script>
+          <script src="js/topbar-init.js?v=v2.3.19"></script>
         </header>
         <!-- Page Container -->
         <div class="content" id="pageContent">
@@ -96,6 +96,7 @@
             </div>
             <div id="reportLineInfoText" class="text-muted small"></div>
           </div>
+          <div id="printReportHeader" class="print-report-header" aria-hidden="true"></div>
           <!-- Navigation Tabs -->
           <div class="report-tabs">
             <button
@@ -411,7 +412,7 @@
                     id="exportSalesBtn"
                     onclick="exportSalesReport()"
                   >
-                    <svg class="btn-svg-icon" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Export CSV
+                    <svg class="btn-svg-icon" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Export
                   </button>
                   <a
                     href="distributors.html?tab=import"
@@ -552,7 +553,7 @@
                     onclick="exportAchievementsReport()"
                     title="Export to CSV"
                   >
-                    <svg class="btn-svg-icon" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> <span data-i18n="btnExportCSV">Export CSV</span>
+                    <svg class="btn-svg-icon" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> <span data-i18n="btnExportCSV">Export</span>
                   </button>
                   <button
                     type="button"
@@ -784,7 +785,7 @@
                     id="btnExportCoverageReport"
                     onclick="exportCoverageReport()"
                   >
-                    <svg class="btn-svg-icon" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> <span data-i18n="btnExportCSV">Export CSV</span>
+                    <svg class="btn-svg-icon" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> <span data-i18n="btnExportCSV">Export</span>
                   </button>
                 </div>
               </div>
@@ -876,6 +877,7 @@
                   <thead>
                     <tr>
                       <th>Target Name</th>
+                      <th>Rep</th>
                       <th>Class / Type</th>
                       <th>Specialty</th>
                       <th>Target Frequency</th>
@@ -971,7 +973,7 @@
                     id="btnExportSopsReport"
                     onclick="exportSopsReport()"
                   >
-                    <svg class="btn-svg-icon" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> <span data-i18n="btnExportCSV">Export CSV</span>
+                    <svg class="btn-svg-icon" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> <span data-i18n="btnExportCSV">Export</span>
                   </button>
                 </div>
               </div>
@@ -1179,10 +1181,11 @@
                   <select id="doctorClassFilter" class="form-control"
                   >
                     <option value="all" data-i18n="allClasses">
-                      All Classes (A &amp; B)
+                      All Classes (A, B &amp; C)
                     </option>
                     <option value="A">Class A</option>
                     <option value="B">Class B</option>
+                    <option value="C">Class C</option>
                   </select>
                 </div>
                 <!-- Search -->
@@ -1660,9 +1663,9 @@
                 </div>
                 <div class="sales-actions-right">
                   <button class="btn btn-outline" onclick="exportMissingDaysReport()">
-                    <svg class="btn-svg-icon" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> <span data-i18n="btnExportCSV">Export CSV</span>
+                    <svg class="btn-svg-icon" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> <span data-i18n="btnExportCSV">Export</span>
                   </button>
-                  <button class="btn btn-outline" onclick="window.print()">
+                  <button class="btn btn-outline" onclick="printCurrentReport()">
                     <svg class="btn-svg-icon" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg> <span data-i18n="btnPrint">Print Report</span>
                   </button>
                 </div>
@@ -1723,6 +1726,8 @@
                     <option value="no_target_coords" data-i18n="gpsStatusNoTarget">No Target Coords</option>
                     <option value="target_unresolved" data-i18n="gpsStatusTargetUnresolved">Target Not Confirmed</option>
                     <option value="permission_denied" data-i18n="gpsStatusDenied">GPS Disabled / Denied</option>
+                    <option value="no_coords">No Device Coords</option>
+                    <option value="unverified">Unverified</option>
                   </select>
                 </div>
                 <!-- Line Filter (Hidden to prevent duplicate UI conflict with global #reportLineFilter) -->
@@ -1815,9 +1820,9 @@
                     <svg class="btn-svg-icon" viewBox="0 0 24 24"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg> <span data-i18n="btnOpenFullRouteMap">Open Daily Route in Google Maps</span>
                   </button>
                   <button class="btn btn-outline" onclick="exportGpsTracingReport()">
-                    <svg class="btn-svg-icon" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> <span data-i18n="btnExportCSV">Export CSV</span>
+                    <svg class="btn-svg-icon" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> <span data-i18n="btnExportCSV">Export</span>
                   </button>
-                  <button class="btn btn-outline" onclick="window.print()">
+                  <button class="btn btn-outline" onclick="printCurrentReport()">
                     <svg class="btn-svg-icon" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg> <span data-i18n="btnPrint">Print Report</span>
                   </button>
                 </div>
@@ -1896,6 +1901,8 @@
                     <option value="A">Class A</option>
                     <option value="B">Class B</option>
                     <option value="C">Class C</option>
+                    <option value="Hospital">Hospital</option>
+                    <option value="General">General</option>
                   </select>
                 </div>
                 <!-- Specialty Filter -->
@@ -2053,6 +2060,7 @@
                   >
                     <option value="A">&#9733; Class A (High Priority)</option>
                     <option value="B">Class B (Standard Target)</option>
+                    <option value="C">Class C</option>
                   </select>
                 </div>
                 <!-- Clinic Address -->
@@ -3182,6 +3190,20 @@
                   oninput="updateComputedTargetValue()"
                 />
               </div>
+              <div class="form-group col-span-1">
+                <label class="form-label">Private %</label>
+                <input
+                  type="number"
+                  id="targetPrivatePercentInput"
+                  class="form-control modern-input"
+                  min="0"
+                  max="100"
+                  step="0.5"
+                  placeholder="Line default"
+                  oninput="onTargetPrivatePercentInput()"
+                />
+                <small class="text-muted" id="targetSplitPreview" style="display:block; margin-top:4px;"></small>
+              </div>
               <div class="form-group col-span-2">
                 <label class="form-label">
                   Target Value
@@ -3225,6 +3247,14 @@
               </button>
             </div>
 
+            <div style="margin-top: 16px; display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+              <button type="button" class="btn btn-outline" onclick="downloadTargetsTemplate()">Download Template</button>
+              <button type="button" class="btn btn-outline" onclick="triggerTargetsImport()">Import Targets</button>
+              <input type="file" id="targetsImportFileInput" accept=".xlsx,.xls,.csv" style="display:none" onchange="handleTargetsImportFile(event)" />
+              <small class="text-muted">Template is prefilled with current reps, products and Vacant Areas for the selected Month/Year.</small>
+            </div>
+            <div id="targetsImportResult" style="margin-top:10px;"></div>
+
             <!-- Existing targets table -->
             <div class="table-container" style="margin-top: 18px">
               <table class="report-table">
@@ -3237,6 +3267,7 @@
                     <th>Units</th>
                     <th>Unit Price</th>
                     <th>Value</th>
+                    <th>Private %</th>
                     <th></th>
                   </tr>
                 </thead>
@@ -3353,12 +3384,12 @@
     </div>
 
     <!-- Scripts -->
-    <script src="js/lazy-libs.js?v=v2.3.11" defer></script>
-    <script src="js/interactive-charts.js?v=v2.3.11" defer></script>
+    <script src="js/lazy-libs.js?v=v2.3.19" defer></script>
+    <script src="js/interactive-charts.js?v=v2.3.19" defer></script>
     <!-- xlsx.full.min.js is lazy-loaded on demand in sales-report.js -->
-    <script src="js/export-service.js?v=v2.3.11" defer></script>
-    <script src="js/shared-report.js?v=v2.3.11" defer></script>
-    <script src="js/gps-service.js?v=v2.3.11" defer></script>
+    <script src="js/export-service.js?v=v2.3.19" defer></script>
+    <script src="js/shared-report.js?v=v2.3.19" defer></script>
+    <script src="js/gps-service.js?v=v2.3.19" defer></script>
   </body>
 </html>
 

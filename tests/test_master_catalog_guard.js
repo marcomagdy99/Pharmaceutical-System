@@ -48,11 +48,14 @@ repAdd.doctors.push({ id: 'd9', name: 'Injected', repId: 'u_rep1' });
 guardCatalogWrites(repAdd, base, { id: 'u_rep1', role: 'medical_rep' }, 'medical_rep', repCtx);
 assert.ok(!repAdd.doctors.some((d) => d.id === 'd9'), 'rep must not inject doctors');
 
-// 4. A DM may still update a doctor in their own subtree (GPS pin approval writes lat/lng)
+// 4. Directory is admin-only (Marco, 2026-12-29): even a DM editing a doctor
+//    in their own subtree is refused; approved Location coordinates are
+//    applied server-side in state.js instead.
 const dmPayload = JSON.parse(JSON.stringify(base));
 dmPayload.doctors[0].lat = 30.1;
-guardCatalogWrites(dmPayload, base, { id: 'u_dm1', role: 'district_manager' }, 'district_manager', dmCtx);
-assert.strictEqual(dmPayload.doctors[0].lat, 30.1, 'DM must keep a write to a doctor in their subtree');
+const dmGuard = guardCatalogWrites(dmPayload, base, { id: 'u_dm1', role: 'district_manager' }, 'district_manager', dmCtx);
+assert.strictEqual(dmPayload.doctors[0].lat, undefined, 'DM must not write doctors directly');
+assert.ok(dmGuard.rejected.some((r) => r.collection === 'doctors'), 'the refused DM doctor write is reported');
 assert.strictEqual(dmPayload.doctors[1].name, 'Dr Two', 'DM must not touch a doctor outside their subtree');
 
 // 5. A DM cannot delete a stored doctor

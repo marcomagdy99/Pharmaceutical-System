@@ -176,7 +176,7 @@ function renderDailyTimeline() {
       });
     }
   } else if (isRep) {
-    visitsInRange = visitsInRange.filter((v) => v.repId === user.id);
+    visitsInRange = visitsInRange.filter((v) => v.repId === user.id || matchesCompanionSet(v, new Set([user.id])));
   } else if (selectedRep === 'all') {
     visitsInRange = visitsInRange.filter((v) => allowedTeamSet.has(v.repId) || matchesCompanionSet(v, allowedTeamSet));
   } else if (selectedRep === 'all_reps') {

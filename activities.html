@@ -12,7 +12,7 @@
     <title data-i18n="activitiesTitle">PharmaCare - Field Requests</title>
 
     <!-- Immediate synchronous theme execution to eliminate Flash of Light Theme (FOUC) -->
-    <script src="js/theme-init.js?v=v2.3.11"></script>
+    <script src="js/theme-init.js?v=v2.3.19"></script>
 
     <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -20,30 +20,30 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     
     <!-- Styles -->
-    <link rel="stylesheet" href="css/style.css?v=v2.3.11">
-    <link rel="stylesheet" href="css/chat.css?v=v2.3.11">
-    <link rel="stylesheet" href="css/activities.css?v=v2.3.11">
+    <link rel="stylesheet" href="css/style.css?v=v2.3.19">
+    <link rel="stylesheet" href="css/chat.css?v=v2.3.19">
+    <link rel="stylesheet" href="css/activities.css?v=v2.3.19">
 
     <!-- Core configuration and topbar logic loaded in head for instant synchronous paint -->
             <!-- Core Application & Store -->
-    <script src="js/firebase-config.js?v=v2.3.11" defer></script>
-    <script src="js/auth-service.js?v=v2.3.11" defer></script>
-  <script src="js/core-time.js?v=v2.3.11" defer></script>
-  <script src="js/core-default-data.js?v=v2.3.11" defer></script>
-  <script src="js/core-persistence.js?v=v2.3.11" defer></script>
-  <script src="js/core-helpers.js?v=v2.3.11" defer></script>
-  <script src="js/core-engines.js?v=v2.3.11" defer></script>
-  <script src="js/core-nav.js?v=v2.3.11" defer></script>
-  <script src="js/core-shell.js?v=v2.3.11" defer></script>
-  <script src="js/app.js?v=v2.3.11" defer></script>
-    <script src="js/store.js?v=v2.3.11" defer></script>
-    <script src="js/chat-service.js?v=v2.3.11" defer></script>
+    <script src="js/firebase-config.js?v=v2.3.19" defer></script>
+    <script src="js/auth-service.js?v=v2.3.19" defer></script>
+  <script src="js/core-time.js?v=v2.3.19" defer></script>
+  <script src="js/core-default-data.js?v=v2.3.19" defer></script>
+  <script src="js/core-persistence.js?v=v2.3.19" defer></script>
+  <script src="js/core-helpers.js?v=v2.3.19" defer></script>
+  <script src="js/core-engines.js?v=v2.3.19" defer></script>
+  <script src="js/core-nav.js?v=v2.3.19" defer></script>
+  <script src="js/core-shell.js?v=v2.3.19" defer></script>
+  <script src="js/app.js?v=v2.3.19" defer></script>
+    <script src="js/store.js?v=v2.3.19" defer></script>
+    <script src="js/chat-service.js?v=v2.3.19" defer></script>
     <!-- Firebase SDKs for Realtime Cloud Sync -->
-    <script src="js/firebase-sync.js?v=v2.3.11" defer></script>
-    <script src="js/claims-api.js?v=v2.3.11" defer></script>
+    <script src="js/firebase-sync.js?v=v2.3.19" defer></script>
+    <script src="js/claims-api.js?v=v2.3.19" defer></script>
     <!-- Centralized Cache Invalidation & Force Reload helper -->
-    <script src="js/version.js?v=v2.3.11"></script>
-    <script src="js/cache-bust.js?v=v2.3.11" defer></script>
+    <script src="js/version.js?v=v2.3.19"></script>
+    <script src="js/cache-bust.js?v=v2.3.19" defer></script>
   </head>
 <body>
     <div class="app">
@@ -53,7 +53,7 @@
         <main class="main-content">
             <!-- Unified Topbar Strip -->
             <header class="topbar" id="topbar">
-                <script src="js/topbar-init.js?v=v2.3.11"></script>
+                <script src="js/topbar-init.js?v=v2.3.19"></script>
             </header>
 
             <div class="content" id="pageContent">
@@ -87,6 +87,10 @@
                 <div class="requests-tab-pane active" id="pane-activities">
                     <div class="page-header">
                         <h1 data-i18n="dailyActivities">Daily Activities</h1>
+                        <div class="daily-employee-filter" id="dailyEmployeeFilterWrap" style="display: none;">
+                            <label for="dailyEmployeeSelect">Employee:</label>
+                            <select id="dailyEmployeeSelect" class="form-control" onchange="ActivitiesDaily.onDailyEmployeeChange(this.value)"></select>
+                        </div>
                         <div class="date-navigation">
                             <button class="btn btn-outline" id="prevDayBtn" aria-label="Previous Day" title="Previous Day">&lt;</button>
                             <span id="currentDateDisplay" class="current-date-badge"></span>
@@ -184,6 +188,7 @@
                                 <option value="approved" data-i18n="filterApproved">Approved</option>
                                 <option value="rejected" data-i18n="filterRejected">Rejected</option>
                                 <option value="disbursed" data-i18n="filterDisbursed">Disbursed</option>
+                                <option value="cancelled">Cancelled</option>
                             </select>
                             <select id="expenseFilterCategory" onchange="renderExpensesTab()">
                                 <option value="all" data-i18n="allCategories">All Categories</option>
@@ -334,6 +339,7 @@
                                 <option value="pending" data-i18n="filterPending">Pending Approval</option>
                                 <option value="approved" data-i18n="filterApproved">Approved</option>
                                 <option value="rejected" data-i18n="filterRejected">Rejected</option>
+                                <option value="cancelled">Cancelled</option>
                             </select>
                             <select id="serviceFilterDept" onchange="renderServicesTab()">
                                 <option value="all" data-i18n="allDepts">All Departments</option>
@@ -420,6 +426,7 @@
                                     <th data-i18n="colCode">Code</th>
                                     <th data-i18n="colAllocatedAmount">Allocated Amount (EGP)</th>
                                     <th data-i18n="colDistributedToDms">Distributed to DMs</th>
+                                    <th>Actions</th>
                                 </tr>
                             </thead>
                             <tbody id="buLmAllocationTableBody">
@@ -555,9 +562,9 @@
                     </div>
 
                     <div class="form-group">
-                        <label class="form-label"><span data-i18n="colReceipt">Receipt / Invoice Attachment</span> <span class="required-star">*</span></label>
+                        <label class="form-label"><span data-i18n="colReceipt">Receipt / Invoice Attachment</span></label>
                         <div class="receipt-upload-row">
-                            <input type="file" id="expenseReceiptFileInput" accept="image/*" capture="environment" class="receipt-file-input" onchange="handleReceiptFilePreview(this)">
+                            <input type="file" id="expenseReceiptFileInput" accept="image/*,application/pdf" class="receipt-file-input" onchange="handleReceiptFilePreview(this)">
                             <div id="receiptPreviewBox" class="receipt-preview-thumbnail-box" style="display: none;">
                                 <img id="receiptPreviewImg" src="" alt="preview">
                             </div>
@@ -661,7 +668,7 @@
                         </div>
                         <div class="form-group">
                             <label class="form-label"><span data-i18n="colCost">Estimated Cost (EGP)</span> <span class="required-star">*</span></label>
-                            <input type="number" id="serviceFormCostInput" class="form-control" required min="1" step="1" placeholder="0.00">
+                            <input type="number" id="serviceFormCostInput" class="form-control" required min="1" step="0.01" placeholder="0.00">
                         </div>
                     </div>
 
@@ -691,7 +698,7 @@
                         <!-- Primary Line Share Card -->
                         <div id="sharedPrimaryShareCard" class="shared-primary-card">
                             <div>
-                                <div class="shared-tag-primary">â­ <span data-i18n="sharedPrimaryTitle">Primary Line (Request Initiator)</span></div>
+                                <div class="shared-tag-primary">★ <span data-i18n="sharedPrimaryTitle">Primary Line (Request Initiator)</span></div>
                                 <div class="shared-primary-title" id="sharedPrimaryInfoText">-</div>
                             </div>
                             <div class="shared-percent-control">
@@ -726,7 +733,7 @@
                                 <div class="vertical-divider"></div>
                                 <div class="shared-stat-item">
                                     <span class="shared-stat-label" data-i18n="sharedAllocated">Allocated</span>
-                                    <span class="shared-stat-value" id="sharedValidatorAllocated" class="text-primary-link">0% (0 EGP)</span>
+                                    <span class="shared-stat-value text-primary-link" id="sharedValidatorAllocated">0% (0 EGP)</span>
                                 </div>
                             </div>
                             <div id="sharedValidatorStatusBadge">
@@ -829,13 +836,13 @@
 
     <!-- Scripts -->
     <!-- Modular Field Activities Architecture -->
-    <script src="js/workflow-engine.js?v=v2.3.11" charset="UTF-8" defer></script>
-    <script src="js/activities-core.js?v=v2.3.11" charset="UTF-8" defer></script>
-    <script src="js/activities-tab-daily.js?v=v2.3.11" charset="UTF-8" defer></script>
-    <script src="js/activities-tab-expenses.js?v=v2.3.11" charset="UTF-8" defer></script>
-    <script src="js/activities-tab-services.js?v=v2.3.11" charset="UTF-8" defer></script>
-    <script src="js/activities-tab-budget.js?v=v2.3.11" charset="UTF-8" defer></script>
-    <script src="js/activities-decisions.js?v=v2.3.11" charset="UTF-8" defer></script>
-    <script src="js/activities-init.js?v=v2.3.11" charset="UTF-8" defer></script>
+    <script src="js/workflow-engine.js?v=v2.3.19" charset="UTF-8" defer></script>
+    <script src="js/activities-core.js?v=v2.3.19" charset="UTF-8" defer></script>
+    <script src="js/activities-tab-daily.js?v=v2.3.19" charset="UTF-8" defer></script>
+    <script src="js/activities-tab-expenses.js?v=v2.3.19" charset="UTF-8" defer></script>
+    <script src="js/activities-tab-services.js?v=v2.3.19" charset="UTF-8" defer></script>
+    <script src="js/activities-tab-budget.js?v=v2.3.19" charset="UTF-8" defer></script>
+    <script src="js/activities-decisions.js?v=v2.3.19" charset="UTF-8" defer></script>
+    <script src="js/activities-init.js?v=v2.3.19" charset="UTF-8" defer></script>
   </body>
 </html>

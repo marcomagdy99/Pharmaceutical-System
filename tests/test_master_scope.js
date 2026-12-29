@@ -45,7 +45,7 @@ assert.deepStrictEqual(repView.expenses.map((x) => x.id), ['e1']);
 assert.deepStrictEqual(repView.services.map((x) => x.id), ['s1']);
 assert.deepStrictEqual(repView.leaves.map((x) => x.id), ['lv1']);
 assert.deepStrictEqual(repView.visits.map((x) => x.id), ['v1']);
-assert.strictEqual(repView.doctors.length, 2, 'Reference doctors stay intact');
+assert.deepStrictEqual(repView.doctors.map((d) => d.id), ['d1'], 'Directory is scoped: only the referenced/own doctor reaches the rep');
 
 const repSelfEntry = repView.users.find((u) => u.id === 'u_rep1');
 const repColleagueEntry = repView.users.find((u) => u.id === 'u_rep2');

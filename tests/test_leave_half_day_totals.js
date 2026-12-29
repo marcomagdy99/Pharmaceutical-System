@@ -38,7 +38,7 @@ assert.ok(/const addWeight = Math\.min\(maxWeight - alreadyCharged, isHalfDay \?
   'and cap the day at its own weight');
 
 // --- 3. SOPS: a leave closes the visits inside it, a half day only its own half
-const sopsNames = ['getSopsHalfDayOffPart', 'getSopsDayOffPart', 'getSopsVisitHalf', 'isSopsVisitCounted', 'getSopsLeaveClosedHalves', 'isSopsVisitInsideLeave'];
+const sopsNames = ['getSopsHalfDayOffPart', 'getSopsDayOffPart', 'getSopsVisitHalf', 'isSopsPharmacyVisit', 'isSopsVisitCounted', 'getSopsLeaveClosedHalves', 'isSopsVisitInsideLeave'];
 const sops = new Function('window', sopsNames.map((n) => grab(sopsSrc, n)).join('\n') + '\nreturn {' + sopsNames.join(',') + '};')({
   getLeaveHalfDaySide: (l) => (String((l && l.halfDaySide) || '').toLowerCase() === 'am' ? 'am' : 'pm'),
 });

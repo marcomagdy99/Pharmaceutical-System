@@ -1,9 +1,13 @@
 'use strict';
 const { computeLeaveBalance } = require('./leaveBalance');
 
+const DIRECTORY_KEYS = Object.freeze(['doctors', 'hospitals', 'pharmacies']);
+
 const SCOPED_ARRAY_KEYS = Object.freeze([
   'expenses',
   'services',
+  'requestExpenses',
+  'requestServices',
   'leaves',
   'visits',
   'notifications',
@@ -68,6 +72,8 @@ function scopeUserDirectoryEntry(u, actorId, actorRole, subSet) {
 }
 
 function isMasterItemVisibleToActor(collKey, item, actor, actorRole, subSet, actorLineSet) {
+  if (collKey === 'requestExpenses') collKey = 'expenses';
+  if (collKey === 'requestServices') collKey = 'services';
   if (!item || typeof item !== 'object') return false;
   if (actorRole === 'admin') return true;
   const actorId = String((actor && actor.id) || '');
@@ -168,6 +174,455 @@ function buildContextSets(actor, ctx = {}) {
   return { actorId, subSet, lineSet };
 }
 
+
+function activityReadableUserIds(payload, actor, actorRole, subSet, lineSet) {
+  const actorId = actor && actor.id != null ? String(actor.id) : '';
+  const readable = new Set(subSet || []);
+  if (actorId) readable.add(actorId);
+  const users = payload && Array.isArray(payload.users) ? payload.users : [];
+  if (actorId && users.length > 0) {
+    // Payload hierarchy uses both managerId and dmId (a rep's managerId may
+    // point at the LM while dmId names the DM); DB subordinate ids alone
+    // would hide that DM's reps' Daily Activities.
+    const childrenByParent = new Map();
+    for (const u of users) {
+      if (!u || u.id == null) continue;
+      for (const parentId of [u.managerId, u.dmId]) {
+        if (!parentId) continue;
+        const key = String(parentId);
+        if (!childrenByParent.has(key)) childrenByParent.set(key, []);
+        childrenByParent.get(key).push(String(u.id));
+      }
+    }
+    const queue = [actorId];
+    const seen = new Set(queue);
+    while (queue.length > 0) {
+      const current = queue.shift();
+      for (const childId of childrenByParent.get(current) || []) {
+        if (seen.has(childId)) continue;
+        seen.add(childId);
+        readable.add(childId);
+        queue.push(childId);
+      }
+    }
+    if (actorRole === 'product_manager' && lineSet && lineSet.size > 0) {
+      for (const u of users) {
+        if (!u || u.id == null) continue;
+        const uLines = Array.isArray(u.lineIds) && u.lineIds.length > 0 ? u.lineIds : (u.lineId ? [u.lineId] : []);
+        if (uLines.some((lid) => lineSet.has(String(lid)))) readable.add(String(u.id));
+      }
+    }
+  }
+  return readable;
+}
+
+
+// ---------------------------------------------------------------------------
+// Directory (Doctors/Hospitals/Pharmacies) read scoping, Batch D.
+//
+// The client already scopes every Directory consumer by role; until now the
+// payload still carried the whole company Directory to every rep. The server
+// rule below is a superset of the client rules (Reports Directory lists,
+// Coverage, Visits pickers incl. authorized vacant areas, Accounts Costing,
+// Dashboard, Plans/GPS target resolution, Chat doctor cards) so nothing the
+// UI legitimately shows disappears, while out-of-scope records never leave
+// the server. Admin/HR keep the full Directory (HR Accounts Costing is a
+// full view, Marco 2026-12-29). Records referenced by a record the actor can
+// already see (a visible visit/request/service/activity) stay included even
+// when the target itself sits outside the actor's territory, so names and
+// GPS coordinates never break. Unknown/unowned records fail closed.
+// ---------------------------------------------------------------------------
+
+function dirId(value) {
+  return value === undefined || value === null || String(value) === '' ? '' : String(value);
+}
+
+function recordLineIds(record) {
+  const ids = [];
+  if (!record || typeof record !== 'object') return ids;
+  if (record.lineId) ids.push(String(record.lineId));
+  if (record.line_id) ids.push(String(record.line_id));
+  if (Array.isArray(record.lineIds)) record.lineIds.forEach((id) => { if (id) ids.push(String(id)); });
+  if (Array.isArray(record.line_ids)) record.line_ids.forEach((id) => { if (id) ids.push(String(id)); });
+  return ids;
+}
+
+function recordAreaIds(user) {
+  const ids = [];
+  if (!user || typeof user !== 'object') return ids;
+  if (user.areaId) ids.push(String(user.areaId));
+  if (user.area_id) ids.push(String(user.area_id));
+  if (Array.isArray(user.areaIds)) user.areaIds.forEach((id) => { if (id) ids.push(String(id)); });
+  if (Array.isArray(user.area_ids)) user.area_ids.forEach((id) => { if (id) ids.push(String(id)); });
+  return ids;
+}
+
+function expandPayloadSubtree(users, actorId, initialSet) {
+  const subSet = new Set(initialSet || []);
+  if (actorId) subSet.add(actorId);
+  const childrenByParent = new Map();
+  for (const u of users) {
+    if (!u || u.id == null) continue;
+    for (const parentId of [u.managerId, u.dmId]) {
+      if (!parentId) continue;
+      const key = String(parentId);
+      if (!childrenByParent.has(key)) childrenByParent.set(key, []);
+      childrenByParent.get(key).push(String(u.id));
+    }
+  }
+  const queue = Array.from(subSet);
+  const seen = new Set(queue);
+  while (queue.length > 0) {
+    const current = queue.shift();
+    for (const childId of childrenByParent.get(current) || []) {
+      if (seen.has(childId)) continue;
+      seen.add(childId);
+      subSet.add(childId);
+      queue.push(childId);
+    }
+  }
+  return subSet;
+}
+
+function buildDirectoryContext(payload, actor, actorRole, subSet, lineSet) {
+  const actorId = actor && actor.id != null ? String(actor.id) : '';
+  const users = Array.isArray(payload.users) ? payload.users.filter(Boolean) : [];
+  const areas = Array.isArray(payload.areas) ? payload.areas.filter(Boolean) : [];
+  const productLines = Array.isArray(payload.productLines) ? payload.productLines.filter(Boolean) : [];
+  const userById = new Map(users.filter((u) => u.id != null).map((u) => [String(u.id), u]));
+  const areaById = new Map(areas.filter((a) => a.id != null).map((a) => [String(a.id), a]));
+  const actorRecord = userById.get(actorId) || actor || {};
+
+  const managerRoles = new Set(['district_manager', 'line_manager', 'business_unit', 'general_manager']);
+  const expandedSubSet = managerRoles.has(actorRole)
+    ? expandPayloadSubtree(users, actorId, subSet)
+    : new Set([actorId].filter(Boolean));
+
+  // Effective lines mirror client getUserLines: assigned lines, lines the
+  // actor manages, BU/GM lines derived from subordinates, then area and
+  // manager fallbacks for reps with no explicit line.
+  const effectiveLineIds = new Set(Array.from(lineSet || [], String));
+  recordLineIds(actor).forEach((id) => effectiveLineIds.add(id));
+  recordLineIds(actorRecord).forEach((id) => effectiveLineIds.add(id));
+  productLines.forEach((line) => {
+    if (line.id && String(line.lineManagerId || '') === actorId) effectiveLineIds.add(String(line.id));
+  });
+  areas.forEach((area) => {
+    if (!area.lineId) return;
+    const owners = [area.repId, area.dmId, area.lmId, area.buId, area.managerId, area.districtManagerId];
+    if (owners.some((id) => dirId(id) === actorId)) effectiveLineIds.add(String(area.lineId));
+  });
+  if (actorRole === 'business_unit' || actorRole === 'general_manager') {
+    productLines.forEach((line) => {
+      if (line.id && expandedSubSet.has(String(line.lineManagerId || ''))) effectiveLineIds.add(String(line.id));
+    });
+    expandedSubSet.forEach((uid) => {
+      const sub = userById.get(uid);
+      if (sub) recordLineIds(sub).forEach((id) => effectiveLineIds.add(id));
+    });
+  }
+  if (effectiveLineIds.size === 0) {
+    const actorAreaIds = new Set(recordAreaIds(actorRecord));
+    areas.forEach((area) => {
+      if (area.lineId && (String(area.repId || '') === actorId || actorAreaIds.has(String(area.id)))) {
+        effectiveLineIds.add(String(area.lineId));
+      }
+    });
+  }
+  if (effectiveLineIds.size === 0 && actorRole === 'medical_rep') {
+    const mgr = userById.get(String(actorRecord.dmId || actorRecord.managerId || ''));
+    if (mgr) recordLineIds(mgr).slice(0, 1).forEach((id) => effectiveLineIds.add(id));
+  }
+
+  // Area manager resolution mirrors client getAreaManagerId, precomputed so
+  // vacant-area authorization stays O(areas + directory), not O(areas x all).
+  const dmAreaOwner = new Map();
+  users.forEach((u) => {
+    if (normalizeRoleLocal(u.role) !== 'district_manager') return;
+    recordAreaIds(u).forEach((areaId) => { if (!dmAreaOwner.has(areaId)) dmAreaOwner.set(areaId, String(u.id)); });
+  });
+  const doctorRepByArea = new Map();
+  const doctorRepByNameLine = new Map();
+  (Array.isArray(payload.doctors) ? payload.doctors : []).forEach((doc) => {
+    if (!doc || !doc.repId) return;
+    if (doc.areaId && !doctorRepByArea.has(String(doc.areaId))) doctorRepByArea.set(String(doc.areaId), String(doc.repId));
+    const name = String(doc.area || '').toLowerCase().trim();
+    if (name) {
+      const key = `${name}\u0000${doc.lineId || ''}`;
+      if (!doctorRepByNameLine.has(key)) doctorRepByNameLine.set(key, String(doc.repId));
+      const anyKey = `${name}\u0000`;
+      if (!doctorRepByNameLine.has(anyKey)) doctorRepByNameLine.set(anyKey, String(doc.repId));
+    }
+  });
+  const salesDmByArea = new Map();
+  const salesDmByNameLine = new Map();
+  const salesRows = Array.isArray(payload.sales) ? payload.sales
+    : (Array.isArray(payload.distributorSales) ? payload.distributorSales : []);
+  salesRows.forEach((row) => {
+    if (!row || !row.dmId) return;
+    if (row.areaId && !salesDmByArea.has(String(row.areaId))) salesDmByArea.set(String(row.areaId), String(row.dmId));
+    const name = String(row.area || '').toLowerCase().trim();
+    if (name) {
+      const key = `${name}\u0000${row.lineId || ''}`;
+      if (!salesDmByNameLine.has(key)) salesDmByNameLine.set(key, String(row.dmId));
+      const anyKey = `${name}\u0000`;
+      if (!salesDmByNameLine.has(anyKey)) salesDmByNameLine.set(anyKey, String(row.dmId));
+    }
+  });
+
+  const areaManagerId = (area) => {
+    if (!area) return null;
+    if (area.dmId) return String(area.dmId);
+    if (area.districtManagerId) return String(area.districtManagerId);
+    if (area.managerId) return String(area.managerId);
+    if (area.id && dmAreaOwner.has(String(area.id))) return dmAreaOwner.get(String(area.id));
+    if (area.repId) {
+      const rep = userById.get(String(area.repId));
+      if (rep && (rep.dmId || rep.managerId)) return String(rep.dmId || rep.managerId);
+    }
+    const areaName = String(area.name || '').toLowerCase().trim();
+    const docRepId = (area.id && doctorRepByArea.get(String(area.id)))
+      || doctorRepByNameLine.get(`${areaName}\u0000${area.lineId || ''}`)
+      || doctorRepByNameLine.get(`${areaName}\u0000`);
+    if (docRepId) {
+      const docRep = userById.get(docRepId);
+      if (docRep && (docRep.dmId || docRep.managerId)) return String(docRep.dmId || docRep.managerId);
+    }
+    const saleDmId = (area.id && salesDmByArea.get(String(area.id)))
+      || salesDmByNameLine.get(`${areaName}\u0000${area.lineId || ''}`)
+      || salesDmByNameLine.get(`${areaName}\u0000`);
+    if (saleDmId) return saleDmId;
+    if (area.lineId) {
+      const dmsInLine = users.filter((u) => normalizeRoleLocal(u.role) === 'district_manager'
+        && recordLineIds(u).includes(String(area.lineId)));
+      const lmsInLine = users.filter((u) => normalizeRoleLocal(u.role) === 'line_manager'
+        && recordLineIds(u).includes(String(area.lineId)));
+      if (dmsInLine.length === 1 && lmsInLine.length <= 1) return String(dmsInLine[0].id);
+    }
+    return null;
+  };
+
+  const lineLmCount = new Map();
+  users.forEach((u) => {
+    if (normalizeRoleLocal(u.role) !== 'line_manager') return;
+    recordLineIds(u).forEach((lid) => lineLmCount.set(lid, (lineLmCount.get(lid) || 0) + 1));
+  });
+
+  const isVacantAreaAuthorized = (area) => {
+    if (!area || !actorId) return false;
+    if (actorRole === 'admin' || actorRole === 'hr') return true;
+    if (!area.lineId || !effectiveLineIds.has(String(area.lineId))) return false;
+    if (actorRole === 'product_manager') return true;
+    const mgrId = areaManagerId(area);
+    if (actorRole === 'general_manager') {
+      return Boolean((area.buId && expandedSubSet.has(String(area.buId)))
+        || (mgrId && expandedSubSet.has(mgrId)));
+    }
+    if (actorRole === 'business_unit') {
+      return Boolean(String(area.buId || '') === actorId
+        || (mgrId && expandedSubSet.has(mgrId))
+        || effectiveLineIds.has(String(area.lineId)));
+    }
+    if (actorRole === 'line_manager') {
+      if (String(area.managerId || '') === actorId || String(area.lmId || '') === actorId) return true;
+      if (mgrId && expandedSubSet.has(mgrId)) return true;
+      if (!mgrId && effectiveLineIds.has(String(area.lineId))) {
+        return (lineLmCount.get(String(area.lineId)) || 0) <= 1;
+      }
+      return false;
+    }
+    if (actorRole === 'district_manager') {
+      if (String(area.dmId || '') === actorId || String(area.districtManagerId || '') === actorId) return true;
+      if (area.id && dmAreaOwner.get(String(area.id)) === actorId) return true;
+      return mgrId === actorId;
+    }
+    return false;
+  };
+
+  const allowedAreaIds = new Set();
+  const addArea = (area) => { if (area && area.id != null) allowedAreaIds.add(String(area.id)); };
+  recordAreaIds(actorRecord).forEach((id) => allowedAreaIds.add(id));
+  areas.forEach((area) => {
+    const owners = [area.repId, area.dmId, area.lmId, area.buId, area.managerId, area.districtManagerId]
+      .map(dirId).filter(Boolean);
+    if (owners.some((id) => expandedSubSet.has(id))) addArea(area);
+    if (!area.repId && isVacantAreaAuthorized(area)) addArea(area);
+    if (actorRole === 'product_manager' && area.lineId && effectiveLineIds.has(String(area.lineId))) addArea(area);
+    if (actorRole === 'business_unit' && area.lineId && effectiveLineIds.has(String(area.lineId))) addArea(area);
+    if (actorRole === 'line_manager' && area.lineId && effectiveLineIds.has(String(area.lineId))
+      && (lineLmCount.get(String(area.lineId)) || 0) <= 1) addArea(area);
+  });
+  // Historical territories stay readable for Accounts Costing date ranges.
+  (Array.isArray(payload.territoryHistory) ? payload.territoryHistory : []).forEach((hist) => {
+    if (hist && hist.areaId && expandedSubSet.has(String(hist.repId || ''))) {
+      allowedAreaIds.add(String(hist.areaId));
+    }
+  });
+
+  const allowedAreaNames = [];
+  allowedAreaIds.forEach((areaId) => {
+    const area = areaById.get(areaId);
+    if (!area) return;
+    [area.name, area.nameEn, area.nameAr].forEach((name) => {
+      const clean = String(name || '').toLowerCase().trim();
+      if (clean) allowedAreaNames.push({ name: clean, lineId: area.lineId ? String(area.lineId) : '' });
+    });
+  });
+
+  return {
+    actorId,
+    actorRole,
+    users,
+    areas,
+    userById,
+    areaById,
+    expandedSubSet,
+    effectiveLineIds,
+    allowedAreaIds,
+    allowedAreaNames,
+    lineLmCount,
+    areaManagerId,
+    isVacantAreaAuthorized
+  };
+}
+
+function collectReferencedDirectoryIds(scoped) {
+  const ids = new Set();
+  const add = (value) => { const id = dirId(value); if (id) ids.add(id); };
+  const addFromRecord = (record) => {
+    if (!record || typeof record !== 'object') return;
+    ['doctorId', 'targetId', 'hospitalId', 'pharmacyId', 'accountId'].forEach((key) => add(record[key]));
+    if (Array.isArray(record.doctors)) {
+      record.doctors.forEach((entry) => {
+        if (entry && typeof entry === 'object') add(entry.id || entry.doctorId || entry.targetId);
+        else add(entry);
+      });
+    }
+    if (Array.isArray(record.shares)) record.shares.forEach(addFromRecord);
+  };
+  ['visits', 'expenses', 'services', 'requestExpenses', 'requestServices',
+    'accountLocationRequests', 'gpsRequests', 'rescheduleRequests'].forEach((key) => {
+    (Array.isArray(scoped[key]) ? scoped[key] : []).forEach(addFromRecord);
+  });
+  const activitiesByUser = scoped._activitiesByUser;
+  if (activitiesByUser && typeof activitiesByUser === 'object' && !Array.isArray(activitiesByUser)) {
+    Object.values(activitiesByUser).forEach((acts) => {
+      if (Array.isArray(acts)) acts.forEach(addFromRecord);
+      else if (acts && typeof acts === 'object') {
+        Object.values(acts).forEach((period) => {
+          if (Array.isArray(period)) period.forEach(addFromRecord);
+          else addFromRecord(period);
+        });
+      }
+    });
+  }
+  return ids;
+}
+
+function isDirectoryRecordVisible(record, dirCtx, referencedIds) {
+  if (!record || typeof record !== 'object') return false;
+  const { actorRole, expandedSubSet, effectiveLineIds, allowedAreaIds, allowedAreaNames } = dirCtx;
+  if (actorRole === 'admin' || actorRole === 'hr') return true;
+  if (record.id != null && referencedIds && referencedIds.has(String(record.id))) return true;
+  if (!dirCtx.actorId) return false;
+
+  const ownerIds = [record.repId, record.userId, record.dmId, record.lmId,
+    record.managerId, record.buId, record.districtManagerId].map(dirId).filter(Boolean);
+  if (ownerIds.some((id) => expandedSubSet.has(id))) return true;
+
+  const area = record.areaId ? dirCtx.areaById.get(String(record.areaId)) : null;
+  if (record.areaId && allowedAreaIds.has(String(record.areaId))) return true;
+  if (area) {
+    const areaOwners = [area.repId, area.dmId, area.lmId, area.buId, area.managerId, area.districtManagerId]
+      .map(dirId).filter(Boolean);
+    if (areaOwners.some((id) => expandedSubSet.has(id))) return true;
+    if (!area.repId && dirCtx.isVacantAreaAuthorized(area)) return true;
+  }
+
+  const itemLineIds = recordLineIds(record);
+  if (area && area.lineId && !itemLineIds.includes(String(area.lineId))) itemLineIds.push(String(area.lineId));
+  const lineMatch = itemLineIds.some((lid) => effectiveLineIds.has(lid));
+  if (lineMatch && ['product_manager', 'business_unit', 'general_manager'].includes(actorRole)) return true;
+  if (lineMatch && actorRole === 'line_manager'
+    && itemLineIds.some((lid) => effectiveLineIds.has(lid) && (dirCtx.lineLmCount.get(lid) || 0) <= 1)) return true;
+  if (actorRole === 'product_manager' && ownerIds.length > 0) {
+    const ownerInLine = ownerIds.some((id) => {
+      const owner = dirCtx.userById.get(id);
+      return owner && recordLineIds(owner).some((lid) => effectiveLineIds.has(lid));
+    });
+    if (ownerInLine) return true;
+  }
+
+  // Legacy records linked by area name only (no areaId/repId).
+  if (!record.areaId && !record.repId && record.area) {
+    const name = String(record.area).toLowerCase().trim();
+    const itemLine = itemLineIds[0] || '';
+    return allowedAreaNames.some((entry) => entry.name === name
+      && (!itemLine || !entry.lineId || itemLine === entry.lineId));
+  }
+  return false;
+}
+
+function scopeDirectoryCollections(scoped, payload, actor, actorRole, subSet, lineSet) {
+  if (actorRole === 'admin' || actorRole === 'hr') return;
+  const dirCtx = buildDirectoryContext(payload, actor, actorRole, subSet, lineSet);
+  const referencedIds = collectReferencedDirectoryIds(scoped);
+  for (const key of DIRECTORY_KEYS) {
+    if (Array.isArray(scoped[key])) {
+      scoped[key] = scoped[key].filter((record) => isDirectoryRecordVisible(record, dirCtx, referencedIds));
+    }
+  }
+}
+
+// A scoped client sends back only the Directory records it received. Restoring
+// the stored collection silently keeps hidden records intact and produces no
+// catalogRejected noise; an actual edit/new/delete attempt is left untouched
+// so the catalog guard still refuses and reports it (Directory is admin-only).
+function mergeDirectoryCollections(base, next, actor, actorRole, subSet, lineSet) {
+  if (actorRole === 'admin') return;
+  const dirCtx = buildDirectoryContext(base, actor, actorRole, subSet, lineSet);
+  // Referenced exception on merge uses only records visible to the actor.
+  const visibleBase = { ...base };
+  for (const key of SCOPED_ARRAY_KEYS) {
+    if (Array.isArray(base[key])) {
+      visibleBase[key] = base[key].filter((item) =>
+        isMasterItemVisibleToActor(key, item, actor, actorRole, subSet, lineSet));
+    }
+  }
+  if (base._activitiesByUser && typeof base._activitiesByUser === 'object' && actorRole !== 'hr') {
+    const readableIds = activityReadableUserIds(base, actor, actorRole, subSet, lineSet);
+    visibleBase._activitiesByUser = {};
+    for (const [uid, acts] of Object.entries(base._activitiesByUser)) {
+      if (readableIds.has(String(uid))) visibleBase._activitiesByUser[uid] = acts;
+    }
+  }
+  const referencedIds = collectReferencedDirectoryIds(visibleBase);
+
+  for (const key of DIRECTORY_KEYS) {
+    if (!Array.isArray(base[key]) || !Array.isArray(next[key])) continue;
+    const baseById = new Map(base[key].filter((r) => r && r.id != null).map((r) => [String(r.id), r]));
+    const incomingById = new Map();
+    let hasAttempt = false;
+    for (const record of next[key]) {
+      if (!record || record.id == null) { hasAttempt = true; continue; }
+      const id = String(record.id);
+      incomingById.set(id, record);
+      const prev = baseById.get(id);
+      if (!prev || JSON.stringify(record) !== JSON.stringify(prev)) hasAttempt = true;
+    }
+    if (!hasAttempt) {
+      for (const prev of base[key]) {
+        if (!prev || prev.id == null) continue;
+        if (isDirectoryRecordVisible(prev, dirCtx, referencedIds) && !incomingById.has(String(prev.id))) {
+          hasAttempt = true;
+          break;
+        }
+      }
+    }
+    if (!hasAttempt) next[key] = base[key];
+  }
+}
+
 function scopeMasterPayload(payload, actor, role, ctx = {}) {
   if (!payload || typeof payload !== 'object') return payload;
   const actorRole = normalizeRoleLocal(role || (actor && actor.role));
@@ -257,7 +712,7 @@ function scopeMasterPayload(payload, actor, role, ctx = {}) {
       'gpsMaxDistanceMeters','isThursdayWeekend','secondaryWeekendMode','secondaryWeekendDay',
       'allowLeaveRollover','leaveRolloverMaxDays','leaveRolloverGraceMonths',
       'defaultDailyVisitsTarget','minPmVisitsPerDay','visitBacklogLimitDays',
-      'plannedVisitExpiryDays','enforceVisitTimeConflict'
+      'plannedVisitExpiryDays','enforceVisitTimeConflict','missingDaysTargetDeduction'
     ]);
     const filteredSettings = {};
     for (const [k, v] of Object.entries(scoped.companySettings)) {
@@ -268,15 +723,20 @@ function scopeMasterPayload(payload, actor, role, ctx = {}) {
 
   if (scoped._activitiesByUser && typeof scoped._activitiesByUser === 'object' && !Array.isArray(scoped._activitiesByUser)) {
     if (actorRole !== 'hr') {
+      const readableIds = activityReadableUserIds(payload, actor, actorRole, subSet, lineSet);
       const filteredActs = {};
       for (const [uid, acts] of Object.entries(scoped._activitiesByUser)) {
-        if (String(uid) === actorId || subSet.has(String(uid))) {
+        if (readableIds.has(String(uid))) {
           filteredActs[uid] = acts;
         }
       }
       scoped._activitiesByUser = filteredActs;
     }
   }
+
+  // Directory last: the referenced-target exception reads the already-scoped
+  // visits/requests/activities above.
+  scopeDirectoryCollections(scoped, payload, actor, actorRole, subSet, lineSet);
 
   return scoped;
 }
@@ -334,23 +794,29 @@ function mergeScopedMasterPayload(base, incoming, actor, role, ctx = {}) {
     });
   }
 
-  if (safeBase._activitiesByUser && typeof safeBase._activitiesByUser === 'object' && !Array.isArray(safeBase._activitiesByUser)) {
+  if ((safeBase._activitiesByUser && typeof safeBase._activitiesByUser === 'object' && !Array.isArray(safeBase._activitiesByUser)) ||
+      (next._activitiesByUser && typeof next._activitiesByUser === 'object' && !Array.isArray(next._activitiesByUser))) {
     const incActs = (next._activitiesByUser && typeof next._activitiesByUser === 'object' && !Array.isArray(next._activitiesByUser))
       ? next._activitiesByUser
       : {};
-    const mergedActs = { ...safeBase._activitiesByUser };
+    const mergedActs = { ...((safeBase._activitiesByUser && typeof safeBase._activitiesByUser === 'object' && !Array.isArray(safeBase._activitiesByUser)) ? safeBase._activitiesByUser : {}) };
     for (const [uid, val] of Object.entries(incActs)) {
-      if (actorRole === 'hr' || String(uid) === actorId || subSet.has(String(uid))) {
+      // Daily Activities are written by their owner only (admin excepted
+      // above): managers and HR may read the team, never log for them.
+      if (String(uid) === actorId) {
         mergedActs[uid] = val;
       }
     }
     next._activitiesByUser = mergedActs;
   }
 
+  mergeDirectoryCollections(safeBase, next, actor, actorRole, subSet, lineSet);
+
   return next;
 }
 
 module.exports = {
+  DIRECTORY_KEYS,
   SCOPED_ARRAY_KEYS,
   isMasterItemVisibleToActor,
   scopeMasterPayload,

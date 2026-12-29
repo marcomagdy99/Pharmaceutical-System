@@ -322,7 +322,7 @@ const directoryTranslations = {
     btnExportDoctors: 'Export Directory',
     btnExportHospitals: 'Export Directory',
     btnExportPharmacies: 'Export Directory',
-    btnExportCSV: 'Export CSV',
+    btnExportCSV: 'Export',
     importDoctorsTitle: 'Import Doctors from Sheet',
     importDoctorsSubtitle: 'Download our standardized English template, fill physician data, and upload for instant bulk import.',
     importPharmaciesTitle: 'Import Pharmacies from Sheet',
@@ -540,6 +540,15 @@ function setupRolePermissions(user) {
     });
   }
   
+  // GPS Tracing tab button ships hidden; its own script is lazy, so
+  // visibility must be decided here or the tab can never be opened.
+  const gpsBtn = document.getElementById('tabBtn-gps-tracing');
+  if (gpsBtn) {
+    const cs = ((window.store && window.store.companySettings) ? window.store.companySettings.get()
+      : (window.MASTER_DATA && window.MASTER_DATA.companySettings)) || {};
+    const gpsOn = cs.requireGpsValidation !== undefined ? Boolean(cs.requireGpsValidation) : Boolean(cs.enforceGpsVerification);
+    gpsBtn.style.display = (!isHr && gpsOn) ? 'inline-flex' : 'none';
+  }
   if (isAdmin) {
     document.body.classList.add('is-admin');
   } else {
@@ -686,10 +695,62 @@ function switchReportTab(tabKey) {
       if (typeof window.refreshActiveReportIfVisible === 'function') {
         window.refreshActiveReportIfVisible();
       }
-    }).catch(() => {});
+    }).catch(() => { if (typeof showToast === 'function') showToast('Report failed to load. Check connection and try again.', 'error'); });
   }
 }
 window.switchReportTab = switchReportTab;
+
+// Lazy-tab buttons: inline onclick handlers live in lazy scripts, so a fast
+// click (or failed load) used to throw silently. Stub every such handler:
+// load its tab script first, then call the real function.
+const REPORT_HANDLER_TABS = {
+  renderSalesReport:'sales', exportSalesReport:'sales', togglePharmSalesMonthDropdown:'sales',
+  toggleSelectAllPharmSalesMonths:'sales', onPharmSalesSearchInput:'sales', selectPharmSalesPeriodPreset:'sales',
+  openTargetsModal:'sales', closeTargetsModal:'sales', saveTarget:'sales', onTargetLineFilterChange:'sales',
+  onTargetProductSelectChange:'sales', updateComputedTargetValue:'sales', resetTargetForm:'sales',
+  onTargetPrivatePercentInput:'sales', downloadTargetsTemplate:'sales', triggerTargetsImport:'sales',
+  handleTargetsImportFile:'sales', confirmTargetsImport:'sales',
+  renderAchievementsReport:'achievements', exportAchievementsReport:'achievements',
+  toggleAchMonthDropdown:'achievements', toggleSelectAllAchMonths:'achievements',
+  renderDailyTimeline:'timeline', setTimelinePreset:'timeline',
+  renderCoverageReport:'coverage', exportCoverageReport:'coverage', resetCoverageDrilldown:'coverage',
+  renderSopsReport:'sops', exportSopsReport:'sops', toggleSopsMonthDropdown:'sops',
+  toggleSelectAllSopsMonths:'sops', selectSopsQuarter:'sops',
+  renderDoctorsReport:'doctors', exportDoctorsReport:'doctors', openDoctorModal:'doctors', exportDoctorsDirectory:'doctors', saveDoctor:'doctors', closeDoctorModal:'doctors', confirmDeleteDoctor:'doctors', closeDeleteDoctorModal:'doctors',
+  renderHospitalsReport:'hospitals', exportHospitalsReport:'hospitals', openHospitalModal:'hospitals', exportHospitalsDirectory:'hospitals', saveHospital:'hospitals', closeHospitalModal:'hospitals', confirmDeleteHospital:'hospitals', closeDeleteHospitalModal:'hospitals',
+  renderPharmaciesReport:'pharmacies', exportPharmaciesReport:'pharmacies', openPharmacyModal:'pharmacies', exportPharmaciesDirectory:'pharmacies', savePharmacy:'pharmacies', closePharmacyModal:'pharmacies', confirmDeletePharmacy:'pharmacies', closeDeletePharmacyModal:'pharmacies',
+  renderMissingDaysReport:'missing-days', exportMissingDaysReport:'missing-days',
+  setMissingDaysPreset:'missing-days', onMissingDaysLineChange:'missing-days', closeMissingDaysDetailsModal:'missing-days',
+  renderGpsTracingReport:'gps-tracing', exportGpsTracingReport:'gps-tracing',
+  setGpsDatePreset:'gps-tracing', onGpsLineChange:'gps-tracing', openFullDailyGpsRouteMap:'gps-tracing',
+  renderAccountsCostingReport:'accounts-costing', exportAccountsCostingToExcel:'accounts-costing', setAccountsCostingPeriodPreset:'accounts-costing', closeAccountsCostingBreakdownModal:'accounts-costing',
+  resetAccountsCostingFilters:'accounts-costing', onAccountsCostingLineChange:'accounts-costing',
+  onAccountsCostingDmChange:'accounts-costing', onAccountsCostingRepChange:'accounts-costing',
+  onAccountsCostingSearchInput:'accounts-costing'
+};
+Object.entries(REPORT_HANDLER_TABS).forEach(([fn, tab]) => {
+  if (typeof window[fn] === 'function') return;
+  const stub = function (...args) {
+    ensureReportScript(tab).then(() => {
+      initReportTabFilters(tab, typeof checkAuth === 'function' ? checkAuth() : null);
+      if (typeof window[fn] === 'function' && window[fn] !== stub) window[fn](...args);
+    }).catch(() => { if (typeof showToast === 'function') showToast('Report failed to load. Check connection and try again.', 'error'); });
+  };
+  window[fn] = stub;
+});
+// Stale results: any filter without its own refresh handler re-renders the
+// visible report on change, so screen/export never lag the filters.
+document.addEventListener('change', (e) => {
+  const el = e.target;
+  if (!el || !el.closest || !el.closest('.report-content-panel')) return;
+  if (el.getAttribute && el.getAttribute('onchange') && !el.classList.contains('month-checkbox')) return;
+  if (el.type === 'checkbox' && !el.classList.contains('month-checkbox')) return;
+  clearTimeout(window.__reportStaleTimer);
+  window.__reportStaleTimer = setTimeout(() => {
+    if (typeof window.refreshActiveReportIfVisible === 'function') window.refreshActiveReportIfVisible();
+  }, 60);
+});
+
 
 // ============================================================================
 // Section 6: Cascading Hierarchy Filters Setup
@@ -754,9 +815,10 @@ function populateReportLineFilter(user) {
         opt.textContent = l.name;
         lineSelect.appendChild(opt);
       });
-      lineSelect.value = userLines[0].id;
-      window.selectedReportLineId = userLines[0].id;
-      lineSelect.disabled = true;
+      const keep = userLines.some((l) => l.id === curVal) ? curVal : userLines[0].id;
+      lineSelect.value = keep;
+      window.selectedReportLineId = keep;
+      lineSelect.disabled = userLines.length < 2;
     } else {
       const opt = document.createElement('option');
       opt.value = '';
@@ -1767,9 +1829,232 @@ function populateRepsFilter(repSelect, dmId = null, lineId = null) {
 }
 
 // ============================================================================
-function printCurrentReport() {
-  window.print();
+// Print: every filtered result, with the active tab's filters/period in a header.
+// Pharmacies Sales is the only paginated tab; its prepare/restore hooks swap the
+// 100-row screen page for the full filtered set only while printing.
+const REPORT_PRINT_CONFIG = {
+  sales: { resultsId: 'salesResultsContainer', renderName: 'renderSalesReport' },
+  achievements: { resultsId: 'achievementsResultsContainer', renderName: 'renderAchievementsReport' },
+  timeline: { resultsId: 'timelineResultsContainer', renderName: 'renderDailyTimeline' },
+  coverage: { resultsId: 'coverageResultsContainer', renderName: 'renderCoverageReport' },
+  sops: { resultsId: 'sopsResultsContainer', renderName: 'renderSopsReport' },
+  doctors: { resultsId: 'doctorsResultsContainer', renderName: 'renderDoctorsReport' },
+  hospitals: { resultsId: 'hospitalsResultsContainer', renderName: 'renderHospitalsReport' },
+  pharmacies: { resultsId: 'pharmaciesResultsContainer', renderName: 'renderPharmaciesReport' },
+  'missing-days': { resultsId: 'missingDaysResultsContainer', renderName: 'renderMissingDaysReport' },
+  'gps-tracing': { resultsId: 'gpsTracingResultsContainer', renderName: 'renderGpsTracingReport' },
+  'accounts-costing': { resultsId: 'accountsCostingResultsContainer', renderName: 'renderAccountsCostingReport' },
+};
+let _reportPrintInProgress = false;
+
+function cleanReportPrintText(value) {
+  return String(value || '').replace(/\s+/g, ' ').trim().replace(/:$/, '');
 }
+
+function getReportPrintControlLabel(control, panel) {
+  if (!control) return '';
+  const aria = cleanReportPrintText(control.getAttribute && control.getAttribute('aria-label'));
+  if (aria) return aria;
+  if (control.id && panel) {
+    const labels = panel.querySelectorAll('label[for]');
+    for (let i = 0; i < labels.length; i += 1) {
+      if (labels[i].htmlFor === control.id) return cleanReportPrintText(labels[i].textContent);
+    }
+  }
+  const field = control.closest && control.closest('.sales-filter-field, .form-group, .filter-field, .achievements-filter-field');
+  if (field) {
+    const labels = field.querySelectorAll('label');
+    for (let i = 0; i < labels.length; i += 1) {
+      if (!labels[i].contains(control)) return cleanReportPrintText(labels[i].textContent);
+    }
+  }
+  const previous = control.previousElementSibling;
+  if (previous && previous.tagName === 'LABEL') return cleanReportPrintText(previous.textContent);
+  const placeholder = cleanReportPrintText(control.getAttribute && control.getAttribute('placeholder'));
+  if (placeholder) return placeholder;
+  return cleanReportPrintText(String(control.id || control.name || 'Filter')
+    .replace(/(Select|Input|Filter)$/i, '')
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[-_]+/g, ' '));
+}
+
+function isReportPrintControlVisible(control, panel) {
+  if (!control || control.disabled && control.type === 'hidden') return false;
+  const type = String(control.type || '').toLowerCase();
+  if (['hidden', 'file', 'password', 'button', 'submit', 'reset', 'image'].includes(type)) return false;
+  if (control.closest && control.closest('.custom-modal, .modal, [hidden]')) return false;
+  let node = control;
+  while (node && node !== panel) {
+    if (node.classList && node.classList.contains('multi-select-menu')) break;
+    const style = typeof window.getComputedStyle === 'function' ? window.getComputedStyle(node) : null;
+    if (style && (style.display === 'none' || style.visibility === 'hidden')) return false;
+    node = node.parentElement;
+  }
+  return true;
+}
+
+function collectReportPrintFilters(panel) {
+  const entries = [];
+  const seen = new Set();
+  const addEntry = (label, value) => {
+    const cleanLabel = cleanReportPrintText(label);
+    const cleanValue = cleanReportPrintText(value);
+    if (!cleanLabel || !cleanValue) return;
+    const key = `${cleanLabel.toLowerCase()}\u0000${cleanValue.toLowerCase()}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    entries.push({ label: cleanLabel, value: cleanValue });
+  };
+
+  const lineSelect = document.getElementById('reportLineFilter');
+  let globalLineValue = '';
+  if (lineSelect) {
+    const selected = lineSelect.options && lineSelect.selectedIndex >= 0
+      ? lineSelect.options[lineSelect.selectedIndex]
+      : null;
+    globalLineValue = cleanReportPrintText(selected ? selected.textContent : lineSelect.value);
+    addEntry('Product Line', globalLineValue);
+  }
+  if (!panel) return entries;
+
+  const controls = Array.from(panel.querySelectorAll('select, input, textarea'))
+    .filter((control) => isReportPrintControlVisible(control, panel));
+  const checkboxGroups = new Map();
+  controls.filter((control) => String(control.type || '').toLowerCase() === 'checkbox').forEach((control) => {
+    const container = control.closest && control.closest('.multi-select-container');
+    const field = control.closest && control.closest('.sales-filter-field, .form-group, .filter-field');
+    const key = (container && container.id) || control.name || (field && getReportPrintControlLabel(control, panel)) || control.id;
+    if (!checkboxGroups.has(key)) checkboxGroups.set(key, []);
+    checkboxGroups.get(key).push(control);
+  });
+
+  const handledCheckboxes = new Set();
+  controls.forEach((control) => {
+    const type = String(control.type || '').toLowerCase();
+    if (type === 'checkbox') {
+      if (handledCheckboxes.has(control)) return;
+      const container = control.closest && control.closest('.multi-select-container');
+      const field = control.closest && control.closest('.sales-filter-field, .form-group, .filter-field');
+      const key = (container && container.id) || control.name || (field && getReportPrintControlLabel(control, panel)) || control.id;
+      const group = checkboxGroups.get(key) || [control];
+      group.forEach((item) => handledCheckboxes.add(item));
+      const optionControls = group.filter((item) => !/selectall/i.test(item.id || ''));
+      if (optionControls.length > 1 || container) {
+        const checkedLabels = optionControls.filter((item) => item.checked).map((item) => {
+          const wrappingLabel = item.closest && item.closest('label');
+          return cleanReportPrintText(wrappingLabel ? wrappingLabel.textContent : item.value);
+        }).filter(Boolean);
+        addEntry(getReportPrintControlLabel(optionControls[0] || control, panel), checkedLabels.join(', '));
+      } else {
+        const wrappingLabel = control.closest && control.closest('label');
+        const label = cleanReportPrintText(wrappingLabel ? wrappingLabel.textContent : '')
+          || getReportPrintControlLabel(control, panel);
+        addEntry(label, control.checked ? 'Yes' : 'No');
+      }
+      return;
+    }
+    if (type === 'radio') {
+      if (control.checked) addEntry(getReportPrintControlLabel(control, panel), control.value);
+      return;
+    }
+
+    let value = '';
+    if (control.tagName === 'SELECT') {
+      const selected = control.selectedOptions && control.selectedOptions.length
+        ? Array.from(control.selectedOptions)
+        : (control.options && control.selectedIndex >= 0 ? [control.options[control.selectedIndex]] : []);
+      value = selected.map((option) => cleanReportPrintText(option.textContent)).filter(Boolean).join(', ');
+    } else {
+      value = cleanReportPrintText(control.value);
+    }
+    if (!value) return;
+    const label = getReportPrintControlLabel(control, panel);
+    if (globalLineValue && /^(line|product line)$/i.test(label)
+      && value.toLowerCase() === globalLineValue.toLowerCase()) return;
+    addEntry(label, value);
+  });
+
+  return entries;
+}
+
+function buildReportPrintHeader(tabKey, panel) {
+  const header = document.getElementById('printReportHeader');
+  if (!header) return;
+  header.replaceChildren();
+  const activeBtn = document.querySelector('.report-tab-btn.active');
+  const title = document.createElement('div');
+  title.className = 'print-report-title';
+  title.textContent = cleanReportPrintText(activeBtn ? activeBtn.textContent : tabKey) || 'Report';
+  header.appendChild(title);
+
+  const now = typeof window.getSystemDate === 'function' ? window.getSystemDate() : new Date();
+  const meta = document.createElement('div');
+  meta.className = 'print-report-meta';
+  meta.textContent = `Printed: ${now.toLocaleString()}`;
+  header.appendChild(meta);
+
+  const filters = collectReportPrintFilters(panel);
+  if (filters.length > 0) {
+    const filtersEl = document.createElement('div');
+    filtersEl.className = 'print-report-filters';
+    filters.forEach((filter) => {
+      const item = document.createElement('span');
+      item.className = 'print-report-filter';
+      const label = document.createElement('strong');
+      label.textContent = `${filter.label}: `;
+      item.append(label, document.createTextNode(filter.value));
+      filtersEl.appendChild(item);
+    });
+    header.appendChild(filtersEl);
+  }
+}
+
+async function printCurrentReport() {
+  if (_reportPrintInProgress) return;
+  _reportPrintInProgress = true;
+  const activeBtn = document.querySelector('.report-tab-btn.active');
+  const tabKey = activeBtn ? activeBtn.dataset.tab : 'sales';
+  const panel = document.getElementById(`tabPanel-${tabKey}`)
+    || document.querySelector('.report-content-panel.active');
+  const config = REPORT_PRINT_CONFIG[tabKey] || {};
+  const results = config.resultsId ? document.getElementById(config.resultsId) : null;
+  const resultsHidden = !results || results.style.display === 'none';
+  let salesPrepared = false;
+
+  const cleanup = () => {
+    window.removeEventListener('afterprint', cleanup);
+    const header = document.getElementById('printReportHeader');
+    if (header) header.replaceChildren();
+    document.body.classList.remove('printing-report');
+    _reportPrintInProgress = false;
+    if (salesPrepared && typeof window.restorePharmSalesPrint === 'function') {
+      Promise.resolve(window.restorePharmSalesPrint()).catch(() => {});
+    }
+  };
+
+  try {
+    if (resultsHidden && typeof ensureReportScript === 'function') {
+      await ensureReportScript(tabKey);
+      if (typeof initReportTabFilters === 'function') {
+        initReportTabFilters(tabKey, typeof checkAuth === 'function' ? checkAuth() : null);
+      }
+    }
+    if (tabKey === 'sales' && typeof window.preparePharmSalesPrint === 'function') {
+      salesPrepared = await window.preparePharmSalesPrint();
+    } else if (resultsHidden && config.renderName && typeof window[config.renderName] === 'function') {
+      await window[config.renderName]();
+    }
+    buildReportPrintHeader(tabKey, panel);
+    document.body.classList.add('printing-report');
+    window.addEventListener('afterprint', cleanup);
+    window.print();
+  } catch (err) {
+    cleanup();
+    console.warn('[Reports] Print preparation failed:', err);
+    if (typeof showToast === 'function') showToast('Print preparation failed. Please try again.', 'error');
+  }
+}
+window.printCurrentReport = printCurrentReport;
 
 // ============================================================================
 // Section 13: Modal Cascading Hierarchy (Line/LM -> District/DM -> Med Rep -> Area)
@@ -1873,9 +2158,15 @@ function updateModalReps(dmSelectId, repSelectId, targetRepId = null, areaSelect
   // Filter active Medical Reps under selected DM (preserve targetRepId if editing an inactive rep's record)
   const reps = allUsers.filter((u) => (!isInactiveReportUser(u) || u.id === targetRepId) && (window.isRepRole ? window.isRepRole(u) : (u.role === 'medical_rep' || u.role === 'rep')) && (!currentDmId || u.managerId === currentDmId || u.dmId === currentDmId));
   renderSelectOptions(repSelect, reps, (r) => r.id, (r) => `${r.name} (${r.employeeCode || 'Rep'})`);
+  const vacantOpt = document.createElement('option');
+  vacantOpt.value = '';
+  vacantOpt.textContent = 'Vacant / Unassigned';
+  repSelect.insertBefore(vacantOpt, repSelect.firstChild);
 
   if (targetRepId && reps.some((r) => r.id === targetRepId)) {
     repSelect.value = targetRepId;
+  } else if (targetRepId === null && targetAreaId) {
+    repSelect.value = ''; // editing a vacant record keeps it vacant
   } else if (reps.length > 0) {
     repSelect.value = reps[0].id;
   }

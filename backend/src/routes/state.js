@@ -279,11 +279,8 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
         continue;
       }
       if (wfKey === 'expenses' || wfKey === 'services') {
-        if (actorRole === 'medical_rep' && ['pending_lm', 'pending_bu', 'pending_hr', 'pending_admin'].includes(newStatus)) {
-          return { blocked: true, error: `Security Policy Violation: Cannot create ${wfKey} record at skipped step "${newStatus}".` };
-        }
         const srvDeptCreate = wfKey === 'services' ? String(item.department || '').trim().toLowerCase() : '';
-        const policyKeyCreate = wfKey === 'services' && srvDeptCreate === 'marketing' ? 'marketingServices' : wfKey;
+        const policyKeyCreate = wfKey === 'services' ? (srvDeptCreate === 'marketing' ? 'marketingServices' : 'commercialServices') : wfKey;
         const ownerUser = (activeUsers.length > 0 ? activeUsers : existingUsers).find((u) => u && String(u.id) === newOwnerId);
         const requesterRole = String((ownerUser && ownerUser.role) || (newOwnerId === String(actor.id) ? actor.role : actorRole));
         const initWf = resolveInitialWorkflowState(policyKeyCreate, requesterRole, item.amount || item.cost || 0, policies);
@@ -297,6 +294,16 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
             finalFallback = Boolean(vac.adminFallback);
             finalApprovals = {};
             for (const st of vac.chain) finalApprovals[st.replace(/^pending_/, '')] = { status: 'pending' };
+          }
+          if (actorRole === 'medical_rep' && newStatus.startsWith('pending_') && newStatus !== finalStatus && newStatus !== 'pending_shared') {
+            // Settings may legitimately start a rep at LM/BU/HR/Admin when
+            // earlier steps are switched off; only a step the configured
+            // chain does not start at is a skip. A vacant DM chair is the
+            // one client-side skip the server also honours at decision time.
+            const vacantDmSkip = finalStatus === 'pending_dm' && newStatus === 'pending_lm' && hasVacantDmForUser(newOwnerId, existingUsers);
+            if (!vacantDmSkip) {
+              return { blocked: true, error: `Security Policy Violation: Cannot create ${wfKey} record at skipped step "${newStatus}".` };
+            }
           }
           item.status = finalStatus;
           item.approvals = finalApprovals;
@@ -360,6 +367,36 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
 
     if (actorRole === 'admin') continue;
 
+    // Owner Cancel: any role may cancel their own still-pending request
+    // (expenses/services), including a shared service whose pending shares
+    // close with it. Approved/rejected shares and the approvals map must
+    // not change under cover of a cancellation.
+    if ((wfKey === 'expenses' || wfKey === 'services') && reqOwnerId && reqOwnerId === String(actor.id) &&
+        (nextStatus === 'cancelled' || nextStatus === 'canceled')) {
+      if (!(prevStatus === 'pending' || prevStatus.startsWith('pending_'))) {
+        return { blocked: true, error: `Access Denied: Cannot cancel ${wfKey} record with status "${prevStatus}".` };
+      }
+      if (JSON.stringify(prev.approvals || {}) !== JSON.stringify(item.approvals || {})) {
+        return { blocked: true, error: 'Access Denied: Cancellation cannot change approval steps.' };
+      }
+      if (wfKey === 'services' && Array.isArray(prev.shares) && Array.isArray(item.shares)) {
+        for (let idx = 0; idx < prev.shares.length; idx++) {
+          const psh = prev.shares[idx];
+          const nsh = item.shares[idx];
+          if (!psh || !nsh) continue;
+          const pshStatus = String(psh.status || '').toLowerCase();
+          const nshStatus = String(nsh.status || '').toLowerCase();
+          if (pshStatus === nshStatus) continue;
+          const wasPending = pshStatus === 'pending' || pshStatus.startsWith('pending_');
+          if (!wasPending || (nshStatus !== 'cancelled' && nshStatus !== 'canceled')) {
+            return { blocked: true, error: 'Access Denied: Cancellation can only close pending shares.' };
+          }
+        }
+      }
+      item.status = 'cancelled';
+      continue;
+    }
+
     // 2. Requesters (medical reps, and the GM for their own requests) cannot modify
     // approval states/transitions of existing items, except cancelling their own pending one.
     if (actorRole === 'medical_rep' || actorRole === 'general_manager') {
@@ -398,6 +435,10 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
 
     // 6. Tier-to-step check: actor role must match the pending step being decided
     if (wfKey === 'services' && prev.isShared && Array.isArray(prev.shares) && Array.isArray(item.shares) && shareChanged) {
+      if (['approved', 'disbursed', 'accepted'].includes(nextStatus)
+        && !item.shares.every((sh) => sh && String(sh.status || '').toLowerCase() === 'approved')) {
+        return { blocked: true, error: 'Security Policy Violation: shared service cannot be approved before all shares are approved.' };
+      }
       for (let idx = 0; idx < prev.shares.length; idx++) {
         const psh = prev.shares[idx];
         const nsh = item.shares[idx];
@@ -411,7 +452,7 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
         const shareOwnerId = String(psh.repId || reqOwnerId || '');
         const shareHasVacantDm = Boolean(prev.vacantDm) || hasVacantDmForUser(shareOwnerId, existingUsers);
         const shareDept = String(prev.department || item.department || '').trim().toLowerCase();
-        const sharePolicyKey = shareDept === 'marketing' ? 'marketingServices' : 'services';
+        const sharePolicyKey = shareDept === 'marketing' ? 'marketingServices' : 'commercialServices';
         const shareStored = resolveStoredChain(sharePolicyKey, prev, policies);
         const shareChain = Array.isArray(shareStored.chain) && shareStored.chain.length > 0
           ? shareStored.chain
@@ -442,7 +483,7 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
       }
       let dynamicChain = undefined;
       if (wfKey !== 'leaves') {
-        const policyKey = wfKey === 'services' && srvDept === 'marketing' ? 'marketingServices' : wfKey;
+        const policyKey = wfKey === 'services' ? (srvDept === 'marketing' ? 'marketingServices' : 'commercialServices') : wfKey;
         const storedChain = resolveStoredChain(policyKey, prev, policies);
         if (storedChain.source === 'admin_only') {
           effectivePrev = 'pending_admin';
@@ -582,6 +623,36 @@ async function enforceMasterWriteGuards(incomingPayload, existingPayload, actor,
   // refuses is carried back to the caller instead of vanishing behind a 200.
   const catalogGuard = guardCatalogWrites(next, base, actor, actorRole, { subordinateIds: subSet, lineIds: actorLineSet });
   const catalogRejected = [...(Array.isArray(catalogGuard && catalogGuard.rejected) ? catalogGuard.rejected : []), ...budgetRejected];
+
+  // Directory writes are admin-only, so an approved Location Request's
+  // coordinates are applied here, server-side, on the transition to approved
+  // (the workflow guard above already validated the approver and the chain).
+  // The client still applies them locally for instant feedback; its copy of
+  // the directory record is restored by the catalog guard and this wins.
+  if (Array.isArray(next.accountLocationRequests)) {
+    const baseLocById = new Map((Array.isArray(base.accountLocationRequests) ? base.accountLocationRequests : [])
+      .filter((r) => r && r.id != null).map((r) => [String(r.id), r]));
+    const dirKeyByType = { doctor: 'doctors', hospital: 'hospitals', pharmacy: 'pharmacies' };
+    for (const req of next.accountLocationRequests) {
+      if (!req || String(req.status || '').toLowerCase() !== 'approved') continue;
+      const prev = req.id != null ? baseLocById.get(String(req.id)) : null;
+      if (prev && String(prev.status || '').toLowerCase() === 'approved') continue;
+      const lat = Number(req.newLat); const lng = Number(req.newLng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) continue;
+      const dirKey = dirKeyByType[String(req.targetType || req.accountType || 'doctor').toLowerCase()];
+      const targetId = req.targetId || req.accountId;
+      if (!dirKey || targetId == null || !Array.isArray(next[dirKey])) continue;
+      const recIdx = next[dirKey].findIndex((r) => r && String(r.id) === String(targetId));
+      if (recIdx < 0) continue;
+      const rec = { ...next[dirKey][recIdx], lat, lng };
+      if (req.newAddress) {
+        rec.address = req.newAddress;
+        if (dirKey === 'doctors') rec.clinicAddress = req.newAddress;
+      }
+      next[dirKey] = next[dirKey].slice();
+      next[dirKey][recIdx] = rec;
+    }
+  }
 
   // Visits are written only through the visit endpoints, which run the GPS and
   // grace-period policy and set the server clock. A visits array in a non-admin

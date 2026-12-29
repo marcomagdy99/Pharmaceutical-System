@@ -622,6 +622,12 @@
    */
   function populateCostingFilters(user) {
     const scope = resolveUserCostingScope(user);
+    const _fromV = document.getElementById("accountsCostingDateFrom")?.value;
+    const _toV = document.getElementById("accountsCostingDateTo")?.value;
+    if (_fromV && _toV && _fromV > _toV) {
+      if (typeof window.showToast === "function") window.showToast("Date From is after Date To.", "warning");
+      return;
+    }
 
     // 1. Line Select
     const lineSelect = document.getElementById("accountsCostingLineSelect");
@@ -773,7 +779,7 @@
     if (repVal && repVal !== "all") {
       const allUsers = readStoreList("users", "users");
       const repUser = allUsers.find((u) => u.id === repVal);
-      const repAreaIds = new Set(repUser ? (repUser.areaIds || (repUser.areaId ? [repUser.areaId] : [])) : []);
+      const repAreaIds = repVal.startsWith("vacant:") ? new Set([repVal.split(":")[1]]) : new Set(repUser ? (repUser.areaIds || (repUser.areaId ? [repUser.areaId] : [])) : []);
       areas = areas.filter((a) => a.repId === repVal || repAreaIds.has(a.id));
     } else if (dmVal && dmVal !== "all") {
       const allUsers = readStoreList("users", "users");
@@ -1280,7 +1286,7 @@
     if (repVal && repVal !== "all") {
       const repUser = allUsers.find((u) => u.id === repVal);
       const repUserAreas = repUser ? (repUser.areaIds || (repUser.areaId ? [repUser.areaId] : [])) : [];
-      repAreaIdsForTx = new Set(allAreas.filter((a) => a.repId === repVal || repUserAreas.includes(a.id)).map((a) => a.id));
+      repAreaIdsForTx = repVal.startsWith("vacant:") ? new Set([repVal.split(":")[1]]) : new Set(allAreas.filter((a) => a.repId === repVal || repUserAreas.includes(a.id)).map((a) => a.id));
     }
 
     // Fetch and filter raw transactions strictly within role scope
@@ -1497,7 +1503,7 @@
     if (repVal && repVal !== "all") {
       const repUser = allUsers.find((u) => u.id === repVal);
       const repUserAreaIds = repUser ? (repUser.areaIds || (repUser.areaId ? [repUser.areaId] : [])) : [];
-      const repAreaIds = new Set(allAreas.filter((a) => a.repId === repVal || repUserAreaIds.includes(a.id)).map((a) => a.id));
+      const repAreaIds = repVal.startsWith("vacant:") ? new Set([repVal.split(":")[1]]) : new Set(allAreas.filter((a) => a.repId === repVal || repUserAreaIds.includes(a.id)).map((a) => a.id));
       accountRows = accountRows.filter((r) =>
         r.repId === repVal ||
         (r.areaId && repAreaIds.has(r.areaId)) ||
@@ -1896,12 +1902,12 @@
   /**
    * Exports full dynamic matrix to Excel (.xlsx) using SheetJS
    */
-  function exportAccountsCostingToExcel() {
+  async function exportAccountsCostingToExcel() {
+    if (typeof window.XLSX === "undefined" && window.PharmLazy && window.PharmLazy.loadXLSX) {
+      try { await window.PharmLazy.loadXLSX(); } catch (e) {}
+    }
     if (typeof window.XLSX === "undefined") {
-      if (typeof window.showToast === "function") {
-        const msg = (window.ActivitiesCore?.t ? window.ActivitiesCore.t("excelExportLoading") : null) || "Excel export library is loading. Please try again in a moment.";
-        window.showToast(msg, "warning");
-      }
+      if (typeof window.showToast === "function") window.showToast("Excel export library failed to load. Check connection and try again.", "error");
       return;
     }
 

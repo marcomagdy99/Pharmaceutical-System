@@ -288,6 +288,9 @@
     } else if (s === Core.REQUEST_STATUS.DISBURSED) {
       label = Core.t("disbursedLabel");
       css = "disbursed";
+    } else if (s === "cancelled" || s === "canceled") {
+      label = Core.t("statusCancelled") || "Cancelled";
+      css = "cancelled";
     }
 
     return `<span class="status-pill ${css}">${label}</span>`;
@@ -298,6 +301,7 @@
     const canApprove = Core.isActionAuthorized("approve_expense", exp, user);
     const canReject = Core.isActionAuthorized("reject_expense", exp, user);
     const canDisburse = Core.isActionAuthorized("disburse_expense", exp, user);
+    const canCancel = Core.isActionAuthorized("cancel_expense", exp, user);
 
     let buttons = "";
     if (canApprove || canReject) {
@@ -321,6 +325,12 @@
         <button type="button" class="action-btn-disburse" data-expense-action="disburse" data-expense-id="${Core.escapeHTML(exp.id)}" title="${Core.escapeHTML(Core.t("btnDisburse") || "Disburse")}" aria-label="${Core.escapeHTML(Core.t("btnDisburse") || "Disburse")}">
           <svg class="btn-svg-icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="12" y1="6" x2="12" y2="18"/><path d="M15 9.5a2.5 2.5 0 0 0-5 0c0 3 5 2 5 5a2.5 2.5 0 0 1-5 0"/></svg>
         </button>
+      `;
+    }
+
+    if (canCancel) {
+      buttons += `
+        <button type="button" class="action-btn-cancel" data-expense-action="cancel" data-expense-id="${Core.escapeHTML(exp.id)}" title="${Core.escapeHTML(Core.t("btnCancelRequest") || "Cancel Request")}" aria-label="${Core.escapeHTML(Core.t("btnCancelRequest") || "Cancel Request")}">${Core.escapeHTML(Core.t("btnCancelRequest") || "Cancel")}</button>
       `;
     }
 
@@ -879,59 +889,7 @@
       return;
     }
 
-    let initialStatus = Core.REQUEST_STATUS.PENDING_DM;
-    let nextApprover = null;
-
     const role = Core.getNormalizedRole ? Core.getNormalizedRole(Core._state.currentUser) : (Core._state.currentUser.role || "").toLowerCase();
-    if (role === Core.ROLES.REP || role === Core.ROLES.REP_ALT) {
-      const directMgrId = Core._state.currentUser.managerId || Core._state.currentUser.dmId || null;
-      const directMgr = directMgrId ? Core.getUserById(directMgrId) : null;
-      const directMgrRole = directMgr ? (Core.getNormalizedRole ? Core.getNormalizedRole(directMgr) : (directMgr.role || "").toLowerCase()) : "";
-      if (directMgrRole === Core.ROLES.LM || directMgrRole === "lm" || directMgrRole === "line_manager") {
-        initialStatus = Core.REQUEST_STATUS.PENDING_LM;
-      } else if (directMgrRole === Core.ROLES.BU || directMgrRole === "bu" || directMgrRole === "business_unit") {
-        initialStatus = Core.REQUEST_STATUS.PENDING_BU;
-      } else {
-        initialStatus = Core.REQUEST_STATUS.PENDING_DM;
-      }
-      nextApprover = directMgrId;
-    } else if (role === Core.ROLES.DM) {
-      const dmMgrId = Core._state.currentUser.managerId || null;
-      const dmMgr = dmMgrId ? Core.getUserById(dmMgrId) : null;
-      const dmMgrRole = dmMgr ? (Core.getNormalizedRole ? Core.getNormalizedRole(dmMgr) : (dmMgr.role || "").toLowerCase()) : "";
-      initialStatus = (dmMgrRole === Core.ROLES.BU || dmMgrRole === "bu" || dmMgrRole === "business_unit")
-        ? Core.REQUEST_STATUS.PENDING_BU
-        : Core.REQUEST_STATUS.PENDING_LM;
-      nextApprover = dmMgrId;
-    } else if (role === Core.ROLES.LM) {
-      initialStatus = Core.REQUEST_STATUS.PENDING_HR;
-      const hr = Core.getHrUser();
-      nextApprover = hr ? hr.id : null;
-    } else if (role === Core.ROLES.BU) {
-      initialStatus = Core.REQUEST_STATUS.PENDING_HR;
-      const hr = Core.getHrUser();
-      nextApprover = hr ? hr.id : null;
-    } else if (role === Core.ROLES.HR) {
-      initialStatus = "pending_admin";
-      const adminUser = Core.getAllUsers().find((u) => (Core.getNormalizedRole ? Core.getNormalizedRole(u) : u.role) === Core.ROLES.ADMIN);
-      nextApprover = adminUser ? adminUser.id : (Core._state.currentUser.managerId || null);
-    } else if (role === Core.ROLES.ADMIN) {
-      initialStatus = Core.REQUEST_STATUS.PENDING_HR;
-      const hr = Core.getHrUser ? Core.getHrUser() : null;
-      nextApprover = hr ? hr.id : null;
-    } else {
-      // PM, Finance Manager, Commercial Director, etc.
-      initialStatus = Core.REQUEST_STATUS.PENDING_HR;
-      const hr = Core.getHrUser();
-      nextApprover = hr ? hr.id : null;
-    }
-
-    if (String(initialStatus || "").startsWith("pending_") && !nextApprover) {
-      Core.safeShowToast(Core.t("noApproverConfigured") || "Cannot submit expense claim: No direct manager or HR approver configured for your account. Please contact administrator.", "danger");
-      if (submitBtn) submitBtn.disabled = false;
-      return;
-    }
-
     const assignedLines = Core.getUserAssignedLines(Core._state.currentUser);
     const assignedLineIds = assignedLines.map((l) => l.id);
     const rawLineId = lineSelect?.value;
@@ -952,6 +910,26 @@
         if (submitBtn) submitBtn.disabled = false;
         return;
       }
+    }
+
+    // Approval Workflows come from admin Settings; the same chain logic the
+    // server applies decides the first step, Next Approver and Notification.
+    if (!window.WorkflowEngine || typeof window.WorkflowEngine.resolveInitialExpenseStatus !== "function") {
+      Core.safeShowToast(Core.t("noApproverConfigured") || "Cannot submit expense claim: approval workflow is unavailable. Please contact administrator.", "danger");
+      if (submitBtn) submitBtn.disabled = false;
+      return;
+    }
+    const initRes = window.WorkflowEngine.resolveInitialExpenseStatus(
+      { amount, lineId, areaId: Core._state.currentUser.areaId || null },
+      Core._state.currentUser
+    );
+    const initialStatus = initRes.status;
+    const nextApprover = initRes.nextApproverId || null;
+
+    if (String(initialStatus || "").startsWith("pending_") && !nextApprover) {
+      Core.safeShowToast(Core.t("noApproverConfigured") || "Cannot submit expense claim: No direct manager or HR approver configured for your account. Please contact administrator.", "danger");
+      if (submitBtn) submitBtn.disabled = false;
+      return;
     }
 
     const cleanCloudReceiptUrl =
@@ -992,6 +970,7 @@
       if (newExpense.nextApproverId) {
         const reqName = Core.getUserDisplayName(Core._state.currentUser.id);
         Core.dispatchWorkflowNotification({
+          id: `notif_req_expense_${newExpense.id}_${newExpense.status}_${newExpense.nextApproverId}`,
           userId: newExpense.nextApproverId,
           type: "expense_approval",
           title: "Expense Claim Pending Approval",

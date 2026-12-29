@@ -4,9 +4,12 @@
 // change. Visibility (masterScope) decides who can read a record; this decides
 // who can write one. Anything not listed here keeps the previous behaviour.
 const CATALOG_WRITE_ROLES = Object.freeze({
-  doctors: new Set(['admin', 'hr', 'business_unit', 'line_manager', 'district_manager', 'product_manager']),
-  hospitals: new Set(['admin', 'hr', 'business_unit', 'line_manager', 'district_manager', 'product_manager']),
-  pharmacies: new Set(['admin', 'hr', 'business_unit', 'line_manager', 'district_manager', 'product_manager']),
+  // Directory is admin-only (Marco, 2026-12-29), like Areas/Products. The one
+  // non-admin write that used to ride this path -- applying an approved
+  // Location Request's coordinates -- now happens server-side in state.js.
+  doctors: new Set(['admin']),
+  hospitals: new Set(['admin']),
+  pharmacies: new Set(['admin']),
   targets: new Set(['admin', 'business_unit', 'line_manager', 'district_manager', 'product_manager']),
   importBatches: new Set(['admin', 'hr', 'business_unit', 'line_manager', 'district_manager', 'product_manager']),
   pharmacyOverrides: new Set(['admin', 'line_manager', 'district_manager']),

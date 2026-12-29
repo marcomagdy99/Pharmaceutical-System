@@ -252,7 +252,8 @@
     color: #065f46;
     border: 1px solid #a7f3d0;
 }
-.status-pill.rejected {
+.status-pill.rejected,
+.status-pill.cancelled {
     background: var(--danger-subtle);
     color: #991b1b;
     border: 1px solid #fecaca;
@@ -488,7 +489,8 @@
     color: #6ee7b7;
     border: 1px solid rgba(16, 185, 129, 0.4);
 }
-[data-theme="dark"] .status-pill.rejected {
+[data-theme="dark"] .status-pill.rejected,
+[data-theme="dark"] .status-pill.cancelled {
     background: rgba(239, 68, 68, 0.18);
     color: #fca5a5;
     border: 1px solid rgba(239, 68, 68, 0.4);
@@ -643,7 +645,7 @@
     font-size: 0.82rem;
 }
 [data-theme="dark"] .badge.status-not-logged {
-    background: var(--text-primary);
+    background: var(--surface-hover);
     color: var(--text-muted);
     border-color: var(--text-secondary);
 }
@@ -804,7 +806,8 @@
     border-color: var(--border-main);
 }
 [data-theme="dark"] .week-card.day-off.selected {
-    background: var(--text-primary);
+    background: var(--surface-hover);
+    border-color: var(--primary);
 }
 [data-theme="dark"] .week-card-shift-badges,
 [data-theme="dark"] .week-card-off-notice {
@@ -1995,12 +1998,14 @@ button.btn-add-shared-row,
     color: #fbbf24;
     border-color: rgba(251, 191, 36, 0.35);
 }
-.svc-status-pill.rejected {
+.svc-status-pill.rejected,
+.svc-status-pill.cancelled {
     background: rgba(239, 68, 68, 0.15);
     color: var(--danger);
     border: 1px solid rgba(239, 68, 68, 0.3);
 }
-[data-theme="dark"] .svc-status-pill.rejected {
+[data-theme="dark"] .svc-status-pill.rejected,
+[data-theme="dark"] .svc-status-pill.cancelled {
     background: rgba(239, 68, 68, 0.2);
     color: #f87171;
     border-color: rgba(248, 113, 113, 0.35);
@@ -2517,5 +2522,50 @@ button.btn-add-shared-row,
     .requests-table th {
         font-size: 0.74rem;
         letter-spacing: 0.02em;
+    }
+}
+
+
+/* Cancel own pending request + Daily Activities employee selector */
+.action-btn-cancel {
+    min-height: 32px;
+    padding: 0 12px;
+    margin: 0 3px;
+    border: 1px solid var(--danger);
+    border-radius: 9999px;
+    background: transparent;
+    color: var(--danger);
+    font-size: 0.82rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+.action-btn-cancel:hover {
+    background: var(--danger);
+    color: var(--text-white);
+}
+.daily-employee-filter {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-inline-end: auto;
+}
+.daily-employee-filter label {
+    font-weight: 700;
+    color: var(--text-primary);
+    white-space: nowrap;
+}
+.daily-employee-filter select {
+    min-width: 220px;
+    max-width: 320px;
+}
+@media (max-width: 640px) {
+    .daily-employee-filter {
+        width: 100%;
+        margin-inline-end: 0;
+    }
+    .daily-employee-filter select {
+        flex: 1;
+        min-width: 0;
+        max-width: none;
     }
 }

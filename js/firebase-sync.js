@@ -15,6 +15,12 @@
   let pushDebounceTimer = null;
   let lastCloudTimestamp = 0;
   let masterConflictLatched = false;
+  // Batch D: Directory payloads are scoped per user server-side. A device
+  // cached before that change holds the full company Directory and the
+  // ?since= poll would keep answering "unchanged", so force one full master
+  // fetch (whose deletion sync prunes the local Directory) per scope version.
+  const DIRECTORY_SCOPE_VERSION = "1";
+  const DIRECTORY_SCOPE_STORAGE_KEY = "pharma_directory_scope_version";
   function setMasterConflictLatched(val) {
     masterConflictLatched = Boolean(val);
     if (typeof window !== "undefined") window.__masterConflictLatched = masterConflictLatched;
@@ -1282,7 +1288,11 @@
             }
           } catch (_) {}
         }
-        const masterUrl = (!isManual && lastCloudTimestamp > 0)
+        let needsDirectoryScopeRefresh = false;
+        try {
+          needsDirectoryScopeRefresh = localStorage.getItem(DIRECTORY_SCOPE_STORAGE_KEY) !== DIRECTORY_SCOPE_VERSION;
+        } catch (_) {}
+        const masterUrl = (!isManual && lastCloudTimestamp > 0 && !needsDirectoryScopeRefresh)
           ? `/api/state/master?since=${lastCloudTimestamp}`
           : "/api/state/master";
         const [mRes, sRes] = await Promise.all([
@@ -1308,6 +1318,11 @@
               setMasterUpdatedAtIso(mJson.updatedAt);
             }
             hasNewChanges = mergeCloudIntoLocal(parsed, !window._pharmaCloudInitialSyncDone);
+            if (needsDirectoryScopeRefresh) {
+              // Persist the pruned Directory even if nothing else changed.
+              hasNewChanges = true;
+              try { localStorage.setItem(DIRECTORY_SCOPE_STORAGE_KEY, DIRECTORY_SCOPE_VERSION); } catch (_) {}
+            }
             if (Array.isArray(parsed.visits)) {
               if (!window.MASTER_DATA) window.MASTER_DATA = {};
               const localVisits = Array.isArray(window.MASTER_DATA.visits) ? window.MASTER_DATA.visits : [];

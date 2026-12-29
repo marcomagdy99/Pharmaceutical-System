@@ -446,13 +446,18 @@ window.addWorkflowNotification = function (notif) {
     icon: sanitizedIcon
   });
 
+  if (safeNotif.id && window.MASTER_DATA && Array.isArray(window.MASTER_DATA.notifications)) {
+    const existing = window.MASTER_DATA.notifications.find((n) => n && String(n.id) === String(safeNotif.id));
+    if (existing) return existing;
+  }
+
   let created = null;
   if (window.store && window.store.notifications) {
     created = window.store.notifications.add(safeNotif);
   } else if (window.MASTER_DATA) {
     if (!window.MASTER_DATA.notifications) window.MASTER_DATA.notifications = [];
     created = {
-      id: genId("notif_"),
+      id: safeNotif.id || genId("notif_"),
       createdAt: (typeof getSystemDate === "function" ? getSystemDate() : new Date()).toISOString(),
       read: false,
       userId: safeNotif.userId,

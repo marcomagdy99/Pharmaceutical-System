@@ -12,7 +12,7 @@ function grab(name) {
   assert.ok(m, name + ' must exist');
   return m[0];
 }
-const names = ['getSopsHalfDayOffPart', 'getSopsDayOffPart', 'getSopsVisitHalf', 'isSopsVisitCounted'];
+const names = ['getSopsHalfDayOffPart', 'getSopsDayOffPart', 'getSopsVisitHalf', 'isSopsPharmacyVisit', 'isSopsVisitCounted'];
 const sops = new Function(
   names.map(grab).join('\n') + '\nreturn {' + names.join(',') + '};'
 )();

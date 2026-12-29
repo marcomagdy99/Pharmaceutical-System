@@ -662,6 +662,9 @@
       if (srv.status === Core.REQUEST_STATUS.APPROVED) {
         return `<div class="svc-status-pill approved"><span class="status-icon"><svg class="badge-svg-icon" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></span> <span>${Core.t("approvedLabel")}</span></div>`;
       }
+      if (srv.status === "cancelled" || srv.status === "canceled") {
+        return `<div class="svc-status-pill cancelled"><span class="status-icon"><svg class="badge-svg-icon" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></span> <span>${Core.t("statusCancelled") || "Cancelled"}</span></div>`;
+      }
       if (srv.status === Core.REQUEST_STATUS.REJECTED) {
         const rejectorLabel = srv.rejectedByName ? ` <small class="opacity-75">(by ${Core.escapeHTML(srv.rejectedByName)})</small>` : "";
         return `<div class="svc-status-pill rejected"><span class="status-icon"><svg class="badge-svg-icon" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></span> <span>${Core.t("rejectedLabel")}${rejectorLabel}</span></div>`;
@@ -675,6 +678,10 @@
           sTxt = "Approved";
           sClass = "approved";
           sIcon = "✓";
+        } else if (sh.status === "cancelled" || sh.status === "canceled") {
+          sTxt = "Cancelled";
+          sClass = "cancelled";
+          sIcon = "✕";
         } else if (sh.status === Core.REQUEST_STATUS.REJECTED) {
           sTxt = "Rejected";
           sClass = "rejected";
@@ -749,6 +756,10 @@
       label = Core.t("rejectedLabel");
       css = "rejected";
       icon = '<svg class="badge-svg-icon" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+    } else if (s === "cancelled" || s === "canceled") {
+      label = Core.t("statusCancelled") || "Cancelled";
+      css = "cancelled";
+      icon = '<svg class="badge-svg-icon" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
     }
 
     return `<div class="svc-status-pill ${css}"><span class="status-icon">${icon}</span> <span>${label}</span></div>`;
@@ -758,6 +769,7 @@
     if (!user) return "&mdash;";
     const canApprove = Core.isActionAuthorized("approve_service", srv, user);
     const canReject = Core.isActionAuthorized("reject_service", srv, user);
+    const canCancel = Core.isActionAuthorized("cancel_service", srv, user);
 
     let buttons = "";
     if (canApprove) {
@@ -772,6 +784,11 @@
         <button type="button" class="action-btn-danger" data-service-action="reject" data-service-id="${Core.escapeHTML(srv.id)}" title="${Core.escapeHTML(Core.t("btnReject") || "Reject")}" aria-label="${Core.escapeHTML(Core.t("btnReject") || "Reject")}">
           <svg class="btn-svg-icon" aria-hidden="true" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
+      `;
+    }
+    if (canCancel) {
+      buttons += `
+        <button type="button" class="action-btn-cancel" data-service-action="cancel" data-service-id="${Core.escapeHTML(srv.id)}" title="${Core.escapeHTML(Core.t("btnCancelRequest") || "Cancel Request")}" aria-label="${Core.escapeHTML(Core.t("btnCancelRequest") || "Cancel Request")}">${Core.escapeHTML(Core.t("btnCancelRequest") || "Cancel")}</button>
       `;
     }
     return buttons || "&mdash;";
@@ -1936,6 +1953,7 @@
         if (sh.nextApproverId && sh.nextApproverId !== Core._state.currentUser.id && !notifiedApprovers.has(sh.nextApproverId)) {
           notifiedApprovers.add(sh.nextApproverId);
           Core.dispatchWorkflowNotification({
+            id: `notif_req_service_${newService.id}_${sh.status}_${sh.nextApproverId}`,
             userId: sh.nextApproverId,
             type: "shared_service_approval",
             title: "Shared Service Request Pending Approval",
@@ -1951,6 +1969,7 @@
     } else {
       if (newService.nextApproverId && newService.nextApproverId !== Core._state.currentUser.id) {
         Core.dispatchWorkflowNotification({
+          id: `notif_req_service_${newService.id}_${newService.status}_${newService.nextApproverId}`,
           userId: newService.nextApproverId,
           type: "service_approval",
           title: "Service Request Pending Approval",

@@ -2596,6 +2596,10 @@
 /* ==========================================================================
    Print Stylesheet: Clean, Isolated Report Printing
    ========================================================================== */
+.print-report-header {
+    display: none;
+}
+
 @media print {
     /* Hide layout navigation, headers, drawers, sidebars, interactive tools, AND filter cards */
     .sidebar,
@@ -2620,7 +2624,7 @@
     .timeline-summary-bar,
     .coverage-filter-card,
     .kpi-grid,
-    .print-report-header,
+    .report-show-prompt,
     .directory-card-actions,
     .btn,
     button,
@@ -2653,6 +2657,42 @@
         display: block;
         padding: 0;
         margin: 0;
+    }
+
+    .print-report-header {
+        display: block;
+        color: #212529;
+        background: #ffffff;
+        border-bottom: 2px solid #212529;
+        margin: 0 0 14px;
+        padding: 0 0 10px;
+        page-break-inside: avoid;
+        break-inside: avoid;
+    }
+
+    .print-report-title {
+        font-size: 20px;
+        font-weight: 800;
+        line-height: 1.25;
+    }
+
+    .print-report-meta {
+        color: #495057;
+        font-size: 11px;
+        margin-top: 3px;
+    }
+
+    .print-report-filters {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 14px;
+        font-size: 11px;
+        line-height: 1.45;
+        margin-top: 7px;
+    }
+
+    .print-report-filter {
+        overflow-wrap: anywhere;
     }
 
     /* Clean Card Layout for Printed Directory (Doctors / Pharmacies) */
@@ -4374,4 +4414,11 @@ a.gps-action-map-btn {
   background: var(--primary, #0d6efd);
   color: #ffffff;
   border-color: var(--primary, #0d6efd);
+}
+
+/* Reports audit dark/print fixes */
+[data-theme="dark"] .gps-coord-code { background: var(--surface-hover) !important; color: var(--text-primary) !important; }
+@media print {
+  .directory-title, .kpi-value, .report-table th, .report-table td { color: #212529 !important; }
+  .coverage-summary-table button, .summary-table button { display: inline !important; background: transparent !important; color: #212529 !important; border: none !important; }
 }

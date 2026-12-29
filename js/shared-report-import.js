@@ -180,7 +180,11 @@ function onDoctorsImportDmChange() {
 }
 window.onDoctorsImportDmChange = onDoctorsImportDmChange;
 
-function onDoctorsImportRepChange() {}
+function onDoctorsImportRepChange() {
+  const sel = document.getElementById('importDoctorsRepSelect');
+  if (!sel || !Array.isArray(pendingDoctorsImport)) return;
+  pendingDoctorsImport.forEach((r) => { if (!r.repFromFile) r.repId = sel.value || null; });
+}
 window.onDoctorsImportRepChange = onDoctorsImportRepChange;
 
 function handleDoctorsFileSelected(event) {
@@ -246,7 +250,8 @@ function handleDoctorsFileSelected(event) {
           address,
           phone,
           area: rowAreaText,
-          repId: matchedRep ? matchedRep.id : (defaultRepId || null)
+          repId: matchedRep ? matchedRep.id : (defaultRepId || null),
+          repFromFile: Boolean(repKey && matchedRep)
         });
       } else {
         invalidCount++;
@@ -676,7 +681,11 @@ function onPharmaciesImportDmChange() {
 }
 window.onPharmaciesImportDmChange = onPharmaciesImportDmChange;
 
-function onPharmaciesImportRepChange() {}
+function onPharmaciesImportRepChange() {
+  const sel = document.getElementById('importPharmaciesRepSelect');
+  if (!sel || !Array.isArray(pendingPharmaciesImport)) return;
+  pendingPharmaciesImport.forEach((r) => { if (!r.repFromFile) r.repId = sel.value || null; });
+}
 window.onPharmaciesImportRepChange = onPharmaciesImportRepChange;
 
 function handlePharmaciesFileSelected(event) {
@@ -739,7 +748,8 @@ function handlePharmaciesFileSelected(event) {
           contactPerson,
           phone,
           area: rowAreaText,
-          repId: matchedRep ? matchedRep.id : (defaultRepId || null)
+          repId: matchedRep ? matchedRep.id : (defaultRepId || null),
+          repFromFile: Boolean(repKey && matchedRep)
         });
       } else {
         invalidCount++;

@@ -410,6 +410,7 @@ getEl('targetYearSelect').value = '2026';
 getEl('targetUnitsInput').value = '100';
 getEl('targetUnitPriceInput').value = '50';
 getEl('targetComputedValueDisplay').value = '5000';
+getEl('targetPrivatePercentInput').value = '60';
 ctx.saveTarget();
 assert.strictEqual(ctx.store.targets.getAll().length, 1, 'First target saved');
 // Attempt duplicate add without editId
