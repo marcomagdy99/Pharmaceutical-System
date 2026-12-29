@@ -366,6 +366,17 @@ function populateManagerRepDropdown(selectedLineId = "") {
   if (selectedLineId !== "all") {
     vacantAreas = vacantAreas.filter((a) => a.lineId === selectedLineId);
   }
+  // Same area exists per line; on All Lines name the line in the label.
+  const vacantLineNameById = new Map(
+    (((window.store && window.store.productLines ? window.store.productLines.getAll() : null) || (window.MASTER_DATA && window.MASTER_DATA.productLines) || []))
+      .filter((l) => l && l.id).map((l) => [l.id, l.name])
+  );
+  const vacantLineSuffix = (a) =>
+    (!selectedLineId || selectedLineId === "all") && vacantLineNameById.get(a.lineId)
+      ? ` - ${vacantLineNameById.get(a.lineId)}` : "";
+  vacantAreas.sort((x, y) =>
+    String(vacantLineNameById.get(x.lineId) || "").localeCompare(String(vacantLineNameById.get(y.lineId) || "")) ||
+    String(x.name || "").localeCompare(String(y.name || "")));
 
   if (isDM) {
     // DM only supervises Medical Reps and their assigned vacant areas
@@ -398,7 +409,7 @@ function populateManagerRepDropdown(selectedLineId = "") {
         opt.value = `vacant:${area.id}`;
         opt.className = "filter-opt-vacant";
         const areaName = area.name;
-        opt.textContent = `[Vacant] ${areaName}${area.code ? ' (' + area.code + ')' : ''}`;
+        opt.textContent = `[Vacant] ${areaName}${area.code ? ' (' + area.code + ')' : ''}${vacantLineSuffix(area)}`;
         repGroup.appendChild(opt);
       });
       filterRep.appendChild(repGroup);
@@ -463,7 +474,7 @@ function populateManagerRepDropdown(selectedLineId = "") {
             opt.value = `vacant:${area.id}`;
             opt.className = "filter-opt-vacant";
             const areaName = area.name;
-            opt.textContent = `[Vacant] ${areaName}${area.code ? ' (' + area.code + ')' : ''}`;
+            opt.textContent = `[Vacant] ${areaName}${area.code ? ' (' + area.code + ')' : ''}${vacantLineSuffix(area)}`;
             group.appendChild(opt);
           });
           filterRep.appendChild(group);
@@ -489,7 +500,7 @@ function populateManagerRepDropdown(selectedLineId = "") {
           opt.value = `vacant:${area.id}`;
           opt.className = "filter-opt-vacant";
           const areaName = area.name;
-          opt.textContent = `[Vacant] ${areaName}${area.code ? ' (' + area.code + ')' : ''}`;
+          opt.textContent = `[Vacant] ${areaName}${area.code ? ' (' + area.code + ')' : ''}${vacantLineSuffix(area)}`;
           group.appendChild(opt);
         });
         if (unassignedVacant.length > MAX_VACANT_TEAM_OPTS) {
@@ -523,7 +534,7 @@ function populateManagerRepDropdown(selectedLineId = "") {
         opt.value = `vacant:${area.id}`;
         opt.className = "filter-opt-vacant";
         const areaName = area.name;
-        opt.textContent = `[Vacant] ${areaName}${area.code ? ' (' + area.code + ')' : ''}`;
+        opt.textContent = `[Vacant] ${areaName}${area.code ? ' (' + area.code + ')' : ''}${vacantLineSuffix(area)}`;
         repGroup.appendChild(opt);
       });
       filterRep.appendChild(repGroup);

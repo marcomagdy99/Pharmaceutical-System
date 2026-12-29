@@ -94,6 +94,36 @@ assert.strictEqual(dm('rep2', 'pm1'), false, 'PM other line');
 assert.strictEqual(canReadChannel(directChannelId('rep1', 'rep3'), byId.rep9, ctx), false, 'third party');
 assert.strictEqual(canReadChannel('direct_rep1_rep3', byId.rep1, ctx), false, 'legacy direct denied');
 
+// Rep managerId may point at the LM while dmId is the real DM: per-line DM
+// groups must contain only that DM's own reps, never every rep in the line,
+// and a DM must not see another DM's team/per-line groups.
+const dmCtx = {
+  users: [
+    { id: 'lmA', role: 'line_manager', lineIds: ['line1', 'line2'] },
+    { id: 'dmA', role: 'district_manager', managerId: 'lmA' },
+    { id: 'dmB', role: 'district_manager', managerId: 'lmA' },
+    { id: 'repA1', role: 'medical_rep', managerId: 'lmA', dmId: 'dmA', lineId: 'line1' },
+    { id: 'repA2', role: 'medical_rep', managerId: 'lmA', dmId: 'dmA', lineId: 'line2' },
+    { id: 'repB1', role: 'medical_rep', managerId: 'lmA', dmId: 'dmB', lineId: 'line1' },
+    { id: 'repB2', role: 'medical_rep', managerId: 'dmB', lineId: 'line2' }
+  ],
+  lines,
+  areas: []
+};
+const dmChannels = listGroupChannels(dmCtx);
+const dmFind = (id) => dmChannels.find((c) => c.id === id);
+assert.deepStrictEqual(dmFind('g2_dmteam_dmA').memberIds.sort(), ['dmA', 'repA1', 'repA2']);
+assert.deepStrictEqual(dmFind('g2_dmline_dmA_line1').memberIds.sort(), ['dmA', 'repA1']);
+assert.deepStrictEqual(dmFind('g2_dmline_dmA_line2').memberIds.sort(), ['dmA', 'repA2']);
+assert.deepStrictEqual(dmFind('g2_dmteam_dmB').memberIds.sort(), ['dmB', 'repB1', 'repB2']);
+assert.deepStrictEqual(dmFind('g2_dmline_dmB_line1').memberIds.sort(), ['dmB', 'repB1']);
+const dmById = Object.fromEntries(dmCtx.users.map((u) => [u.id, u]));
+assert.strictEqual(canReadChannel('g2_dmline_dmB_line1', dmById.dmA, dmCtx), false, 'DM must not see another DM per-line group');
+assert.strictEqual(canReadChannel('g2_dmteam_dmB', dmById.dmA, dmCtx), false, 'DM must not see another DM team group');
+assert.strictEqual(canReadChannel('g2_lm_lmA_line1', dmById.dmA, dmCtx), true, 'DM still in LM group');
+assert.strictEqual(canPostChannel(directChannelId('repA1', 'repA2'), dmById.repA1, dmCtx), true, 'same DM via dmId across lines');
+assert.strictEqual(canPostChannel(directChannelId('repA1', 'dmA'), dmById.repA1, dmCtx), true, 'rep can DM his dmId manager');
+
 // Doctor-card scope: own/subtree/area doctors only; PM by line; no whole-line reach for reps/DMs
 const areas = [
   { id: 'area1', repId: 'rep1', dmId: 'dm1', lineId: 'line1' },

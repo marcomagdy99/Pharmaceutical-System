@@ -32,7 +32,17 @@
     if (window.normalizeRole) return window.normalizeRole(r);
     return { dm: "district_manager", lm: "line_manager", bu: "business_unit", gm: "general_manager", pm: "product_manager", rep: "medical_rep", administrator: "admin" }[r] || r;
   }
-  function managerIdOf(u) { return String((u && (u.managerId || u.manager_id || u.dmId || u.dm_id)) || ""); }
+  // A rep's DM is dmId when set; managerId may point at the LM above the DM.
+  function directManagerIdOf(u) {
+    if (!u) return "";
+    if (normRole(u) === "medical_rep") return String(u.dmId || u.dm_id || u.managerId || u.manager_id || "");
+    return String(u.managerId || u.manager_id || "");
+  }
+  function managerIdsOf(u) {
+    if (!u) return [];
+    return Array.from(new Set([u.managerId, u.manager_id, u.dmId, u.dm_id]
+      .filter((v) => v != null && String(v) !== "").map(String)));
+  }
 
   // Mirrors backend chatAccess.computeEffectiveLines: explicit lines, line
   // manager of a line, area assignment, managers inherit subordinate lines.
@@ -57,16 +67,18 @@
     const byId = new Map(users.filter((u) => u && u.id).map((u) => [String(u.id), u]));
     byId.forEach((u, uid) => {
       if (normRole(u) !== "medical_rep" || eff.get(uid).size > 0) return;
-      const mgrLines = eff.get(managerIdOf(u));
+      const mgrLines = eff.get(directManagerIdOf(u));
       if (mgrLines && mgrLines.size > 0) eff.get(uid).add(Array.from(mgrLines).sort()[0]);
     });
     for (let pass = 0; pass < 10; pass++) {
       let changed = false;
       byId.forEach((u) => {
-        const mgr = byId.get(managerIdOf(u));
-        if (!mgr || !["district_manager", "line_manager", "business_unit"].includes(normRole(mgr))) return;
-        const mgrSet = eff.get(String(mgr.id));
-        eff.get(String(u.id)).forEach((lid) => { if (!mgrSet.has(lid)) { mgrSet.add(lid); changed = true; } });
+        managerIdsOf(u).forEach((mgrId) => {
+          const mgr = byId.get(mgrId);
+          if (!mgr || !["district_manager", "line_manager", "business_unit"].includes(normRole(mgr))) return;
+          const mgrSet = eff.get(String(mgr.id));
+          eff.get(String(u.id)).forEach((lid) => { if (!mgrSet.has(lid)) { mgrSet.add(lid); changed = true; } });
+        });
       });
       if (!changed) break;
     }
@@ -84,9 +96,9 @@
     const ra = normRole(a), rb = normRole(b);
     if (ra === "hr" || rb === "hr") return true;
     if (ra === "admin" || rb === "admin") return false;
-    const ma = managerIdOf(a), mb = managerIdOf(b);
+    const ma = directManagerIdOf(a), mb = directManagerIdOf(b);
     if (ma && ma === mb) return true;
-    if (ma === String(b.id) || mb === String(a.id)) return true;
+    if (managerIdsOf(a).includes(String(b.id)) || managerIdsOf(b).includes(String(a.id))) return true;
     const ea = eff.get(String(a.id)) || new Set();
     const eb = eff.get(String(b.id)) || new Set();
     for (const lid of ea) if (eb.has(lid)) return true;
@@ -359,7 +371,7 @@
           const lid = String(line.id);
           if (!myEff.has(lid)) return;
           const owners = ownersOfLine(lid);
-          addGroup(`g2_line_${lid}`, lineName(lid), "Product Line",
+          addGroup(`g2_line_${lid}`, lineName(lid), "All Line Group",
             membersWhere((u, role, e) => e.has(lid) &&
               ["general_manager", "business_unit", "line_manager", "district_manager", "medical_rep", "product_manager"].includes(role)),
             owners);
@@ -373,7 +385,7 @@
           if (normRole(u) !== "line_manager") return;
           (eff.get(String(u.id)) || new Set()).forEach((lid) => {
             const dms = membersWhere((x, role, e) =>
-              role === "district_manager" && managerIdOf(x) === String(u.id) && e.has(lid));
+              role === "district_manager" && directManagerIdOf(x) === String(u.id) && e.has(lid));
             if (dms.length === 0) return;
             addGroup(`g2_lm_${u.id}_${lid}`, `${lineName(lid)} DMs`, "DMs",
               [String(u.id), ...dms], [String(u.id)]);
@@ -382,7 +394,7 @@
         // DM team group, plus per-line groups when the DM covers >1 line.
         allUsers.forEach((u) => {
           if (normRole(u) !== "district_manager") return;
-          const reps = membersWhere((x, role) => role === "medical_rep" && managerIdOf(x) === String(u.id));
+          const reps = membersWhere((x, role) => role === "medical_rep" && directManagerIdOf(x) === String(u.id));
           if (reps.length === 0) return;
           addGroup(`g2_dmteam_${u.id}`, `${u.name || "DM"} Team`, "District Team",
             [String(u.id), ...reps], [String(u.id)]);
@@ -442,6 +454,30 @@
       });
       this._convCache = { userId: currentUser.id, ts: Date.now(), data: conversations };
       return conversations;
+    }
+
+    // Members of a group conversation: name + role, owners first.
+    getGroupMembers(conv) {
+      if (!conv || conv.type !== "group" || !Array.isArray(conv.participantIds)) return [];
+      const allUsers = (window.store && window.store.users ? window.store.users.getAll() : (window.MASTER_DATA && window.MASTER_DATA.users) || []);
+      const byId = new Map(allUsers.filter((u) => u && u.id).map((u) => [String(u.id), u]));
+      const owners = new Set((conv.ownerIds || []).map(String));
+      const me = (typeof window.checkAuth === "function" && window.checkAuth()?.id) || "";
+      const rank = { general_manager: 0, business_unit: 1, line_manager: 2, district_manager: 3, product_manager: 4, medical_rep: 5 };
+      return conv.participantIds
+        .map((id) => byId.get(String(id)))
+        .filter(Boolean)
+        .map((u) => ({
+          id: String(u.id),
+          name: u.name || String(u.id),
+          role: normRole(u),
+          isOwner: owners.has(String(u.id)),
+          isMe: String(u.id) === String(me),
+        }))
+        .sort((a, b) =>
+          (b.isOwner - a.isOwner) ||
+          ((rank[a.role] ?? 9) - (rank[b.role] ?? 9)) ||
+          a.name.localeCompare(b.name));
     }
 
     getDirectConvId(uid1, uid2) {
@@ -668,6 +704,55 @@
   // Instantiate and expose globally
   window.ChatService = new ChatServiceEngine();
   window.ChatService.formatMessageHtml = linkifyChatText;
+  window.ChatService.openGroupMembers = showGroupMembersModal;
+  window.ChatService.updateNavUnreadBadge = updateFloatingUnreadBadge;
+
+  // Group members list: opened by clicking a group header (page + widget).
+  function showGroupMembersModal(conv) {
+    if (!conv || conv.type !== "group") return;
+    closeGroupMembersModal();
+    const members = window.ChatService.getGroupMembers(conv);
+    const roleLabel = (role) => (typeof window.getRoleBadge === "function"
+      ? window.getRoleBadge(role)
+      : String(role || "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()));
+    const overlay = document.createElement("div");
+    overlay.id = "pharmaChatMembersOverlay";
+    overlay.className = "pharma-chat-members-overlay";
+    overlay.innerHTML = `
+      <div class="pharma-chat-members-dialog" role="dialog" aria-modal="true" aria-label="Group members">
+        <div class="pharma-chat-members-header">
+          <div>
+            <div class="pharma-chat-members-title">${escapeHtml(conv.name)}</div>
+            <div class="pharma-chat-members-count">${members.length} members</div>
+          </div>
+          <button type="button" class="pharma-chat-members-close" aria-label="Close">&times;</button>
+        </div>
+        <div class="pharma-chat-members-list">
+          ${members.map((m) => `
+            <div class="pharma-chat-member-row">
+              <div class="pharma-chat-avatar avatar-direct pharma-chat-member-avatar">${escapeHtml(getInitials(m.name))}</div>
+              <div class="pharma-chat-member-info">
+                <span class="pharma-chat-member-name">${escapeHtml(m.name)}${m.isMe ? " (You)" : ""}</span>
+                <span class="pharma-chat-member-role">${escapeHtml(roleLabel(m.role))}</span>
+              </div>
+              ${m.isOwner ? `<span class="pharma-chat-owner-pill">Owner</span>` : ""}
+            </div>`).join("") || `<div class="pharma-chat-members-empty">No members</div>`}
+        </div>
+      </div>`;
+    overlay.addEventListener("click", (e) => { if (e.target === overlay) closeGroupMembersModal(); });
+    overlay.querySelector(".pharma-chat-members-close").addEventListener("click", closeGroupMembersModal);
+    document.addEventListener("keydown", onMembersModalKeydown);
+    document.body.appendChild(overlay);
+    overlay.querySelector(".pharma-chat-members-close").focus();
+  }
+  function onMembersModalKeydown(e) {
+    if (e.key === "Escape") closeGroupMembersModal();
+  }
+  function closeGroupMembersModal() {
+    const overlay = document.getElementById("pharmaChatMembersOverlay");
+    if (overlay) overlay.remove();
+    document.removeEventListener("keydown", onMembersModalKeydown);
+  }
 
   // ==========================================================================
   // Global Floating Chat Widget Injector
@@ -812,6 +897,18 @@
       });
     }
 
+    // Clicking a group header opens its members list
+    const headerTitles = popup ? popup.querySelector(".pharma-chat-header-titles") : null;
+    if (headerTitles) {
+      headerTitles.addEventListener("click", () => {
+        if (!currentPopupConvId) return;
+        const u = typeof window.checkAuth === "function" ? window.checkAuth() : null;
+        if (!u) return;
+        const conv = window.ChatService.getConversations(u).find((c) => c.id === currentPopupConvId);
+        if (conv && conv.type === "group") showGroupMembersModal(conv);
+      });
+    }
+
     // Tabs inside floating widget
     const tabBtns = popup ? popup.querySelectorAll(".pharma-chat-tab-btn") : [];
     tabBtns.forEach((btn) => {
@@ -871,14 +968,28 @@
     const user = (typeof window.checkAuth === "function" ? window.checkAuth() : null);
     if (!user) return;
     const total = window.ChatService.getTotalUnreadCount(user);
-    document.querySelectorAll('a[href="chat.html"] .nav-pending-badge').forEach((el) => {
-      el.textContent = total > 99 ? "99+" : total;
-      el.style.display = total > 0 ? "" : "none";
+    // Nav may render before chat sync, so the badge element may not exist
+    // yet: create it in every Team Chat link (top nav + sidebar) as needed.
+    document.querySelectorAll('a[href="chat.html"]').forEach((link) => {
+      let el = link.querySelector(".nav-pending-badge");
+      if (total > 0) {
+        if (!el) {
+          el = document.createElement("span");
+          el.className = link.classList.contains("sidebar-nav-link")
+            ? "badge bg-danger rounded-pill nav-pending-badge sidebar-pending-badge ms-auto"
+            : "nav-pending-badge";
+          link.appendChild(el);
+        }
+        el.textContent = total > 99 ? "99+" : String(total);
+        el.style.display = "";
+      } else if (el) {
+        el.remove();
+      }
     });
     const badge = document.getElementById("pharmaChatUnreadBadge");
     if (!badge) return;
     if (total > 0) {
-      badge.textContent = total > 99 ? "99+" : total;
+      badge.textContent = total > 99 ? "99+" : String(total);
       badge.classList.remove("pharma-chat-hidden");
     } else {
       badge.classList.add("pharma-chat-hidden");
@@ -901,6 +1012,8 @@
     if (convsView) convsView.classList.remove("pharma-chat-hidden");
     if (msgsView) msgsView.classList.add("pharma-chat-hidden");
     if (backBtn) backBtn.classList.add("pharma-chat-hidden");
+    const headerTitlesEl = document.querySelector("#pharmaChatFloatingPopup .pharma-chat-header-titles");
+    if (headerTitlesEl) { headerTitlesEl.classList.remove("pharma-chat-header-clickable"); headerTitlesEl.title = ""; }
     if (title) title.textContent = "PharmaCare Team Chat";
     if (sub) sub.textContent = "Field & Medical Team";
     if (avatar) avatar.textContent = "💬";
@@ -999,9 +1112,15 @@
     if (msgsView) msgsView.classList.remove("pharma-chat-hidden");
     if (backBtn) backBtn.classList.remove("pharma-chat-hidden");
 
+    const headerTitlesEl = document.querySelector("#pharmaChatFloatingPopup .pharma-chat-header-titles");
+    if (headerTitlesEl) {
+      const isGroup = Boolean(conv && conv.type === "group");
+      headerTitlesEl.classList.toggle("pharma-chat-header-clickable", isGroup);
+      headerTitlesEl.title = isGroup ? "View members" : "";
+    }
     if (conv) {
       if (title) title.textContent = conv.name;
-      if (sub) sub.textContent = conv.badge || (conv.type === "group" ? "Team Group" : "Direct Message");
+      if (sub) sub.textContent = conv.type === "group" ? `${(conv.participantIds || []).length} members` : (conv.badge || "Direct Message");
       if (avatar) avatar.textContent = conv.avatarIcon || getInitials(conv.name);
     }
 
