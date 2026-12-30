@@ -1,24 +1,7 @@
 /* ==========================================================================
    Quizzes Module Stylesheet
-   Includes: Grade badges, role view containers, and full Dark Mode support
+   Includes: role view containers and full Dark Mode support
    ========================================================================== */
-
-/* --- START: Grade Badges --- */
-.grade-badge {
-  width: 30px;
-  height: 30px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  font-weight: 600;
-  font-size: 0.85rem;
-}
-.grade-a { background-color: var(--success); color: var(--text-white); }
-.grade-b { background-color: var(--primary); color: var(--text-white); }
-.grade-c { background-color: var(--warning); color: var(--text-white); }
-.grade-f { background-color: var(--danger); color: var(--text-white); }
-/* --- END: Grade Badges --- */
 
 /* --- START: Role Views --- */
 .admin-view { display: none; }
@@ -84,8 +67,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-#quiz-history-table .col-quiz-perc,
-#quiz-history-table .col-quiz-grade {
+#quiz-history-table .col-quiz-perc {
   white-space: nowrap;
 }
 
@@ -238,6 +220,28 @@
   filter: invert(1) grayscale(100%) brightness(200%);
 }
 
+[data-theme="dark"] #edit-quiz-btn {
+  color: #93c5fd;
+  border-color: #3b82f6;
+  background-color: transparent;
+}
+
+[data-theme="dark"] #edit-quiz-btn:hover {
+  color: var(--text-white);
+  background-color: var(--primary);
+}
+
+[data-theme="dark"] #delete-quiz-btn {
+  color: #fca5a5;
+  border-color: var(--danger);
+  background-color: transparent;
+}
+
+[data-theme="dark"] #delete-quiz-btn:hover {
+  color: var(--text-white);
+  background-color: var(--danger);
+}
+
 /* Empty State Message */
 [data-theme="dark"] #no-reps-message {
   color: var(--text-muted);
@@ -288,11 +292,6 @@
     max-width: 170px;
   }
 
-  .grade-badge {
-    width: 24px;
-    height: 24px;
-    font-size: 0.75rem;
-  }
 
   /* Quiz History Table Mobile */
   #quiz-history-table {

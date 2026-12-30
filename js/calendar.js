@@ -53,7 +53,13 @@ const calendarTranslations = {
     statusCompleted: "Completed",
     statusPlanned: "Planned",
     statusApproved: "Approved",
-    statusPending: "Pending",
+    statusPending: "Pending Approval",
+    statusRejected: "Rejected",
+    statusMissed: "Missed",
+    rejectedVisit: "Rejected Visit",
+    missedVisit: "Missed Visit",
+    pendingApprovalVisit: "Pending Approval",
+    noLineMessage: "You are not assigned to a Product Line yet, so there is nothing to show on your calendar. Please contact your manager or Admin to assign you to a Product Line.",
   },
 };
 
@@ -107,6 +113,19 @@ function hasFullOrgCalendarAccess(user) {
 function isCalendarRep(user) {
   if (!user) return false;
   return getNormalizedRole(user.role) === "medical_rep";
+}
+
+// Real visit status for the grid/detail: never collapse Rejected/Missed/Pending into Planned.
+function getCalendarVisitStatus(status) {
+  const s = String(status || "planned").trim().toLowerCase();
+  if (s === "completed") return { key: "completed", label: "Completed" };
+  if (s === "rejected") return { key: "rejected", label: "Rejected" };
+  if (s === "missed") return { key: "missed", label: "Missed" };
+  if (s === "pending_approval" || s === "pending" || s === "pending_admin") {
+    return { key: "pending-approval", label: "Pending Approval" };
+  }
+  if (s === "approved") return { key: "approved", label: "Approved" };
+  return { key: "planned", label: "Planned" };
 }
 
 function isUserInactive(u) {
@@ -412,6 +431,17 @@ function renderCalendar() {
   const currentUser = getCalendarAuthUser();
   if (!currentUser) return;
 
+  // Rep with no Product Line: explain the empty calendar instead of a blank grid.
+  const noLineEl = document.getElementById("calendarNoLineMessage");
+  if (noLineEl) {
+    const repLines = isCalendarRep(currentUser) && typeof window.getUserLines === "function"
+      ? window.getUserLines(currentUser.id)
+      : null;
+    const showNoLine = Array.isArray(repLines) && repLines.length === 0;
+    noLineEl.style.display = showNoLine ? "block" : "none";
+    if (showNoLine) noLineEl.textContent = t.noLineMessage;
+  }
+
   t.days.forEach((day) => {
     const div = document.createElement("div");
     div.className = "calendar-day-header";
@@ -584,19 +614,27 @@ function renderCalendar() {
       } else {
         ind.classList.add("dot");
         if (evt.type === "visit") {
-          ind.classList.add(
-            evt.status === "completed" ? "completed" : "planned",
-          );
+          const visitStatus = getCalendarVisitStatus(evt.status);
+          ind.classList.add(visitStatus.key);
+          ind.title = `${visitStatus.label}: ${evt.title}`;
+          // Non-planned/completed statuses carry their label in the grid itself.
+          ind.textContent =
+            visitStatus.key === "planned" || visitStatus.key === "completed"
+              ? evt.title
+              : `${visitStatus.label}: ${evt.title}`;
         } else if (
           evt.type === "training" ||
           evt.type === "meeting" ||
           evt.type === "conference"
         ) {
           ind.classList.add("activity");
+          ind.textContent = evt.title;
         } else if (evt.type === "office_work") {
           ind.classList.add("office");
+          ind.textContent = evt.title;
+        } else {
+          ind.textContent = evt.title;
         }
-        ind.textContent = evt.title;
       }
       indicatorsEl.appendChild(ind);
       count++;
@@ -689,26 +727,23 @@ function renderDetailSection(title, evts, container, t, lang) {
       statusText = "Official Holiday (No Deduction)";
       iconChar = '<svg class="badge-svg-icon text-success" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="4" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="m9 16 2 2 4-4"/></svg>';
     } else if (evt.type === "visit") {
-      if (evt.status === "completed") {
+      const visitStatus = getCalendarVisitStatus(evt.status);
+      statusText = visitStatus.label;
+      if (visitStatus.key === "completed") {
         iconClass = "icon-visit-completed";
         badgeClass = "badge-completed";
-        statusText = t.statusCompleted || "Completed";
-      } else if (evt.status === "missed") {
-        iconClass = "icon-visit-planned";
-        badgeClass = "badge-pending";
-        statusText = "Missed Call";
-      } else if (evt.status === "rejected") {
-        iconClass = "icon-visit-planned";
+      } else if (visitStatus.key === "missed") {
+        iconClass = "icon-visit-missed";
+        badgeClass = "badge-missed";
+      } else if (visitStatus.key === "rejected") {
+        iconClass = "icon-visit-rejected";
         badgeClass = "badge-rejected";
-        statusText = "Rejected";
-      } else if (evt.status === "pending_approval") {
-        iconClass = "icon-visit-planned";
+      } else if (visitStatus.key === "pending-approval") {
+        iconClass = "icon-visit-pending";
         badgeClass = "badge-pending";
-        statusText = t.statusPending || "Pending Approval";
       } else {
         iconClass = "icon-visit-planned";
         badgeClass = "badge-planned";
-        statusText = t.statusPlanned || "Planned";
       }
       iconChar =
         evt.targetType === "pharmacy" ||
@@ -1353,18 +1388,20 @@ function setupManagerFilter(user) {
 let calendarListenersBound = false;
 
 function setupCalendar() {
+  // Bind listeners first: on a cold open auth/visits may arrive after this runs,
+  // and the update listeners below are what redraw the grid when they land.
   const user = getCalendarAuthUser();
-  if (!user) return;
-
-  const isPmUser = getNormalizedRole(user.role) === "product_manager";
-  if (isCalendarRep(user) || isPmUser) {
-    window.currentCalendarTargetId = user.id;
-    window.currentCalendarTargetName = user.name || user.nameAr || user.id;
-    window.currentCalendarTargetRole = isPmUser ? "PM" : "Rep";
+  if (user) {
+    const isPmUser = getNormalizedRole(user.role) === "product_manager";
+    if (isCalendarRep(user) || isPmUser) {
+      window.currentCalendarTargetId = user.id;
+      window.currentCalendarTargetName = user.name || user.nameAr || user.id;
+      window.currentCalendarTargetRole = isPmUser ? "PM" : "Rep";
+    }
+    populateCalendarLineFilter(user);
+    setupManagerFilter(user);
+    renderCalendar();
   }
-  populateCalendarLineFilter(user);
-  setupManagerFilter(user);
-  renderCalendar();
 
   if (calendarListenersBound) return;
   calendarListenersBound = true;
@@ -1426,6 +1463,23 @@ function setupCalendar() {
         document.getElementById("orgTreeSearchInput")?.value || "",
       );
     }
+  });
+
+  // Cold open: server visits (and master data) land after first render; redraw then.
+  let calendarRedrawTimer = null;
+  document.addEventListener("pharma:store:changed", (e) => {
+    const entity = e && e.detail && e.detail.entity;
+    if (entity && !["visits", "users", "productLines", "leaves", "publicHolidays"].includes(entity)) return;
+    clearTimeout(calendarRedrawTimer);
+    calendarRedrawTimer = setTimeout(() => {
+      const freshUser = getCalendarAuthUser();
+      if (!freshUser) return;
+      if (entity !== "visits") {
+        populateCalendarLineFilter(freshUser);
+        setupManagerFilter(freshUser);
+      }
+      renderCalendar();
+    }, 80);
   });
 }
 

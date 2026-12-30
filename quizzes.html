@@ -7,39 +7,39 @@
     <link rel="apple-touch-icon" href="images/pharma-icon-192.png">
     <link rel="manifest" href="manifest.json">
     <title data-i18n="quizzes_title">PharmaCare - Quizzes</title>
-    <script src="js/theme-init.js?v=v2.3.28"></script>
+    <script src="js/theme-init.js?v=v2.3.29"></script>
     <!-- Bootstrap CSS -->
     
     <!-- FontAwesome -->
-    <link rel="stylesheet" href="css/fontawesome.min.css?v=v2.3.28" />
+    <link rel="stylesheet" href="css/fontawesome.min.css?v=v2.3.29" />
     <!-- Google Fonts -->
     <link
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="css/bootstrap.min.css?v=v2.3.28" />
-    <link rel="stylesheet" href="css/style.css?v=v2.3.28" />
-    <link rel="stylesheet" href="css/quizzes.css?v=v2.3.28" />
+    <link rel="stylesheet" href="css/bootstrap.min.css?v=v2.3.29" />
+    <link rel="stylesheet" href="css/style.css?v=v2.3.29" />
+    <link rel="stylesheet" href="css/quizzes.css?v=v2.3.29" />
     <!-- Core configuration and topbar logic loaded in head for instant synchronous paint -->
           <!-- Core Application & Store -->
-    <script src="js/firebase-config.js?v=v2.3.28" defer></script>
-    <script src="js/auth-service.js?v=v2.3.28" defer></script>
-  <script src="js/core-time.js?v=v2.3.28" defer></script>
-  <script src="js/core-default-data.js?v=v2.3.28" defer></script>
-  <script src="js/core-persistence.js?v=v2.3.28" defer></script>
-  <script src="js/core-helpers.js?v=v2.3.28" defer></script>
-  <script src="js/core-engines.js?v=v2.3.28" defer></script>
-  <script src="js/core-nav.js?v=v2.3.28" defer></script>
-  <script src="js/core-shell.js?v=v2.3.28" defer></script>
-  <script src="js/app.js?v=v2.3.28" defer></script>
-    <script src="js/store.js?v=v2.3.28" defer></script>
-    <script src="js/chat-service.js?v=v2.3.28" defer></script>
+    <script src="js/firebase-config.js?v=v2.3.29" defer></script>
+    <script src="js/auth-service.js?v=v2.3.29" defer></script>
+  <script src="js/core-time.js?v=v2.3.29" defer></script>
+  <script src="js/core-default-data.js?v=v2.3.29" defer></script>
+  <script src="js/core-persistence.js?v=v2.3.29" defer></script>
+  <script src="js/core-helpers.js?v=v2.3.29" defer></script>
+  <script src="js/core-engines.js?v=v2.3.29" defer></script>
+  <script src="js/core-nav.js?v=v2.3.29" defer></script>
+  <script src="js/core-shell.js?v=v2.3.29" defer></script>
+  <script src="js/app.js?v=v2.3.29" defer></script>
+    <script src="js/store.js?v=v2.3.29" defer></script>
+    <script src="js/chat-service.js?v=v2.3.29" defer></script>
     <!-- Firebase SDKs for Realtime Cloud Sync -->
-    <script src="js/firebase-sync.js?v=v2.3.28" defer></script>
+    <script src="js/firebase-sync.js?v=v2.3.29" defer></script>
     <!-- Centralized Cache Invalidation & Force Reload helper -->
-    <script src="js/version.js?v=v2.3.28"></script>
-    <script src="js/cache-bust.js?v=v2.3.28" defer></script>
+    <script src="js/version.js?v=v2.3.29"></script>
+    <script src="js/cache-bust.js?v=v2.3.29" defer></script>
   </head>
   <body>
     <div class="app">
@@ -53,7 +53,7 @@
         <!-- Unified Topbar Strip -->
         <!-- Unified Topbar Strip -->
         <header class="topbar" id="topbar">
-        <script src="js/topbar-init.js?v=v2.3.28"></script>
+        <script src="js/topbar-init.js?v=v2.3.29"></script>
       </header>
 
         <div class="content" id="pageContent" style="padding: 1.5rem">
@@ -186,8 +186,7 @@
                           <th class="text-center col-quiz-date" data-i18n="date">Date</th>
                           <th class="text-center col-quiz-score" data-i18n="score">Score</th>
                           <th class="text-center col-quiz-total" data-i18n="total_marks">Total Marks</th>
-                          <th class="text-center col-quiz-perc" data-i18n="percentage">Percentage</th>
-                          <th class="text-center pe-3 col-quiz-grade" data-i18n="grade">Grade</th>
+                          <th class="text-center pe-3 col-quiz-perc" data-i18n="percentage">Percentage</th>
                         </tr>
                       </thead>
                       <tbody id="quiz-history-body">
@@ -233,6 +232,7 @@
                         </option>
                         <!-- Populated via JS -->
                       </select>
+<button type="button" id="edit-quiz-btn" class="btn btn-outline-primary d-none text-nowrap" style="border-radius: 10px" title="Edit Selected Quiz"><i class="fas fa-pen me-1"></i>Edit Quiz</button>
 <button type="button" id="delete-quiz-btn" class="btn btn-outline-danger d-none text-nowrap" style="border-radius: 10px" title="Delete Selected Quiz"><i class="fas fa-trash-alt me-1"></i>Delete Quiz</button>
 </div>
                     </div>
@@ -345,7 +345,7 @@
       <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content border-0 shadow" style="border-radius: 14px">
           <div class="modal-header border-bottom-0 pb-0">
-            <h5 class="modal-title fw-bold" data-i18n="create_quiz">
+            <h5 class="modal-title fw-bold" id="create-quiz-modal-title" data-i18n="create_quiz">
               Create Quiz
             </h5>
             <button
@@ -386,6 +386,21 @@
                   style="border-radius: 10px"
                 />
               </div>
+              <div class="mb-3">
+                <label
+                  class="form-label text-secondary fw-medium"
+                  for="new-quiz-line"
+                  >Product Line</label
+                >
+                <select
+                  class="form-select"
+                  id="new-quiz-line"
+                  style="border-radius: 10px"
+                >
+                  <option value="all">Global (All Lines)</option>
+                  <!-- Populated via JS: Admin = Global + all lines, PM = own lines only -->
+                </select>
+              </div>
               <div class="mb-4">
                 <label
                   class="form-label text-secondary fw-medium"
@@ -407,6 +422,7 @@
                 <button
                   type="submit"
                   class="btn btn-primary"
+                  id="quiz-form-submit-btn"
                   data-i18n="save"
                   style="border-radius: 10px"
                 >
@@ -423,7 +439,7 @@
     
 
     <!-- App Scripts -->
-    <script src="js/quizzes.js?v=v2.3.28" defer></script>
-      <script src="js/bootstrap.bundle.min.js?v=v2.3.28" defer></script>
+    <script src="js/quizzes.js?v=v2.3.29" defer></script>
+      <script src="js/bootstrap.bundle.min.js?v=v2.3.29" defer></script>
   </body>
 </html>
