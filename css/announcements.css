@@ -886,3 +886,10 @@
 }
 /* --- END: Dark Mode Support --- */
 
+
+.card-title,.card-body{overflow-wrap:anywhere}
+@media (max-width:768px){
+ .card-header{flex-wrap:wrap;gap:8px}
+ .card-header .badges{flex-wrap:wrap;min-width:0}
+ .card-header .actions{flex-shrink:0;margin-inline-start:auto}
+}

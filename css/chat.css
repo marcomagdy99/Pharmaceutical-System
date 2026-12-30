@@ -1147,3 +1147,17 @@ textarea.pharma-chat-bottom-input,
 [data-theme="dark"] .pharma-chat-member-row:hover {
   background: #222731;
 }
+
+/* Mobile: smaller chat FAB, clear of page actions */
+@media (max-width: 640px) {
+  .pharma-chat-floating-container { bottom: 12px; right: 12px; }
+  .pharma-chat-floating-btn { width: 46px; height: 46px; }
+}
+
+@media (max-width:768px){.pharma-chat-popup{right:0;bottom:66px}}
+.pharma-chat-conversation-header{padding:10px 12px;gap:8px}
+#chatActiveHeaderInfo{min-width:0}
+#chatActiveName{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pharma-chat-avatar-circle{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.pharma-chat-bottom-input,.pharma-chat-app-container .form-control{min-width:0}
+@media (max-width:640px){.pharma-chat-full-input-bar{padding-right:72px}}

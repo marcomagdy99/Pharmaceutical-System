@@ -1262,7 +1262,7 @@ function ensureXlsxLoaded() {
   if (_xlsxLoadPromise) return _xlsxLoadPromise;
   _xlsxLoadPromise = new Promise((resolve, reject) => {
     const s = document.createElement('script');
-    s.src = 'js/xlsx.full.min.js?v=' + (window.PHARMA_VERSION || 'v2.3.47');
+    s.src = 'js/xlsx.full.min.js?v=' + (window.PHARMA_VERSION || 'v2.3.48');
     s.onload = () => resolve(true);
     s.onerror = () => {
       _xlsxLoadPromise = null;

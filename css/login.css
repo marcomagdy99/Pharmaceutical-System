@@ -822,3 +822,10 @@ body {
     color: var(--text-muted);
 }
 
+
+.login-left .form-control{padding-inline-end:3rem}
+.quick-chip-info{min-width:0}
+@media (max-width:480px){
+ .login-left{padding:4.5rem 1.25rem 2rem}
+ .form-options{flex-wrap:wrap;gap:8px}
+}

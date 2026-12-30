@@ -1067,7 +1067,7 @@ textarea,
 
 @media (max-width: 768px) {
   #pageContent {
-    padding-bottom: 70px;
+    padding-bottom: 92px;
   }
 }
 
@@ -3171,4 +3171,17 @@ button[class*="action-btn"] .btn-svg-icon,
   color: var(--text-primary);
   border-color: var(--border-main);
   background: var(--surface-card);
+}
+
+/* Mobile audit fixes: FAB below modals, brand shrinks, toast clear of topbar */
+.modal,.modal-backdrop{z-index:10050}
+.modal-backdrop{z-index:10040}
+@media (max-width:1024px){.pharma-brand-group{flex:1 1 auto;min-width:0}.pharma-brand-link{min-width:0}}
+@media (max-width:576px){#toast-container{top:auto;bottom:72px;left:12px;right:12px;width:auto}}
+
+@media (max-width:576px){
+ .cloud-sync-status-wrap{display:none}
+ .pharma-notif-dropdown{top:118px;max-height:calc(100dvh - 130px)}
+ .notif-dropdown-header{flex-wrap:wrap;gap:6px}
+ .user-display-code{overflow:hidden;text-overflow:ellipsis}
 }

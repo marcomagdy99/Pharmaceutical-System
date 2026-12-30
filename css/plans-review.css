@@ -233,3 +233,11 @@
 
 /* Vacant/Acting badges keep dark text on yellow in dark mode */
 [data-theme="dark"] .bg-warning.text-dark { color: #1f2937 !important; }
+
+@media (max-width:768px){
+ .plans-col-products{white-space:normal;max-width:160px;overflow-wrap:anywhere}
+ .plans-col-actions{position:sticky;right:0;background:var(--surface-card,#fff)}
+ [data-theme="dark"] .plans-col-actions{background:var(--surface-card,#1e2229)}
+ .rep-title{overflow-wrap:anywhere}
+ .plans-stat-icon{flex-shrink:0}
+}

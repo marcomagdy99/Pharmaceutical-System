@@ -418,8 +418,8 @@
   color: var(--text-primary);
 }
 [data-theme="dark"] .go-live-modal-dialog {
-  background: var(--text-primary);
-  border-color: var(--text-secondary);
+  background: var(--surface-card);
+  border-color: var(--border-main);
   color: var(--text-primary);
 }
 
@@ -459,3 +459,5 @@
   color: #cbd5e1;
 }
 /* --- END: System Lifecycle & Data Management Styles --- */
+.profile-badges{flex-wrap:wrap;justify-content:center}
+.toggle-slider{flex:0 0 40px}

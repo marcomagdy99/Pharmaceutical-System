@@ -333,3 +333,7 @@
 [data-theme="dark"] #team-comparison-table tbody tr:hover td:first-child {
   background-color: var(--surface-hover);
 }
+
+@media (max-width:576px){
+ #score-quiz-select{flex:1 1 100%}
+}

@@ -849,3 +849,10 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   font-weight: bold;
   font-size: 13px;
 }
+@media (max-width:768px){
+ .leaves-table .rejection-reason-box{white-space:normal;overflow-wrap:anywhere}
+ .hr-stats-badges{flex-wrap:wrap}
+ .hr-stats-badges>*{white-space:normal;overflow:hidden;text-overflow:ellipsis}
+ .reject-leave-modal{padding:16px;overflow-y:auto;z-index:10040}
+ .reject-leave-modal>div{max-height:calc(100dvh - 32px);overflow-y:auto}
+}

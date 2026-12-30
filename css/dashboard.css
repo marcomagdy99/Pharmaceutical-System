@@ -3076,3 +3076,11 @@
   padding: 16px;
 }
 [data-theme="dark"] .dash-chart-empty { color: #94a3b8; }
+
+.line-trend-grid{grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr))}
+.dash-charts-grid{grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr))}
+.planned-target-date{flex-wrap:wrap;white-space:normal}
+.col-6{flex:0 0 calc(50% - 4px);max-width:calc(50% - 4px)}
+@media (max-width:640px){.dash-analytics-card,.line-trend-section{padding:14px 12px}.quick-actions-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:576px){.planned-target-row{flex-direction:column;align-items:stretch}}
+@media (max-width:480px){.dash-complete-modal-box{width:calc(100vw - 24px);padding:18px 16px}.dash-complete-footer{flex-wrap:wrap}.dash-complete-footer .btn{flex:1}}

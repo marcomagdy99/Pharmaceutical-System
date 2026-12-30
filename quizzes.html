@@ -8,39 +8,39 @@
     <link rel="apple-touch-icon" href="images/pharma-icon-192.png">
     <link rel="manifest" href="manifest.json">
     <title data-i18n="quizzes_title">PharmaCare - Quizzes</title>
-    <script src="js/theme-init.js?v=v2.3.47"></script>
+    <script src="js/theme-init.js?v=v2.3.48"></script>
     <!-- Bootstrap CSS -->
     
     <!-- FontAwesome -->
-    <link rel="stylesheet" href="css/fontawesome.min.css?v=v2.3.47" />
+    <link rel="stylesheet" href="css/fontawesome.min.css?v=v2.3.48" />
     <!-- Google Fonts -->
     <link
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="css/bootstrap.min.css?v=v2.3.47" />
-    <link rel="stylesheet" href="css/style.css?v=v2.3.47" />
-    <link rel="stylesheet" href="css/quizzes.css?v=v2.3.47" />
+    <link rel="stylesheet" href="css/bootstrap.min.css?v=v2.3.48" />
+    <link rel="stylesheet" href="css/style.css?v=v2.3.48" />
+    <link rel="stylesheet" href="css/quizzes.css?v=v2.3.48" />
     <!-- Core configuration and topbar logic loaded in head for instant synchronous paint -->
           <!-- Core Application & Store -->
-    <script src="js/firebase-config.js?v=v2.3.47" defer></script>
-    <script src="js/auth-service.js?v=v2.3.47" defer></script>
-  <script src="js/core-time.js?v=v2.3.47" defer></script>
-  <script src="js/core-default-data.js?v=v2.3.47" defer></script>
-  <script src="js/core-persistence.js?v=v2.3.47" defer></script>
-  <script src="js/core-helpers.js?v=v2.3.47" defer></script>
-  <script src="js/core-engines.js?v=v2.3.47" defer></script>
-  <script src="js/core-nav.js?v=v2.3.47" defer></script>
-  <script src="js/core-shell.js?v=v2.3.47" defer></script>
-  <script src="js/app.js?v=v2.3.47" defer></script>
-    <script src="js/store.js?v=v2.3.47" defer></script>
-    <script src="js/chat-service.js?v=v2.3.47" defer></script>
+    <script src="js/firebase-config.js?v=v2.3.48" defer></script>
+    <script src="js/auth-service.js?v=v2.3.48" defer></script>
+  <script src="js/core-time.js?v=v2.3.48" defer></script>
+  <script src="js/core-default-data.js?v=v2.3.48" defer></script>
+  <script src="js/core-persistence.js?v=v2.3.48" defer></script>
+  <script src="js/core-helpers.js?v=v2.3.48" defer></script>
+  <script src="js/core-engines.js?v=v2.3.48" defer></script>
+  <script src="js/core-nav.js?v=v2.3.48" defer></script>
+  <script src="js/core-shell.js?v=v2.3.48" defer></script>
+  <script src="js/app.js?v=v2.3.48" defer></script>
+    <script src="js/store.js?v=v2.3.48" defer></script>
+    <script src="js/chat-service.js?v=v2.3.48" defer></script>
     <!-- Firebase SDKs for Realtime Cloud Sync -->
-    <script src="js/firebase-sync.js?v=v2.3.47" defer></script>
+    <script src="js/firebase-sync.js?v=v2.3.48" defer></script>
     <!-- Centralized Cache Invalidation & Force Reload helper -->
-    <script src="js/version.js?v=v2.3.47"></script>
-    <script src="js/cache-bust.js?v=v2.3.47" defer></script>
+    <script src="js/version.js?v=v2.3.48"></script>
+    <script src="js/cache-bust.js?v=v2.3.48" defer></script>
   </head>
   <body>
     <div class="app">
@@ -54,10 +54,10 @@
         <!-- Unified Topbar Strip -->
         <!-- Unified Topbar Strip -->
         <header class="topbar" id="topbar">
-        <script src="js/topbar-init.js?v=v2.3.47"></script>
+        <script src="js/topbar-init.js?v=v2.3.48"></script>
       </header>
 
-        <div class="content" id="pageContent" style="padding: 1.5rem">
+        <div class="content" id="pageContent" >
           <div class="container-fluid p-0">
             <div class="d-flex justify-content-between align-items-center mb-4">
               <h2 class="h3 mb-0 fw-bold page-main-title" data-i18n="quizzes_title">
@@ -231,7 +231,7 @@
                         data-i18n="select_quiz"
                         >Select Quiz</label
                       >
-                      <div class="d-flex gap-2 align-items-center">
+                      <div class="d-flex gap-2 align-items-center flex-wrap">
 <select
                         class="form-select"
                         id="score-quiz-select"
@@ -298,7 +298,7 @@
                       <!-- BU Filter (Visible to Admin) -->
                       <div class="d-flex align-items-center gap-1 d-none" id="filter-bu-wrapper">
                         <label class="form-label mb-0 small text-secondary fw-semibold text-nowrap" data-i18n="filter_bu">BU:</label>
-                        <select class="form-select form-select-sm" id="quiz-filter-bu" style="border-radius: 8px; min-width: 140px;">
+                        <select class="form-select form-select-sm" id="quiz-filter-bu" style="border-radius: 8px; ">
                           <option value="all" data-i18n="all_bus">All BUs</option>
                         </select>
                       </div>
@@ -306,7 +306,7 @@
                       <!-- LM Filter (Visible to Admin, BU) -->
                       <div class="d-flex align-items-center gap-1 d-none" id="filter-lm-wrapper">
                         <label class="form-label mb-0 small text-secondary fw-semibold text-nowrap" data-i18n="filter_lm">LM:</label>
-                        <select class="form-select form-select-sm" id="quiz-filter-lm" style="border-radius: 8px; min-width: 140px;">
+                        <select class="form-select form-select-sm" id="quiz-filter-lm" style="border-radius: 8px; ">
                           <option value="all" data-i18n="all_lms">All LMs</option>
                         </select>
                       </div>
@@ -314,7 +314,7 @@
                       <!-- DM Filter (Visible to Admin, BU, LM) -->
                       <div class="d-flex align-items-center gap-1 d-none" id="filter-dm-wrapper">
                         <label class="form-label mb-0 small text-secondary fw-semibold text-nowrap" data-i18n="filter_dm">DM:</label>
-                        <select class="form-select form-select-sm" id="quiz-filter-dm" style="border-radius: 8px; min-width: 140px;">
+                        <select class="form-select form-select-sm" id="quiz-filter-dm" style="border-radius: 8px; ">
                           <option value="all" data-i18n="all_dms">All DMs</option>
                         </select>
                       </div>
@@ -466,7 +466,7 @@
     
 
     <!-- App Scripts -->
-    <script src="js/quizzes.js?v=v2.3.47" defer></script>
-      <script src="js/bootstrap.bundle.min.js?v=v2.3.47" defer></script>
+    <script src="js/quizzes.js?v=v2.3.48" defer></script>
+      <script src="js/bootstrap.bundle.min.js?v=v2.3.48" defer></script>
   </body>
 </html>

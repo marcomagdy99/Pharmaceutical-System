@@ -1320,3 +1320,12 @@
         text-align: center;
     }
 }
+
+.day-detail-panel{height:100dvh}
+.org-tree-modal{max-height:90dvh}
+.org-tree-modal-body{min-height:0}
+.detail-item{gap:10px}
+.detail-item-info{min-width:0;flex:1}
+.detail-item-icon{flex-shrink:0}
+.detail-item .badge{flex-shrink:0;white-space:nowrap}
+@media (max-width:480px){.calendar-header{flex-wrap:nowrap}.calendar-title{font-size:.95rem}.calendar-nav{gap:.25rem}}
