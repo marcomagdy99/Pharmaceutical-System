@@ -296,7 +296,8 @@ function renderVisitsTimeline(triggeredByShow = false) {
     (v) => v.source === "actual" || v.isActual || v.status === "completed",
   ).length;
   const plannedCount = combined.filter(
-    (v) => (v.source === "plan" || v.source === "planned") && !v.isActual,
+    (v) => (v.source === "plan" || v.source === "planned") && !v.isActual &&
+      ["planned", "pending_approval", "pending", "pending_admin", "approved"].includes(String(v.status || "").toLowerCase()),
   ).length;
   const jointCount = combined.filter(
     (v) => v.visitType === "double" || v.doubleWithUserId === currentUser.id,
@@ -362,8 +363,16 @@ function renderVisitsTimeline(triggeredByShow = false) {
   const pContainer = document.getElementById("timelinePharmacyEventsContainer");
   if (pContainer) pContainer.replaceChildren();
 
-  const renderLimit = window._visitsRenderLimit || 100;
-  sortedTimeline.slice(0, renderLimit).forEach((v) => {
+  const renderLimitMedical = window._visitsRenderLimitMedical || window._visitsRenderLimit || 100;
+  const renderLimitPharmacy = window._visitsRenderLimitPharmacy || window._visitsRenderLimit || 100;
+  const medicalTotal = sortedTimeline.filter((v) => !(v.targetType === "pharmacy" || (v.period || "").toLowerCase() === "pharmacy" || (v.doctorId && String(v.doctorId).startsWith("pharm")))).length;
+  const pharmacyTotal = sortedTimeline.length - medicalTotal;
+  let medicalRendered = 0;
+  let pharmacyRendered = 0;
+  sortedTimeline.forEach((v) => {
+    const _isPharmRow = v.targetType === "pharmacy" || (v.period || "").toLowerCase() === "pharmacy" || (v.doctorId && String(v.doctorId).startsWith("pharm"));
+    if (_isPharmRow) { if (pharmacyRendered >= renderLimitPharmacy) return; pharmacyRendered++; }
+    else { if (medicalRendered >= renderLimitMedical) return; medicalRendered++; }
     const isActivity = v.type === "activity";
     const isJoint = v.visitType === "double" || !!v.doubleWithUserId;
     const isActual = v.source === "actual" || !!v.isActual;
@@ -371,7 +380,12 @@ function renderVisitsTimeline(triggeredByShow = false) {
     let borderClass = "planned-border";
     let dotClass = "planned";
     let badgeClass = "planned";
-    let badgeLabel = trans.plannedExecuted;
+    let badgeLabel = getPlanStatusLabel(v);
+    const _st = String(v.status || "").toLowerCase();
+    if (_st === "pending_approval" || _st === "pending" || _st === "pending_admin") badgeClass = "pending";
+    else if (_st === "approved") badgeClass = "approved";
+    else if (_st === "rejected") badgeClass = "rejected";
+    else if (_st === "completed" && badgeLabel === "Actual without Plan") badgeClass = "actual";
 
     if (v.status === "missed") {
       borderClass = "missed-border";
@@ -386,33 +400,28 @@ function renderVisitsTimeline(triggeredByShow = false) {
     } else if (isJoint) {
       borderClass = "joint-border";
       dotClass = "joint";
-      badgeClass = "joint";
-      badgeLabel = trans.jointVisitBadge;
-    } else if (isActual) {
+    } else if (isActual && _st === "completed") {
       borderClass = "actual-border";
       dotClass = "actual";
-      badgeClass = "actual";
-      badgeLabel = trans.directActual;
     }
 
     const doc =
       allDocs.find((d) => d.name === v.doctorName || d.id === v.doctorId) ||
-      allHosps.find((h) => h.name === v.doctorName || h.id === v.doctorId);
+      allHosps.find((h) => h.name === v.doctorName || h.id === v.doctorId) ||
+      allPharms.find((p) => p.name === v.doctorName || p.id === v.doctorId);
+    const _isPharmTarget = v.targetType === "pharmacy" || (v.period || "").toLowerCase() === "pharmacy" || (v.doctorId && String(v.doctorId).startsWith("pharm"));
 
     const specialtyText =
-      v.specialty || (doc ? doc.specialty || doc.address : "General");
-    const classText = v.class || (doc ? doc.class : "A");
+      v.specialty || (doc ? doc.specialty || doc.address : "") || (_isPharmTarget ? "Pharmacy" : "General");
+    const classText = _isPharmTarget ? "" : (v.class || (doc ? doc.class : "") || "");
 
     const repUser = allUsers.find((u) => u.id === v.repId);
     const repDisplayName =
       v.repName || (repUser ? repUser.name : "Medical Rep");
 
-    const repRoleLabel =
-      repUser && repUser.role === "district_manager"
-        ? "DM"
-        : repUser && repUser.role === "line_manager"
-          ? "LM"
-          : "Rep";
+    const _roleLabels = { admin: "Admin", business_unit: "BU", general_manager: "GM", product_manager: "PM", hr: "HR", district_manager: "DM", line_manager: "LM", medical_rep: "Rep" };
+    const _normRepRole = repUser ? (window.normalizeRole ? window.normalizeRole(repUser.role) : String(repUser.role || "").toLowerCase()) : "";
+    const repRoleLabel = _roleLabels[_normRepRole] || "Rep";
 
     let accompanimentNote = "";
     if (isJoint) {
@@ -426,12 +435,11 @@ function renderVisitsTimeline(triggeredByShow = false) {
           v.repId === currentUser.id ? "Team Rep" : currentUser.name;
       }
       accompanimentNote = ` • <span class="accompaniment-note-joint"><svg class="badge-svg-icon" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg> Co-visiting with: ${window.escapeHtml(partnerName)}</span>`;
-    } else if (repUser && repUser.role === "district_manager") {
-      accompanimentNote = ` • <span class="accompaniment-note-mgr"><svg class="badge-svg-icon" viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;"><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/><path d="M12 11v4"/><path d="m10 13 2 2 2-2"/></svg> ${trans.supervisoryVisit}</span>`;
-    } else if (repUser && repUser.role === "line_manager") {
-      accompanimentNote = ` • <span class="accompaniment-note-mgr"><svg class="badge-svg-icon" viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;"><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/><path d="M12 11v4"/><path d="m10 13 2 2 2-2"/></svg> Supervisory Visit (LM)</span>`;
+    } else if (repUser && _normRepRole !== "medical_rep" && _roleLabels[_normRepRole]) {
+      accompanimentNote = ` • <span class="accompaniment-note-mgr"><svg class="badge-svg-icon" viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;"><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/><path d="M12 11v4"/><path d="m10 13 2 2 2-2"/></svg> ${repRoleLabel} Single</span>`;
     } else if (v.repId === currentUser.id && isManager) {
-      accompanimentNote = ` • <span class="accompaniment-note-mgr"><svg class="badge-svg-icon" viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;"><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/><path d="M12 11v4"/><path d="m10 13 2 2 2-2"/></svg> ${trans.supervisoryVisit}</span>`;
+      const _myLabel = _roleLabels[window.normalizeRole ? window.normalizeRole(currentUserRole) : currentUserRole] || "Manager";
+      accompanimentNote = ` • <span class="accompaniment-note-mgr"><svg class="badge-svg-icon" viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;"><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/><path d="M12 11v4"/><path d="m10 13 2 2 2-2"/></svg> ${_myLabel} Single</span>`;
     }
 
     const isPharmVisit =
@@ -474,7 +482,7 @@ function renderVisitsTimeline(triggeredByShow = false) {
           </div>
         </div>
         <div class="timeline-meta-row">
-          <span>${window.escapeHtml(specialtyText)}</span> • <span>Class: <strong>${window.escapeHtml(classText)}</strong></span>${targetArea ? ` • <span class="badge bg-secondary bg-opacity-10 text-secondary timeline-target-area-badge">${window.escapeHtml(targetArea)}</span>` : ""} • <span>${repRoleLabel}: <strong>${window.escapeHtml(repDisplayName)}</strong></span>${accompanimentNote}
+          <span>${window.escapeHtml(specialtyText)}</span>${classText ? ` • <span>Class: <strong>${window.escapeHtml(classText)}</strong></span>` : ""}${targetArea ? ` • <span class="badge bg-secondary bg-opacity-10 text-secondary timeline-target-area-badge">${window.escapeHtml(targetArea)}</span>` : ""} • <span>${repRoleLabel}: <strong>${window.escapeHtml(repDisplayName)}</strong></span>${accompanimentNote}
         </div>
         ${
           (() => {
@@ -518,34 +526,36 @@ function renderVisitsTimeline(triggeredByShow = false) {
             </div>
           `;
         })()}
-        ${
-          !isActivity &&
-          (v.status === "planned" || v.status === "approved" || v.status === "pending_approval" || v.status === "pending") &&
-          (!isManager || v.repId === currentUser.id)
-            ? `
+        ${(() => {
+          if (isActivity) return "";
+          const _compIds = Array.isArray(v.doubleWithUserIds) && v.doubleWithUserIds.length
+            ? v.doubleWithUserIds
+            : (v.doubleWithUserId ? [v.doubleWithUserId] : []);
+          const _isCompanion = _compIds.includes(currentUser.id);
+          const _completable = ["planned", "approved", "pending_approval", "pending"].includes(v.status);
+          // Owner or Joint Visit partner completes — including while today's
+          // plan is still Pending Approval. PM/HR/GM never record visits.
+          const _canComplete = _completable &&
+            ["admin", "business_unit", "line_manager", "district_manager", "medical_rep"].includes(currentUserRole) &&
+            (v.repId === currentUser.id || _isCompanion || currentUserRole === "admin");
+          const _canReschedule = _completable && (!isManager || v.repId === currentUser.id);
+          const _canDelete = canDeleteVisit(v);
+          if (!_canComplete && !_canReschedule && !_canDelete) return "";
+          return `
           <div class="timeline-card-actions">
-            ${(v.status === "planned" || v.status === "approved") ? `
+            ${_canComplete ? `
             <button type="button" class="btn btn-primary btn-timeline-complete" data-action="openCompleteModal" data-visit-id="${window.escapeHtml(v.id)}">
               <svg class="btn-svg-icon" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg> ${trans.btnComplete}
             </button>` : ""}
+            ${_canReschedule ? `
             <button type="button" class="btn btn-timeline-reschedule" data-action="openRescheduleModal" data-visit-id="${window.escapeHtml(v.id)}">
               <svg class="btn-svg-icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Reschedule
-            </button>
-            ${
-              canDeleteVisit(v)
-                ? `<button type="button" class="btn-outline-danger btn-timeline-danger" data-action="confirmDeleteVisit" data-visit-id="${window.escapeHtml(v.id)}"><svg class="btn-svg-icon" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg> ${trans.btnDelete}</button>`
-                : ""
-            }
-          </div>
-        `
-            : !isActivity && canDeleteVisit(v)
-              ? `
-          <div class="timeline-card-actions">
-            <button type="button" class="btn-outline-danger btn-timeline-danger" data-action="confirmDeleteVisit" data-visit-id="${window.escapeHtml(v.id)}"><svg class="btn-svg-icon" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg> ${trans.btnDelete}</button>
-          </div>
-        `
-              : ""
-        }
+            </button>` : ""}
+            ${_canDelete
+              ? `<button type="button" class="btn-outline-danger btn-timeline-danger" data-action="confirmDeleteVisit" data-visit-id="${window.escapeHtml(v.id)}"><svg class="btn-svg-icon" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg> ${trans.btnDelete}</button>`
+              : ""}
+          </div>`;
+        })()}
     `;
 
     if (isPharmVisit) {
@@ -578,16 +588,19 @@ function renderVisitsTimeline(triggeredByShow = false) {
     `;
   }
 
-  if (sortedTimeline.length > renderLimit) {
+  const _addShowMore = (host, shown, total, key, btnId) => {
+    if (!host || total <= shown) return;
     const more = document.createElement("div");
     more.className = "text-center py-3";
-    more.innerHTML = `<button type="button" class="btn btn-outline-primary btn-sm" id="visitsShowMoreBtn">Show more (${renderLimit} of ${sortedTimeline.length})</button>`;
-    container.appendChild(more);
-    more.querySelector("#visitsShowMoreBtn").addEventListener("click", () => {
-      window._visitsRenderLimit = renderLimit + 100;
+    more.innerHTML = `<button type="button" class="btn btn-outline-primary btn-sm" id="${btnId}">Show more (${shown} of ${total})</button>`;
+    host.appendChild(more);
+    more.querySelector("button").addEventListener("click", () => {
+      window[key] = shown + 100;
       renderVisitsTimeline(true);
     });
-  }
+  };
+  _addShowMore(container, renderLimitMedical, medicalTotal, "_visitsRenderLimitMedical", "visitsShowMoreBtn");
+  _addShowMore(document.getElementById("timelinePharmacyEventsContainer"), renderLimitPharmacy, pharmacyTotal, "_visitsRenderLimitPharmacy", "visitsShowMorePharmacyBtn");
   updateAdminGpsButton();
 }
 
@@ -867,6 +880,7 @@ function openVisitModal(isActual = false) {
   }
   currentEditVisitId = null;
   lastCapturedGpsResult = null;
+  setVisitTargetLocked(false);
 
   // 1. Immediately open modal so user gets instant visual response
   const modal = document.getElementById("visitModal");
@@ -943,10 +957,15 @@ function openVisitModal(isActual = false) {
     toggleDoubleVisit();
   } catch (e) {}
 
+  // Pharmacy visits are Actual only — no pharmacy planning.
   const radioPharm = document.getElementById("radioPharmacyLabel");
   if (radioPharm) {
-    radioPharm.style.display = "inline-flex";
+    radioPharm.style.display = isActual ? "inline-flex" : "none";
   }
+  const _prodLabel = document.getElementById("visitProductsLabel");
+  if (_prodLabel) _prodLabel.textContent = isActual ? "Products Discussed *" : "Products Discussed";
+  const _commentLabel = document.getElementById("visitCommentLabel");
+  if (_commentLabel) _commentLabel.textContent = isActual ? "Comment *" : "Comment";
 
   const pmRadio = document.querySelector(
     'input[name="visitPeriod"][value="pm"]',
@@ -1820,11 +1839,36 @@ function toggleDoubleVisit() {
   }
 }
 
+function setVisitTargetLocked(locked) {
+  const targetEl = document.getElementById("visitTarget");
+  if (targetEl) targetEl.disabled = Boolean(locked);
+  document.querySelectorAll('input[name="visitPeriod"]').forEach((r) => { r.disabled = Boolean(locked); });
+  const filterSel = document.getElementById("modalTargetFilterSelect");
+  if (filterSel) filterSel.disabled = Boolean(locked);
+}
+
 function openCompleteModal(visitId) {
-  currentEditVisitId = visitId;
-  lastCapturedGpsResult = null;
   const visit = getLiveVisits().find((v) => v.id === visitId);
   if (!visit) return;
+  if (String(visit.status || "").toLowerCase() === "completed") {
+    if (typeof showToast === "function") showToast("Completed visits are locked and cannot be edited.", "warning");
+    return;
+  }
+  const _compIds = Array.isArray(visit.doubleWithUserIds) && visit.doubleWithUserIds.length
+    ? visit.doubleWithUserIds
+    : (visit.doubleWithUserId ? [visit.doubleWithUserId] : []);
+  const _canComplete = ["admin", "business_unit", "line_manager", "district_manager", "medical_rep"].includes(currentUserRole) &&
+    (visit.repId === currentUser.id || _compIds.includes(currentUser.id) || currentUserRole === "admin");
+  if (!_canComplete) {
+    if (typeof showToast === "function") showToast("Permission Denied: Only the visit owner or the Joint Visit partner can complete this visit.", "error");
+    return;
+  }
+  currentEditVisitId = visitId;
+  lastCapturedGpsResult = null;
+  const _prodLabel = document.getElementById("visitProductsLabel");
+  if (_prodLabel) _prodLabel.textContent = "Products Discussed *";
+  const _commentLabel = document.getElementById("visitCommentLabel");
+  if (_commentLabel) _commentLabel.textContent = "Comment *";
   const editSelectedProds = (visit.productIds && visit.productIds.length > 0) ? visit.productIds : (visit.products || []);
   populateVisitProducts(editSelectedProds, visit.repId);
   const lang = (window.getCurrentLang && window.getCurrentLang()) || "en";
@@ -1916,6 +1960,7 @@ function openCompleteModal(visitId) {
   const samplesInput = document.getElementById("visitGiveawaySamples");
   if (samplesInput) samplesInput.value = visit.giveawaySamples || "";
 
+  setVisitTargetLocked(true);
   const modal = document.getElementById("visitModal");
   if (modal) {
     modal.dataset.source = "plan";
@@ -1939,6 +1984,7 @@ function openCompleteModal(visitId) {
 
 function closeVisitModal() {
   lastCapturedGpsResult = null;
+  setVisitTargetLocked(false);
   const modal = document.getElementById("visitModal");
   if (modal) {
     modal.classList.remove("active");
@@ -2178,24 +2224,56 @@ function _saveVisitInner(lang, resetSaveBtn) {
   const giveawaySamples = document.getElementById("visitGiveawaySamples")?.value.trim() || "";
   const commentValue = document.getElementById("visitComment")?.value || "";
 
+  // Pharmacy is Actual only; Actual Visit needs Products + Comment.
+  const _periodChecked = document.querySelector('input[name="visitPeriod"]:checked')?.value || "pm";
+  if (modalSource === "plan" && !currentEditVisitId && _periodChecked.toLowerCase() === "pharmacy") {
+    resetSaveBtn();
+    showToast("Pharmacy visits are Actual only and cannot be planned.", "warning");
+    return;
+  }
+  if (modalSource === "actual" || currentEditVisitId) {
+    if (selectedProductIds.length === 0) {
+      resetSaveBtn();
+      showToast("Products are required to log an Actual Visit.", "warning");
+      return;
+    }
+    if (!commentValue.trim()) {
+      resetSaveBtn();
+      showToast("Comment is required to log an Actual Visit.", "warning");
+      document.getElementById("visitComment")?.focus();
+      return;
+    }
+  }
+
   if (currentEditVisitId) {
     const visit = getLiveVisits().find((v) => v.id === currentEditVisitId);
     if (!visit) {
       resetSaveBtn();
       return;
     }
+    const _editCompIds = Array.isArray(visit.doubleWithUserIds) && visit.doubleWithUserIds.length
+      ? visit.doubleWithUserIds
+      : (visit.doubleWithUserId ? [visit.doubleWithUserId] : []);
     const canModifyVisit =
       visit.repId === currentUser.id ||
+      _editCompIds.includes(currentUser.id) ||
       currentUserRole === "admin";
     if (!canModifyVisit) {
       resetSaveBtn();
-      showToast("Permission Denied: You can only complete or update your own visits.", "error");
+      showToast("Permission Denied: Only the visit owner or the Joint Visit partner can complete this visit.", "error");
       return;
     }
     const editVisitStatus = String(visit.status || "").toLowerCase();
-    if (currentUserRole !== "admin" && editVisitStatus !== "planned" && editVisitStatus !== "approved") {
+    if (editVisitStatus === "completed") {
       resetSaveBtn();
-      showToast("Only approved planned visits can be completed.", "warning");
+      showToast("Completed visits are locked and cannot be edited.", "warning");
+      return;
+    }
+    // Today's plan may still be Pending Approval; the Actual Visit is
+    // recorded anyway (Marco, 2026-12-30).
+    if (!["planned", "approved", "pending_approval", "pending"].includes(editVisitStatus)) {
+      resetSaveBtn();
+      showToast("Only planned visits can be completed.", "warning");
       return;
     }
 
@@ -2388,7 +2466,17 @@ function _saveVisitInner(lang, resetSaveBtn) {
     const plansWfSingle = (window.WorkflowEngine && typeof window.WorkflowEngine.getWorkflows === "function")
       ? window.WorkflowEngine.getWorkflows().plans
       : null;
-    const requirePlanApprovalSingle = !plansWfSingle || plansWfSingle.requireDm !== false || Boolean(plansWfSingle.requireLm) || Boolean(plansWfSingle.requireBu);
+    const _planChainSingle = (() => {
+      if (currentUserRole === "admin") return null;
+      let chain = [];
+      if (!plansWfSingle || plansWfSingle.requireDm !== false) chain.push("dm");
+      if (plansWfSingle && plansWfSingle.requireLm) chain.push("lm");
+      if (plansWfSingle && plansWfSingle.requireBu) chain.push("bu");
+      if (currentUserRole === "district_manager") chain = chain.filter((s) => s !== "dm");
+      else if (currentUserRole === "line_manager") chain = chain.filter((s) => s !== "dm" && s !== "lm");
+      else if (currentUserRole === "business_unit") chain = [];
+      return chain;
+    })();
 
     const newVisit = {
       id: typeof window.genId === "function" ? window.genId("v") : ("v_" + Date.now()),
@@ -2414,7 +2502,8 @@ function _saveVisitInner(lang, resetSaveBtn) {
       products: selectedProductNames,
       comment: commentValue,
       giveawaySamples: giveawaySamples,
-      status: modalSource === "plan" ? ((currentUserRole === "admin" || !requirePlanApprovalSingle) ? "planned" : "pending_approval") : "completed",
+      status: modalSource === "plan" ? (_planChainSingle === null ? "planned" : "pending_approval") : "completed",
+      planStage: modalSource === "plan" && _planChainSingle !== null ? (_planChainSingle[0] || "admin") : undefined,
       timeTampered: isTimeTampered,
       clockDriftMinutes: clockDriftMinutes,
       verifiedNetworkTime: nowStamp.toISOString(),
@@ -2458,7 +2547,9 @@ function _saveVisitInner(lang, resetSaveBtn) {
       renderVisits(true);
 
       const successMsg = modalSource === "plan"
-        ? "Visit planned and submitted for approval successfully."
+        ? (newVisit.status === "pending_approval"
+          ? "Visit planned and submitted for approval successfully."
+          : "Visit planned successfully.")
         : (isCurrentlyOffline
             ? "Visit saved locally offline with GPS. It will automatically sync once online."
             : "Visit saved successfully.");

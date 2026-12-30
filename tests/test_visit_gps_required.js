@@ -40,6 +40,6 @@ const near = validateVisitAgainstPolicies(
   { lat: 30.0444, lng: 31.2357 }
 );
 assert.strictEqual(near.ok, true);
-assert.strictEqual(near.gpsStatus, 'verified');
+assert.strictEqual(near.gpsStatus, 'in_range');
 
 console.log('PASS: completed visits without device coordinates are refused under requireGpsValidation');

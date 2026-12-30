@@ -95,7 +95,7 @@ function makeStore() {
         if (/^\s*SELECT \* FROM visits/i.test(sql)) {
           return { rows: [{ id: 'v-1', rep_id: state.repId, updated_at: state.updatedAt, doctor_name: state.doctorName }], rowCount: 1 };
         }
-        if (/SELECT lat, lng FROM doctors/i.test(sql)) return { rows: [{ lat: 30.01, lng: 31.2 }], rowCount: 1 };
+        if (/FROM doctors/i.test(sql)) return { rows: [{ lat: 30.01, lng: 31.2, rep_id: 'rep-1' }], rowCount: 1 };
         if (/^\s*INSERT INTO visits/i.test(sql)) return { rows: [], rowCount: 0 };
         return { rows: [], rowCount: 0 };
       }
@@ -104,7 +104,7 @@ function makeStore() {
       user: { id: 'rep-1', role: 'medical_rep', email: 'rep@example.test' },
       body: {
         id: 'v-1', doctorId: 'doc-1', doctorName: 'Dr. Older', date: new Date().toISOString().slice(0, 10),
-        status: 'completed', deviceLat: 30.01, deviceLng: 31.2,
+        status: 'planned', deviceLat: 30.01, deviceLng: 31.2,
         serverUpdatedAt: '2026-12-22T08:00:00.000Z'
       }
     });

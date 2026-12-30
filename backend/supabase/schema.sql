@@ -139,7 +139,7 @@ CREATE TABLE IF NOT EXISTS visits (
   period TEXT,
   visit_type TEXT NOT NULL DEFAULT 'single',
   double_with_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
-  status TEXT NOT NULL DEFAULT 'planned' CHECK (status IN ('planned', 'completed', 'missed', 'pending_approval', 'cancelled')),
+  status TEXT NOT NULL DEFAULT 'planned' CHECK (status IN ('planned', 'completed', 'missed', 'pending_approval', 'approved', 'rejected', 'cancelled')),
   gps_status TEXT DEFAULT 'unverified',
   device_lat DOUBLE PRECISION,
   device_lng DOUBLE PRECISION,
@@ -154,6 +154,10 @@ CREATE TABLE IF NOT EXISTS visits (
   is_offline BOOLEAN NOT NULL DEFAULT FALSE,
   plan_id TEXT,
   source TEXT,
+  double_with_user_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+  plan_stage TEXT,
+  plan_approvals JSONB NOT NULL DEFAULT '{}'::jsonb,
+  approved_by TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

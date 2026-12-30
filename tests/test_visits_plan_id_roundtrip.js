@@ -53,6 +53,8 @@ const PLAN_BODY = {
   let insertCall = null;
   const stateRoute = loadStateRoute({
     query: async (sql, params) => {
+      if (/FROM doctors/i.test(sql)) return { rows: [{ lat: 30.01, lng: 31.2, rep_id: 'rep-1' }], rowCount: 1 };
+      if (/app_state/i.test(sql)) return { rows: [{ payload: { users: [{ id: 'rep-1', role: 'medical_rep' }], areas: [], doctors: [{ id: 'doc-1', repId: 'rep-1' }] } }], rowCount: 1 };
       if (/^\s*INSERT INTO visits/i.test(sql)) {
         insertCall = { sql, params };
         return { rows: [{ updated_at: '2026-12-22T09:00:00.000Z' }], rowCount: 1 };

@@ -57,6 +57,26 @@ function toFiniteCoord(val) {
   return Number.isFinite(n) ? n : null;
 }
 
+// A coordinate pair is usable only inside Earth's ranges and not Null Island (0,0),
+// which is what a broken fix reports, never a clinic in Egypt.
+function validCoordPair(lat, lng) {
+  return lat !== null && lng !== null &&
+    Math.abs(lat) <= 90 && Math.abs(lng) <= 180 &&
+    !(lat === 0 && lng === 0);
+}
+
+function isPharmacyVisit(visit) {
+  const v = visit || {};
+  return String(v.targetType || '').toLowerCase() === 'pharmacy' ||
+    String(v.period || '').toLowerCase() === 'pharmacy' ||
+    Boolean(v.doctorId && String(v.doctorId).startsWith('pharm'));
+}
+
+// Visit dates are Egypt business days, whatever timezone the server runs in.
+function cairoTodayStr(now = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(now);
+}
+
 /**
  * A target the caller looked up and could not find is not the same as a target with
  * no coordinates on file: the first cannot be verified at all, the second is the
@@ -77,16 +97,18 @@ function readTargetPoint(targetPoint) {
 }
 
 function resolveVisitGps({ visit = {}, targetPoint = null, policies = {} } = {}) {
-  const deviceLat = toFiniteCoord(visit.deviceLat);
-  const deviceLng = toFiniteCoord(visit.deviceLng);
+  let deviceLat = toFiniteCoord(visit.deviceLat);
+  let deviceLng = toFiniteCoord(visit.deviceLng);
+  if (!validCoordPair(deviceLat, deviceLng)) { deviceLat = null; deviceLng = null; }
   const target = readTargetPoint(targetPoint);
-  const targetLat = target.lat;
-  const targetLng = target.lng;
+  let targetLat = target.lat;
+  let targetLng = target.lng;
+  if (!validCoordPair(targetLat, targetLng)) { targetLat = null; targetLng = null; }
   const maxDist = Number(policies.gpsMaxDistanceMeters) > 0 ? Number(policies.gpsMaxDistanceMeters) : 200;
 
   if (deviceLat !== null && deviceLng !== null && targetLat !== null && targetLng !== null) {
     const distanceMeters = haversineMeters(deviceLat, deviceLng, targetLat, targetLng);
-    const gpsStatus = distanceMeters <= maxDist ? 'verified' : 'out_of_range';
+    const gpsStatus = distanceMeters <= maxDist ? 'in_range' : 'out_of_range';
     return { gpsStatus, distanceMeters, deviceLat, deviceLng, targetLat, targetLng };
   }
 
@@ -137,25 +159,26 @@ function validateVisitAgainstPolicies(visit, userRole, policies, targetPoint = n
   const isCompleted = status === 'completed';
 
   const normRole = normalizeRole(userRole);
-  // 1. Past Visit Logging Limit (Grace Period) for completed visits
-  if (isCompleted && normRole !== 'admin' && visit.date) {
-    const visitMs = Date.parse(String(visit.date).slice(0, 10) + 'T00:00:00Z');
-    const now = new Date();
-    const todayMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-    if (Number.isFinite(visitMs)) {
+  // 1. Past Visit Logging Limit (Grace Period) for completed visits, on Egypt dates.
+  // A completed visit tomorrow is refused for every role, admin included.
+  if (isCompleted && visit.date) {
+    const visitDay = String(visit.date).slice(0, 10);
+    const visitMs = Date.parse(visitDay + 'T00:00:00Z');
+    const todayMs = Date.parse(cairoTodayStr() + 'T00:00:00Z');
+    if (Number.isFinite(visitMs) && Number.isFinite(todayMs)) {
       const diffDays = Math.floor((todayMs - visitMs) / (1000 * 60 * 60 * 24));
-      if (diffDays > policies.pastVisitGraceDays) {
-        return {
-          ok: false,
-          statusCode: 422,
-          error: `Policy Violation: Cannot log completed visit older than ${policies.pastVisitGraceDays} day(s) (Grace Period exceeded).`
-        };
-      }
-      if (diffDays < -1) {
+      if (diffDays < 0) {
         return {
           ok: false,
           statusCode: 422,
           error: 'Policy Violation: Cannot log a completed visit on a future date.'
+        };
+      }
+      if (normRole !== 'admin' && diffDays > policies.pastVisitGraceDays) {
+        return {
+          ok: false,
+          statusCode: 422,
+          error: `Policy Violation: Cannot log completed visit older than ${policies.pastVisitGraceDays} day(s) (Grace Period exceeded).`
         };
       }
     }
@@ -171,6 +194,15 @@ function validateVisitAgainstPolicies(visit, userRole, policies, targetPoint = n
   // 3. requireGpsValidation is a company policy, so the API enforces it; the client cannot be the boundary.
   // Only a visit with no device fix is refused: an account without coordinates is not the
   // rep's fault and comes back as no_target_coords, which this test deliberately lets through.
+  // Pharmacies are exempt from device coordinates, as the client already promises.
+  if (isCompleted && isPharmacyVisit(visit)) {
+    return { ok: true, ...gps, gpsStatus: gps.gpsStatus === 'unverified' ? 'none' : gps.gpsStatus };
+  }
+  // GPS permission denied is accepted and kept as the audit flag the UI shows
+  // ("GPS Disabled by Rep"), instead of refusing a visit the rep really made.
+  if (isCompleted && String(visit.gpsStatus || '').toLowerCase() === 'permission_denied' && gps.gpsStatus === 'unverified') {
+    return { ok: true, ...gps, gpsStatus: 'permission_denied', gpsAuditFlag: 'permission_denied' };
+  }
   if (isCompleted && policies.requireGpsValidation && gps.gpsStatus === 'unverified') {
     return {
       ok: false,
@@ -257,13 +289,39 @@ function resolveInitialWorkflowState(moduleKey, requesterRole, amountOrCost, pol
   // H, behind APPROVAL_CHAIN_STRICT: a request with no approver is not an approved
   // request. It parks on the admin rather than being born decided. With the flag off the
   // 6ca413f rule stands, where an empty chain approves itself at creation.
-  if (!firstStep && isApprovalChainStrict()) {
+  // Marco's rule for relocation/GPS/reschedule: an empty chain (all steps off, or
+  // smart-skip removed the manager's own step) parks on the admin, never auto-approves.
+  const isRelocationModule = ['gpsRequests', 'accountLocationRequests', 'rescheduleRequests'].includes(moduleKey);
+  if (!firstStep && (isApprovalChainStrict() || isRelocationModule)) {
     return { chain: [], approvals: {}, initialStatus: 'pending_admin', adminFallback: true };
   }
 
   const initialStatus = firstStep ? `pending_${firstStep}` : 'approved';
 
   return { chain, approvals, initialStatus };
+}
+
+/**
+ * Plan approval chain from admin Settings (approvalWorkflows.plans): DM by
+ * default, LM/BU opt-in. Smart-skip removes the plan owner's own step; if that
+ * empties the chain (or every step is off) the plan waits on the admin instead
+ * of being auto-approved. Admin's own plans are the exception: the admin is
+ * the fallback approver.
+ */
+function resolvePlanApprovalState(ownerRole, policies, actorRole) {
+  const cfg = ((policies && policies.approvalWorkflows) || {}).plans || {};
+  const need = (long, short) => (cfg[long] !== undefined ? cfg[long] : cfg[short]);
+  let chain = [];
+  if (need('requireDM', 'requireDm') !== false) chain.push('dm');
+  if (need('requireLM', 'requireLm') === true) chain.push('lm');
+  if (need('requireBU', 'requireBu') === true) chain.push('bu');
+  const role = normalizeRole(ownerRole || 'medical_rep');
+  if (role === 'admin' || normalizeRole(actorRole || '') === 'admin') return { chain: [], status: 'planned', planStage: null };
+  if (role === 'district_manager') chain = chain.filter((s) => s !== 'dm');
+  else if (role === 'line_manager') chain = chain.filter((s) => s !== 'dm' && s !== 'lm');
+  else if (role === 'business_unit') chain = [];
+  if (chain.length === 0) return { chain: [], status: 'pending_approval', planStage: 'admin', adminFallback: true };
+  return { chain, status: 'pending_approval', planStage: chain[0] };
 }
 
 /**
@@ -377,10 +435,14 @@ function validateApprovalChainConfig(moduleKey, cfg) {
 
 module.exports = {
   haversineMeters,
+  validCoordPair,
+  isPharmacyVisit,
+  cairoTodayStr,
   resolveVisitGps,
   getCompanyPolicies,
   validateVisitAgainstPolicies,
   resolveInitialWorkflowState,
+  resolvePlanApprovalState,
   resolveStoredChain,
   validateApprovalChainConfig
 };

@@ -9,7 +9,7 @@
     <title>PharmaCare - Visits</title>
 
     <!-- Immediate synchronous theme execution to eliminate Flash of Light Theme -->
-    <script src="js/theme-init.js?v=v2.3.22"></script>
+    <script src="js/theme-init.js?v=v2.3.28"></script>
 
     <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -17,27 +17,27 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     
     <!-- Styles -->
-    <link rel="stylesheet" href="css/style.css?v=v2.3.22">
-    <link rel="stylesheet" href="css/chat.css?v=v2.3.22">
-    <link rel="stylesheet" href="css/visits.css?v=v2.3.22">
+    <link rel="stylesheet" href="css/style.css?v=v2.3.28">
+    <link rel="stylesheet" href="css/chat.css?v=v2.3.28">
+    <link rel="stylesheet" href="css/visits.css?v=v2.3.28">
       <!-- Core Application & Store -->
-    <script src="js/firebase-config.js?v=v2.3.22" defer></script>
-    <script src="js/auth-service.js?v=v2.3.22" defer></script>
-  <script src="js/core-time.js?v=v2.3.22" defer></script>
-  <script src="js/core-default-data.js?v=v2.3.22" defer></script>
-  <script src="js/core-persistence.js?v=v2.3.22" defer></script>
-  <script src="js/core-helpers.js?v=v2.3.22" defer></script>
-  <script src="js/core-engines.js?v=v2.3.22" defer></script>
-  <script src="js/core-nav.js?v=v2.3.22" defer></script>
-  <script src="js/core-shell.js?v=v2.3.22" defer></script>
-  <script src="js/app.js?v=v2.3.22" defer></script>
-    <script src="js/store.js?v=v2.3.22" defer></script>
-    <script src="js/chat-service.js?v=v2.3.22" defer></script>
+    <script src="js/firebase-config.js?v=v2.3.28" defer></script>
+    <script src="js/auth-service.js?v=v2.3.28" defer></script>
+  <script src="js/core-time.js?v=v2.3.28" defer></script>
+  <script src="js/core-default-data.js?v=v2.3.28" defer></script>
+  <script src="js/core-persistence.js?v=v2.3.28" defer></script>
+  <script src="js/core-helpers.js?v=v2.3.28" defer></script>
+  <script src="js/core-engines.js?v=v2.3.28" defer></script>
+  <script src="js/core-nav.js?v=v2.3.28" defer></script>
+  <script src="js/core-shell.js?v=v2.3.28" defer></script>
+  <script src="js/app.js?v=v2.3.28" defer></script>
+    <script src="js/store.js?v=v2.3.28" defer></script>
+    <script src="js/chat-service.js?v=v2.3.28" defer></script>
     <!-- Firebase SDKs for Realtime Cloud Sync -->
-    <script src="js/firebase-sync.js?v=v2.3.22" defer></script>
+    <script src="js/firebase-sync.js?v=v2.3.28" defer></script>
     <!-- Centralized Cache Invalidation & Force Reload helper -->
-    <script src="js/version.js?v=v2.3.22"></script>
-    <script src="js/cache-bust.js?v=v2.3.22" defer></script>
+    <script src="js/version.js?v=v2.3.28"></script>
+    <script src="js/cache-bust.js?v=v2.3.28" defer></script>
   </head>
 <body>
     <div class="app">
@@ -47,7 +47,7 @@
         <main class="main-content">
                   <!-- Unified Topbar Strip -->
       <header class="topbar" id="topbar">
-        <script src="js/topbar-init.js?v=v2.3.22"></script>
+        <script src="js/topbar-init.js?v=v2.3.28"></script>
       </header>
 
             <div class="content" id="pageContent">
@@ -346,7 +346,7 @@
             </div>
             
 <div class="form-group" id="productsSection">
-    <label class="form-label" data-i18n="modalProducts">Products Discussed</label>
+    <label class="form-label" id="visitProductsLabel" data-i18n="modalProducts">Products Discussed</label>
     <div class="checkbox-group" id="visitProducts">
     </div>
 </div>
@@ -355,7 +355,7 @@
     <input type="text" id="visitGiveawaySamples" class="form-control" placeholder="e.g. 2 Packs, Pen, Note Pad...">
 </div>
 <div class="form-group">
-                <label class="form-label" data-i18n="modalComment">Comment</label>
+                <label class="form-label" id="visitCommentLabel" data-i18n="modalComment">Comment</label>
                 <textarea id="visitComment" class="form-control" rows="3"></textarea>
             </div>
             <div class="modal-actions-footer-simple">
@@ -377,7 +377,7 @@
             </div>
             <div class="p-3">
                 <p class="small text-muted mb-3" id="lblRelocationNotice">
-                    If the doctor has relocated their clinic to a new facility, your current coordinates will be captured and submitted to your District Manager for formal validation.
+                    If the doctor has relocated their clinic to a new facility, your current coordinates will be captured and submitted for formal validation and approval.
                 </p>
                 <div class="form-group mb-3">
                     <label class="form-label form-label-bold">Doctor / Account:</label>
@@ -400,13 +400,13 @@
     </div>
 
     <!-- Scripts -->
-    <script src="js/workflow-engine.js?v=v2.3.22" defer></script>
-    <script src="js/reschedule.js?v=v2.3.22" defer></script>
-    <script src="js/gps-service.js?v=v2.3.22" defer></script>
-    <script src="js/visits-core.js?v=v2.3.22" defer></script>
-    <script src="js/visits-data.js?v=v2.3.22" defer></script>
-    <script src="js/visits.js?v=v2.3.22" defer></script>
-    <script src="js/visits-export.js?v=v2.3.22" defer></script>
-    <script src="js/visits-bulk-planner.js?v=v2.3.22" defer></script>
+    <script src="js/workflow-engine.js?v=v2.3.28" defer></script>
+    <script src="js/reschedule.js?v=v2.3.28" defer></script>
+    <script src="js/gps-service.js?v=v2.3.28" defer></script>
+    <script src="js/visits-core.js?v=v2.3.28" defer></script>
+    <script src="js/visits-data.js?v=v2.3.28" defer></script>
+    <script src="js/visits.js?v=v2.3.28" defer></script>
+    <script src="js/visits-export.js?v=v2.3.28" defer></script>
+    <script src="js/visits-bulk-planner.js?v=v2.3.28" defer></script>
   </body>
 </html>

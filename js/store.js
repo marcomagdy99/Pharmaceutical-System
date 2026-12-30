@@ -1452,8 +1452,15 @@
           deviceLng: row.device_lng !== undefined ? row.device_lng : row.deviceLng,
           distanceMeters: row.distance_meters !== undefined ? row.distance_meters : row.distanceMeters,
           doubleWithUserId: row.double_with_user_id || row.doubleWithUserId,
+          doubleWithUserIds: Array.isArray(row.double_with_user_ids) ? row.double_with_user_ids : (row.doubleWithUserIds || []),
           planId: row.plan_id || row.planId || null,
-          source: row.source || null
+          source: row.source || null,
+          planStage: row.plan_stage || row.planStage || null,
+          planApprovals: row.plan_approvals || row.planApprovals || {},
+          approvedBy: row.approved_by || row.approvedBy || null,
+          giveawaySamples: Array.isArray(row.giveaway_samples) ? row.giveaway_samples.join(", ") : (row.giveaway_samples ?? row.giveawaySamples ?? ""),
+          isOffline: Boolean(row.is_offline ?? row.isOffline),
+          rescheduleHistory: Array.isArray(row.reschedule_history) ? row.reschedule_history : (row.rescheduleHistory || [])
         };
       },
       /** Server visits plus anything still waiting to be written, newest first. */
@@ -1873,7 +1880,7 @@
 
         const newLat = Number(req.newLat);
         const newLng = Number(req.newLng);
-        if (!Number.isFinite(newLat) || !Number.isFinite(newLng) || newLat < -90 || newLat > 90 || newLng < -180 || newLng > 180) {
+        if (!Number.isFinite(newLat) || !Number.isFinite(newLng) || newLat < -90 || newLat > 90 || newLng < -180 || newLng > 180 || (newLat === 0 && newLng === 0)) {
           console.warn("accountLocationRequests.submit: invalid coordinates", req.newLat, req.newLng);
           return null;
         }
@@ -1887,16 +1894,18 @@
           (repDmLoc && String(repDmLoc.status || "Active").toLowerCase() === "active")
         );
 
-        let initialStatus = "pending_dm";
-        if ((!wf.requireDm || !hasDmLoc) && wf.requireLm) {
-          initialStatus = "pending_lm";
-        } else if ((!wf.requireDm || !hasDmLoc) && !wf.requireLm && wf.requireBu) {
-          initialStatus = "pending_bu";
-        } else if (!wf.requireDm && !wf.requireLm && !wf.requireBu) {
-          initialStatus = "approved";
-        } else if (wf.requireDm && !hasDmLoc && !wf.requireLm && !wf.requireBu) {
-          initialStatus = "pending_dm";
-        }
+        // Chain from admin Settings with smart-skip of the requester's own step;
+        // an empty chain waits on the admin, never auto-approves.
+        const reqRoleLoc = repUserLoc ? normalizeRoleLocal(repUserLoc.role) : "";
+        let chainLoc = [];
+        if (wf.requireDm) chainLoc.push("dm");
+        if (wf.requireLm) chainLoc.push("lm");
+        if (wf.requireBu) chainLoc.push("bu");
+        if (reqRoleLoc === "district_manager") chainLoc = chainLoc.filter((s) => s !== "dm");
+        else if (reqRoleLoc === "line_manager") chainLoc = chainLoc.filter((s) => s !== "dm" && s !== "lm");
+        else if (reqRoleLoc === "business_unit") chainLoc = [];
+        if (chainLoc[0] === "dm" && !hasDmLoc && chainLoc.includes("lm")) chainLoc = chainLoc.filter((s) => s !== "dm");
+        let initialStatus = chainLoc.length ? `pending_${chainLoc[0]}` : "pending_admin";
 
         const distNum = (req.distanceMeters !== null && req.distanceMeters !== undefined && req.distanceMeters !== "")
           ? Number(req.distanceMeters)

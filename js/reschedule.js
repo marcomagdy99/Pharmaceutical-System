@@ -49,6 +49,41 @@ function canManageVisitReschedule(user, visit) {
   return false;
 }
 
+// Rescheduling an approved plan needs a fresh approval (Marco,
+// 2026-12-30): back to Pending Approval at the first step of the plans
+// chain from admin Settings, smart-skipping the owner's own step. An
+// empty chain waits on the admin. The server enforces the same reset.
+function resetPlanApprovalAfterReschedule(visit, actor) {
+  const status = String(visit.status || "").toLowerCase();
+  const wasApproved = status === "approved" || (status === "planned" && Boolean(visit.approvedBy));
+  if (!wasApproved) return false;
+  const actorRole = window.normalizeRole ? window.normalizeRole(actor && actor.role) : String((actor && actor.role) || "").toLowerCase();
+  if (actorRole === "admin") return false;
+  const owner = (window.store && window.store.users)
+    ? window.store.users.getById(visit.repId)
+    : ((window.MASTER_DATA && Array.isArray(window.MASTER_DATA.users)) ? window.MASTER_DATA.users.find((u) => u.id === visit.repId) : null);
+  const ownerRole = window.normalizeRole ? window.normalizeRole(owner && owner.role) : String((owner && owner.role) || "medical_rep").toLowerCase();
+  const wf = (window.WorkflowEngine && typeof window.WorkflowEngine.getWorkflows === "function")
+    ? window.WorkflowEngine.getWorkflows().plans
+    : ((window.store && window.store.companySettings && typeof window.store.companySettings.get === "function")
+      ? (window.store.companySettings.get().approvalWorkflows || {}).plans
+      : null);
+  let chain = [];
+  if (!wf || wf.requireDm !== false) chain.push("dm");
+  if (wf && wf.requireLm) chain.push("lm");
+  if (wf && wf.requireBu) chain.push("bu");
+  if (ownerRole === "district_manager") chain = chain.filter((s) => s !== "dm");
+  else if (ownerRole === "line_manager") chain = chain.filter((s) => s !== "dm" && s !== "lm");
+  else if (ownerRole === "business_unit") chain = [];
+  visit.status = "pending_approval";
+  visit.planStage = chain[0] || "admin";
+  visit.planApprovals = {};
+  delete visit.approvedBy;
+  delete visit.approvedByName;
+  delete visit.approvedAt;
+  return true;
+}
+
 function isVisitReschedulable(visit) {
   if (!visit) return false;
   const status = String(visit.status || "planned").toLowerCase();
@@ -607,6 +642,7 @@ function handleRescheduleSubmit(e) {
       ...(visit.doubleWithUserId ? [visit.doubleWithUserId] : []),
     ].filter(Boolean)));
 
+    const needsFreshApproval = resetPlanApprovalAfterReschedule(visit, user);
     visit.date = newDate;
     visit.period = newPeriod;
     visit.rescheduledTodayDate = today;
@@ -662,7 +698,9 @@ function handleRescheduleSubmit(e) {
       prevDoubleUserIds
     });
 
-    const successMsg = `Visit rescheduled successfully to ${newDate}.`;
+    const successMsg = needsFreshApproval
+      ? `Visit rescheduled to ${newDate} and sent for fresh approval.`
+      : `Visit rescheduled successfully to ${newDate}.`;
     if (typeof showToast === "function") showToast(successMsg, "success");
 
   } else if (action === "missed") {

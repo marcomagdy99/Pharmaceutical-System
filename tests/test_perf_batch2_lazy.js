@@ -54,7 +54,7 @@ for (const icon of used) {
 assert.ok(read('js/users-render.js').includes('usersShowMoreBtn'));
 assert.ok(read('js/users-render.js').includes('filtered.slice(0, limit)'));
 assert.ok(read('js/visits.js').includes('visitsShowMoreBtn'));
-assert.ok(read('js/visits.js').includes('sortedTimeline.slice(0, renderLimit)'));
+assert.ok(read('js/visits.js').includes('renderLimitMedical') && read('js/visits.js').includes('renderLimitPharmacy')); // 100 per scope tab
 
 // Bootstrap genuinely used on all 7 pages: it stays.
 for (const page of ['areas.html', 'distributors.html', 'leaves.html', 'plans-review.html', 'products.html', 'quizzes.html', 'users.html']) {

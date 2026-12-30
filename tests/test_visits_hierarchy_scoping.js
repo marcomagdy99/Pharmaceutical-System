@@ -62,13 +62,13 @@ function stubVisits() {
   const adminRead = admin.queryCalls.find((c) => /FROM visits/i.test(c.sql));
   assert.ok(!/rep_id = ANY/i.test(adminRead.sql) && !/rep_id = \$/.test(adminRead.sql), 'admin is not filtered');
 
-  // 5. HR cannot read field call records at all
+  // 5. HR reads and exports all visits (Marco, 2026-12-30)
   const hr = stubVisits();
   const hrResult = await callRoute(hr.router, 'get', '/', {
     user: { id: 'u_hr1', role: 'hr', email: 'hr@example.test' },
     query: {}
   });
-  assert.strictEqual(hrResult.statusCode, 403, JSON.stringify(hrResult.body));
+  assert.strictEqual(hrResult.statusCode, 200, JSON.stringify(hrResult.body));
 
   // 6. Paging is bounded, so a client cannot ask for the whole table in one call
   const paged = stubVisits();
@@ -79,5 +79,5 @@ function stubVisits() {
   const pagedRead = paged.queryCalls.find((c) => /FROM visits/i.test(c.sql));
   assert.strictEqual(pagedRead.params[1], 1000, 'limit is clamped to 1000');
 
-  console.log('PASS: a manager sees their subtree, a rep sees only their own, admin sees all');
+  console.log('PASS: a manager sees their subtree, a rep sees only their own, admin and HR see all');
 })().catch((err) => { console.error(err); process.exit(1); });

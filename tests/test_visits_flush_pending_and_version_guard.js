@@ -133,8 +133,8 @@ function makeStore() {
       if (/^\s*SELECT \* FROM visits/i.test(sql)) {
         return { rows: [{ id: 'v-1', rep_id: state.repId, updated_at: state.updatedAt, doctor_name: state.doctorName }], rowCount: 1 };
       }
-      if (/SELECT lat, lng FROM doctors/i.test(sql)) {
-        return { rows: [{ lat: 30.01, lng: 31.2 }], rowCount: 1 };
+      if (/FROM doctors/i.test(sql)) {
+        return { rows: [{ lat: 30.01, lng: 31.2, rep_id: 'rep-1' }], rowCount: 1 };
       }
       if (/^\s*INSERT INTO visits/i.test(sql)) {
         // Model the guard the SQL expresses. The stored stamp keeps microseconds and the
@@ -163,7 +163,7 @@ function makeStore() {
   // An older copy arriving after the newer one: refused, nothing overwritten.
   const stale = await callRoute(route.router, 'post', '/visits', {
     user: rep,
-    body: { id: 'v-1', doctorId: 'doc-1', doctorName: 'Dr. Older Copy', date: TODAY, status: 'completed', deviceLat: 30.01, deviceLng: 31.2, updated_at: OLDER }
+    body: { id: 'v-1', doctorId: 'doc-1', doctorName: 'Dr. Older Copy', date: TODAY, status: 'planned', deviceLat: 30.01, deviceLng: 31.2, updated_at: OLDER }
   });
   assert.strictEqual(stale.statusCode, 409, `a refused copy is a conflict, not a success: ${JSON.stringify(stale.body)}`);
   assert.strictEqual(stale.body.code, 'VISIT_STALE', 'the client can act on the code');
@@ -183,7 +183,7 @@ function makeStore() {
   // A copy that is up to date goes through and comes back with the new stamp.
   const fresh = await callRoute(route.router, 'post', '/visits', {
     user: rep,
-    body: { id: 'v-1', doctorId: 'doc-1', doctorName: 'Dr. Fresh Edit', date: TODAY, status: 'completed', deviceLat: 30.01, deviceLng: 31.2, updated_at: NEWER }
+    body: { id: 'v-1', doctorId: 'doc-1', doctorName: 'Dr. Fresh Edit', date: TODAY, status: 'planned', deviceLat: 30.01, deviceLng: 31.2, updated_at: NEWER }
   });
   assert.strictEqual(fresh.statusCode, 200, JSON.stringify(fresh.body));
   assert.ok(!fresh.body.stale, 'a current copy is written, not skipped');
@@ -195,7 +195,7 @@ function makeStore() {
   state.updatedAt = `${TODAY}T09:00:00.123456Z`;
   const justRead = await callRoute(route.router, 'post', '/visits', {
     user: rep,
-    body: { id: 'v-1', doctorId: 'doc-1', doctorName: 'Dr. Same Millisecond', date: TODAY, status: 'completed', deviceLat: 30.01, deviceLng: 31.2, serverUpdatedAt: `${TODAY}T09:00:00.123Z` }
+    body: { id: 'v-1', doctorId: 'doc-1', doctorName: 'Dr. Same Millisecond', date: TODAY, status: 'planned', deviceLat: 30.01, deviceLng: 31.2, serverUpdatedAt: `${TODAY}T09:00:00.123Z` }
   });
   assert.strictEqual(justRead.statusCode, 200, JSON.stringify(justRead.body));
   assert.ok(!justRead.body.stale, 'a copy carrying the millisecond stamp the API returned must be written, not refused');
@@ -204,7 +204,7 @@ function makeStore() {
   // A manager writing outside their reporting line is still refused as before.
   const otherRep = await callRoute(route.router, 'post', '/visits', {
     user: { id: 'mgr-1', role: 'line_manager', email: 'mgr@example.test' },
-    body: { id: 'v-2', repId: 'rep-9', doctorId: 'doc-1', doctorName: 'Dr. Someone Else', date: TODAY, status: 'completed', deviceLat: 30.01, deviceLng: 31.2 }
+    body: { id: 'v-2', repId: 'rep-9', doctorId: 'doc-1', doctorName: 'Dr. Someone Else', date: TODAY, status: 'planned', deviceLat: 30.01, deviceLng: 31.2 }
   });
   assert.strictEqual(otherRep.statusCode, 403, 'a manager cannot write for a rep outside their hierarchy');
   console.log('ok 2 - the server refuses an older copy and keeps the newer row');

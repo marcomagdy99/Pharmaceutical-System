@@ -30,7 +30,7 @@ const close = resolveVisitGps({
   targetPoint: { lat: 30.0444, lng: 31.2357 },
   policies
 });
-assert.strictEqual(close.gpsStatus, 'verified');
+assert.strictEqual(close.gpsStatus, 'in_range');
 assert.ok(close.distanceMeters >= 0 && close.distanceMeters <= 200);
 
 // 4. Target point absent on server (even if client supplies targetLat/targetLng in body):
