@@ -141,17 +141,16 @@ console.log('ok 1+2b - expenses and services routes resolve approver + bell serv
 }
 console.log('ok 3 - dark surfaces, global danger/success buttons, cancel dialog labels');
 
-// --- 4: users mobile sticky actions ----------------------------------------
+// --- 4: users mobile: only User column sticky, Actions scrolls ------------
 {
   const usersCss = read('css/users.css');
   const mobile = usersCss.slice(usersCss.indexOf('@media (max-width: 768px)'));
   const block = mobile.slice(0, mobile.indexOf('/* --- END: Responsive Fixes'));
-  assert.ok(/th:last-child/.test(block) && /td\.user-actions-cell/.test(block),
-    'actions header + cell targeted on mobile');
-  assert.ok(/position: sticky;[\s\S]{0,200}right: 0;/.test(block), 'actions column sticks to the right');
-  assert.ok(block.includes('min-width: 160px'), 'actions column min-width 160px');
+  assert.ok(/th:first-child/.test(block) && /position: sticky;[\s\S]{0,200}left: 0;/.test(block),
+    'user column sticks to the left');
+  assert.ok(!/right: 0;/.test(block), 'actions column NOT sticky: middle columns reachable');
 }
-console.log('ok 4 - users Actions column sticky-right on mobile');
+console.log('ok 4 - users User column sticky-left only on mobile');
 
 // --- 5: directory ''/'none' line means all ---------------------------------
 for (const file of ['js/pharmacies-report.js', 'js/hospitals-report.js']) {

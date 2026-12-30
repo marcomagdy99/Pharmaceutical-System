@@ -134,13 +134,11 @@
     background-color: var(--surface-card);
     box-shadow: 2px 0 5px rgba(0, 0, 0, 0.08);
   }
-  #tableView .table thead th:first-child,
-  #tableView .table thead th:last-child {
+  #tableView .table thead th:first-child {
     z-index: 4;
     background-color: var(--surface-subtle);
   }
-  #tableView .table-hover tbody tr:hover td:first-child,
-  #tableView .table-hover tbody tr:hover td.user-actions-cell {
+  #tableView .table-hover tbody tr:hover td:first-child {
     background-color: var(--surface-hover);
   }
   /* Show-more row spans the table; it must not stick */
@@ -154,15 +152,6 @@
     flex-basis: 36px;
     font-size: 14px;
     margin-right: 8px;
-  }
-  #tableView .table th:last-child,
-  #tableView .table td.user-actions-cell {
-    position: sticky;
-    right: 0;
-    z-index: 3;
-    background-color: var(--surface-card);
-    box-shadow: -2px 0 5px rgba(0, 0, 0, 0.08);
-    min-width: 160px;
   }
   .user-actions-cell {
     white-space: nowrap;
