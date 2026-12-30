@@ -4422,3 +4422,11 @@ a.gps-action-map-btn {
   .directory-title, .kpi-value, .report-table th, .report-table td { color: #212529 !important; }
   .coverage-summary-table button, .summary-table button { display: inline !important; background: transparent !important; color: #212529 !important; border: none !important; }
 }
+
+.import-result-table-wrapper{overflow-x:auto;max-width:100%}
+.import-result-table-wrapper .report-table{min-width:0}
+.import-preview-table-wrapper{overflow-x:auto}
+.custom-modal{height:100dvh}
+.custom-modal-footer{flex-wrap:wrap}
+.directory-cards-grid{grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr))}
+@media (max-width:480px){.custom-modal-content{padding:.75rem}}

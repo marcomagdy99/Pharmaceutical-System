@@ -713,3 +713,8 @@
 
 
 
+
+@media (max-width:768px){
+ #tableView td:first-child{max-width:150px}
+ #tableView td:first-child .text-muted{overflow:hidden;text-overflow:ellipsis}
+}

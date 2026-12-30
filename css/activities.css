@@ -2569,3 +2569,38 @@ button.btn-add-shared-row,
         max-width: none;
     }
 }
+
+/* Mobile layout (360-430px): tabs one scrollable row, actions clear of chat FAB */
+@media (max-width: 640px) {
+    .requests-nav-tabs {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+        padding: 6px;
+        margin-bottom: 1.1rem;
+    }
+    .requests-nav-tabs::-webkit-scrollbar { display: none; }
+    .requests-tab-btn {
+        flex: 0 0 auto;
+        padding: 8px 11px;
+        font-size: 0.84rem;
+        min-height: 40px;
+    }
+    .page-header { gap: 10px; margin-bottom: 1rem; }
+    .page-header h1 { font-size: 1.4rem; }
+    .date-navigation { width: 100%; justify-content: space-between; }
+    .current-date-badge { margin: 0; font-size: 0.95rem; }
+    .period-footer-bar { justify-content: stretch; }
+    .period-footer-bar .log-btn { width: 100%; justify-content: center; min-height: 46px; }
+    .current-day-view { grid-template-columns: 1fr; gap: 1rem; }
+    .weekly-days-grid { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 0.6rem; }
+    .budget-metrics-grid { grid-template-columns: 1fr 1fr; gap: 0.7rem; }
+    .requests-filter-group { width: 100%; }
+    .requests-filter-group select,
+    .requests-filter-group input { flex: 1 1 140px; min-width: 0; max-width: 100%; }
+    .page-header .btn { max-width: 100%; }
+}
+@media (max-width: 400px) {
+    .budget-metrics-grid { grid-template-columns: 1fr; }
+}

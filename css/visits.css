@@ -2169,3 +2169,13 @@
     }
 }
 
+
+@media (max-width:440px){
+ .header-actions-row{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .visits-scope-tab-btn{font-size:.76rem;padding:8px 4px}
+ .visits-scope-tab-btn .btn-svg-icon{display:none}
+}
+.visit-modal-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.visit-modal-grid .form-control{min-width:0}
+.modal-actions-footer,.modal-actions-footer-simple{flex-wrap:wrap}
+.modal-actions-footer .btn,.modal-actions-footer-simple .btn{flex:1 1 auto}
