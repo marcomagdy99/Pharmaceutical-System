@@ -142,6 +142,10 @@
     });
   }
 
+  // Selections survive search/filter re-renders; cleared on open and period switch.
+  const _bulkSelectedIds = new Set();
+  let _bulkPeriod = null;
+
   const VisitsBulkPlanner = {
     openBulkPlanModal() {
       const currentUser = typeof window.checkAuth === "function" ? window.checkAuth() : null;
@@ -186,6 +190,8 @@
 
       const pmRadio = document.querySelector('input[name="bulkPeriod"][value="pm"]');
       if (pmRadio) pmRadio.checked = true;
+      _bulkSelectedIds.clear();
+      _bulkPeriod = "pm";
 
       this.renderBulkTargetsList();
       modal.style.display = "flex";
@@ -208,6 +214,8 @@
         container.dataset.changeBound = "true";
         container.addEventListener("change", (e) => {
           if (e.target && e.target.classList && e.target.classList.contains("bulk-target-cb")) {
+            if (e.target.checked) _bulkSelectedIds.add(String(e.target.value));
+            else _bulkSelectedIds.delete(String(e.target.value));
             this.updateBulkCounter();
           }
         });
@@ -215,6 +223,8 @@
 
       const todayStr = _getTodayStr();
       const period = document.querySelector('input[name="bulkPeriod"]:checked')?.value || "pm";
+      if (_bulkPeriod !== null && _bulkPeriod !== period) _bulkSelectedIds.clear();
+      _bulkPeriod = period;
       const searchTerm = (document.getElementById("bulkSearchInput")?.value || "").toLowerCase().trim();
       const classFilter = document.getElementById("bulkClassFilter")?.value || "all";
       const areaFilter = document.getElementById("bulkAreaFilter")?.value || "all";
@@ -324,7 +334,7 @@
         const itemDiv = document.createElement("label");
         itemDiv.className = `bulk-target-item${isAlready ? " bulk-target-already-scheduled" : ""}`;
         itemDiv.innerHTML = `
-          <input type="checkbox" class="bulk-target-cb" value="${safeTargetId}" data-name="${safeTargetName}" ${isAlready ? "disabled" : ""} title="${isAlready ? 'Already scheduled today' : ''}">
+          <input type="checkbox" class="bulk-target-cb" value="${safeTargetId}" data-name="${safeTargetName}" ${isAlready ? "disabled" : ""} ${_bulkSelectedIds.has(String(target.id)) && !isAlready ? "checked" : ""} title="${isAlready ? 'Already scheduled today' : ''}">
           <div class="bulk-target-info">
             <div class="bulk-target-name">${safeTargetName}${areaBadge}${scheduledBadge}</div>
             <div class="bulk-target-meta">
@@ -348,6 +358,8 @@
     toggleBulkSelectAll(isChecked) {
       document.querySelectorAll(".bulk-target-cb:not(:disabled)").forEach((cb) => {
         cb.checked = isChecked;
+        if (isChecked) _bulkSelectedIds.add(String(cb.value));
+        else _bulkSelectedIds.delete(String(cb.value));
       });
       this.updateBulkCounter();
     },
@@ -359,7 +371,7 @@
       const saveBtn = document.getElementById("btnSaveBulkPlan");
       const selectAllCb = document.getElementById("bulkSelectAllToggle");
 
-      const count = checkedBoxes.length;
+      const count = _bulkSelectedIds.size;
       if (counterEl) {
         counterEl.textContent = `Selected: ${count} Targets`;
       }
@@ -367,7 +379,7 @@
         saveBtn.textContent = count > 0 ? `Save ${count} Planned Visits` : "Save Planned Visits";
       }
       if (selectAllCb && allCheckboxes.length > 0) {
-        selectAllCb.checked = checkedBoxes.length === allCheckboxes.length;
+        selectAllCb.checked = Array.from(allCheckboxes).every((cb) => _bulkSelectedIds.has(String(cb.value)));
       }
     },
 
@@ -411,7 +423,9 @@
         return;
       }
 
-      const checkedBoxes = Array.from(document.querySelectorAll(".bulk-target-cb:checked"));
+      const _domChecked = Array.from(document.querySelectorAll(".bulk-target-cb:checked"));
+      _domChecked.forEach((cb) => _bulkSelectedIds.add(String(cb.value)));
+      const checkedBoxes = Array.from(_bulkSelectedIds).map((id) => ({ value: id, getAttribute: () => null }));
       if (checkedBoxes.length === 0) {
         resetSaveBtn();
         if (typeof window.showToast === "function") {
@@ -584,8 +598,21 @@
         : (window.store && window.store.companySettings && typeof window.store.companySettings.get === "function"
           ? (window.store.companySettings.get().approvalWorkflows || {}).plans
           : null);
-      const requirePlanApproval = !plansWf || plansWf.requireDm !== false || Boolean(plansWf.requireLm) || Boolean(plansWf.requireBu);
-      const needsApproval = !(role === "admin" || !requirePlanApproval);
+      // Chain from admin Settings, smart-skip the plan owner's own step; an
+      // empty chain waits on the admin instead of auto-approving.
+      const planStateFor = (ownerId) => {
+        const owner = allUsers.find((u) => u.id === ownerId);
+        const ownerRole = owner ? _getNormRole(owner) : role;
+        if (ownerRole === "admin" || role === "admin") return { status: "planned", planStage: null };
+        let chain = [];
+        if (!plansWf || plansWf.requireDm !== false) chain.push("dm");
+        if (plansWf && plansWf.requireLm) chain.push("lm");
+        if (plansWf && plansWf.requireBu) chain.push("bu");
+        if (ownerRole === "district_manager") chain = chain.filter((s) => s !== "dm");
+        else if (ownerRole === "line_manager") chain = chain.filter((s) => s !== "dm" && s !== "lm");
+        else if (ownerRole === "business_unit") chain = [];
+        return { status: "pending_approval", planStage: chain[0] || "admin" };
+      };
       const isCurrentlyOffline = typeof navigator !== "undefined" && navigator.onLine === false;
 
       const areaByIdForSave = new Map(allAreas.map((a) => [a.id, a]));
@@ -616,7 +643,8 @@
           visitType: "single",
           products: [],
           comment: "",
-          status: needsApproval ? "pending_approval" : "planned",
+          status: planStateFor(itemRepId).status,
+          planStage: planStateFor(itemRepId).planStage,
           source: "plan",
           createdAt: nowStamp.toISOString(),
           insertionDate: todayStr,
@@ -643,6 +671,7 @@
         }
       }
       resetSaveBtn();
+      _bulkSelectedIds.clear();
       this.closeBulkPlanModal();
 
       const datePicker = document.getElementById("timelineDatePicker");
@@ -659,8 +688,8 @@
 
       let successMsg = isCurrentlyOffline
         ? `✓ Saved ${validItems.length} planned visit(s) locally offline. Will sync once online.`
-        : (needsApproval
-          ? `✓ Successfully saved ${validItems.length} planned visit(s) for manager approval!`
+        : (createdVisits.some((v) => v.status === "pending_approval")
+          ? `✓ Successfully saved ${validItems.length} planned visit(s) for approval!`
           : `✓ Successfully saved ${validItems.length} planned visit(s)!`);
       if (pmReminder) successMsg += pmReminder;
       if (duplicateTargets.length > 0) successMsg += ` (Skipped duplicate targets: ${duplicateTargets.join(", ")})`;

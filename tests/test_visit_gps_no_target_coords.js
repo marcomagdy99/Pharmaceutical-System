@@ -33,7 +33,7 @@ assert.strictEqual(policyOff.gpsStatus, 'unverified');
 
 // 4. Both sets of coordinates present still measure the distance, as before
 const verified = resolveVisitGps({ visit: withDeviceFix, targetPoint: { lat: 30.0444, lng: 31.2357 }, policies });
-assert.strictEqual(verified.gpsStatus, 'verified');
+assert.strictEqual(verified.gpsStatus, 'in_range');
 assert.strictEqual(verified.distanceMeters, 0);
 const far = resolveVisitGps({ visit: withDeviceFix, targetPoint: { lat: 30.1000, lng: 31.3000 }, policies });
 assert.strictEqual(far.gpsStatus, 'out_of_range');

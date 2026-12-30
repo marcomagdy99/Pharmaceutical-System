@@ -909,6 +909,15 @@
 .visit-badge-pill.planned { background-color: #e0f2fe; color: #0369a1; }
 .visit-badge-pill.joint { background-color: #ede9fe; color: #5b21b6; }
 .visit-badge-pill.missed { background-color: #fee2e2; color: #991b1b; }
+.visit-badge-pill.pending { background-color: #fef3c7; color: #92400e; }
+.visit-badge-pill.approved { background-color: #dcfce7; color: #166534; }
+.visit-badge-pill.rejected { background-color: #fee2e2; color: #991b1b; }
+[data-theme="dark"] .visit-badge-pill.pending { background-color: #3a2503; color: #fcd34d; border: 1px solid #78350f; }
+[data-theme="dark"] .visit-badge-pill.approved { background-color: #052e16; color: #86efac; border: 1px solid #166534; }
+[data-theme="dark"] .visit-badge-pill.rejected,
+[data-theme="dark"] .visit-badge-pill.missed { background-color: #450a0a; color: #fca5a5; border: 1px solid #991b1b; }
+[data-theme="dark"] .bulk-target-area-badge { background: var(--surface-hover); color: var(--text-secondary); }
+[data-theme="dark"] .bulk-target-badge-hosp { background: #3a2503; color: #fcd34d; }
 
 /* ==========================================================================
    Dark Mode Overrides for Timeline & Manager Filters

@@ -60,9 +60,15 @@ document.addEventListener("pharma:store:changed", (e) => {
  */
 function getPlanStatusLabel(v) {
   const visit = v || {};
-  const fromPlan = Boolean(visit.planId) || visit.source === "plan";
-  const executed = String(visit.status || "").toLowerCase() === "completed";
-  if (fromPlan) return executed ? "Planned & Executed" : "Planned";
+  const fromPlan = Boolean(visit.planId) || visit.source === "plan" || visit.source === "planned";
+  const status = String(visit.status || "").toLowerCase();
+  if (status === "pending_approval" || status === "pending" || status === "pending_admin") return "Pending Approval";
+  if (status === "rejected") return "Rejected";
+  if (status === "missed") return "Missed";
+  if (status === "approved") return "Approved";
+  if (status === "planned") return "Planned";
+  if (status === "completed") return fromPlan ? "Planned & Executed" : "Actual without Plan";
+  if (fromPlan) return "Planned";
   return "Actual without Plan";
 }
 
@@ -154,6 +160,8 @@ document.addEventListener("DOMContentLoaded", () => {
       const vid = btn.dataset.visitId || "";
       if (action === "showTimeline") {
         window._visitsRenderLimit = 100;
+        window._visitsRenderLimitMedical = 100;
+        window._visitsRenderLimitPharmacy = 100;
         renderVisitsTimeline(true);
       } else if (action === "openCompleteModal" && vid) {
         openCompleteModal(vid);
@@ -171,6 +179,40 @@ document.addEventListener("DOMContentLoaded", () => {
   setupModalTargetFilter();
   updateTargetOptions();
 });
+
+// Master data can arrive after first paint (cloud sync): rebuild role/area
+// filters then, keeping whatever the user already picked.
+let _visitsSyncRebuildQueued = false;
+function _rebuildVisitsFiltersOnSync() {
+  if (_visitsSyncRebuildQueued) return;
+  _visitsSyncRebuildQueued = true;
+  setTimeout(() => {
+    _visitsSyncRebuildQueued = false;
+    if (typeof currentUser === "undefined" || !currentUser || !currentUser.id) return;
+    const lineEl = document.getElementById("filterLine");
+    const repEl = document.getElementById("filterRep");
+    const areaEl = document.getElementById("timelineAreaFilter");
+    const saved = {
+      line: lineEl ? lineEl.value : "",
+      rep: repEl ? repEl.value : "",
+      area: areaEl ? areaEl.value : "",
+    };
+    setupRoleBasedView();
+    if (lineEl && saved.line && Array.from(lineEl.options).some((o) => o.value === saved.line)) {
+      lineEl.value = saved.line;
+      populateManagerRepDropdown(saved.line);
+    }
+    if (repEl && saved.rep && Array.from(repEl.options).some((o) => o.value === saved.rep)) {
+      repEl.value = saved.rep;
+    }
+    populateAreaFilters();
+    if (areaEl && saved.area && Array.from(areaEl.options).some((o) => o.value === saved.area)) {
+      areaEl.value = saved.area;
+    }
+  }, 0);
+}
+document.addEventListener("pharma:storage:synced", _rebuildVisitsFiltersOnSync);
+document.addEventListener("pharma:cloud:ready", _rebuildVisitsFiltersOnSync);
 
 function setupRoleBasedView() {
   updateAdminGpsButton();
@@ -893,6 +935,7 @@ window.getAvailableAreas = getAvailableAreas;
 function getScopedVisits() {
   if (!currentUser || !currentUser.id) return [];
   let list = getLiveVisits();
+  const _allVisitsForCompanion = list;
   const allUsers = (window.store && window.store.users ? window.store.users.getAll() : null) || (window.MASTER_DATA && window.MASTER_DATA.users) || [];
   const normRoleFn = (u) => (window.normalizeRole ? window.normalizeRole(u && u.role) : String((u && u.role) || "").toLowerCase());
   const isRepUser = window.isRepRole ? window.isRepRole(currentUser) : currentUserRole === "medical_rep";
@@ -1020,8 +1063,10 @@ function getScopedVisits() {
     }
   } else if (currentUserRole === "product_manager") {
     const pmLineIds = _getUserEffectiveLineIds(currentUser);
+    // Marco 2026-12-30: a Joint Visit naming the PM as companion shows for
+    // the PM as if he did it, even outside his lines (he still cannot log).
     if (pmLineIds.length === 0) {
-      list = [];
+      list = list.filter((v) => hasComp(v, currentUser.id));
     } else {
       const lineUsers = allUsers.filter((u) => {
         const uLineIds = _getUserEffectiveLineIds(u);
@@ -1032,9 +1077,13 @@ function getScopedVisits() {
       const selectedRepFilter = document.getElementById("filterRep")?.value || "all";
       if (selectedRepFilter === "all") {
         list = list.filter(
-          (v) => (lineUserIds.includes(v.repId) || hasAnyComp(v, lineUserIds)) &&
-                 (!v.lineId || pmLineIds.includes(v.lineId)),
+          (v) => hasComp(v, currentUser.id) ||
+            ((lineUserIds.includes(v.repId) || hasAnyComp(v, lineUserIds)) &&
+             (!v.lineId || pmLineIds.includes(v.lineId))),
         );
+      } else if (selectedRepFilter === currentUser.id) {
+        // "My Visits" for a PM = Joint Visits he accompanied.
+        list = list.filter((v) => hasComp(v, currentUser.id));
       } else if (lineUserIds.includes(selectedRepFilter)) {
         list = list.filter(
           (v) => (v.repId === selectedRepFilter || hasComp(v, selectedRepFilter)) &&
@@ -1100,6 +1149,16 @@ function getScopedVisits() {
         if (a && a.lineId) return a.lineId === filterLineVal;
       }
       return !!(v.repId && scopedUserIds.includes(v.repId));
+    });
+  }
+
+  // Marco 2026-12-30: ANY Joint/Double partner (DM/LM/BU/PM/GM/rep) sees
+  // the visit in their own list, whatever the role scope above decided.
+  const _filterRepVal = document.getElementById("filterRep")?.value || "all";
+  if (_filterRepVal === "all" || _filterRepVal === "" || _filterRepVal === currentUser.id) {
+    const _seen = new Set(list.map((v) => v.id));
+    _allVisitsForCompanion.forEach((v) => {
+      if (hasComp(v, currentUser.id) && !_seen.has(v.id)) list.push(v);
     });
   }
 
@@ -1179,22 +1238,10 @@ function isPlanApproved(v) {
 }
 
 function canDeleteVisit(v) {
+  // Marco (2026-12-30): plans stay locked for their owner and completed
+  // visits cannot be edited; deleting any visit is admin-only.
   if (!v || !currentUser || !currentUser.id) return false;
-
-  if (currentUserRole === "admin") return true;
-
-  const targetRepId = v.repId;
-  if (!targetRepId) return false;
-
-  if (targetRepId !== currentUser.id) {
-    return false;
-  }
-
-  if (isPlanApproved(v)) {
-    return false;
-  }
-
-  return isSameDayVisit(v);
+  return currentUserRole === "admin";
 }
 
 window.canDeleteVisit = canDeleteVisit;

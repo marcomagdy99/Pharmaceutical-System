@@ -125,10 +125,10 @@ async function getSubordinateIds(managerId, txClient) {
   const exec = txClient && typeof txClient.query === 'function' ? txClient.query.bind(txClient) : query;
   const res = await exec(
     `WITH RECURSIVE tree AS (
-       SELECT id FROM users WHERE manager_id = $1 AND deleted_at IS NULL
+       SELECT id FROM users WHERE (manager_id = $1 OR dm_id = $1) AND deleted_at IS NULL
        UNION
        SELECT u.id FROM users u
-       INNER JOIN tree t ON u.manager_id = t.id
+       INNER JOIN tree t ON (u.manager_id = t.id OR u.dm_id = t.id)
        WHERE u.deleted_at IS NULL
      )
      SELECT id FROM tree`,

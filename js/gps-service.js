@@ -228,7 +228,7 @@
       const rawMaxDist = Number(companySettings.gpsMaxDistanceMeters);
       const maxDist = Number.isFinite(rawMaxDist) && rawMaxDist > 0 ? rawMaxDist : 200;
       let effectiveDist = parseCoord(v.distanceMeters);
-      let effectiveStatus = v.gpsStatus;
+      let effectiveStatus = v.gpsStatus === "verified" ? "in_range" : v.gpsStatus;
 
       // Always recalculate distance from coordinates when all 4 are present to prevent spoofing
       if (tLat !== null && tLng !== null && dLat !== null && dLng !== null) {

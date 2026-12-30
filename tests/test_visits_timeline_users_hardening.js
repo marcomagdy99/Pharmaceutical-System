@@ -446,6 +446,7 @@ function testVisitsModule() {
         },
         querySelectorAll: (sel) => {
           if (sel === '#visitManagersGroup input[name="doubleCompanion"]:checked') return sandbox._companionCbs || [];
+          if (sel === '#visitProducts input[type="checkbox"]:checked') return [{ value: 'p1', dataset: { name: 'ProdA' } }];
           return [];
         },
         createElement: (t) => createMockElement('', t),
@@ -579,6 +580,7 @@ function testVisitsModule() {
     getEl('visitTime').value = '11:00';
     getEl('visitTarget').replaceChildren(Object.assign(createMockElement('', 'OPTION'), { value: 'd1', textContent: 'Dr L1' }));
     getEl('visitTarget').value = 'd1';
+    getEl('visitComment').value = 'Discussed dosage';
     sandbox._visitType = 'double';
     sandbox._companionCbs = [{ value: 'DM L1', dataset: { userId: 'dm1' } }];
     sandbox.saveVisit();

@@ -30,7 +30,7 @@ const rep = { id: 'rep-1', role: 'medical_rep', email: 'rep@example.test' };
   {
     const { router } = loadStateRoute({
       query: async (sql) => {
-        if (/SELECT lat, lng FROM doctors/i.test(sql)) return { rows: [{ lat: 30.01, lng: 31.2 }], rowCount: 1 };
+        if (/FROM doctors/i.test(sql)) return { rows: [{ lat: 30.01, lng: 31.2, rep_id: 'rep-1' }], rowCount: 1 };
         if (/^\s*INSERT INTO visits/i.test(sql)) return { rows: [{ updated_at: '2026-12-22T09:00:00.000Z' }], rowCount: 1 };
         return { rows: [], rowCount: 0 };
       }

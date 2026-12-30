@@ -642,6 +642,7 @@
         if (calcFn) {
           v.distanceMeters = calcFn(Number(v.deviceLat), Number(v.deviceLng), Number(v.targetLat), Number(v.targetLng));
         }
+        if (v.gpsStatus === "verified") v.gpsStatus = "in_range";
         if (v.gpsStatus !== "permission_denied" && v.distanceMeters != null) {
           v.gpsStatus = v.distanceMeters <= maxRadius ? "in_range" : "out_of_range";
         }

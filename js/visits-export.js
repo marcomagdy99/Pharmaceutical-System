@@ -32,6 +32,11 @@ function exportVisitsToCSV() {
 
   let filtered = getScopedVisits();
 
+  // Respect the active Medical / Pharmacy scope tab.
+  const exportScope = window.currentVisitsScope === "pharmacy" ? "pharmacy" : "medical";
+  const _isPharmExport = (v) => v.targetType === "pharmacy" || (v.period || "").toLowerCase() === "pharmacy" || (v.doctorId && String(v.doctorId).startsWith("pharm"));
+  filtered = filtered.filter((v) => (exportScope === "pharmacy" ? _isPharmExport(v) : !_isPharmExport(v)));
+
   let exportDate = null;
 
   if (fDate) {
@@ -149,6 +154,7 @@ function exportVisitsToCSV() {
     "GPS Status",
     "Deviation (m)",
     "Rep",
+    "Joint With",
     "Products",
     "Comment",
   ];
@@ -175,7 +181,12 @@ function exportVisitsToCSV() {
     const insTime = v.insertionTime || (v.createdAt ? new Date(v.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) : (v.time || "10:00")) || "";
     const prods = (window.getVisitDisplayProducts ? window.getVisitDisplayProducts(v) : (v.products || [])).join("; ");
     const planStatusLabel = getPlanStatusLabel(v);
-    const gpsStatusLabel = v.gpsStatus || "none";
+    const _statusLabels = { planned: "Planned", pending_approval: "Pending Approval", pending: "Pending Approval", pending_admin: "Pending Admin", approved: "Approved", completed: "Completed", rejected: "Rejected", missed: "Missed", cancelled: "Cancelled", canceled: "Cancelled" };
+    const statusLabel = _statusLabels[String(v.status || "").toLowerCase()] || v.status || "";
+    const _gpsLabels = { in_range: "Verified (In Range)", verified: "Verified (In Range)", out_of_range: "Out of Range", permission_denied: "GPS Disabled by Rep", no_target_coords: "No Target Coords", target_unresolved: "Target Not Confirmed", unverified: "Unverified", none: "No GPS" };
+    const gpsStatusLabel = _gpsLabels[String(v.gpsStatus || "none").toLowerCase()] || v.gpsStatus;
+    const _compIds = (Array.isArray(v.doubleWithUserIds) && v.doubleWithUserIds.length ? v.doubleWithUserIds : (v.doubleWithUserId ? [v.doubleWithUserId] : []));
+    const jointWith = v.doubleWithUserName || _compIds.map((id) => userNameMapCsv.get(id) || id).join(", ");
     const devMeters = v.distanceMeters != null ? Math.round(v.distanceMeters) : "";
     const repDisplay = v.repName || userNameMapCsv.get(v.repId) || v.repId || "";
     return [
@@ -186,19 +197,20 @@ function exportVisitsToCSV() {
       insDate,
       insTime,
       (v.period || "").toUpperCase(),
-      v.visitType || "single",
-      v.status || "",
+      v.visitType === "double" ? "Joint (Double)" : "Single",
+      statusLabel,
       planStatusLabel,
       gpsStatusLabel,
       devMeters,
       repDisplay,
+      jointWith,
       prods,
       v.comment || "",
     ];
   });
 
   // Include logged daily activities when exporting (skip if filtered strictly to pharmacy, planned-only, or specific area)
-  if ((!activePeriod || activePeriod.toLowerCase() !== "pharmacy") && activeStatus !== "planned" && activeStatus !== "plan" && (!fArea || fArea === "all")) {
+  if (exportScope === "medical" && (!activePeriod || activePeriod.toLowerCase() !== "pharmacy") && activeStatus !== "planned" && activeStatus !== "plan" && (!fArea || fArea === "all")) {
     const allowedExportUsers = new Set();
     const isRepCsv = currentUser && currentUser.id && (window.isRepRole ? window.isRepRole(currentUser) : currentUserRole === "medical_rep");
     if (!currentUser || !currentUser.id) {
@@ -280,9 +292,10 @@ function exportVisitsToCSV() {
             "activity",
             act.status || "logged",
             "Activity",
-            "none",
+            "No GPS",
             "",
             repDisplay,
+            "",
             "",
             act.notes || "",
           ]);
@@ -337,7 +350,7 @@ function executeDeleteVisit(visitId) {
   const allUsers = (window.MASTER_DATA && window.MASTER_DATA.users) || [];
   const repUser = allUsers.find((u) => u.id === visit.repId);
   const repName = repUser
-    ? `${repUser.name} (${repUser.role === "line_manager" ? "LM" : repUser.role === "district_manager" ? "DM" : "Rep"})`
+    ? `${repUser.name} (${({ admin: "Admin", business_unit: "BU", general_manager: "GM", product_manager: "PM", hr: "HR", district_manager: "DM", line_manager: "LM" })[window.normalizeRole ? window.normalizeRole(repUser.role) : repUser.role] || "Rep"})`
     : visit.repId || "";
 
   const confirmMsg = `Are you sure you want to permanently delete this visit record?\n\n• Target: ${visit.doctorName || "Visit"}\n• Logged by: ${repName}\n• Date: ${visit.date}`;

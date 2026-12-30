@@ -123,6 +123,8 @@ function renderDailyTimeline() {
         })
         .map((u) => u.id);
     }
+    // PM companion Joint Visits are his own in Reports too (Marco 2026-12-30).
+    if (!allowedTeamIds.includes(user.id)) allowedTeamIds.push(user.id);
   } else if (isOpenRole) {
     allowedTeamIds = allUsers.map((u) => u.id);
   }
@@ -225,6 +227,7 @@ function renderDailyTimeline() {
   if (isPM) {
     const pmLineIds = getUserEffectiveLinesSet(user);
     visitsInRange = visitsInRange.filter((v) => {
+      if (matchesCompanionSet(v, new Set([user.id]))) return true;
       if (v.lineId) return pmLineIds.has(v.lineId);
       const repLines = getUserEffectiveLinesSet(allUsers.find((u) => u.id === v.repId) || { id: v.repId });
       return Array.from(repLines).some((lid) => pmLineIds.has(lid));
@@ -235,6 +238,19 @@ function renderDailyTimeline() {
       if (v.lineId) return v.lineId === selectedLineId;
       const repLines = window.getUserLines ? window.getUserLines(v.repId) : [];
       return repLines.some((l) => l.id === selectedLineId);
+    });
+  }
+
+  // Any Joint partner sees the visit in their own timeline (Marco 2026-12-30).
+  if (selectedRep === 'all' || selectedRep === user.id) {
+    const _seenIds = new Set(visitsInRange.map((v) => v.id));
+    REPORTS_DATA.visits.forEach((v) => {
+      const vStat = String(v.status || '').toLowerCase();
+      if (vStat === 'cancelled' || vStat === 'canceled') return;
+      if (!(vStat === 'completed' || vStat === 'executed' || v.isActual === true || v.source === 'actual')) return;
+      const dStr = v.date ? String(v.date).slice(0, 10) : '';
+      if (dStr < fromDate || dStr > toDate) return;
+      if (matchesCompanionSet(v, new Set([user.id])) && !_seenIds.has(v.id)) visitsInRange.push(v);
     });
   }
 
