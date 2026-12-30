@@ -86,13 +86,13 @@ userMgmt.renderTable = function () {
         return `
         <tr>
           <td class="ps-4">
-            <div class="d-flex align-items-center">
-              <div class="bg-primary-light text-primary rounded-circle d-flex justify-content-center align-items-center me-3 fw-bold user-avatar-circle" style="width:40px; height:40px;">
+            <div class="d-flex align-items-center user-cell-main">
+              <div class="bg-primary-light text-primary rounded-circle d-flex justify-content-center align-items-center me-3 fw-bold user-avatar-circle">
                 ${safeInitial}
               </div>
-              <div>
+              <div class="user-cell-text">
                 <div class="fw-bold user-name-text">${safeName}</div>
-                <div class="text-muted small">${dispEmail}</div>
+                <div class="text-muted small user-email-text">${dispEmail}</div>
               </div>
             </div>
           </td>

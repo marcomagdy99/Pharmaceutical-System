@@ -699,6 +699,10 @@
     margin-top: 6px;
   }
 
+  .leaves-table {
+    min-width: 640px;
+  }
+
   .leaves-table th,
   .leaves-table td {
     padding: 8px 6px;

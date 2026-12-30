@@ -44,6 +44,21 @@
   white-space: nowrap;
 }
 
+/* Fixed-size avatar: never let the flex row squeeze it into an oval */
+.user-avatar-circle {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+}
+.user-cell-main { min-width: 0; }
+.user-cell-text { min-width: 0; }
+.user-cell-text .user-name-text,
+.user-cell-text .user-email-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .modal {
   z-index: var(--z-modal);
 }
@@ -83,9 +98,15 @@
     font-size: 0.85rem;
   }
 
-  /* Table responsiveness & sticky user column */
+  /* Proper horizontal scroll: the table keeps its natural column widths
+     (min-width below) instead of compressing into the phone width, which
+     squeezed the avatar oval and let Manager overlap the name. */
   #tableView {
+    overflow-x: auto;
     -webkit-overflow-scrolling: touch;
+  }
+  #tableView .table {
+    min-width: 1040px;
   }
   #tableView .table th,
   #tableView .table td {
@@ -106,13 +127,32 @@
     position: sticky;
     left: 0;
     z-index: 3;
+    width: 212px;
+    min-width: 212px;
+    max-width: 212px;
+    overflow: hidden;
     background-color: var(--surface-card);
     box-shadow: 2px 0 5px rgba(0, 0, 0, 0.08);
   }
+  #tableView .table thead th:first-child,
+  #tableView .table thead th:last-child {
+    z-index: 4;
+    background-color: var(--surface-subtle);
+  }
+  #tableView .table-hover tbody tr:hover td:first-child,
+  #tableView .table-hover tbody tr:hover td.user-actions-cell {
+    background-color: var(--surface-hover);
+  }
+  /* Show-more row spans the table; it must not stick */
+  #tableView .table td[colspan] {
+    position: static;
+    max-width: none;
+  }
   .user-avatar-circle {
-    width: 32px;
-    height: 32px;
-    font-size: 13px;
+    width: 36px;
+    height: 36px;
+    flex-basis: 36px;
+    font-size: 14px;
     margin-right: 8px;
   }
   #tableView .table th:last-child,
@@ -714,7 +754,3 @@
 
 
 
-@media (max-width:768px){
- #tableView td:first-child{max-width:150px}
- #tableView td:first-child .text-muted{overflow:hidden;text-overflow:ellipsis}
-}

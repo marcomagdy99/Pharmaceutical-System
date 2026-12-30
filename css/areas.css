@@ -31,6 +31,7 @@
 .avatar-circle {
     width: 40px;
     height: 40px;
+    flex-shrink: 0;
     border-radius: 50%;
     background-color: var(--primary-light);
     color: var(--primary-dark);
@@ -847,6 +848,9 @@
 
 
 @media (max-width:768px){
+ /* Same pattern as Users: keep natural column widths and scroll,
+    instead of compressing columns into the phone width. */
+ #table-view .table{min-width:880px}
  #table-view .table td.area-actions-cell{position:sticky;right:0;background:var(--surface-card);box-shadow:-2px 0 5px rgba(0,0,0,.08);z-index:3}
- #table-view .table td:nth-child(3){white-space:normal;min-width:140px}
+ #importBatchesTable{min-width:660px}
 }
