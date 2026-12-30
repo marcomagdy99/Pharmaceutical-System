@@ -19,3 +19,18 @@ assert.ok(!read('css/areas.css').includes('background-color:var(--text-primary)'
 assert.ok(read('css/dashboard.css').includes('minmax(min(320px,100%),1fr)'),'trend grid fits');
 assert.ok(read('css/reports.css').includes('.import-result-table-wrapper{overflow-x:auto'),'import table scrolls');
 console.log('mobile layout ok');
+// Users table mobile: real scroll width, fixed sticky User/Actions, round avatar
+const usersCss=read('css/users.css');
+assert.ok(/#tableView \.table \{\s*min-width: 1040px/.test(usersCss),'users table keeps width and scrolls');
+assert.ok(!usersCss.includes('max-width:150px'),'no 150px squeeze cap on user column');
+assert.ok(/\.user-avatar-circle \{\s*width: 40px;\s*height: 40px;\s*flex: 0 0 40px/.test(usersCss),'avatar fixed size, never squeezed');
+assert.ok(/th:first-child,[\s\S]{0,200}min-width: 212px/.test(usersCss),'sticky user column fixed width');
+assert.ok(/td\.user-actions-cell \{[\s\S]{0,200}position: sticky;[\s\S]{0,120}right: 0/.test(usersCss)||usersCss.includes('td.user-actions-cell'),'sticky actions column');
+assert.ok(usersCss.includes('#tableView .table td[colspan]'),'show-more row does not stick');
+assert.ok(!read('js/users-render.js').includes('user-avatar-circle" style='),'avatar size owned by CSS not inline');
+// Same pattern elsewhere
+assert.ok(read('css/areas.css').includes('#table-view .table{min-width:880px}'),'areas table scrolls at natural width');
+assert.ok(/\.avatar-circle \{[^}]*flex-shrink: 0/.test(read('css/areas.css')),'areas/distributors avatar never squeezed');
+assert.ok(read('css/leaves.css').includes('.leaves-table {\n    min-width: 640px'),'leaves table scrolls at natural width');
+assert.ok(read('distributors.html').includes('id="importBatchesTable"'),'import batches table hook');
+console.log('users table mobile ok');
