@@ -1,5 +1,6 @@
 'use strict';
 const { computeLeaveBalance } = require('./leaveBalance');
+const { scopeQuizCollections, scoreKey } = require('./quizAccess');
 
 const DIRECTORY_KEYS = Object.freeze(['doctors', 'hospitals', 'pharmacies']);
 
@@ -686,7 +687,18 @@ function scopeMasterPayload(payload, actor, role, ctx = {}) {
     delete scoped.salesTargets;
     delete scoped.monthlyTargets;
   }
-  if (Array.isArray(scoped.quizzes) && actorRole !== 'hr' && actorRole !== 'product_manager') {
+  // Quizzes/scores are scoped by role (quizAccess.js): rep own scores, PM own
+  // lines, managers subtree, HR none. Answer material still never leaves the
+  // server for ordinary roles.
+  if ('quizzes' in scoped || 'quizScores' in scoped) {
+    const quizView = scopeQuizCollections(payload, actor, actorRole, {
+      subordinateIds: subSet,
+      lineIds: lineSet
+    });
+    if ('quizzes' in scoped) scoped.quizzes = quizView.quizzes;
+    if ('quizScores' in scoped) scoped.quizScores = quizView.quizScores;
+  }
+  if (Array.isArray(scoped.quizzes) && actorRole !== 'product_manager') {
     const stripAnswers = (val) => {
       if (Array.isArray(val)) return val.map(stripAnswers);
       if (val && typeof val === 'object') {
@@ -739,6 +751,26 @@ function scopeMasterPayload(payload, actor, role, ctx = {}) {
   scopeDirectoryCollections(scoped, payload, actor, actorRole, subSet, lineSet);
 
   return scoped;
+}
+
+// A scoped client sends back only the quizzes/scores it received, so stored
+// records it cannot see are restored silently -- their absence is not a
+// delete. A visible record's absence, and any record the client did send, is
+// left for the catalog guard to judge (PM delete vs refused tampering).
+function mergeQuizCollections(base, next, actor, actorRole, ctx = {}) {
+  if (!Array.isArray(base.quizzes) && !Array.isArray(base.quizScores)) return;
+  const view = scopeQuizCollections(base, actor, actorRole, ctx);
+  const visibleQuizIds = new Set(view.quizzes.map((q) => String(q.id)));
+  const visibleScoreKeys = new Set(view.quizScores.map((s) => scoreKey(s)));
+  const restoreHidden = (key, isVisible, keyOf) => {
+    if (!Array.isArray(base[key])) return;
+    if (!Array.isArray(next[key])) { next[key] = base[key]; return; }
+    const incomingKeys = new Set(next[key].map(keyOf).filter(Boolean));
+    const hiddenMissing = base[key].filter((rec) => rec && !isVisible(rec) && !incomingKeys.has(keyOf(rec)));
+    if (hiddenMissing.length > 0) next[key] = [...next[key], ...hiddenMissing];
+  };
+  restoreHidden('quizzes', (q) => q.id != null && visibleQuizIds.has(String(q.id)), (q) => (q && q.id != null ? String(q.id) : ''));
+  restoreHidden('quizScores', (s) => visibleScoreKeys.has(scoreKey(s)), scoreKey);
 }
 
 function mergeScopedMasterPayload(base, incoming, actor, role, ctx = {}) {
@@ -809,6 +841,11 @@ function mergeScopedMasterPayload(base, incoming, actor, role, ctx = {}) {
     }
     next._activitiesByUser = mergedActs;
   }
+
+  mergeQuizCollections(safeBase, next, actor, actorRole, {
+    subordinateIds: subSet,
+    lineIds: lineSet
+  });
 
   mergeDirectoryCollections(safeBase, next, actor, actorRole, subSet, lineSet);
 

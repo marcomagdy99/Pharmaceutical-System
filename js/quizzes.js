@@ -9,6 +9,7 @@ const demoQuizzes = [];
 let currentLang = "en";
 let _currentQuizToolsReps = [];
 let _refreshQuizComparisonView = null;
+let _editingQuizId = null;
 
 function getAuthenticatedQuizUser() {
   const authUser = (typeof window !== "undefined" && window.requireAuth)
@@ -91,7 +92,6 @@ const quizTranslations = {
     score: "Score",
     total_marks: "Total Marks",
     percentage: "Percentage",
-    grade: "Grade",
     enter_scores: "Enter Scores",
     select_quiz: "Select Quiz",
     choose_quiz: "Choose a quiz...",
@@ -198,12 +198,22 @@ function saveStoredScores(scores) {
   }
 }
 
-// Returns HTML badge markup for score percentage
-function getGradeBadge(percentage) {
-  if (percentage >= 90) return '<span class="grade-badge grade-a">A</span>';
-  if (percentage >= 75) return '<span class="grade-badge grade-b">B</span>';
-  if (percentage >= 60) return '<span class="grade-badge grade-c">C</span>';
-  return '<span class="grade-badge grade-f">F</span>';
+// Scores are shown as numbers/percent only (no letter grades).
+function isInactiveQuizUser(u) {
+  if (!u) return true;
+  const st = String(u.status || '').trim().toLowerCase();
+  return st === 'inactive' || st === 'suspended' || st === 'disabled' || u.isActive === false;
+}
+
+function getAllQuizProductLines() {
+  if (typeof window !== 'undefined' && window.store && window.store.productLines && typeof window.store.productLines.getAll === 'function') {
+    const list = window.store.productLines.getAll();
+    if (Array.isArray(list)) return list;
+  }
+  const lines = (typeof window !== 'undefined' && window.MASTER_DATA)
+    ? (window.MASTER_DATA.productLines || window.MASTER_DATA.lines)
+    : null;
+  return Array.isArray(lines) ? lines : [];
 }
 
 // ============================================================================
@@ -268,12 +278,10 @@ document.addEventListener('DOMContentLoaded', () => {
 function initRepView(userId) {
   const allScores = getStoredScores();
   const allQuizzes = getStoredQuizzes();
-  const repLineIds = getUserLineIdsAny(userId);
+  // Own scores by rep id only: a transferred rep keeps seeing scores earned on the old line.
   const userScores = allScores.filter((s) => {
     if (s.userId !== userId) return false;
-    const quiz = allQuizzes.find((q) => q.id === s.quizId);
-    if (!quiz) return false;
-    return isQuizVisibleForLineIds(quiz, repLineIds);
+    return allQuizzes.some((q) => q.id === s.quizId);
   });
 
   const totalQuizzes = userScores.length;
@@ -297,7 +305,7 @@ function initRepView(userId) {
 
   if (sortedScores.length === 0) {
     const emptyTr = document.createElement('tr');
-    emptyTr.innerHTML = `<td colspan="6" class="text-center text-muted py-4 fst-italic">No quizzes taken yet.</td>`;
+    emptyTr.innerHTML = `<td colspan="5" class="text-center text-muted py-4 fst-italic">No quizzes taken yet.</td>`;
     tbody.appendChild(emptyTr);
   }
 
@@ -312,8 +320,7 @@ function initRepView(userId) {
       <td class="text-secondary text-center col-quiz-date">${window.escapeHtml(score.date || "—")}</td>
       <td class="fw-bold text-center col-quiz-score">${window.escapeHtml(String(score.score ?? ''))}</td>
       <td class="text-secondary text-center col-quiz-total">${window.escapeHtml(String(score.totalMarks ?? ''))}</td>
-      <td class="text-center col-quiz-perc"><span class="badge quiz-perc-badge border">${perc.toFixed(1)}%</span></td>
-      <td class="text-center pe-3 col-quiz-grade">${getGradeBadge(perc)}</td>
+      <td class="text-center pe-3 col-quiz-perc"><span class="badge quiz-perc-badge border">${perc.toFixed(1)}%</span></td>
     `;
     tbody.appendChild(tr);
   });
@@ -716,6 +723,24 @@ function renderComparisonTable(repsToDisplay) {
     ? (window.normalizeRole ? window.normalizeRole(currentUser.role) : String(currentUser.role || '').toLowerCase())
     : '';
 
+  // UI score visibility (server scopes too): Admin all; PM own lines; DM/LM/BU/GM
+  // subtree only; rep own only; HR/unknown none. Inactive reps stay hidden.
+  repsToDisplay = (repsToDisplay || []).filter((r) => r && !isInactiveQuizUser(r));
+  if (!currentUser || userRole === 'hr') {
+    repsToDisplay = [];
+  } else if (userRole === 'product_manager') {
+    const pmLines = getPmScopedLineIds(currentUser);
+    repsToDisplay = repsToDisplay.filter((r) =>
+      getUserLineIdsAny(r.id).some((lid) => pmLines.includes(lid)));
+  } else if (['district_manager', 'line_manager', 'business_unit', 'general_manager'].includes(userRole)) {
+    if (typeof window.getAllSubordinates === 'function') {
+      const subIds = new Set((window.getAllSubordinates(currentUser.id) || []).map((u) => u && u.id));
+      repsToDisplay = repsToDisplay.filter((r) => subIds.has(r.id));
+    }
+  } else if (userRole !== 'admin') {
+    repsToDisplay = repsToDisplay.filter((r) => r.id === currentUser.id);
+  }
+
   let quizzes = allQuizzes;
   if (userRole === 'product_manager') {
     const pmLines = getPmScopedLineIds(currentUser);
@@ -803,7 +828,7 @@ function renderComparisonTable(repsToDisplay) {
         td.innerHTML = `
           <div class="d-flex align-items-center gap-2">
             <span class="fw-bold">${window.escapeHtml(String(scoreObj.score ?? ''))}</span><span class="text-secondary small">/${safeTotalMarks}</span>
-            ${getGradeBadge(perc)}
+            <span class="badge quiz-perc-badge border">${perc.toFixed(1)}%</span>
           </div>
         `;
       } else {
@@ -821,41 +846,84 @@ function renderComparisonTable(repsToDisplay) {
 // ============================================================================
 
 function setupAdminQuizTools(allReps) {
-  _currentQuizToolsReps = Array.isArray(allReps) ? allReps : [];
+  _currentQuizToolsReps = (Array.isArray(allReps) ? allReps : []).filter((r) => !isInactiveQuizUser(r));
   const activeLang = (typeof getCurrentLang === 'function')
     ? getCurrentLang()
     : (localStorage.getItem('pharmaLang') || 'en');
   const quizSelect = document.getElementById('score-quiz-select');
   const deleteQuizBtn = document.getElementById('delete-quiz-btn');
+  const editQuizBtn = document.getElementById('edit-quiz-btn');
   const container = document.getElementById('enter-scores-table-container');
   const tbody = document.getElementById('enter-scores-body');
   const saveBtn = document.getElementById('save-scores-btn');
   const createForm = document.getElementById('create-quiz-form');
 
-  function canDeleteQuiz(currentUser, quiz) {
+  // Create/edit/delete/enter-scores: Admin any quiz; PM only quizzes on their own lines.
+  function canManageQuiz(currentUser, quiz) {
     if (!currentUser || !quiz) return false;
     const role = window.normalizeRole ? window.normalizeRole(currentUser.role) : String(currentUser.role || '').toLowerCase();
     if (role === 'admin') return true;
     if (role === 'product_manager' || role === 'pm') {
       const pmLines = getPmScopedLineIds(currentUser);
       const qLines = getQuizLineIds(quiz);
-      return (qLines.length > 0 && qLines.every((id) => pmLines.includes(id))) || (qLines.length === 0 && quiz.createdBy === currentUser.id);
+      return qLines.length > 0 && qLines.every((id) => pmLines.includes(id));
     }
     return false;
   }
+  const canDeleteQuiz = canManageQuiz;
 
   function updateDeleteQuizBtnState(selectedQuizId) {
-    if (!deleteQuizBtn) return;
     const currentUser = getAuthenticatedQuizUser();
     const quiz = selectedQuizId ? getStoredQuizzes().find((q) => q.id === selectedQuizId) : null;
-    if (quiz && canDeleteQuiz(currentUser, quiz)) {
-      deleteQuizBtn.classList.remove('d-none');
+    const show = !!(quiz && canManageQuiz(currentUser, quiz));
+    if (deleteQuizBtn) deleteQuizBtn.classList.toggle('d-none', !show);
+    if (editQuizBtn) editQuizBtn.classList.toggle('d-none', !show);
+  }
+
+  // Admin: Global + every line. PM: own lines only (no Global).
+  function populateQuizLineSelect(selectedValue) {
+    const lineSelect = document.getElementById('new-quiz-line');
+    if (!lineSelect) return;
+    const currentUser = getAuthenticatedQuizUser();
+    const role = currentUser ? (window.normalizeRole ? window.normalizeRole(currentUser.role) : String(currentUser.role || '').toLowerCase()) : null;
+    const allLines = getAllQuizProductLines();
+    const prev = selectedValue !== undefined ? selectedValue : lineSelect.value;
+    lineSelect.replaceChildren();
+    const addOption = (value, label) => {
+      const opt = document.createElement('option');
+      opt.value = value;
+      opt.textContent = label;
+      lineSelect.appendChild(opt);
+    };
+    if (role === 'product_manager') {
+      const pmLines = getPmScopedLineIds(currentUser);
+      pmLines.forEach((lid) => {
+        const line = allLines.find((l) => l && l.id === lid);
+        addOption(lid, (line && (line.name || line.nameAr)) || lid);
+      });
+      if (pmLines.length === 0) addOption('', 'No Product Line assigned');
     } else {
-      deleteQuizBtn.classList.add('d-none');
+      addOption('all', 'Global (All Lines)');
+      allLines.forEach((line) => {
+        if (line && line.id) addOption(line.id, line.name || line.nameAr || line.id);
+      });
+    }
+    if (prev && Array.from(lineSelect.options).some((o) => o.value === prev)) {
+      lineSelect.value = prev;
     }
   }
 
-  // Populate quiz selector (scoped for PM to global + their own lines)
+  function resetQuizFormToCreate() {
+    _editingQuizId = null;
+    const titleEl = document.getElementById('create-quiz-modal-title');
+    if (titleEl) titleEl.textContent = 'Create Quiz';
+    const submitBtn = document.getElementById('quiz-form-submit-btn');
+    if (submitBtn) submitBtn.textContent = 'Save';
+    if (createForm) createForm.reset();
+    populateQuizLineSelect();
+  }
+
+  // Populate quiz selector (PM: own-line quizzes only, matching edit/delete/scores scope)
   function refreshQuizSelect() {
     if (!quizSelect) return;
     const prevVal = quizSelect.value;
@@ -864,8 +932,7 @@ function setupAdminQuizTools(allReps) {
     const role = currentUser ? (window.normalizeRole ? window.normalizeRole(currentUser.role) : String(currentUser.role || '').toLowerCase()) : null;
     let quizzes = getStoredQuizzes();
     if (role === 'product_manager') {
-      const pmLines = getPmScopedLineIds(currentUser);
-      quizzes = quizzes.filter((q) => isQuizVisibleForLineIds(q, pmLines));
+      quizzes = quizzes.filter((q) => canManageQuiz(currentUser, q));
     }
     quizSelect.innerHTML = `<option value="" data-i18n="choose_quiz">${quizTranslations[langNow]?.choose_quiz || 'Choose a quiz...'}</option>`;
     quizzes.forEach((quiz) => {
@@ -888,6 +955,72 @@ function setupAdminQuizTools(allReps) {
   }
 
   refreshQuizSelect();
+  populateQuizLineSelect();
+
+  // Create button always opens a fresh create form (not a leftover edit).
+  const createQuizBtn = document.getElementById('create-quiz-btn');
+  if (createQuizBtn && createQuizBtn.dataset && !createQuizBtn.dataset.quizBound) {
+    createQuizBtn.dataset.quizBound = 'true';
+    createQuizBtn.addEventListener('click', () => resetQuizFormToCreate());
+  }
+  const quizModalEl = document.getElementById('createQuizModal');
+  if (quizModalEl && quizModalEl.dataset && !quizModalEl.dataset.quizBound) {
+    quizModalEl.dataset.quizBound = 'true';
+    quizModalEl.addEventListener('hidden.bs.modal', () => resetQuizFormToCreate());
+  }
+
+  // Edit reuses the create form/modal; any date (incl. future, with scores) is allowed.
+  if (editQuizBtn && editQuizBtn.dataset && !editQuizBtn.dataset.quizBound) {
+    editQuizBtn.dataset.quizBound = 'true';
+    editQuizBtn.addEventListener('click', () => {
+      const selectedQuizId = quizSelect ? quizSelect.value : '';
+      const currentUser = getAuthenticatedQuizUser();
+      const quiz = getStoredQuizzes().find((q) => q.id === selectedQuizId);
+      if (!quiz || !canManageQuiz(currentUser, quiz)) {
+        if (typeof showToast === 'function') showToast('Permission Denied: You cannot edit this quiz.', 'error');
+        return;
+      }
+      _editingQuizId = quiz.id;
+      const titleEl = document.getElementById('create-quiz-modal-title');
+      if (titleEl) titleEl.textContent = 'Edit Quiz';
+      const submitBtn = document.getElementById('quiz-form-submit-btn');
+      if (submitBtn) submitBtn.textContent = 'Save Changes';
+      const titleInput = document.getElementById('new-quiz-title');
+      const dateInput = document.getElementById('new-quiz-date');
+      const marksInput = document.getElementById('new-quiz-marks');
+      if (titleInput) titleInput.value = quiz.title || '';
+      if (dateInput) dateInput.value = quiz.date || '';
+      if (marksInput) marksInput.value = quiz.totalMarks ?? '';
+      const qLines = getQuizLineIds(quiz);
+      populateQuizLineSelect(qLines.length > 0 ? qLines[0] : 'all');
+      const modalEl = document.getElementById('createQuizModal');
+      if (modalEl && typeof bootstrap !== 'undefined') {
+        const modal = bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl);
+        if (modal) modal.show();
+      }
+    });
+  }
+
+  // Clearing a saved score asks first; cancelling restores the field.
+  if (tbody && tbody.dataset && !tbody.dataset.clearBound) {
+    tbody.dataset.clearBound = 'true';
+    tbody.addEventListener('change', (e) => {
+      const input = e.target;
+      if (!input || !input.classList || !input.classList.contains('score-input')) return;
+      const original = input.dataset ? input.dataset.originalValue : '';
+      if (original === '' || original === undefined || original === null) return;
+      if (String(input.value).trim() !== '') {
+        if (input.dataset) delete input.dataset.clearConfirmed;
+        return;
+      }
+      const repName = (input.dataset && input.dataset.repName) || 'this rep';
+      if (typeof confirm === 'function' && !confirm(`Clear the saved score (${original}) for "${repName}"? It will be deleted when you save.`)) {
+        input.value = original;
+        return;
+      }
+      if (input.dataset) input.dataset.clearConfirmed = 'true';
+    });
+  }
 
   // Handle quiz selection for entering scores (bind once)
   if (quizSelect && container && tbody) {
@@ -910,6 +1043,12 @@ function setupAdminQuizTools(allReps) {
           if (container) container.classList.add('d-none');
           updateDeleteQuizBtnState('');
           if (typeof showToast === 'function') showToast("Quiz not found.", "error");
+          return;
+        }
+        if (!canManageQuiz(getAuthenticatedQuizUser(), currentQuiz)) {
+          container.classList.add('d-none');
+          updateDeleteQuizBtnState('');
+          if (typeof showToast === 'function') showToast('Permission Denied: You cannot enter scores for this quiz.', 'error');
           return;
         }
         updateDeleteQuizBtnState(selectedQuizId);
@@ -951,7 +1090,7 @@ function setupAdminQuizTools(allReps) {
             <td class="fw-medium ps-3">${safeRepName}</td>
             <td class="pe-3">
               <div class="input-group" style="max-width: 170px;">
-                <input type="number" class="form-control score-input" data-rep-id="${safeRepId}" data-rep-name="${safeRawName}" min="0" max="${totalMarks}" step="any" value="${window.escapeHtml(val === '' || val === null || val === undefined ? '' : String(val))}" style="border-radius: 10px 0 0 10px;">
+                <input type="number" class="form-control score-input" data-rep-id="${safeRepId}" data-rep-name="${safeRawName}" data-original-value="${window.escapeHtml(val === '' || val === null || val === undefined ? '' : String(val))}" min="0" max="${totalMarks}" step="any" value="${window.escapeHtml(val === '' || val === null || val === undefined ? '' : String(val))}" style="border-radius: 10px 0 0 10px;">
                 <span class="input-group-text quiz-input-addon" style="border-radius: 0 10px 10px 0;">/ ${totalMarks}</span>
               </div>
             </td>
@@ -1030,7 +1169,7 @@ function setupAdminQuizTools(allReps) {
         let allowedPmRepIds = null;
         if (role === 'product_manager') {
           const pmLineIds = getPmScopedLineIds(currentUser);
-          if (!isQuizVisibleForLineIds(currentQuiz, pmLineIds)) {
+          if (!canManageQuiz(currentUser, currentQuiz)) {
             if (typeof showToast === 'function') showToast("Permission Denied: You cannot modify scores for another line's quiz.", "error");
             return;
           }
@@ -1063,6 +1202,22 @@ function setupAdminQuizTools(allReps) {
             return;
           }
           input.classList.remove('is-invalid');
+        }
+
+        // Backstop: any saved score being cleared without the field-level confirm
+        // asks once here; cancelling restores the cleared fields and saves nothing.
+        const clearedInputs = Array.from(inputs).filter((input) => {
+          const original = input.dataset ? input.dataset.originalValue : '';
+          return original !== '' && original !== undefined && original !== null
+            && String(input.value).trim() === ''
+            && !(input.dataset && input.dataset.clearConfirmed === 'true');
+        });
+        if (clearedInputs.length > 0 && typeof confirm === 'function') {
+          const names = clearedInputs.map((i) => (i.dataset && i.dataset.repName) || 'Rep').join(', ');
+          if (!confirm(`Clear the saved score for: ${names}? The score(s) will be deleted.`)) {
+            clearedInputs.forEach((input) => { input.value = input.dataset.originalValue; });
+            return;
+          }
         }
 
         inputs.forEach((input) => {
@@ -1163,44 +1318,68 @@ function setupAdminQuizTools(allReps) {
           marks = parsedMarks;
         }
 
+        // Line selector: Admin picks Global or any line; PM picks one of their own lines.
         let scopedLineId = null;
         let scopedLineIds = [];
+        const lineSelectEl = document.getElementById('new-quiz-line');
+        const selectedLine = lineSelectEl ? lineSelectEl.value : '';
         if (role === 'product_manager') {
-          scopedLineIds = getPmScopedLineIds(currentUser);
-          if (scopedLineIds.length === 0) {
+          const pmLineIds = getPmScopedLineIds(currentUser);
+          if (pmLineIds.length === 0) {
             if (typeof showToast === 'function') showToast("Permission Denied: No product line assigned to your account.", "error");
             return;
           }
-          scopedLineId = scopedLineIds[0];
-        } else {
-          const lineSelectEl = document.getElementById('new-quiz-line');
-          if (lineSelectEl && lineSelectEl.value && lineSelectEl.value !== 'all') {
-            scopedLineId = lineSelectEl.value;
-            scopedLineIds = [scopedLineId];
+          scopedLineId = pmLineIds.includes(selectedLine) ? selectedLine : pmLineIds[0];
+          scopedLineIds = [scopedLineId];
+        } else if (selectedLine && selectedLine !== 'all') {
+          const knownLines = getAllQuizProductLines();
+          if (knownLines.length > 0 && !knownLines.some((l) => l && l.id === selectedLine)) {
+            if (typeof showToast === 'function') showToast("Please choose a valid Product Line.", "warning");
+            return;
           }
+          scopedLineId = selectedLine;
+          scopedLineIds = [scopedLineId];
         }
 
-        const newQuizId = typeof window.genId === 'function'
-          ? window.genId('q_')
-          : ('q_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6));
-
-        const newQuiz = {
-          id: newQuizId,
-          title: title,
-          date: date,
-          totalMarks: marks,
-          lineId: scopedLineId,
-          lineIds: scopedLineIds,
-          createdBy: currentUser.id
-        };
-
-        const quizzes = [newQuiz, ...getStoredQuizzes()];
+        const isEditing = !!_editingQuizId;
+        let quizzes;
+        if (isEditing) {
+          const existing = getStoredQuizzes().find((q) => q.id === _editingQuizId);
+          if (!existing || !canManageQuiz(currentUser, existing)) {
+            if (typeof showToast === 'function') showToast('Permission Denied: You cannot edit this quiz.', 'error');
+            return;
+          }
+          // Any date is allowed, including future dates on quizzes that already have scores.
+          quizzes = getStoredQuizzes().map((q) => (q.id === _editingQuizId
+            ? { ...q, title: title, date: date, totalMarks: marks, lineId: scopedLineId, lineIds: scopedLineIds }
+            : q));
+        } else {
+          const newQuizId = typeof window.genId === 'function'
+            ? window.genId('q_')
+            : ('q_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6));
+          const newQuiz = {
+            id: newQuizId,
+            title: title,
+            date: date,
+            totalMarks: marks,
+            lineId: scopedLineId,
+            lineIds: scopedLineIds,
+            createdBy: currentUser.id
+          };
+          quizzes = [newQuiz, ...getStoredQuizzes()];
+        }
         if (!saveStoredQuizzes(quizzes)) {
           if (typeof showToast === 'function') showToast('Failed to save quiz (storage error).', 'error');
           return;
         }
 
+        const editedQuizId = _editingQuizId;
         refreshQuizSelect();
+        if (isEditing && quizSelect && editedQuizId) {
+          quizSelect.value = editedQuizId;
+          updateDeleteQuizBtnState(editedQuizId);
+          quizSelect.dispatchEvent(new Event('change'));
+        }
 
         const modalEl = document.getElementById('createQuizModal');
         if (modalEl && typeof bootstrap !== 'undefined') {
@@ -1208,11 +1387,11 @@ function setupAdminQuizTools(allReps) {
           if (modal) modal.hide();
         }
 
-        createForm.reset();
+        resetQuizFormToCreate();
 
         const langNow = (typeof getCurrentLang === 'function') ? getCurrentLang() : currentLang;
         if (typeof showToast === 'function') {
-          showToast(quizTranslations[langNow]?.alert_quiz_created || 'Quiz created successfully!', 'success');
+          showToast(isEditing ? 'Quiz updated successfully!' : (quizTranslations[langNow]?.alert_quiz_created || 'Quiz created successfully!'), 'success');
         }
 
         if (typeof _refreshQuizComparisonView === 'function') {

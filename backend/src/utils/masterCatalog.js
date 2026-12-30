@@ -1,4 +1,5 @@
 'use strict';
+const { buildQuizContext, scopeQuizCollections, canWriteQuiz, canWriteQuizScore, scoreKey } = require('./quizAccess');
 
 // Collections the client sends on every master push but that only some roles may
 // change. Visibility (masterScope) decides who can read a record; this decides
@@ -15,7 +16,11 @@ const CATALOG_WRITE_ROLES = Object.freeze({
   pharmacyOverrides: new Set(['admin', 'line_manager', 'district_manager']),
   announcements: new Set(['admin', 'hr', 'product_manager']),
   specialties: new Set(['admin', 'hr']),
-  quizzes: new Set(['admin', 'hr']),
+  // Quizzes/scores: Admin + PM (own lines only, quizAccess.js); HR is out
+  // entirely (Marco, 2026-12-30). Guarded separately below because a PM may
+  // also delete in-scope records, unlike the never-delete catalog rule.
+  quizzes: new Set(['admin', 'product_manager']),
+  quizScores: new Set(['admin', 'product_manager']),
   bulkWeights: new Set(['admin']),
   territoryHistory: new Set(['admin'])
 });
@@ -62,6 +67,135 @@ function isItemInActorScope(item, ctx) {
   return false;
 }
 
+// A legacy score stored without an id comes back from the client with the
+// synthesized quizId_userId id; that alone is not an edit.
+function isSameQuizScore(prev, rec) {
+  if (JSON.stringify(rec) === JSON.stringify(prev)) return true;
+  if (!prev || (prev.id !== undefined && prev.id !== null)) return false;
+  const { id, ...rest } = rec;
+  return String(id || '') === `${rec.quizId}_${rec.userId || rec.repId}`
+    && JSON.stringify(rest) === JSON.stringify(prev);
+}
+
+// Quizzes/scores write guard (rules in quizAccess.js). Unlike the generic
+// catalog rule, an in-scope PM delete is honoured -- deleting a quiz cascades
+// to its scores, including scores of reps who have transferred off the line.
+// A stored record the actor cannot even read is restored silently when absent
+// (a scoped client never received it); refusing a change to a record they can
+// read is reported in `rejected`.
+function guardQuizWrites(payload, base, actor, actorRole, ctx, rejected) {
+  const qctx = buildQuizContext(base, actor, actorRole, ctx);
+  const view = scopeQuizCollections(base, actor, actorRole, ctx);
+  const visibleQuizIds = new Set(view.quizzes.map((q) => String(q.id)));
+  const visibleScoreKeys = new Set(view.quizScores.map((s) => scoreKey(s)));
+  const baseQuizzes = Array.isArray(base.quizzes) ? base.quizzes : [];
+  const baseScores = Array.isArray(base.quizScores) ? base.quizScores : [];
+  const baseQuizById = new Map(baseQuizzes.filter((q) => q && q.id != null).map((q) => [String(q.id), q]));
+
+  const deletedQuizIds = new Set();
+  if (Array.isArray(payload.quizzes)) {
+    const kept = [];
+    const seen = new Set();
+    for (const rec of payload.quizzes) {
+      if (!rec || typeof rec !== 'object' || rec.id === undefined || rec.id === null) {
+        rejected.push({ collection: 'quizzes', id: null, action: 'create', reason: 'missing_id' });
+        continue;
+      }
+      const id = String(rec.id);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const prev = baseQuizById.get(id);
+      if (!prev) {
+        if (canWriteQuiz(rec, qctx)) kept.push({ ...rec, createdBy: qctx.actorId });
+        else rejected.push({ collection: 'quizzes', id, action: 'create', reason: 'out_of_scope' });
+      } else if (JSON.stringify(rec) === JSON.stringify(prev)) {
+        kept.push(prev);
+      } else if (canWriteQuiz(prev, qctx) && canWriteQuiz(rec, qctx)) {
+        const edited = { ...rec };
+        if (prev.createdBy !== undefined) edited.createdBy = prev.createdBy;
+        kept.push(edited);
+      } else {
+        kept.push(prev);
+        rejected.push({ collection: 'quizzes', id, action: 'update', reason: 'out_of_scope' });
+      }
+    }
+    for (const [id, prev] of baseQuizById) {
+      if (seen.has(id)) continue;
+      if (canWriteQuiz(prev, qctx)) {
+        deletedQuizIds.add(id);
+      } else {
+        kept.push(prev);
+        if (visibleQuizIds.has(id)) {
+          rejected.push({ collection: 'quizzes', id, action: 'delete', reason: 'out_of_scope' });
+        }
+      }
+    }
+    // Stored quizzes without an id cannot be addressed by any client; keep
+    // them rather than dropping data on an unrelated save.
+    for (const prev of baseQuizzes) {
+      if (prev && (prev.id === undefined || prev.id === null)) kept.push(prev);
+    }
+    payload.quizzes = kept;
+  } else if ('quizzes' in payload || baseQuizzes.length > 0) {
+    payload.quizzes = baseQuizzes;
+  }
+
+  if (Array.isArray(payload.quizScores)) {
+    const finalQuizById = new Map(
+      (Array.isArray(payload.quizzes) ? payload.quizzes : [])
+        .filter((q) => q && q.id != null).map((q) => [String(q.id), q])
+    );
+    const baseByKey = new Map();
+    for (const prev of baseScores) {
+      const key = scoreKey(prev);
+      if (key && !baseByKey.has(key)) baseByKey.set(key, prev);
+    }
+    const mayWrite = (rec, quizById) => canWriteQuizScore(rec, quizById.get(String((rec && rec.quizId) || '')), qctx);
+    const kept = [];
+    const seen = new Set();
+    for (const rec of payload.quizScores) {
+      const key = scoreKey(rec);
+      if (!key) {
+        rejected.push({ collection: 'quizScores', id: null, action: 'create', reason: 'missing_id' });
+        continue;
+      }
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const prev = baseByKey.get(key);
+      if (rec.quizId != null && deletedQuizIds.has(String(rec.quizId))) {
+        if (!prev) rejected.push({ collection: 'quizScores', id: key, action: 'create', reason: 'out_of_scope' });
+        continue;
+      }
+      if (!prev) {
+        if (mayWrite(rec, finalQuizById)) kept.push(rec);
+        else rejected.push({ collection: 'quizScores', id: key, action: 'create', reason: 'out_of_scope' });
+      } else if (isSameQuizScore(prev, rec)) {
+        kept.push(prev);
+      } else if (mayWrite(prev, baseQuizById) && mayWrite(rec, finalQuizById)) {
+        kept.push(rec);
+      } else {
+        kept.push(prev);
+        rejected.push({ collection: 'quizScores', id: key, action: 'update', reason: 'out_of_scope' });
+      }
+    }
+    for (const prev of baseScores) {
+      const key = scoreKey(prev);
+      if (!key) { kept.push(prev); continue; }
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (prev.quizId != null && deletedQuizIds.has(String(prev.quizId))) continue;
+      if (mayWrite(prev, baseQuizById)) continue;
+      kept.push(prev);
+      if (visibleScoreKeys.has(scoreKey(prev))) {
+        rejected.push({ collection: 'quizScores', id: key, action: 'delete', reason: 'out_of_scope' });
+      }
+    }
+    payload.quizScores = kept;
+  } else if ('quizScores' in payload || baseScores.length > 0) {
+    payload.quizScores = baseScores;
+  }
+}
+
 /**
  * Restores catalog records the actor may not write: a role outside a
  * collection's write set loses the collection entirely, and inside a
@@ -84,7 +218,10 @@ function guardCatalogWrites(payload, base, actor, actorRole, ctx = {}) {
   };
   if (actorId) scope.subordinateIds.add(actorId);
 
+  guardQuizWrites(payload, base, actor, actorRole, scope, rejected);
+
   for (const key of PROTECTED_CATALOG_KEYS) {
+    if (key === 'quizzes' || key === 'quizScores') continue;
     // An absent collection is an empty one, not an unguarded one: otherwise
     // any role could create announcements/quizzes from scratch.
     const baseArr = Array.isArray(base[key]) ? base[key] : [];

@@ -85,6 +85,19 @@
 
 .dot-completed { background-color: var(--success); }
 .dot-planned { background-color: var(--primary); }
+.dot-pending-approval { background-color: var(--warning); }
+.dot-rejected { background-color: var(--danger); }
+.dot-missed { background-color: var(--gray-500); }
+
+.calendar-no-line {
+    background-color: rgba(253, 126, 20, 0.12);
+    border: 1px solid var(--warning);
+    color: var(--text-primary);
+    border-radius: var(--radius-md, 8px);
+    padding: 0.75rem 1rem;
+    margin-bottom: 1rem;
+    font-size: 0.9rem;
+}
 .block-approved-leave { background-color: var(--danger); }
 .block-pending-leave { background-color: var(--warning); }
 .dot-activity { background-color: var(--warning); }
@@ -202,6 +215,10 @@
 
 .event-indicator.dot.completed::before { background-color: var(--success); }
 .event-indicator.dot.planned::before { background-color: var(--primary); }
+.event-indicator.dot.approved::before { background-color: var(--primary); }
+.event-indicator.dot.pending-approval::before { background-color: var(--warning); }
+.event-indicator.dot.rejected::before { background-color: var(--danger); }
+.event-indicator.dot.missed::before { background-color: var(--gray-500); }
 .event-indicator.dot.activity::before { background-color: var(--warning); }
 .event-indicator.dot.office::before { background-color: var(--gray-500); }
 
@@ -321,6 +338,9 @@
 
 .icon-visit-completed { background-color: var(--success); }
 .icon-visit-planned { background-color: var(--primary); }
+.icon-visit-pending { background-color: var(--warning); }
+.icon-visit-rejected { background-color: var(--danger); }
+.icon-visit-missed { background-color: var(--gray-500); }
 .icon-leave-approved { background-color: var(--danger); }
 .icon-leave-pending { background-color: var(--warning); }
 .icon-activity { background-color: var(--warning); }
@@ -353,6 +373,8 @@
 .badge-planned { background-color: rgba(13, 110, 253, 0.1); color: var(--primary); }
 .badge-approved { background-color: rgba(220, 53, 69, 0.1); color: var(--danger); }
 .badge-pending { background-color: rgba(253, 126, 20, 0.1); color: var(--warning); }
+.badge-rejected { background-color: rgba(220, 53, 69, 0.1); color: var(--danger); }
+.badge-missed { background-color: rgba(108, 117, 125, 0.12); color: var(--gray-600); }
 .badge-activity { background-color: rgba(253, 126, 20, 0.1); color: var(--warning); }
 .badge-office { background-color: rgba(108, 117, 125, 0.1); color: var(--gray-600); }
 
@@ -463,6 +485,36 @@
     background-color: rgba(148, 163, 184, 0.16);
     color: var(--text-secondary);
 }
+
+[data-theme="dark"] .event-indicator.dot.approved {
+    background-color: rgba(59, 130, 246, 0.16);
+    color: #93c5fd;
+}
+
+[data-theme="dark"] .event-indicator.dot.pending-approval {
+    background-color: rgba(245, 158, 11, 0.16);
+    color: #fcd34d;
+}
+
+[data-theme="dark"] .event-indicator.dot.rejected {
+    background-color: rgba(239, 68, 68, 0.16);
+    color: #fca5a5;
+}
+
+[data-theme="dark"] .event-indicator.dot.missed {
+    background-color: rgba(148, 163, 184, 0.16);
+    color: var(--text-secondary);
+}
+
+[data-theme="dark"] .calendar-no-line {
+    background-color: rgba(245, 158, 11, 0.14);
+    border-color: var(--warning);
+    color: var(--text-primary);
+}
+
+[data-theme="dark"] .badge-rejected { color: #fca5a5; }
+[data-theme="dark"] .badge-missed { color: var(--text-secondary); }
+[data-theme="dark"] .badge-pending { color: #fcd34d; }
 
 [data-theme="dark"] .day-detail-panel {
     background-color: var(--surface-card);
@@ -1156,6 +1208,10 @@
 
     .event-indicator.dot.completed { background-color: rgba(25, 135, 84, 0.08); }
     .event-indicator.dot.planned { background-color: rgba(13, 110, 253, 0.08); }
+    .event-indicator.dot.approved { background-color: rgba(13, 110, 253, 0.08); }
+    .event-indicator.dot.pending-approval { background-color: rgba(253, 126, 20, 0.09); }
+    .event-indicator.dot.rejected { background-color: rgba(220, 53, 69, 0.09); }
+    .event-indicator.dot.missed { background-color: rgba(108, 117, 125, 0.09); }
     .event-indicator.dot.activity { background-color: rgba(253, 126, 20, 0.09); }
     .event-indicator.dot.office { background-color: rgba(108, 117, 125, 0.08); }
 
