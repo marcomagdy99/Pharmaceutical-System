@@ -3,18 +3,25 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 
-console.log('=== Phase 1 Step 5: distributors.js SalesApi.postBatch Integration Check ===');
+console.log('=== Phase 1 Step 5: SalesApi.postBatch Integration Check ===');
 
-const src = fs.readFileSync(path.resolve(__dirname, '../js/distributors.js'), 'utf8') + fs.readFileSync(path.resolve(__dirname, '../js/distributors-sales.js'), 'utf8');
+// The transactional save is shared by Distributors + Reports uploads and
+// lives in core-engines.js (saveSalesImportBatch).
+const core = fs.readFileSync(path.resolve(__dirname, '../js/core-engines.js'), 'utf8');
 assert.ok(
-  src.includes('window.SalesApi.isEnabled()') && src.includes('window.SalesApi.postBatch(batchId,'),
-  'distributors.js must gate chunked SalesApi.postBatch behind window.SalesApi.isEnabled()'
+  core.includes('window.SalesApi.isEnabled()') && core.includes('window.SalesApi.postBatch(batchId,'),
+  'shared save must gate chunked SalesApi.postBatch behind window.SalesApi.isEnabled()'
 );
 
-const addBatchIdx = src.indexOf('window.store.distributorSales.addBatch(imported);');
-const postBatchIdx = src.indexOf('window.SalesApi.postBatch(batchId,');
-const catchIdx = src.indexOf('} catch (saveErr)', addBatchIdx);
+const addBatchIdx = core.indexOf('store.distributorSales.addBatch(imported);');
+const postBatchIdx = core.indexOf('window.SalesApi.postBatch(batchId,');
+const catchIdx = core.indexOf('} catch (saveErr)', addBatchIdx);
 assert.ok(addBatchIdx >= 0 && postBatchIdx > addBatchIdx && postBatchIdx < catchIdx,
   'SalesApi.postBatch must run inside the same try/rollback block immediately after addBatch');
+
+const distSales = fs.readFileSync(path.resolve(__dirname, '../js/distributors-sales.js'), 'utf8');
+const salesReport = fs.readFileSync(path.resolve(__dirname, '../js/sales-report.js'), 'utf8');
+assert.ok(distSales.includes('window.saveSalesImportBatch('), 'Distributors upload uses shared save');
+assert.ok(salesReport.includes('window.saveSalesImportBatch('), 'Reports upload uses shared save');
 
 console.log('test_distributors_sales_api_batch.js PASSED');

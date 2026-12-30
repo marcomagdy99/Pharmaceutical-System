@@ -251,6 +251,10 @@ router.patch('/:id', requireAuth, async (req, res) => {
     if (body.category !== undefined) candidate.category = String(body.category);
     if (body.notes !== undefined) candidate.notes = String(body.notes);
     restoreLockedMoneyFields(prev, candidate, role, req.user.id);
+    // Offline receipt uploaded later: owner may attach it once.
+    if ((body.receiptPath !== undefined || body.receiptUrl !== undefined) && !prev.receiptUrl) {
+      candidate.receiptUrl = sanitizeReceiptRef(body.receiptPath || body.receiptUrl);
+    }
 
     let nextExpenseStatus = prev.status;
     let nextExpenseApprovals = undefined;
@@ -320,8 +324,8 @@ router.patch('/:id', requireAuth, async (req, res) => {
       }
     }
     const upd = await client.query(
-      `UPDATE expenses SET amount = $1, category = $2, notes = $3, status = $4, next_approver_id = $5, updated_at = NOW() WHERE id = $6 RETURNING *`,
-      [candidate.amount, candidate.category, candidate.notes || null, nextExpenseStatus, patchApproverId, id]
+      `UPDATE expenses SET amount = $1, category = $2, notes = $3, status = $4, next_approver_id = $5, receipt_url = $6, updated_at = NOW() WHERE id = $7 RETURNING *`,
+      [candidate.amount, candidate.category, candidate.notes || null, nextExpenseStatus, patchApproverId, candidate.receiptUrl || prev.receiptUrl || null, id]
     );
     const mapped = mapExpenseRow(upd.rows[0]);
     if (nextExpenseApprovals !== undefined) mapped.approvals = nextExpenseApprovals;
@@ -411,9 +415,17 @@ router.post('/:id/decision', requireAuth, async (req, res) => {
       }
     }
     let dynamicChain = undefined;
+    let disbursementEnabled = true;
     try {
       const cfgRes = await client.query(`SELECT settings FROM company_settings WHERE id = 'default' LIMIT 1`);
-      const policies = (cfgRes.rows && cfgRes.rows[0] && cfgRes.rows[0].settings) || null;
+      let policies = (cfgRes.rows && cfgRes.rows[0] && cfgRes.rows[0].settings) || null;
+      const masterRes = await client.query(
+        `SELECT payload->'companySettings' AS cs FROM app_state WHERE key = 'master_data' LIMIT 1`
+      ).catch(() => ({ rows: [] }));
+      const masterCs = masterRes.rows[0] && masterRes.rows[0].cs;
+      if (masterCs && typeof masterCs === 'object' && Object.keys(masterCs).length > 0) policies = masterCs;
+      disbursementEnabled = !(policies && policies.approvalWorkflows && policies.approvalWorkflows.expenses
+        && policies.approvalWorkflows.expenses.requireDisbursement === false);
       const stored = resolveStoredChain('expenses', prev, policies);
       if (stored && Array.isArray(stored.chain) && stored.chain.length > 0) {
         const candidate = stored.chain.map((step) => `pending_${step}`);
@@ -432,7 +444,8 @@ router.post('/:id/decision', requireAuth, async (req, res) => {
       intent,
       actorId: req.user.id,
       ownerId: prev.requesterId,
-      chain: dynamicChain
+      chain: dynamicChain,
+      disbursementEnabled
     });
     const decided = assertRequestedStatus(resolved, decision);
     if (!decided.ok) {

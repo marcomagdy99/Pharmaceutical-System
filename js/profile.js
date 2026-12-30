@@ -22,11 +22,7 @@ const profileTranslations = {
     emergency_leave: "Emergency Leave",
     unpaid_leave: "Unpaid Leave",
     days: "Days",
-    preferences: "Preferences",
     language: "Language",
-    email_notifications: "Email Notifications",
-    push_notifications: "Push Notifications",
-    save_preferences: "Save Preferences",
     change_password: "Change Password",
     current_password: "Current Password",
     new_password: "New Password",
@@ -47,7 +43,7 @@ const profileTranslations = {
     defaultDailyVisitsLabel: "Default Daily Visits Target (Total Visits/Day)",
     defaultDailyVisitsHint: "Company-wide standard daily visits quota per rep used in Monthly Record Analysis (SOPs).",
     minPmVisitsLabel: "Minimum Evening Visits (PM Visits/Day)",
-    minPmVisitsHint: "Daily minimum required clinic visits during the evening shift for medical representatives.",
+    minPmVisitsHint: "Visits still count in Actual, but a day counts as a Daily Report Day in SOPs only when evening (PM) clinic visits reach this minimum.",
     workSchedulePolicyTitle: "Work Schedule & Weekly Rest Days",
     secondaryWeekendDayLabel: "Secondary Rest Day (Alongside Friday)",
     secondaryWeekendDayHint: "Friday is statutory rest day. Choose additional day off if applicable.",
@@ -101,6 +97,19 @@ const profileTranslations = {
 };
 
 document.addEventListener("DOMContentLoaded", () => {
+  // Password changes are refused server-side while impersonating; say so up front.
+  try {
+    if (sessionStorage.getItem("impersonating_admin") || localStorage.getItem("impersonating_admin")) {
+      const pf = document.getElementById("passwordForm");
+      if (pf) {
+        pf.querySelectorAll("input, button").forEach((el) => { el.disabled = true; });
+        const note = document.createElement("p");
+        note.textContent = "Password cannot be changed while impersonating a user. Exit impersonation first.";
+        note.style.cssText = "color:#b45309;font-weight:600;margin:0 0 12px;";
+        pf.prepend(note);
+      }
+    }
+  } catch (e) {}
   if (window.translations) {
     Object.keys(profileTranslations).forEach((lang) => {
       if (!window.translations[lang]) window.translations[lang] = {};
@@ -140,8 +149,9 @@ document.addEventListener("DOMContentLoaded", () => {
             if (e && e.target) e.target.value = "";
           };
           img.onload = function () {
-            // Compress profile photo to max 400x400 pixels to stay well within localStorage quota (< 50KB)
-            const maxDim = 400;
+            // Compress hard before saving on the server: max 256px keeps the
+            // stored photo around 20-30KB so it costs almost no DB space.
+            const maxDim = 256;
             let width = img.width || maxDim;
             let height = img.height || maxDim;
 
@@ -162,18 +172,7 @@ document.addEventListener("DOMContentLoaded", () => {
             ctx.fillStyle = "#ffffff";
             ctx.fillRect(0, 0, width, height);
             ctx.drawImage(img, 0, 0, width, height);
-            const photoData = canvas.toDataURL("image/jpeg", 0.85);
-
-            const currentUser = (window.checkAuth && window.checkAuth()) || null;
-            let savedPhotoOk = true;
-            if (currentUser && currentUser.id) {
-              try {
-                localStorage.setItem("user_photo_" + (currentUser.id || currentUser.employeeCode || "current"), photoData);
-              } catch (err) {
-                savedPhotoOk = false;
-                console.warn("Could not save photo to localStorage:", err);
-              }
-            }
+            const photoData = canvas.toDataURL("image/jpeg", 0.8);
 
             if (profileImagePreview) {
               profileImagePreview.src = photoData;
@@ -182,14 +181,32 @@ document.addEventListener("DOMContentLoaded", () => {
             if (profileInitials) profileInitials.style.display = "none";
             if (e && e.target) e.target.value = "";
 
-            if (!savedPhotoOk) {
-              if (typeof showToast === "function") showToast("Storage quota exceeded: photo previewed but could not be saved locally.", "warning");
+            // Marco, 2026-12-30: the photo lives on the server (compressed
+            // small), so it follows the user to any device and the Topbar.
+            const currentUser = (window.checkAuth && window.checkAuth()) || null;
+            const jwt = (typeof sessionStorage !== "undefined" && sessionStorage.getItem("pharma_jwt")) ||
+              (typeof localStorage !== "undefined" && localStorage.getItem("pharma_jwt"));
+            if (!currentUser || !window.PHARMA_API_BASE || !jwt) {
+              if (typeof showToast === "function") showToast("Session expired. Please log out and log back in.", "error");
               return;
             }
-            const currentLang = (window.getCurrentLang && window.getCurrentLang()) || "en";
-            const msg = (window.translations && window.translations[currentLang]?.photo_updated) ||
-              "Profile photo updated successfully!";
-            if (typeof showToast === "function") showToast(msg, "success");
+            fetch(`${window.PHARMA_API_BASE}/api/users/me`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
+              body: JSON.stringify({ photoURL: photoData })
+            }).then(async (res) => {
+              const data = await res.json().catch(() => ({}));
+              if (!res.ok) throw new Error(data.error || "Failed to save photo.");
+              const rec = window.store && window.store.users && window.store.users.getById(currentUser.id);
+              if (rec) rec.photoURL = photoData;
+              if (typeof window.renderTopbar === "function") window.renderTopbar(true);
+              const currentLang = (window.getCurrentLang && window.getCurrentLang()) || "en";
+              const msg = (window.translations && window.translations[currentLang]?.photo_updated) ||
+                "Profile photo updated successfully!";
+              if (typeof showToast === "function") showToast(msg, "success");
+            }).catch((err) => {
+              if (typeof showToast === "function") showToast(err.message || "Failed to save photo.", "error");
+            });
           };
           img.src = rawDataUrl;
         };
@@ -214,22 +231,6 @@ document.addEventListener("DOMContentLoaded", () => {
     ?.addEventListener("submit", (e) => {
       e.preventDefault();
     });
-
-  document.getElementById("preferencesForm")?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const currentUser = (window.checkAuth && window.checkAuth()) || null;
-    if (currentUser && currentUser.id) {
-      try {
-        const toggles = e.target.querySelectorAll(".toggle-input");
-        const prefs = {
-          emailNotifications: toggles[0] ? !!toggles[0].checked : true,
-          pushNotifications: toggles[1] ? !!toggles[1].checked : true,
-        };
-        localStorage.setItem("user_prefs_" + currentUser.id, JSON.stringify(prefs));
-      } catch (err) {}
-    }
-    if (typeof showToast === "function") showToast("Preferences saved successfully!", "success");
-  });
 
   let _pwdSubmitInFlight = false;
   document.getElementById("passwordForm")?.addEventListener("submit", async (e) => {
@@ -586,26 +587,14 @@ function loadUserProfile() {
   }
 
   const profileImagePreview = document.getElementById("profileImagePreview");
-  const storedPhoto = localStorage.getItem("user_photo_" + (user.id || user.employeeCode || "current"));
+  const storedPhoto = freshUser.photoURL || user.photoURL ||
+    localStorage.getItem("user_photo_" + (user.id || user.employeeCode || "current"));
   if (storedPhoto && storedPhoto.startsWith("data:image/") && profileImagePreview) {
     profileImagePreview.src = storedPhoto;
     profileImagePreview.style.display = "block";
     if (profileInitials) profileInitials.style.display = "none";
   }
 
-  // Restore user notification preferences if saved
-  const prefsForm = document.getElementById("preferencesForm");
-  if (prefsForm) {
-    try {
-      const rawPrefs = localStorage.getItem("user_prefs_" + user.id);
-      if (rawPrefs) {
-        const prefs = JSON.parse(rawPrefs);
-        const toggles = prefsForm.querySelectorAll(".toggle-input");
-        if (toggles[0] && typeof prefs.emailNotifications === "boolean") toggles[0].checked = prefs.emailNotifications;
-        if (toggles[1] && typeof prefs.pushNotifications === "boolean") toggles[1].checked = prefs.pushNotifications;
-      }
-    } catch (err) {}
-  }
 
   const isUserAdmin = typeof window.isAdmin === "function" ? window.isAdmin(user) : normRole === "admin";
   const adminShortcut = document.getElementById("adminManageUsersShortcut");
@@ -733,6 +722,8 @@ function loadUserProfile() {
       const secondaryModeGroup = document.getElementById("secondaryWeekendModeGroup");
 
       if (toggleInput) toggleInput.checked = !!currentSettings.requireGpsValidation;
+      const conflictToggle = document.getElementById("toggleVisitTimeConflict");
+      if (conflictToggle) conflictToggle.checked = currentSettings.enforceVisitTimeConflict !== false;
       if (radiusInput) radiusInput.value = currentSettings.gpsMaxDistanceMeters !== undefined ? currentSettings.gpsMaxDistanceMeters : 200;
       const defaultDailyInput = document.getElementById("defaultDailyVisitsTargetInput");
       if (defaultDailyInput) defaultDailyInput.value = currentSettings.defaultDailyVisitsTarget !== undefined ? currentSettings.defaultDailyVisitsTarget : 8;
@@ -972,8 +963,12 @@ window.handleSaveApprovalWorkflows = async function(e) {
     return isNaN(n) ? fallback : Math.max(0, n);
   };
 
+  const prevWorkflows = (window.store && window.store.companySettings)
+    ? (window.store.companySettings.get().approvalWorkflows || {}) : {};
   const approvalWorkflows = {
+    ...prevWorkflows,
     commercialServices: {
+      ...(prevWorkflows.commercialServices || {}),
       requireDm: !!document.getElementById("wf_comm_dm")?.checked,
       requireLm: !!document.getElementById("wf_comm_lm")?.checked,
       requireBu: !!document.getElementById("wf_comm_bu")?.checked,
@@ -982,6 +977,7 @@ window.handleSaveApprovalWorkflows = async function(e) {
       autoSkipSubmitterRole: !!document.getElementById("wf_comm_skip")?.checked,
     },
     marketingServices: {
+      ...(prevWorkflows.marketingServices || {}),
       requirePm: !!document.getElementById("wf_mkt_pm")?.checked,
       requireDm: !!document.getElementById("wf_mkt_dm")?.checked,
       requireLm: !!document.getElementById("wf_mkt_lm")?.checked,
@@ -991,6 +987,7 @@ window.handleSaveApprovalWorkflows = async function(e) {
       autoSkipSubmitterRole: true,
     },
     expenses: {
+      ...(prevWorkflows.expenses || {}),
       requireDm: !!document.getElementById("wf_exp_dm")?.checked,
       requireLm: !!document.getElementById("wf_exp_lm")?.checked,
       requireHr: !!document.getElementById("wf_exp_hr")?.checked,
@@ -1000,6 +997,7 @@ window.handleSaveApprovalWorkflows = async function(e) {
       autoSkipSubmitterRole: true,
     },
     leaves: {
+      ...(prevWorkflows.leaves || {}),
       requireDm: !!document.getElementById("wf_leave_dm")?.checked,
       requireLm: !!document.getElementById("wf_leave_lm")?.checked,
       requireBu: !!document.getElementById("wf_leave_bu")?.checked,
@@ -1007,11 +1005,13 @@ window.handleSaveApprovalWorkflows = async function(e) {
       autoSkipSubmitterRole: true,
     },
     plans: {
+      ...(prevWorkflows.plans || {}),
       requireDm: !!document.getElementById("wf_plan_dm")?.checked,
       requireLm: !!document.getElementById("wf_plan_lm")?.checked,
       requireBu: !!document.getElementById("wf_plan_bu")?.checked,
     },
     relocation: {
+      ...(prevWorkflows.relocation || {}),
       requireDm: !!document.getElementById("wf_reloc_dm")?.checked,
       requireLm: !!document.getElementById("wf_reloc_lm")?.checked,
       requireBu: !!document.getElementById("wf_reloc_bu")?.checked,
@@ -1122,13 +1122,15 @@ async function handleSaveCompanySettings(e) {
   const expirySelect = document.getElementById("plannedVisitExpirySelect");
 
   const requireGpsValidation = toggleInput ? toggleInput.checked : true;
+  const conflictToggleEl = document.getElementById("toggleVisitTimeConflict");
+  const enforceVisitTimeConflict = conflictToggleEl ? conflictToggleEl.checked : true;
   const parsedRadius = radiusInput ? parseInt(radiusInput.value, 10) : NaN;
-  const gpsMaxDistanceMeters = !isNaN(parsedRadius) ? Math.max(10, parsedRadius) : 200;
+  const gpsMaxDistanceMeters = !isNaN(parsedRadius) ? Math.min(2000, Math.max(50, parsedRadius)) : 200;
   const defaultDailyInput = document.getElementById("defaultDailyVisitsTargetInput");
   const parsedDaily = defaultDailyInput ? parseFloat(defaultDailyInput.value) : NaN;
-  const defaultDailyVisitsTarget = !isNaN(parsedDaily) ? Math.max(0, parsedDaily) : 8;
+  const defaultDailyVisitsTarget = !isNaN(parsedDaily) ? Math.min(30, Math.max(1, parsedDaily)) : 8;
   const parsedMinPm = minPmInput ? parseInt(minPmInput.value, 10) : NaN;
-  const minPmVisitsPerDay = !isNaN(parsedMinPm) ? Math.max(0, parsedMinPm) : 4;
+  const minPmVisitsPerDay = !isNaN(parsedMinPm) ? Math.min(20, Math.max(0, parsedMinPm)) : 4;
   const allowLeaveRollover = rolloverToggle ? rolloverToggle.checked : true;
   const parsedGrace = rolloverGrace ? parseInt(rolloverGrace.value, 10) : NaN;
   const leaveRolloverGraceMonths = !isNaN(parsedGrace) ? Math.max(0, parsedGrace) : 3;
@@ -1167,6 +1169,7 @@ async function handleSaveCompanySettings(e) {
   if (window.store && window.store.companySettings) {
     const updatedSettings = window.store.companySettings.update({
       requireGpsValidation,
+      enforceVisitTimeConflict,
       gpsMaxDistanceMeters,
       defaultDailyVisitsTarget,
       dailyTarget: defaultDailyVisitsTarget,
@@ -1522,7 +1525,10 @@ async function handleSaveBrandingSettings(e) {
     ? currentBrandLogoData
     : "images/pharma-icon-192.png";
 
+  const prevBranding = (window.store && window.store.companySettings)
+    ? (window.store.companySettings.get().branding || {}) : {};
   const brandingObj = {
+    ...prevBranding,
     logoUrl: safeLogoUrl,
     taglineEn: tagline || "Empowering Medical Representatives",
     taglineAr: tagline || "Empowering Medical Representatives",
@@ -1712,7 +1718,7 @@ window.exportDatabaseBackup = function () {
   }
 };
 
-window.handleDatabaseRestore = function (event) {
+window.handleDatabaseRestore = async function (event) {
   if (!requireAdminProfileAction()) {
     if (event && event.target) event.target.value = "";
     return;
@@ -1720,7 +1726,7 @@ window.handleDatabaseRestore = function (event) {
   const file = event && event.target && event.target.files && event.target.files[0];
   if (!file) return;
 
-  if (typeof confirm === "function" && !confirm("Are you sure you want to restore this backup? This will replace all current system data.")) {
+  if (!(await window.pharmaConfirm("Are you sure you want to restore this backup? This will replace all current system data.", { title: "Restore backup?", confirmText: "Restore Backup", cancelText: "Cancel" }))) {
     if (event.target) event.target.value = "";
     return;
   }
@@ -1780,10 +1786,9 @@ window.handleDatabaseRestore = function (event) {
 
       const replaceSummary = presentArrayTables.map((tbl) => `${tbl} (${restoredMaster[tbl].length})`).join(", ");
       const confirmPrompt = `The following tables will be replaced:\n${replaceSummary}\n\nTables absent from the backup (${missingArrayTables.length}) will keep their current data. Continue?`;
-      if (typeof window !== "undefined" && typeof window.confirm === "function") {
-        if (!window.confirm(confirmPrompt)) {
-          return;
-        }
+      if (!(await window.pharmaConfirm(confirmPrompt, { title: "Replace these tables?", confirmText: "Restore Backup", cancelText: "Cancel" }))) {
+        if (event && event.target) event.target.value = "";
+        return;
       }
 
       // A restore must never lock everyone out: if it replaces users, at

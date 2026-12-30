@@ -205,25 +205,23 @@ function getScopedSubordinateReps(currentUser) {
     ? window.isRepRole(u)
     : ((window.normalizeRole ? window.normalizeRole(u.role) : (u.role || "").toLowerCase()) === "medical_rep");
 
-  if (role === "admin" || role === "hr") {
-    return allUsers.filter(isRepUser);
+  // Plan owners in scope: reps plus managers whose own plans smart-skip to
+  // the next stage (DM plan -> LM, LM plan -> BU, BU plan -> Admin). PM/HR
+  // never own plans.
+  const isPlanOwner = (u) => {
+    const r = window.normalizeRole ? window.normalizeRole(u.role) : (u.role || "").toLowerCase();
+    return ["medical_rep", "district_manager", "line_manager", "business_unit"].includes(r);
+  };
+  if (role === "admin") {
+    return allUsers.filter(isPlanOwner);
   }
 
-  if (role === "general_manager" || role === "gm") {
+  if (role === "general_manager" || role === "gm" || role === "business_unit" || role === "bu" || role === "line_manager" || role === "lm") {
     const subordinates = typeof window.getAllSubordinates === "function"
       ? window.getAllSubordinates(currentUser.id)
       : [];
     const subIds = new Set(subordinates.map((s) => s.id));
-    return allUsers.filter((u) => isRepUser(u) && subIds.has(u.id));
-  }
-
-  if (role === "business_unit" || role === "bu" || role === "line_manager" || role === "lm") {
-    const subordinates = typeof window.getAllSubordinates === "function"
-      ? window.getAllSubordinates(currentUser.id)
-      : [];
-    const subIds = new Set(subordinates.map((s) => s.id));
-
-    return allUsers.filter((u) => isRepUser(u) && subIds.has(u.id));
+    return allUsers.filter((u) => isPlanOwner(u) && subIds.has(u.id));
   }
 
   if (role === "district_manager" || role === "dm") {
@@ -286,6 +284,7 @@ function getPlansWfConfig() {
 
 function getEffectivePlanStage(visit) {
   if (visit && visit.planStage) return visit.planStage;
+  if (visit && Array.isArray(visit.planChain)) return visit.planChain[0] || "admin";
   const wf = getPlansWfConfig();
   if (wf.requireDm !== false) return "dm";
   if (wf.requireLm) return "lm";
@@ -300,37 +299,18 @@ function advancePlanVisitStep(visit, currentUser) {
     : (currentUser.role || "").toLowerCase();
   const stage = getEffectivePlanStage(visit);
 
-  let nextStatus = null;
+  // Next stage from Settings after the current one; Admin decides finally.
+  // An acting LM/BU at the DM stage consumes only the DM step.
   let nextPlanStage = null;
-  if (role === "admin" || role === "business_unit" || role === "bu" || stage === "bu" || stage === "final") {
-    nextStatus = "planned";
-  } else if (role === "line_manager" || role === "lm") {
-    if (wf.requireBu) {
-      nextStatus = "pending_approval";
-      nextPlanStage = "bu";
-    } else {
-      nextStatus = "planned";
-    }
-  } else if (stage === "dm") {
-    if (wf.requireLm) {
-      nextStatus = "pending_approval";
-      nextPlanStage = "lm";
-    } else if (wf.requireBu) {
-      nextStatus = "pending_approval";
-      nextPlanStage = "bu";
-    } else {
-      nextStatus = "planned";
-    }
-  } else if (stage === "lm") {
-    if (wf.requireBu) {
-      nextStatus = "pending_approval";
-      nextPlanStage = "bu";
-    } else {
-      nextStatus = "planned";
-    }
-  } else {
-    return null;
+  if (role !== "admin") {
+    const order = ["dm", "lm", "bu"];
+    // Frozen chain from creation wins over current Settings (Marco 2026-12-30).
+    const enabled = Array.isArray(visit.planChain)
+      ? { dm: visit.planChain.includes("dm"), lm: visit.planChain.includes("lm"), bu: visit.planChain.includes("bu") }
+      : { dm: wf.requireDm !== false, lm: Boolean(wf.requireLm), bu: Boolean(wf.requireBu) };
+    nextPlanStage = order.slice(order.indexOf(stage) + 1).find((x) => enabled[x]) || null;
   }
+  const nextStatus = nextPlanStage ? "pending_approval" : "planned";
 
   const nowIso = _getPlanNowIso();
   if (!visit.planApprovals) visit.planApprovals = {};
@@ -343,11 +323,10 @@ function advancePlanVisitStep(visit, currentUser) {
   visit.approvedBy = currentUser.id;
   visit.approvedByName = currentUser.name;
   visit.approvedAt = nowIso;
-
+  visit.status = nextStatus;
   if (nextPlanStage) {
     visit.planStage = nextPlanStage;
   } else {
-    visit.status = nextStatus;
     delete visit.planStage;
   }
   return nextStatus;
@@ -372,8 +351,8 @@ function canUserApproveForRep(currentUser, rep, allUsers, visit = null) {
 
   // 3. District Manager: allowed only for reps directly reporting to them when DM stage is enabled
   if (role === "district_manager" || role === "dm") {
-    if (plansWf.requireDm === false) return false;
     if (stage && stage !== "dm") return false;
+    if (!stage && plansWf.requireDm === false) return false;
     return rep.managerId === currentUser.id || rep.dmId === currentUser.id;
   }
 
@@ -384,11 +363,11 @@ function canUserApproveForRep(currentUser, rep, allUsers, visit = null) {
     if (!scopedReps.some((r) => r.id === rep.id)) return false;
 
     if (stage) {
-      if (stage === "lm") return !isBuRole && Boolean(plansWf.requireLm);
-      if (stage === "bu") return isBuRole && Boolean(plansWf.requireBu);
+      if (stage === "lm") return !isBuRole;
+      if (stage === "bu") return isBuRole;
       if (stage === "dm") {
         const dmActive = isRepDmActive(rep, users);
-        if (!dmActive) return !isBuRole || !plansWf.requireLm;
+        if (!dmActive) return !isBuRole || !(visit && Array.isArray(visit.planChain) ? visit.planChain.includes("lm") : plansWf.requireLm);
         return false;
       }
       return false;
@@ -582,8 +561,11 @@ function renderPlansReview(currentUser) {
   });
 
   // Scoped approved visits
+  const todayStr = ((window.getSystemDate && window.getSystemDate()) || new Date()).toISOString().slice(0, 10);
   const approvedVisits = allVisits.filter(
-    (v) => scopedRepIds.includes(v.repId) && v.status === "planned",
+    (v) => scopedRepIds.includes(v.repId) && v.status === "planned" && v.approvedBy &&
+      (!v.date || v.date >= todayStr) &&
+      (effectiveLineId === "all" || !v.lineId || v.lineId === effectiveLineId),
   );
 
   // Update KPI counters
@@ -717,7 +699,8 @@ function renderPlansReview(currentUser) {
       const isBookedWithAnotherRep = bookedRepId && bookedRepId !== repId;
 
       let accompanyBadgeOrButton = "";
-      if (canApproveRep) {
+      // Marco 2026-12-30: Accompany is DM only.
+      if (canApproveRep && role === "district_manager") {
         if (isAccompaniedWithThisRep) {
           accompanyBadgeOrButton = `
             <span class="badge bg-success-subtle text-success border border-success fw-bold px-3 py-2" style="font-size: 0.85rem;" title="${escapePlanHtml(t.badgeAccompaniedLocked)}">
@@ -799,9 +782,7 @@ function renderPlansReview(currentUser) {
                           <button type="button" class="btn btn-sm btn-outline-danger btn-action-reject" data-plan-action="reject-single" data-visit-id="${escapePlanHtml(v.id)}" title="${escapePlanHtml(t.btnReject)}">
                             <svg class="btn-svg-icon" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                           </button>
-                          <button type="button" class="btn btn-sm btn-primary text-white px-2 btn-action-accompany" data-plan-action="accompany-single" data-visit-id="${escapePlanHtml(v.id)}" title="${escapePlanHtml(t.btnAccompany)}">
-                            <svg class="btn-svg-icon" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg> ${escapePlanHtml(t.btnAccompany)}
-                          </button>
+                          ${role === "district_manager" ? `<button type="button" class="btn btn-sm btn-primary text-white px-2 btn-action-accompany" data-plan-action="accompany-single" data-visit-id="${escapePlanHtml(v.id)}" title="${escapePlanHtml(t.btnAccompany)}"><svg class="btn-svg-icon" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg> ${escapePlanHtml(t.btnAccompany)}</button>` : ""}
                           <button type="button" class="btn btn-sm btn-success text-white px-3 btn-action-approve" data-plan-action="approve-single" data-visit-id="${escapePlanHtml(v.id)}">
                             <svg class="btn-svg-icon" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg> ${escapePlanHtml(t.btnApprove)}
                           </button>
@@ -809,7 +790,7 @@ function renderPlansReview(currentUser) {
                       `
                       : `
                         <span class="badge bg-warning-subtle text-warning-emphasis border px-2 py-1" style="font-size: 0.78rem;">
-                          <i class="fas fa-hourglass-half me-1"></i>Pending DM Approval
+                          <i class="fas fa-hourglass-half me-1"></i>Pending ${escapePlanHtml(String(v.planStage || "dm").toUpperCase())} Approval
                         </span>
                       `;
 
@@ -932,6 +913,48 @@ function renderPlansReview(currentUser) {
   }
 }
 
+
+// Marco 2026-12-30: Approve All acts on the visible (filtered) plans only.
+function getVisiblePendingPlanVisits(currentUser) {
+  const effectiveLineId = window.selectedPlansLineId || document.getElementById("plansLineFilter")?.value || "all";
+  let scopedReps = getScopedSubordinateReps(currentUser);
+  if (effectiveLineId !== "all") {
+    scopedReps = scopedReps.filter((r) => {
+      const rLines = window.getUserLines ? window.getUserLines(r.id) : [];
+      return rLines.some((l) => l.id === effectiveLineId);
+    });
+  }
+  const scopedRepIds = scopedReps.map((r) => r.id);
+  const allUsers = getPlanStoreUsers();
+  const role = window.normalizeRole ? window.normalizeRole(currentUser.role) : (currentUser.role || "").toLowerCase();
+  let displayed = getMasterVisits().filter((v) => {
+    if (!scopedRepIds.includes(v.repId) || (v.status !== "pending_approval" && v.status !== "pending")) return false;
+    if (effectiveLineId !== "all" && v.lineId && v.lineId !== effectiveLineId) return false;
+    if (role === "admin") return true;
+    const repObj = scopedReps.find((r) => r.id === v.repId);
+    return repObj && canUserApproveForRep(currentUser, repObj, allUsers, v);
+  });
+  const selectedRepId = document.getElementById("plansRepFilter")?.value || "all";
+  if (selectedRepId !== "all") displayed = displayed.filter((v) => v.repId === selectedRepId);
+  const searchKeyword = (document.getElementById("plansSearchInput")?.value || "").toLowerCase().trim();
+  if (searchKeyword) {
+    displayed = displayed.filter((v) => {
+      const rep = scopedReps.find((r) => r.id === v.repId);
+      return (v.doctorName && v.doctorName.toLowerCase().includes(searchKeyword)) ||
+        (rep && rep.name.toLowerCase().includes(searchKeyword)) ||
+        (v.comment && v.comment.toLowerCase().includes(searchKeyword));
+    });
+  }
+  return displayed;
+}
+
+async function confirmApproveAllCount(count) {
+  if (typeof window.pharmaConfirm !== "function") return true;
+  return window.pharmaConfirm(`Approve ${count} visible plan${count === 1 ? "" : "s"}?`, {
+    title: "Approve All Plans?", confirmText: `Approve ${count}`, cancelText: "Cancel"
+  });
+}
+
 // ============================================================================
 // Section 4: Approval & Rejection Logic (plansReview Namespace)
 // ============================================================================
@@ -1012,6 +1035,15 @@ const plansReview = {
   },
 
   accompanyEntireDay(repId, dateStr) {
+    // Marco 2026-12-30: Accompany is DM only.
+    {
+      const _u = getAuthenticatedPlanUser();
+      const _r = _u && (window.normalizeRole ? window.normalizeRole(_u.role) : String(_u.role || "").toLowerCase());
+      if (_r !== "district_manager") {
+        if (typeof window.showToast === "function") window.showToast("Notice: Accompany is for the District Manager (DM) only.", "warning");
+        return;
+      }
+    }
     const currentUser = getAuthenticatedPlanUser();
     if (!currentUser) return;
     if (!this._ensureCanApprove(currentUser, repId)) return;
@@ -1064,11 +1096,20 @@ const plansReview = {
       }
       v.visitType = "double";
       v.doubleWithUserId = currentUser.id;
+      v.doubleWithUserIds = [currentUser.id];
       v.doubleWithUserName = currentUser.name;
       count++;
     });
 
     saveMasterVisits(visits, eligibleVisits);
+    if (typeof window.addWorkflowNotification === "function") {
+      window.addWorkflowNotification({
+        userId: repId, type: "plan_approval", title: "Accompaniment Confirmed",
+        message: `${currentUser.name} will accompany you on ${dateStr} (${count} visits approved as planned).`,
+        link: "calendar.html", badgeClass: "bg-success", actorName: currentUser.name, action: "approved",
+      });
+    }
+    eligibleVisits.forEach((v) => { if (window.notifyPlanApprover) window.notifyPlanApprover(v, currentUser); });
 
     if (typeof window.showToast === "function") {
       window.showToast(`${t.toastAccompanyDaySuccess} (${count})`, "success");
@@ -1101,6 +1142,14 @@ const plansReview = {
 
     if (modifiedVisits.length === 0) return;
     saveMasterVisits(visits, modifiedVisits);
+    if (typeof window.addWorkflowNotification === "function") {
+      window.addWorkflowNotification({
+        userId: repId, type: "plan_approval", title: "Field Plan Day Approved",
+        message: `${currentUser.name} approved your plan for ${dateStr} (${modifiedVisits.length} visits).`,
+        link: "calendar.html", badgeClass: "bg-success", actorName: currentUser.name, action: "approved",
+      });
+    }
+    modifiedVisits.forEach((v) => { if (window.notifyPlanApprover) window.notifyPlanApprover(v, currentUser); });
 
     const lang = (window.getCurrentLang && window.getCurrentLang()) || "en";
     const t = plansReviewTranslations[lang] || plansReviewTranslations.en;
@@ -1111,6 +1160,15 @@ const plansReview = {
   },
 
   accompanySingleVisit(visitId) {
+    // Marco 2026-12-30: Accompany is DM only.
+    {
+      const _u = getAuthenticatedPlanUser();
+      const _r = _u && (window.normalizeRole ? window.normalizeRole(_u.role) : String(_u.role || "").toLowerCase());
+      if (_r !== "district_manager") {
+        if (typeof window.showToast === "function") window.showToast("Notice: Accompany is for the District Manager (DM) only.", "warning");
+        return;
+      }
+    }
     const currentUser = getAuthenticatedPlanUser();
     if (!currentUser) return;
     const visits = getMasterVisits();
@@ -1118,7 +1176,7 @@ const plansReview = {
     if (!visit) return;
     if (!this._ensureCanApprove(currentUser, visit.repId, visit)) return;
 
-    if (visit.status === "completed" || visit.status === "rejected" || visit.status === "missed") {
+    if (["completed", "rejected", "missed", "cancelled"].includes(visit.status)) {
       const msg = "Cannot accompany a visit that is already completed, rejected, or missed.";
       if (typeof window.showToast === "function") window.showToast(msg, "warning");
       return;
@@ -1149,6 +1207,7 @@ const plansReview = {
     }
     visit.visitType = "double";
     visit.doubleWithUserId = currentUser.id;
+    visit.doubleWithUserIds = [currentUser.id];
     visit.doubleWithUserName = currentUser.name;
 
     // Register accompaniment schedule for this date and rep
@@ -1160,6 +1219,14 @@ const plansReview = {
     }
 
     saveMasterVisits(visits, [visit]);
+    if (typeof window.addWorkflowNotification === "function") {
+      window.addWorkflowNotification({
+        userId: visit.repId, type: "plan_approval", title: "Accompaniment Confirmed",
+        message: `${currentUser.name} approved and will accompany your visit to ${visit.doctorName || "the doctor"} on ${visit.date}.`,
+        link: "calendar.html", badgeClass: "bg-success", actorName: currentUser.name, action: "approved",
+      });
+    }
+    if (window.notifyPlanApprover) window.notifyPlanApprover(visit, currentUser);
 
     if (typeof window.showToast === "function")
       window.showToast(t.toastAccompanySuccess, "success");
@@ -1215,6 +1282,7 @@ const plansReview = {
       });
     }
 
+    if (window.notifyPlanApprover) window.notifyPlanApprover(visit, currentUser);
     if (typeof window.showToast === "function") {
       const msg = finalStatus === "planned"
         ? t.toastApprovedSingle
@@ -1225,7 +1293,7 @@ const plansReview = {
     renderPlansReview(currentUser);
   },
 
-  approveAllForRep(repId) {
+  async approveAllForRep(repId) {
     const currentUser = getAuthenticatedPlanUser();
     if (!currentUser) return;
     if (!this._ensureCanApprove(currentUser, repId)) return;
@@ -1233,17 +1301,15 @@ const plansReview = {
     const allUsers = getPlanStoreUsers();
     const repObj = allUsers.find((u) => u.id === repId);
 
-    const effLineId = (document.getElementById("plansLineFilter")?.value) || window.selectedPlansLineId || "all";
+    const visible = getVisiblePendingPlanVisits(currentUser).filter((v) => v.repId === repId);
+    if (visible.length === 0) return;
+    if (!(await confirmApproveAllCount(visible.length))) return;
     const modifiedVisits = [];
     const approvedDates = new Set();
-    visits.forEach((v) => {
-      if (v.repId === repId && (v.status === "pending_approval" || v.status === "pending")) {
-        if (repObj && !canUserApproveForRep(currentUser, repObj, allUsers, v)) return;
-        if (effLineId && effLineId !== "all" && v.lineId && v.lineId !== effLineId) return;
-        if (advancePlanVisitStep(v, currentUser)) {
-          if (v.date) approvedDates.add(v.date);
-          modifiedVisits.push(v);
-        }
+    visible.forEach((v) => {
+      if (advancePlanVisitStep(v, currentUser)) {
+        if (v.date) approvedDates.add(v.date);
+        modifiedVisits.push(v);
       }
     });
 
@@ -1292,45 +1358,22 @@ const plansReview = {
     renderPlansReview(currentUser);
   },
 
-  approveAllPendingAcrossTeam() {
+  async approveAllPendingAcrossTeam() {
     const currentUser = getAuthenticatedPlanUser();
     if (!currentUser) return;
     if (!this._ensureCanApprove(currentUser)) return;
     const visits = getMasterVisits();
-    let scopedReps = getScopedSubordinateReps(currentUser);
     const allUsers = getPlanStoreUsers();
-    const allDocs = getPlanStoreDoctors();
 
-    const effectiveLineId = window.selectedPlansLineId || document.getElementById("plansLineFilter")?.value || "all";
-    if (effectiveLineId !== "all") {
-      scopedReps = scopedReps.filter((r) => {
-        const rLines = window.getUserLines ? window.getUserLines(r.id) : [];
-        return rLines.some((l) => l.id === effectiveLineId);
-      });
-    }
-
+    const visible = getVisiblePendingPlanVisits(currentUser);
+    if (visible.length === 0) return;
+    if (!(await confirmApproveAllCount(visible.length))) return;
     const modifiedVisits = [];
     const repCounts = {};
-    visits.forEach((v) => {
-      // Only approve visits matching the currently active line filter
-      if (effectiveLineId !== "all") {
-        let visitLine = v.lineId;
-        if (!visitLine) {
-          const doc = allDocs.find((d) => d.id === v.doctorId);
-          visitLine = doc ? doc.lineId : null;
-          if (!visitLine && typeof window.getUserLines === "function") {
-            const rLines = window.getUserLines(v.repId);
-            if (rLines.length > 0) visitLine = rLines[0].id;
-          }
-        }
-        if (visitLine !== effectiveLineId) return;
-      }
-      const rep = scopedReps.find((r) => r.id === v.repId);
-      if (rep && canUserApproveForRep(currentUser, rep, allUsers, v) && (v.status === "pending_approval" || v.status === "pending")) {
-        if (advancePlanVisitStep(v, currentUser)) {
-          repCounts[v.repId] = (repCounts[v.repId] || 0) + 1;
-          modifiedVisits.push(v);
-        }
+    visible.forEach((v) => {
+      if (advancePlanVisitStep(v, currentUser)) {
+        repCounts[v.repId] = (repCounts[v.repId] || 0) + 1;
+        modifiedVisits.push(v);
       }
     });
 
@@ -1417,9 +1460,8 @@ const plansReview = {
     const targetRepId = this.activeRejectTarget.repId || (targetVisitObj ? targetVisitObj.repId : null);
     if (!targetRepId) return;
     if (!this._ensureCanApprove(currentUser, targetRepId, targetVisitObj)) return;
-    const reason =
-      document.getElementById("rejectReasonText")?.value.trim() ||
-      "Please review the schedule and adjust visit dates";
+    // Marco 2026-12-30: rejection reason is optional.
+    const reason = document.getElementById("rejectReasonText")?.value.trim() || null;
 
     const role = window.normalizeRole ? window.normalizeRole(currentUser.role) : (currentUser.role || "").toLowerCase();
     const allUsersRej = getPlanStoreUsers();
@@ -1447,6 +1489,8 @@ const plansReview = {
         v.status = "rejected";
         v.rejectionReason = reason;
         v.rejectedBy = currentUser.id;
+        delete v.planStage;
+        v.approvedBy = null;
         modifiedVisits.push(v);
 
         const doc = getPlanStoreDoctors().find((d) => d.id === v.doctorId);
@@ -1456,7 +1500,7 @@ const plansReview = {
             userId: v.repId,
             type: "visit_rejection",
             title: "Visit Directive / Rejection",
-            message: `Visit for ${doc ? doc.name : docName} rejected by ${actorTitle} with note: ${reason}`,
+            message: `Visit for ${doc ? doc.name : docName} rejected by ${actorTitle}${reason ? ` with note: ${reason}` : ""}`,
             note: reason,
             link: "visits.html",
             icon: '<svg class="badge-svg-icon" viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="1.85" fill="none"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
@@ -1479,6 +1523,8 @@ const plansReview = {
           v.status = "rejected";
           v.rejectionReason = reason;
           v.rejectedBy = currentUser.id;
+          delete v.planStage;
+          v.approvedBy = null;
           modifiedVisits.push(v);
         }
       });
@@ -1488,7 +1534,7 @@ const plansReview = {
           userId: this.activeRejectTarget.repId,
           type: "plan_rejection",
           title: "Field Plan Returned with Notes",
-          message: `${actorTitle} (${currentUser.name}) requested plan modifications: ${reason}`,
+          message: reason ? `${actorTitle} (${currentUser.name}) requested plan modifications: ${reason}` : `${actorTitle} (${currentUser.name}) rejected your field plan.`,
           note: reason,
           link: "calendar.html",
           icon: '<svg class="badge-svg-icon" viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="1.85" fill="none"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
@@ -1586,7 +1632,11 @@ plansReview.onPlansLineFilterChange = window.onPlansLineFilterChange;
 document.addEventListener("pharma:storage:synced", (e) => {
   if (e.detail && (e.detail.key === "pharma_master_data" || e.detail.key === "pharma_visits_data")) {
     const u = getAuthenticatedPlanUser();
-    if (u) renderPlansReview(u);
+    if (u) {
+      populatePlansLineFilter(u);
+      populateRepFilter(u, window.selectedPlansLineId);
+      renderPlansReview(u);
+    }
   }
 });
 document.addEventListener("pharma:store:changed", (e) => {

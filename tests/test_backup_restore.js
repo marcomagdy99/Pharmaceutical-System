@@ -41,7 +41,7 @@ const sandbox = {
   FileReader: MockFileReader,
   setTimeout: () => 0,
   clearTimeout: () => {},
-  confirm: (msg) => { confirmPrompts.push(String(msg)); return true; },
+  pharmaConfirm: async (msg) => { confirmPrompts.push(String(msg)); return true; },
   showToast: (msg, type) => { toasts.push({ msg: String(msg), type }); },
   checkAuth: () => ({ id: 'u_admin', role: 'admin', name: 'Admin' }),
   currentUser: { id: 'u_admin', role: 'admin', name: 'Admin' },
@@ -84,6 +84,8 @@ sandbox.window = sandbox;
 vm.createContext(sandbox);
 vm.runInContext(profileSrc, sandbox);
 
+async function main() {
+  const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
 assert.strictEqual(typeof sandbox.handleDatabaseRestore, 'function', 'handleDatabaseRestore must be defined');
 
 // 1. Partial backup missing `expenses` (has 4 valid tables) keeps existing `expenses`
@@ -95,7 +97,8 @@ nextFileText = JSON.stringify({
     areas: [{ id: 'a_new' }]
   }
 });
-sandbox.handleDatabaseRestore({ target: { files: [{ name: 'backup.json' }], value: 'backup.json' } });
+await sandbox.handleDatabaseRestore({ target: { files: [{ name: 'backup.json' }], value: 'backup.json' } });
+  await flush();
 
 assert.strictEqual(sandbox.MASTER_DATA.users.length, 2, 'Present table users must be replaced');
 assert.strictEqual(sandbox.MASTER_DATA.doctors[0].id, 'd_new', 'Present table doctors must be replaced');
@@ -115,7 +118,8 @@ nextFileText = JSON.stringify({
     doctors: [{ id: 'd_bad' }]
   }
 });
-sandbox.handleDatabaseRestore({ target: { files: [{ name: 'tiny.json' }], value: 'tiny.json' } });
+await sandbox.handleDatabaseRestore({ target: { files: [{ name: 'tiny.json' }], value: 'tiny.json' } });
+  await flush();
 
 assert.strictEqual(sandbox.MASTER_DATA.users.length, 2, 'Refused 2-table backup must not overwrite users');
 assert.ok(
@@ -124,3 +128,5 @@ assert.ok(
 );
 
 console.log('test_backup_restore.js PASSED');
+}
+main().catch((e) => { console.error(e); process.exit(1); });

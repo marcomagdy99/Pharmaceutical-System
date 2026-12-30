@@ -2982,3 +2982,97 @@
 [data-theme="dark"] .empty-table-msg {
   color: var(--text-muted);
 }
+
+/* Bootstrap-style utilities used by dashboard markup. The dashboard page
+   does not load Bootstrap, so the subset it uses is defined here. */
+.row { display: flex; flex-wrap: wrap; }
+.col-6 { flex: 0 0 50%; max-width: 50%; box-sizing: border-box; }
+.g-2 { gap: 0.5rem; }
+.gap-1 { gap: 0.25rem; }
+.gap-2 { gap: 0.5rem; }
+.gap-3 { gap: 1rem; }
+.m-1 { margin: 0.25rem; }
+.mt-1 { margin-top: 0.25rem; }
+.mb-0 { margin-bottom: 0; }
+.mb-3 { margin-bottom: 1rem; }
+.me-1 { margin-right: 0.25rem; }
+.ms-1 { margin-left: 0.25rem; }
+.px-3 { padding-left: 1rem; padding-right: 1rem; }
+.py-3 { padding-top: 1rem; padding-bottom: 1rem; }
+.d-flex { display: flex; }
+.d-inline-flex { display: inline-flex; }
+.flex-wrap { flex-wrap: wrap; }
+.align-items-center { align-items: center; }
+.align-items-start { align-items: flex-start; }
+.fw-bold { font-weight: 700; }
+.small { font-size: 0.875em; }
+.fs-5 { font-size: 1.25rem; }
+.text-end { text-align: right; }
+.text-center { text-align: center; }
+.text-nowrap { white-space: nowrap; }
+.text-primary { color: #2563eb; }
+.text-success { color: #047857; }
+.text-secondary { color: #64748b; }
+.text-muted { color: #64748b; }
+.bg-primary { background-color: #2563eb; color: #fff; }
+.bg-success { background-color: #059669; color: #fff; }
+.bg-primary-subtle { background-color: #dbeafe; }
+.bg-success-subtle { background-color: #d1fae5; }
+.bg-secondary-subtle { background-color: #e2e8f0; }
+.shadow-sm { box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08); }
+.opacity-75 { opacity: 0.75; }
+.cursor-pointer { cursor: pointer; }
+.form-group { margin-bottom: 0.5rem; }
+.form-label { display: inline-block; margin-bottom: 0.35rem; }
+.form-control {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.5rem 0.75rem;
+  font: inherit;
+  color: inherit;
+  background: var(--card-bg, #fff);
+  border: 1px solid var(--gray-300, #cbd5e1);
+  border-radius: 8px;
+}
+.form-control-sm { padding: 0.3rem 0.55rem; font-size: 0.875rem; }
+.btn-close {
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  font-size: 1.1rem;
+  line-height: 1;
+  color: inherit;
+}
+[data-theme="dark"] .text-primary { color: #93c5fd; }
+[data-theme="dark"] .text-success { color: #6ee7b7; }
+[data-theme="dark"] .text-secondary,
+[data-theme="dark"] .text-muted { color: #94a3b8; }
+[data-theme="dark"] .bg-primary-subtle { background-color: rgba(37, 99, 235, 0.25); }
+[data-theme="dark"] .bg-success-subtle { background-color: rgba(5, 150, 105, 0.25); }
+[data-theme="dark"] .bg-secondary-subtle { background-color: rgba(100, 116, 139, 0.3); }
+[data-theme="dark"] .form-control { background: rgba(15, 23, 42, 0.6); border-color: rgba(148, 163, 184, 0.4); }
+
+/* One Achievement badge scale for LM/BU/PM line cards, readable in dark. */
+.line-trend-badge.ach-good { color: #047857; border-color: #047857; }
+.line-trend-badge.ach-mid { color: #1d4ed8; border-color: #1d4ed8; }
+.line-trend-badge.ach-low { color: #c2410c; border-color: #c2410c; }
+.line-trend-badge.ach-none { color: #64748b; border-color: #94a3b8; }
+[data-theme="dark"] .line-trend-badge.ach-good { color: #6ee7b7; border-color: #34d399; }
+[data-theme="dark"] .line-trend-badge.ach-mid { color: #93c5fd; border-color: #60a5fa; }
+[data-theme="dark"] .line-trend-badge.ach-low { color: #fdba74; border-color: #fb923c; }
+[data-theme="dark"] .line-trend-badge.ach-none { color: #94a3b8; border-color: #64748b; }
+
+/* Chart No Data / load-failure empty state */
+.dash-chart-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 160px;
+  color: #64748b;
+  font-size: 0.9rem;
+  font-style: italic;
+  text-align: center;
+  padding: 16px;
+}
+[data-theme="dark"] .dash-chart-empty { color: #94a3b8; }

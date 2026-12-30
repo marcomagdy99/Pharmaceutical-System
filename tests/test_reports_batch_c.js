@@ -140,7 +140,9 @@ const missingSrc = read('js/missing-days-report.js');
 const missingNames = [
   'formatDateForInput',
   'parseLocalDate',
+  'getPublicHolidayRecords',
   'getPublicHolidaysList',
+  'getHalfPublicHolidaysSet',
   'getMissingDayWeight',
   'getMissingVisitHalf',
   'getMissingFieldDateWeight',

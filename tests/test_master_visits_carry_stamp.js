@@ -15,7 +15,7 @@ const STAMP = new Date('2026-12-20T08:15:00.000Z');
     doctor_id: 'doc-1',
     target_type: 'doctor',
     doctor_name: 'Dr Seeded',
-    visit_date: '2026-12-20',
+    visit_date: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
     visit_time: '09:00',
     period: 'am',
     visit_type: 'single',

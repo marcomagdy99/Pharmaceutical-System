@@ -34,7 +34,7 @@ assert.strictEqual(computeLeaveBalance({ annual: 21 }, [amHalf, pmHalf], 2026, c
 
 // --- 2. Missing days: the per-date weight is capped, so the second half is not dropped
 assert.ok(/const vacationWeights = new Map\(\);/.test(missingSrc), 'missing days must accumulate weight per date');
-assert.ok(/const addWeight = Math\.min\(maxWeight - alreadyCharged, isHalfDay \? 0\.5 : maxWeight\);/.test(missingSrc),
+assert.ok(/const addWeight = Math\.min\(dayWeight - occupied - alreadyCharged, isHalfDay \? 0\.5 : dayWeight\);/.test(missingSrc),
   'and cap the day at its own weight');
 
 // --- 3. SOPS: a leave closes the visits inside it, a half day only its own half

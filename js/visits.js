@@ -1000,7 +1000,7 @@ function openVisitModal(isActual = false) {
   const companySettings = (window.store && window.store.companySettings)
     ? window.store.companySettings.get()
     : { requireGpsValidation: true, gpsMaxDistanceMeters: 200 };
-  const isGpsActive = !!companySettings.requireGpsValidation;
+  const isGpsActive = companySettings.requireGpsValidation !== false;
 
   const gpsSec = document.getElementById("visitGpsSection");
   if (gpsSec) {
@@ -1971,7 +1971,7 @@ function openCompleteModal(visitId) {
   const companySettings = (window.store && window.store.companySettings)
     ? window.store.companySettings.get()
     : { requireGpsValidation: true, gpsMaxDistanceMeters: 200 };
-  const isGpsActive = !!companySettings.requireGpsValidation;
+  const isGpsActive = companySettings.requireGpsValidation !== false;
 
   const isPharmComplete = visit.targetType === "pharmacy" || (visit.period || "").toLowerCase() === "pharmacy" || (visit.doctorId && String(visit.doctorId).startsWith("pharm"));
   const gpsSec = document.getElementById("visitGpsSection");
@@ -2468,13 +2468,16 @@ function _saveVisitInner(lang, resetSaveBtn) {
       : null;
     const _planChainSingle = (() => {
       if (currentUserRole === "admin") return null;
+      // Smart-skip is by plan OWNER role, not the actor creating it for them.
+      const _owner = (window.MASTER_DATA && window.MASTER_DATA.users || []).find((u) => u.id === assignedRepId);
+      const _ownerRole = _owner ? (window.normalizeRole ? window.normalizeRole(_owner.role) : _owner.role) : currentUserRole;
       let chain = [];
       if (!plansWfSingle || plansWfSingle.requireDm !== false) chain.push("dm");
       if (plansWfSingle && plansWfSingle.requireLm) chain.push("lm");
       if (plansWfSingle && plansWfSingle.requireBu) chain.push("bu");
-      if (currentUserRole === "district_manager") chain = chain.filter((s) => s !== "dm");
-      else if (currentUserRole === "line_manager") chain = chain.filter((s) => s !== "dm" && s !== "lm");
-      else if (currentUserRole === "business_unit") chain = [];
+      if (_ownerRole === "district_manager") chain = chain.filter((s) => s !== "dm");
+      else if (_ownerRole === "line_manager") chain = chain.filter((s) => s !== "dm" && s !== "lm");
+      else if (_ownerRole === "business_unit") chain = [];
       return chain;
     })();
 
@@ -2504,6 +2507,8 @@ function _saveVisitInner(lang, resetSaveBtn) {
       giveawaySamples: giveawaySamples,
       status: modalSource === "plan" ? (_planChainSingle === null ? "planned" : "pending_approval") : "completed",
       planStage: modalSource === "plan" && _planChainSingle !== null ? (_planChainSingle[0] || "admin") : undefined,
+      // Frozen at creation (Marco 2026-12-30); server re-stamps the same snapshot.
+      planChain: modalSource === "plan" ? (_planChainSingle === null ? [] : _planChainSingle) : undefined,
       timeTampered: isTimeTampered,
       clockDriftMinutes: clockDriftMinutes,
       verifiedNetworkTime: nowStamp.toISOString(),
@@ -2543,6 +2548,7 @@ function _saveVisitInner(lang, resetSaveBtn) {
       if (visitType === "double" && doubleWithUserIds.length > 0) {
         syncDoubleAccompanimentSlot(assignedRepId, visitDate, doubleWithUserIds, [], null);
       }
+      if (window.notifyPlanApprover) window.notifyPlanApprover(newVisit, currentUser);
       closeVisitModal();
       renderVisits(true);
 

@@ -1,5 +1,5 @@
 /**
- * Simulation of browser DOM environment to test the exact 12 suites in costing-test-suite.html
+ * Simulation of browser DOM environment to test the exact 12 costing suites
  */
 
 // Mock window and document
@@ -76,7 +76,7 @@ require("../js/accounts-costing-report.js");
 
 console.log("Loaded modules. Initializing test fixtures...");
 
-// Setup Fixtures matching costing-test-suite.html
+// Setup Fixtures matching the costing suites
 window.MASTER_DATA = window.MASTER_DATA || {};
 const lines = [
   { id: 'line1', name: 'Cardiology Line' },

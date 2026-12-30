@@ -436,7 +436,38 @@ async function syncUserIntoMaster(userRow, updatedBy) {
 
 router.patch('/me', requireAuth, async (req, res) => {
   try {
+    if (req.user && req.user.impersonatedBy) {
+      return res.status(403).json({ error: 'Profile changes are not allowed while impersonating a user.' });
+    }
     const body = req.body || {};
+    // Marco, 2026-12-30: Name and Phone are Admin-only, including this API.
+    // Sending the stored value back unchanged is ignored (client mirrors do
+    // that); actually changing either one as a non-admin is refused.
+    if (normalizeRole(req.user.role) !== 'admin' && (body.name !== undefined || body.phone !== undefined)) {
+      const curRes = await query('SELECT name, phone FROM users WHERE id = $1 AND deleted_at IS NULL LIMIT 1', [String(req.user.id)]);
+      const cur = curRes.rows[0] || {};
+      const nameChanged = body.name !== undefined && String(body.name || '').trim() !== String(cur.name || '').trim();
+      const phoneChanged = body.phone !== undefined &&
+        String(body.phone === null ? '' : body.phone).trim() !== String(cur.phone || '').trim();
+      if (nameChanged || phoneChanged) {
+        return res.status(403).json({ error: 'Name and Phone are managed by the System Administrator.' });
+      }
+      delete body.name;
+      delete body.phone;
+    }
+    if (typeof body.name === 'string' && body.name.trim().length > 120) {
+      return res.status(400).json({ error: 'Name is too long.' });
+    }
+    if (body.phone !== undefined && body.phone !== null && !/^[+0-9][0-9\s-]{3,19}$/.test(String(body.phone).trim())) {
+      return res.status(400).json({ error: 'Phone number format is invalid.' });
+    }
+    const rawPhotoCheck = body.photoURL !== undefined ? body.photoURL : body.photo_url;
+    if (rawPhotoCheck !== undefined && rawPhotoCheck !== null) {
+      const photoStr = String(rawPhotoCheck).trim();
+      if (photoStr.length > 150000 || !/^(https:\/\/|images\/|data:image\/(png|jpeg|webp|gif);base64,)/i.test(photoStr)) {
+        return res.status(400).json({ error: 'Photo URL is invalid.' });
+      }
+    }
     const setClauses = [];
     const params = [];
 
@@ -473,6 +504,10 @@ router.patch('/me', requireAuth, async (req, res) => {
     }
     const updatedUser = upd.rows[0];
     await syncUserIntoMaster(updatedUser, req.user.email || req.user.id || 'self');
+    await writeAuditLog({
+      actorId: req.user.id, actorEmail: req.user.email, actorRole: req.user.role,
+      action: 'PROFILE_UPDATED', targetType: 'user', targetId: req.user.id, ipAddress: req.ip
+    }).catch(() => {});
     return res.json({ ok: true, user: updatedUser });
   } catch (err) {
     console.error('[Users] PATCH /me error:', err);

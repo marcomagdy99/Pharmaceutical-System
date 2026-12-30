@@ -1,5 +1,6 @@
 'use strict';
 const { buildQuizContext, scopeQuizCollections, canWriteQuiz, canWriteQuizScore, scoreKey } = require('./quizAccess');
+const { buildTargetContext, isTargetVisibleToActor } = require('./masterScope');
 
 // Collections the client sends on every master push but that only some roles may
 // change. Visibility (masterScope) decides who can read a record; this decides
@@ -11,9 +12,9 @@ const CATALOG_WRITE_ROLES = Object.freeze({
   doctors: new Set(['admin']),
   hospitals: new Set(['admin']),
   pharmacies: new Set(['admin']),
-  targets: new Set(['admin', 'business_unit', 'line_manager', 'district_manager', 'product_manager']),
-  importBatches: new Set(['admin', 'hr', 'business_unit', 'line_manager', 'district_manager', 'product_manager']),
-  pharmacyOverrides: new Set(['admin', 'line_manager', 'district_manager']),
+  targets: new Set(['admin', 'business_unit', 'line_manager', 'district_manager']),
+  importBatches: new Set(['admin']),
+  pharmacyOverrides: new Set(['admin']),
   announcements: new Set(['admin', 'hr', 'product_manager']),
   specialties: new Set(['admin', 'hr']),
   // Quizzes/scores: Admin + PM (own lines only, quizAccess.js); HR is out
@@ -35,9 +36,7 @@ const SUBTREE_SCOPED_COLLECTIONS = Object.freeze(new Set([
   'doctors',
   'hospitals',
   'pharmacies',
-  'targets',
-  'importBatches',
-  'pharmacyOverrides'
+  'targets'
 ]));
 
 function itemOwnerIds(item) {
@@ -235,6 +234,12 @@ function guardCatalogWrites(payload, base, actor, actorRole, ctx = {}) {
       continue;
     }
     const scoped = SUBTREE_SCOPED_COLLECTIONS.has(key);
+    // Targets use the read-scope rule (masterScope) for writes too: a
+    // non-admin may only create/edit a target inside their own scope, and
+    // may not move one out of it. The generic subtree check let any DM edit
+    // another DM's target on the same line.
+    const targetCtx = key === 'targets' ? buildTargetContext(base, actor, actorRole, scope.subordinateIds, scope.lineIds) : null;
+    const targetInScope = (rec) => !targetCtx || isTargetVisibleToActor(rec, targetCtx);
     // A product manager may only write announcements scoped to their own
     // line(s), mirroring the UI rule; HR/admin keep company-wide reach.
     const pmAnnouncement = key === 'announcements' && actorRole === 'product_manager';
@@ -257,14 +262,14 @@ function guardCatalogWrites(payload, base, actor, actorRole, ctx = {}) {
       seen.add(id);
       const prev = baseById.get(id);
       if (!prev) {
-        if ((!scoped || isItemInActorScope(rec, scope)) && pmMayWrite(rec)) {
+        if ((!scoped || isItemInActorScope(rec, scope)) && targetInScope(rec) && pmMayWrite(rec)) {
           kept.push(rec);
         } else {
           rejected.push({ collection: key, id, action: 'create', reason: 'out_of_subtree' });
         }
         continue;
       }
-      if ((!scoped || isItemInActorScope(prev, scope)) && pmMayWrite(prev) && pmMayWrite(rec)) {
+      if ((!scoped || isItemInActorScope(prev, scope)) && targetInScope(prev) && targetInScope(rec) && pmMayWrite(prev) && pmMayWrite(rec)) {
         kept.push(rec);
       } else if (key === 'announcements') {
         // Keep the stored announcement, but still accept read receipts:

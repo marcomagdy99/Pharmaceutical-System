@@ -1,10 +1,23 @@
 'use strict';
+const { resolvePmProductIds } = require('./actorLines');
 
 // Quiz / quiz-score access rules (Marco, 2026-12-30).
 //
-// Data model (js/quizzes.js): a quiz carries lineId/lineIds; no line means a
-// global (company-wide) quiz, which only Admin creates. A score carries
-// quizId + userId (the rep scored); it has no line of its own.
+// Data model (js/quizzes.js): a quiz carries lineId/lineIds and productId
+// (the product the quiz is about, chosen in Create/Edit Quiz; legacy quizzes
+// have none); no line means a global (company-wide) quiz, which only Admin
+// creates. A score carries quizId + userId (the rep scored); it has no line
+// or product of its own, so score scope follows its quiz.
+//
+// PM product ownership (Marco, 2026-12-30): several active PMs on one line
+// each see/manage only quizzes whose productId is in their assigned
+// productIds (resolvePmProductIds, same rule as Dashboard/Targets). A sole
+// PM with no assignment keeps the whole line (legacy no-product quizzes
+// included); a PM among several with no assignment sees/manages none until
+// Admin assigns products. A restricted PM does not see a line quiz with no
+// productId -- Admin assigns the product via Edit Quiz first. A global quiz
+// with no productId stays readable (scores included) for a PM who has a
+// product scope; a global quiz with a productId follows that product.
 //
 // Write: Admin anywhere; Product Manager only for their own line(s) -- a quiz
 // whose lines are all theirs (never a global quiz), and scores of reps
@@ -41,6 +54,25 @@ function quizLineIds(quiz) {
   if (quiz.lineId) ids.add(String(quiz.lineId));
   if (Array.isArray(quiz.lineIds)) quiz.lineIds.forEach((id) => { if (id) ids.add(String(id)); });
   return Array.from(ids);
+}
+
+function quizProductIds(quiz) {
+  if (!quiz || typeof quiz !== 'object') return [];
+  const ids = new Set();
+  if (quiz.productId) ids.add(String(quiz.productId));
+  if (Array.isArray(quiz.productIds)) quiz.productIds.forEach((id) => { if (id) ids.add(String(id)); });
+  return Array.from(ids);
+}
+
+// Null pmProductIds = sole PM, no assignment: whole line as before. Empty
+// set = several PMs, none assigned to this PM: nothing. Otherwise the quiz
+// product must be assigned; only a product-less global quiz is exempt.
+function pmQuizProductOk(quiz, qctx) {
+  if (!qctx.pmProductIds) return true;
+  if (qctx.pmProductIds.size === 0) return false;
+  const products = quizProductIds(quiz);
+  if (products.length === 0) return quizLineIds(quiz).length === 0;
+  return products.some((id) => qctx.pmProductIds.has(id));
 }
 
 function userLineIds(user) {
@@ -115,16 +147,24 @@ function buildQuizContext(payload, actor, actorRole, ctx = {}) {
   const teamLineIds = new Set(lineSet);
   subtreeIds.forEach((uid) => userLineIds(userById.get(uid)).forEach((lid) => teamLineIds.add(lid)));
 
-  return { role, actorId, users, userById, lineSet, subtreeIds, lineUserIds, teamLineIds };
+  const pmProductIds = role === 'product_manager'
+    ? resolvePmProductIds(actor, payload, lineSet)
+    : null;
+
+  return { role, actorId, users, userById, lineSet, subtreeIds, lineUserIds, teamLineIds, pmProductIds };
 }
 
-function isQuizScoreVisible(score, qctx) {
+function isQuizScoreVisible(score, qctx, quizById) {
   if (!score || typeof score !== 'object' || !qctx.actorId) return false;
   if (qctx.role === 'admin') return true;
   const userId = scoreUserId(score);
   if (!userId) return false;
   if (qctx.role === 'medical_rep') return userId === qctx.actorId;
-  if (qctx.role === 'product_manager') return qctx.lineUserIds.has(userId);
+  if (qctx.role === 'product_manager') {
+    if (!qctx.lineUserIds.has(userId)) return false;
+    const quiz = quizById ? quizById.get(String(score.quizId || '')) : null;
+    return Boolean(quiz) && pmQuizProductOk(quiz, qctx);
+  }
   if (MANAGER_ROLES.has(qctx.role)) return qctx.subtreeIds.has(userId);
   return false;
 }
@@ -133,6 +173,11 @@ function isQuizVisible(quiz, qctx, visibleScoreQuizIds) {
   if (!quiz || typeof quiz !== 'object' || !qctx.actorId) return false;
   if (qctx.role === 'admin') return true;
   if (qctx.role !== 'medical_rep' && qctx.role !== 'product_manager' && !MANAGER_ROLES.has(qctx.role)) return false;
+  if (qctx.role === 'product_manager') {
+    const lines = quizLineIds(quiz);
+    const onOwnLine = lines.length === 0 || lines.some((lid) => qctx.lineSet.has(lid));
+    return onOwnLine && pmQuizProductOk(quiz, qctx);
+  }
   if (quiz.id != null && visibleScoreQuizIds && visibleScoreQuizIds.has(String(quiz.id))) return true;
   const lines = quizLineIds(quiz);
   if (lines.length === 0) return true;
@@ -144,7 +189,8 @@ function scopeQuizCollections(payload, actor, actorRole, ctx = {}) {
   const qctx = buildQuizContext(payload, actor, actorRole, ctx);
   const scores = Array.isArray(payload && payload.quizScores) ? payload.quizScores : [];
   const quizzes = Array.isArray(payload && payload.quizzes) ? payload.quizzes : [];
-  const visibleScores = scores.filter((s) => isQuizScoreVisible(s, qctx));
+  const quizById = new Map(quizzes.filter((q) => q && q.id != null).map((q) => [String(q.id), q]));
+  const visibleScores = scores.filter((s) => isQuizScoreVisible(s, qctx, quizById));
   const visibleScoreQuizIds = new Set(visibleScores.map((s) => String(s.quizId || '')).filter(Boolean));
   return {
     qctx,
@@ -159,7 +205,7 @@ function canWriteQuiz(quiz, qctx) {
   if (qctx.role === 'admin') return true;
   if (qctx.role !== 'product_manager') return false;
   const lines = quizLineIds(quiz);
-  return lines.length > 0 && lines.every((lid) => qctx.lineSet.has(lid));
+  return lines.length > 0 && lines.every((lid) => qctx.lineSet.has(lid)) && pmQuizProductOk(quiz, qctx);
 }
 
 // PM score write: the quiz is one they may manage (own lines only, never
@@ -176,6 +222,8 @@ module.exports = {
   MANAGER_ROLES,
   normalizeQuizRole,
   quizLineIds,
+  quizProductIds,
+  pmQuizProductOk,
   userLineIds,
   scoreUserId,
   scoreKey,

@@ -7,7 +7,7 @@
 (function () {
   "use strict";
 
-  var FALLBACK_SW_VERSION = "v2.0.4";
+  var FALLBACK_SW_VERSION = "v2.3.47";
   var VERSION_STORAGE_KEY = "pharmacare_sw_cleared_version";
   var isClearing = false;
 
@@ -106,59 +106,12 @@
     }
     if (alreadyCleared) return;
 
-    if ("caches" in window && window.caches && typeof window.caches.keys === "function") {
-      window.caches.keys().then(function (names) {
-        var obsoleteNames = (Array.isArray(names) ? names : []).filter(function (n) {
-          return typeof n === "string" && n.indexOf("pharmacare-") === 0 && n !== expectedCacheName;
-        });
-        return Promise.all(
-          obsoleteNames.map(function (n) {
-            return window.caches.delete(n).catch(function () { return false; });
-          })
-        ).then(function (results) {
-          var deletedCount = results.filter(Boolean).length;
-          var persistedFlag = false;
-          try {
-            if (typeof localStorage !== "undefined") {
-              localStorage.setItem(VERSION_STORAGE_KEY, expectedVersion);
-              persistedFlag = localStorage.getItem(VERSION_STORAGE_KEY) === expectedVersion;
-            }
-          } catch (e) {}
-
-          var alreadyReloadedThisSession = false;
-          var sessionGuardPersisted = false;
-          try {
-            if (typeof sessionStorage !== "undefined") {
-              alreadyReloadedThisSession = sessionStorage.getItem(sessionReloadKey) === "1";
-              if (!alreadyReloadedThisSession) {
-                sessionStorage.setItem(sessionReloadKey, "1");
-                sessionGuardPersisted = sessionStorage.getItem(sessionReloadKey) === "1";
-              }
-            }
-          } catch (e) {}
-
-          // Only reload when obsolete caches were actually purged, SW controls the page,
-          // and at least one reload-loop guard was persisted safely.
-          if (
-            deletedCount > 0 &&
-            !alreadyReloadedThisSession &&
-            (persistedFlag || sessionGuardPersisted) &&
-            typeof navigator !== "undefined" &&
-            navigator.serviceWorker &&
-            navigator.serviceWorker.controller &&
-            window.location &&
-            typeof window.location.reload === "function"
-          ) {
-            window.location.reload();
-          }
-        });
-      }).catch(function () {});
-    } else {
-      try {
-        if (typeof localStorage !== "undefined") {
-          localStorage.setItem(VERSION_STORAGE_KEY, expectedVersion);
-        }
-      } catch (e) {}
-    }
+    // The new service worker deletes obsolete pharmacare-* caches on
+    // activate. Deleting here first could leave no offline cache at all if
+    // that install then fails, and reloading here plus controllerchange
+    // reloaded the page twice per release.
+    try {
+      if (typeof localStorage !== "undefined") localStorage.setItem(VERSION_STORAGE_KEY, expectedVersion);
+    } catch (e) {}
   } catch (e) {}
 })();

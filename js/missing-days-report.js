@@ -506,7 +506,7 @@ function getSafeSystemDate() {
   /**
    * Helper to retrieve list of company public holiday date strings (YYYY-MM-DD)
    */
-  function getPublicHolidaysList(companySettings) {
+  function getPublicHolidayRecords(companySettings) {
     let list = [];
     if (typeof window !== "undefined" && window.store && window.store.publicHolidays && typeof window.store.publicHolidays.getAll === "function") {
       list = window.store.publicHolidays.getAll() || [];
@@ -524,7 +524,18 @@ function getSafeSystemDate() {
         }
       } catch (_e) {}
     }
-    return list.map((h) => (typeof h === "string" ? h : h?.date)).filter(Boolean);
+    return list;
+  }
+
+  function getPublicHolidaysList(companySettings) {
+    return getPublicHolidayRecords(companySettings)
+      .map((h) => (typeof h === "string" ? h : h?.date)).filter(Boolean);
+  }
+
+  function getHalfPublicHolidaysSet(companySettings) {
+    return new Set(getPublicHolidayRecords(companySettings)
+      .filter((h) => h && typeof h === "object" && String(h.duration || "").toLowerCase() === "half")
+      .map((h) => h.date).filter(Boolean));
   }
 
   /**
@@ -541,9 +552,13 @@ function getSafeSystemDate() {
     const dayOfWeek = parsed.getDay(); // 0: Sun, 1: Mon, ..., 4: Thu, 5: Fri, 6: Sat
     const cleanDate = String(dateStr || formatDateForInput(parsed)).slice(0, 10);
     const holidays = holidaysSet instanceof Set ? holidaysSet : new Set(getPublicHolidaysList(settings));
-    if (dayOfWeek === 5 || holidays.has(cleanDate)) return 0;
     const isSecondary = (secDay === "saturday" && dayOfWeek === 6) || (secDay === "thursday" && dayOfWeek === 4);
-    if (isSecondary) return secMode === "pm_only" ? 0.5 : 0;
+    if (dayOfWeek === 5) return 0;
+    if (isSecondary && secMode !== "pm_only") return 0;
+    if (holidays.has(cleanDate)) {
+      return getHalfPublicHolidaysSet(settings).has(cleanDate) ? 0.5 : 0;
+    }
+    if (isSecondary) return 0.5;
     return 1;
   }
 
@@ -915,7 +930,7 @@ function getSafeSystemDate() {
 
           let curL = new Date(Math.max(lStart.getTime(), repEffectiveStart.getTime()));
           const limitL = new Date(Math.min(lEnd.getTime(), effectiveEndDate.getTime()));
-          const isHalfDay = leave.type === "half_day" || leave.dayDuration === "half" || leave.duration === 0.5 || Number(leave.days) === 0.5;
+          const isHalfDay = leave.type === "half_day" || leave.isHalfDay === true || leave.dayDuration === "half" || leave.durationType === "half" || leave.duration === 0.5 || Number(leave.days) === 0.5;
           let safetyL = 0;
 
           while (curL <= limitL && safetyL < 366) {
@@ -928,10 +943,15 @@ function getSafeSystemDate() {
             const isSecondaryPmOnly = isSecondaryDay && secModeSetting === "pm_only";
             const isHoliday = holidaysSet.has(dStr);
 
-            if (!isFriday && !isSecondaryFullOff && !isHoliday && !fieldDates.includes(dStr) && !nonFdDates.includes(dStr)) {
-              const maxWeight = isSecondaryPmOnly ? 0.5 : 1;
+            const dayWeight = getMissingDayWeight(dStr, curL, companySettings, holidaysSet);
+            if (dayWeight > 0) {
+              // Vacation fills only the part of the day not already counted as
+              // field/office work, so a half-day leave beside AM visits counts
+              // 0.5 and a full leave with a visit never double-counts the day.
+              const occupied = (fieldDateWeights[dStr] || 0)
+                + (nonFdDates.includes(dStr) ? dayWeight : 0);
               const alreadyCharged = vacationWeights.get(dStr) || 0;
-              const addWeight = Math.min(maxWeight - alreadyCharged, isHalfDay ? 0.5 : maxWeight);
+              const addWeight = Math.min(dayWeight - occupied - alreadyCharged, isHalfDay ? 0.5 : dayWeight);
               if (addWeight > 0) {
                 vacationWeights.set(dStr, alreadyCharged + addWeight);
                 vacationDays += addWeight;

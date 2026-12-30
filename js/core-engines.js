@@ -18,37 +18,202 @@
  */
 function parseSalesNumber(val) {
   if (val === null || val === undefined || val === "") return NaN;
-  if (typeof val === "number") return val;
-  let s = String(val).trim();
+  if (typeof val === "number") return Number.isFinite(val) ? val : NaN;
+  if (typeof val !== "string") return NaN;
+  let s = val.trim();
   if (!s) return NaN;
 
-  // Check if negative in accounting formats: (1,500) or 1500- or -1500
-  const isAccountingNegative = (s.startsWith("(") && s.endsWith(")")) || s.endsWith("-") || s.startsWith("-");
-
-  // Convert Eastern Arabic-Indic and Persian digits (0-9) to Latin
+  // Arabic-Indic / Persian digits and Arabic decimal/thousands separators
   s = s.replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d).toString());
   s = s.replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d).toString());
+  s = s.replace(/٫/g, ".").replace(/٬/g, ",");
 
-  // Clean parentheses and leading/trailing minus signs before format detection
-  s = s.replace(/[\(\)]/g, "").replace(/^-+|-+$/g, "").trim();
-
-  // European format: dot as thousands separator, comma as decimal (e.g. 1.250,50)
-  if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) {
-    s = s.replace(/\./g, "").replace(",", ".");
-  } else if (/^\d+(,\d{1,2})$/.test(s)) {
-    // European decimal without thousands dots (e.g. 1250,50)
-    s = s.replace(",", ".");
-  } else {
-    // Standard: remove thousand commas
-    s = s.replace(/,/g, "");
+  // Accounting negatives: (1,500.00), -1500, 1500-
+  let negative = false;
+  if (s.startsWith("(") && s.endsWith(")")) {
+    negative = true;
+    s = s.slice(1, -1).trim();
   }
+  if (s.startsWith("-") || s.startsWith("+")) {
+    if (s.startsWith("-")) negative = true;
+    s = s.slice(1).trim();
+  } else if (s.endsWith("-")) {
+    negative = true;
+    s = s.slice(0, -1).trim();
+  }
+  if (!s) return NaN;
 
-  const num = parseFloat(s.replace(/[^0-9.]/g, ""));
-  if (isNaN(num)) return NaN;
-  const res = isAccountingNegative ? -Math.abs(num) : num;
+  // Strict shapes only: mangled text (12abc34, 1e6, 5-3, Infinity) is
+  // rejected instead of being strip-mined into an invented number.
+  let normalized = null;
+  if (/^\d+$/.test(s)) {
+    normalized = s;
+  } else if (/^\d{1,3}([, ]\d{3})+(\.\d+)?$/.test(s)) {
+    // 1,250.50 / 1 250.50 thousands separators
+    normalized = s.replace(/[, ]/g, "");
+  } else if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) {
+    // European 1.250,50
+    normalized = s.replace(/\./g, "").replace(",", ".");
+  } else if (/^\d+\.\d+$/.test(s)) {
+    normalized = s;
+  } else if (/^\d+,\d{1,2}$/.test(s)) {
+    // European decimal without thousands dots (1250,50)
+    normalized = s.replace(",", ".");
+  }
+  if (normalized === null) return NaN;
+  const num = Number(normalized);
+  if (!Number.isFinite(num)) return NaN;
+  const res = negative ? -Math.abs(num) : num;
   return res === 0 ? 0 : res;
 }
 window.parseSalesNumber = parseSalesNumber;
+
+// Obvious totals/footer rows in distributor sheets: importing one would
+// double-count the whole sheet, so it is skipped and reported instead.
+function isSalesTotalRowText(product) {
+  const t = String(product || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[أإآ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/[ًٌٍَُِّْـ]/g, "")
+    .replace(/[:：.]+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return [
+    "total", "grand total", "subtotal", "sub total", "total sales",
+    "المجموع", "الاجمالي", "اجمالي", "المجموع الكلي", "الاجمالي العام",
+  ].includes(t);
+}
+window.isSalesTotalRowText = isSalesTotalRowText;
+
+// Header preflight: every mapped column must exist in this file. A renamed
+// column used to import silently empty fields for the whole sheet.
+function salesImportMissingHeaders(columnMap, headers) {
+  const found = (Array.isArray(headers) ? headers : [])
+    .map((h) => String(h == null ? "" : h).trim())
+    .filter(Boolean);
+  const missing = [];
+  Object.keys(columnMap || {}).forEach((role) => {
+    const header = String(columnMap[role] || "").trim();
+    if (header && !found.includes(header)) missing.push({ role, header });
+  });
+  return { missing, found };
+}
+window.salesImportMissingHeaders = salesImportMissingHeaders;
+
+function createSalesSkippedTracker() {
+  return { total: 0, byReason: {} };
+}
+function recordSalesSkipped(tracker, reason, sheetRowNumber) {
+  if (!tracker) return;
+  tracker.total++;
+  if (!tracker.byReason[reason]) tracker.byReason[reason] = { count: 0, rows: [] };
+  tracker.byReason[reason].count++;
+  if (tracker.byReason[reason].rows.length < 5) {
+    tracker.byReason[reason].rows.push(sheetRowNumber);
+  }
+}
+function formatSalesSkippedSummary(tracker) {
+  if (!tracker || !tracker.total) return "No rows were skipped.";
+  const labels = {
+    blank: "blank",
+    "missing-product": "missing product",
+    "bad-value": "bad value",
+    "bad-date": "bad date",
+    "total-row": "total/footer row",
+  };
+  const parts = Object.keys(tracker.byReason).map((reason) => {
+    const entry = tracker.byReason[reason];
+    const sample = entry.rows.length ? ` (row${entry.rows.length > 1 ? "s" : ""} ${entry.rows.join(", ")}${entry.count > entry.rows.length ? ", …" : ""})` : "";
+    return `${labels[reason] || reason} ${entry.count}${sample}`;
+  });
+  return `Skipped ${tracker.total} row(s): ${parts.join("; ")}.`;
+}
+window.createSalesSkippedTracker = createSalesSkippedTracker;
+window.recordSalesSkipped = recordSalesSkipped;
+window.formatSalesSkippedSummary = formatSalesSkippedSummary;
+
+/**
+ * Transactional sales-sheet save shared by the Distributors and Reports
+ * upload flows: add the new batch locally (matching + cutPoint recalc with
+ * the replaced batches removed), post it to the server, then delete the
+ * replaced batches server-side. Any failure rolls the new batch back and
+ * restores the replaced rows locally (and re-posts them if a server delete
+ * already landed), so a failed upload never half-replaces a month.
+ */
+async function saveSalesImportBatch(opts) {
+  const { batchId, imported, distributorId, monthKey, fileName, existingBatches } = opts || {};
+  const store = window.store;
+  const oldBatches = Array.isArray(existingBatches) ? existingBatches.slice() : [];
+  const oldIds = new Set(oldBatches.map((b) => b.id));
+  const oldRows = (window.MASTER_DATA && Array.isArray(window.MASTER_DATA.distributorSales)
+    ? window.MASTER_DATA.distributorSales.filter((r) => r && oldIds.has(r.batchId))
+    : []).map((r) => ({ ...r }));
+  const salesApiOn = Boolean(window.SalesApi && typeof window.SalesApi.isEnabled === "function" && window.SalesApi.isEnabled());
+  let postedToServer = false;
+  let serverDeleteStarted = false;
+  try {
+    if (store && store.distributorSales) store.distributorSales.addBatch(imported);
+    oldBatches.forEach((b) => {
+      if (store && store.distributorSales) store.distributorSales.deleteByBatch(b.id);
+      if (store && store.importBatches) store.importBatches.delete(b.id);
+    });
+    if (salesApiOn) {
+      const allAfterMatch = (window.MASTER_DATA && Array.isArray(window.MASTER_DATA.distributorSales))
+        ? window.MASTER_DATA.distributorSales.filter((r) => r && r.batchId === batchId)
+        : imported;
+      const CHUNK_SIZE = 1500;
+      for (let i = 0; i < allAfterMatch.length; i += CHUNK_SIZE) {
+        await window.SalesApi.postBatch(batchId, allAfterMatch.slice(i, i + CHUNK_SIZE));
+      }
+      postedToServer = true;
+      for (const b of oldBatches) {
+        serverDeleteStarted = true;
+        await window.SalesApi.deleteBatch(b.id);
+      }
+    }
+    if (store && store.importBatches) {
+      const uploadNow = (typeof window.getSystemDate === "function" ? window.getSystemDate() : new Date());
+      store.importBatches.save({
+        id: batchId,
+        distributorId,
+        month: monthKey,
+        rowCount: imported.length,
+        fileName,
+        uploadedAt: uploadNow.toISOString(),
+      });
+    }
+  } catch (saveErr) {
+    try {
+      if (salesApiOn && postedToServer) await window.SalesApi.deleteBatch(batchId).catch(() => {});
+      if (store && store.distributorSales) store.distributorSales.deleteByBatch(batchId);
+      if (store && store.importBatches) store.importBatches.delete(batchId);
+      if (oldRows.length && window.MASTER_DATA) {
+        if (!Array.isArray(window.MASTER_DATA.distributorSales)) window.MASTER_DATA.distributorSales = [];
+        const present = new Set(window.MASTER_DATA.distributorSales.map((r) => r && r.id));
+        oldRows.forEach((r) => { if (!present.has(r.id)) window.MASTER_DATA.distributorSales.push(r); });
+        if (store && store.distributorSales) store.distributorSales.applyCutPointAndBulk(false);
+        if (typeof window.saveSalesDataToStorage === "function") window.saveSalesDataToStorage();
+      }
+      oldBatches.forEach((b) => {
+        if (store && store.importBatches && !store.importBatches.getById(b.id)) {
+          store.importBatches.save({ ...b });
+        }
+      });
+      if (salesApiOn && serverDeleteStarted) {
+        for (const b of oldBatches) {
+          const rows = oldRows.filter((r) => r.batchId === b.id);
+          for (let i = 0; i < rows.length; i += 1500) {
+            await window.SalesApi.postBatch(b.id, rows.slice(i, i + 1500)).catch(() => {});
+          }
+        }
+      }
+    } catch (_) {}
+    throw saveErr;
+  }
+}
+window.saveSalesImportBatch = saveSalesImportBatch;
 
 /**
  * Parses date strictly from Excel/CSV imports, prioritizing DD/MM/YYYY and YYYY-MM-DD

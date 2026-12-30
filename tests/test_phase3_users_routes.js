@@ -80,15 +80,22 @@ function call(handler, req) {
   const idIdx = usersRouter.stack.findIndex((l) => l.route && l.route.path === '/:id' && l.route.methods.patch);
   assert.ok(meIdx >= 0 && meIdx < idIdx, 'PATCH /me must be registered before PATCH /:id');
 
-  // 1. Self-edit updates name/phone/lang and completely ignores injected role/status
+  // 1. Name/Phone are Admin-only (Marco, 2026-12-30): a rep changing them is
+  // refused; lang/photo self-edit still works and role/status are ignored.
+  const meBlocked = await call(patchMe, {
+    user: { id: 'u_rep1', role: 'medical_rep', email: 'rep@t.com' },
+    body: { name: 'New Rep', phone: '0111' }
+  });
+  assert.strictEqual(meBlocked.status, 403, 'rep cannot change own name/phone');
   const meRes = await call(patchMe, {
     user: { id: 'u_rep1', role: 'medical_rep', email: 'rep@t.com' },
-    body: { name: 'New Rep', phone: '0111', lang: 'ar', role: 'admin', status: 'Suspended' }
+    body: { name: 'Rep One', phone: '0100', lang: 'ar', role: 'admin', status: 'Suspended' }
   });
-  assert.strictEqual(meRes.status, 200);
+  assert.strictEqual(meRes.status, 200, 'unchanged name/phone mirror plus lang is fine');
   assert.strictEqual(lastUpdateSql.includes('role ='), false, 'PATCH /me must never update role');
   assert.strictEqual(lastUpdateSql.includes('status ='), false, 'PATCH /me must never update status');
-  assert.ok(lastUpdateSql.includes('name =') && lastUpdateSql.includes('phone =') && lastUpdateSql.includes('lang ='));
+  assert.ok(!lastUpdateSql.includes('name =') && !lastUpdateSql.includes('phone ='), 'unchanged name/phone not rewritten');
+  assert.ok(lastUpdateSql.includes('lang ='));
 
   // 2. HR blocked from changing status on line_manager (403)
   const hrLmBlock = await call(patchId, {

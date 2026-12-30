@@ -22,30 +22,28 @@ function renderRepDashboard(userName, user) {
           ? window.MASTER_DATA.areas.filter((a) => a.repId === currentUserId)
           : []);
   const repAreaIds = repAreas.map((a) => a.id).filter(Boolean);
-  const repAreaNames = repAreas.map((a) => String(a.name || "").toLowerCase().trim()).filter(Boolean);
 
+  const repLineIdsForDoctors = (typeof window.getUserLines === "function" ? window.getUserLines(currentUserId) : []).map((l) => l.id);
+  const repAreaLineById = new Map(repAreas.map((a) => [a.id, a.lineId]));
+  const unassignedInOwnAreaLine = (d) => {
+    if (d.repId || !d.areaId || !repAreaIds.includes(d.areaId)) return false;
+    const lineId = d.lineId || repAreaLineById.get(d.areaId);
+    return !lineId || repLineIdsForDoctors.length === 0 || repLineIdsForDoctors.includes(lineId);
+  };
   const repDoctors = allDoctors.filter(
-    (d) =>
-      d.repId === currentUserId ||
-      (d.areaId && repAreaIds.includes(d.areaId)) ||
-      (d.area && typeof d.area === "string" && repAreaNames.includes(d.area.toLowerCase().trim())),
+    (d) => d.repId === currentUserId || unassignedInOwnAreaLine(d),
   );
   const totalDoctorsCount = repDoctors.length;
 
   const allHospitals = getDashboardHospitals();
   const repHospitals = allHospitals.filter(
-    (h) =>
-      h.repId === currentUserId ||
-      (h.areaId && repAreaIds.includes(h.areaId)),
+    (h) => h.repId === currentUserId || unassignedInOwnAreaLine(h),
   );
   const totalHospitalsCount = repHospitals.length;
 
-  const now = (window.getSystemDate && window.getSystemDate()) || new Date();
+  const now = _dashNow();
   const pad = (n) => String(n).padStart(2, "0");
-  const todayStr =
-    (typeof window.todayStr !== "undefined" && window.todayStr) ||
-    (typeof window.getSystemTodayStr === "function" && window.getSystemTodayStr()) ||
-    `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  const todayStr = _dashTodayStr(now);
 
   const tomorrowDate = new Date(now);
   tomorrowDate.setDate(tomorrowDate.getDate() + 1);
@@ -113,7 +111,7 @@ function renderRepDashboard(userName, user) {
   const plannedPharm = activePlanned.filter((v) => isPharmVisit(v));
 
   const completedVisits = allVisits
-    .filter((v) => v.repId === currentUserId && v.status === "completed")
+    .filter((v) => _dashVisitCreditedTo(v, currentUserId) && v.status === "completed" && v.date && v.date <= todayStr)
     .sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.time || "").localeCompare(a.time || ""));
 
   const currentMonthNum = now.getMonth();
@@ -125,9 +123,10 @@ function renderRepDashboard(userName, user) {
   const currentQuarterCompletedVisits = allVisits.filter((v) => {
     if (
       !(
-        v.repId === currentUserId &&
+        _dashVisitCreditedTo(v, currentUserId) &&
         v.status === "completed" &&
-        v.date
+        v.date &&
+        v.date <= todayStr
       )
     ) {
       return false;
@@ -155,40 +154,30 @@ function renderRepDashboard(userName, user) {
   );
 
   // PM Clinics Quarterly Target: Dynamically calculated per doctor via getDoctorCallTarget based on assigned product line & class
-  const quarterlyVisitTargetPM = Math.max(
-    1,
-    repDoctors.reduce((sum, d) => {
+  const quarterlyVisitTargetPM = repDoctors.reduce((sum, d) => {
       const quarterlyTarget =
         (typeof window.getDoctorCallTarget === "function" && window.getDoctorCallTarget(d)) ||
         (d.class === "A" ? 4 : (d.class === "B" ? 3 : 1));
       return sum + quarterlyTarget;
-    }, 0),
-  );
+    }, 0);
 
   // AM Hospitals Quarterly Target: 6 visits per hospital per quarter (2 visits per month * 3 months)
-  const quarterlyVisitTargetAM = totalHospitalsCount > 0 ? (totalHospitalsCount * 6) : 6;
+  const quarterlyVisitTargetAM = totalHospitalsCount * 6;
 
   const currentMonthStr = todayStr.slice(0, 7);
   const currentMonthCompletedVisits = allVisits.filter(
     (v) =>
-      v.repId === currentUserId &&
+      _dashVisitCreditedTo(v, currentUserId) &&
       v.status === "completed" &&
       v.date &&
-      v.date.startsWith(currentMonthStr),
+      v.date.startsWith(currentMonthStr) &&
+      v.date <= todayStr,
   );
 
+  // doctorId only: a pharmacy (or same-named doctor) never counts as a doctor.
   const coveredDoctorIds = new Set();
   currentMonthCompletedVisits.forEach((v) => {
-    if (v.doctorId) {
-      coveredDoctorIds.add(v.doctorId);
-    } else if (v.doctorName || v.targetName) {
-      const matched = repDoctors.find(
-        (d) =>
-          d.name === (v.doctorName || v.targetName) ||
-          d.nameAr === (v.doctorName || v.targetName),
-      );
-      if (matched) coveredDoctorIds.add(matched.id);
-    }
+    if (v.doctorId && !isPharmVisit(v)) coveredDoctorIds.add(v.doctorId);
   });
   const coveredDoctorsCount = repDoctors.filter((d) =>
     coveredDoctorIds.has(d.id),
@@ -198,12 +187,11 @@ function renderRepDashboard(userName, user) {
       ? Math.round((coveredDoctorsCount / totalDoctorsCount) * 100)
       : 0;
 
-  const currentYear = todayStr.slice(0, 4);
   const repYTDSales = allSales.filter(
     (s) =>
       s.repId === currentUserId &&
-      s.month &&
-      s.month.startsWith(currentYear),
+      _dashIsYtdMonth(s.month, now) &&
+      (repLineIdsForDoctors.length === 0 || repLineIdsForDoctors.includes(s.lineId)),
   );
   const actualSalesTotal = repYTDSales.reduce(
     (sum, s) => sum + (parseFloat(s.actual) || parseFloat(s.amount) || 0),
@@ -213,10 +201,7 @@ function renderRepDashboard(userName, user) {
     (sum, s) => sum + (parseFloat(s.target) || 0),
     0,
   );
-  const salesAchievementPct =
-    targetSalesTotal > 0
-      ? Math.round((actualSalesTotal / targetSalesTotal) * 100)
-      : actualSalesTotal > 0 ? 100 : 0;
+  const salesAchievementPct = _dashAchPct(actualSalesTotal, targetSalesTotal);
 
   const userLines = typeof window.getUserLines === "function" ? window.getUserLines(user.id) : [];
   const lineNames = userLines.map((l) => l.name).join(", ");
@@ -288,7 +273,7 @@ function renderRepDashboard(userName, user) {
           </div>
           <div class="stat-card">
             <div class="stat-label">${t.sales_achievement || "Sales Target %"}</div>
-            <div class="stat-value warning"><span class="counter" data-target="${salesAchievementPct}">${salesAchievementPct}</span>%</div>
+            <div class="stat-value warning">${salesAchievementPct === null ? "\u2014" : `<span class="counter" data-target="${salesAchievementPct}">${salesAchievementPct}</span>%`}</div>
             <div class="stat-subtext">
               ${actualSalesTotal > 0 ? `${actualSalesTotal.toLocaleString()} / ${targetSalesTotal.toLocaleString()} EGP` : "0 EGP"}
             </div>
@@ -466,6 +451,7 @@ function renderRepDashboard(userName, user) {
                 </tr>
               </thead>
               <tbody>
+                ${completedVisits.length === 0 ? `<tr><td colspan="4" class="feed-empty-cell">No completed visits yet.</td></tr>` : ""}
                 ${completedVisits
                   .slice(0, 5)
                   .map((v) => {
@@ -483,7 +469,7 @@ function renderRepDashboard(userName, user) {
                       ${(() => {
                         const insD = v.insertionDate || (v.createdAt ? v.createdAt.slice(0, 10) : v.date);
                         const _insDate = v.createdAt ? new Date(v.createdAt) : null;
-                        const insT = v.insertionTime || (_insDate && !isNaN(_insDate.getTime()) ? _insDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) : (v.time || "10:00"));
+                        const insT = v.insertionTime || (_insDate && !isNaN(_insDate.getTime()) ? _insDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Africa/Cairo' }) : (v.time || "10:00"));
                         return `<div class="dt-ins-line" title="Insertion Date & Time"><svg class="header-svg-icon" viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="1.85" fill="none"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg> Ins: ${window.escapeHtml(insD)} ${window.escapeHtml(insT)}</div>`;
                       })()}
                     </td>
@@ -633,9 +619,11 @@ function renderDmFollowUpSection(myReps, allVisits, lang, todayStr) {
                         `
                         : `<span class="feed-no-notes">No notes recorded</span>`;
 
-                      const rawSamples = Array.isArray(v.giveawaySamples) && v.giveawaySamples.length ? v.giveawaySamples : [];
-                      const samplesHtml = rawSamples.length
-                        ? `<div class="feed-samples-box"><svg class="badge-svg-icon" viewBox="0 0 24 24"><polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></svg> <strong>Samples:</strong> ${window.escapeHtml(rawSamples.map((s) => typeof s === "string" ? s : `${s.name || s.productName || "Sample"} (${s.quantity || s.qty || 1})`).join(", "))}</div>`
+                      const rawSamples = Array.isArray(v.giveawaySamples) && v.giveawaySamples.length
+                        ? v.giveawaySamples.map((x) => typeof x === "string" ? x : `${x.name || x.productName || "Sample"} (${x.quantity || x.qty || 1})`).join(", ")
+                        : (typeof v.giveawaySamples === "string" ? v.giveawaySamples.trim() : "");
+                      const samplesHtml = rawSamples
+                        ? `<div class="feed-samples-box"><svg class="badge-svg-icon" viewBox="0 0 24 24"><polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></svg> <strong>Samples:</strong> ${window.escapeHtml(rawSamples)}</div>`
                         : "";
 
                       const isDouble = v.visitType === "double" || !!v.doubleWithUserId || !!v.doubleWithUserName;
@@ -716,19 +704,21 @@ function renderDMDashboard(userName, user) {
 
   const dmLines = typeof window.getUserLines === "function" ? window.getUserLines(user.id) : [];
   const lineNames = dmLines.map((l) => l.name).join(", ");
-  const activeDmLine = window.dmActiveLineFilter || "all";
+  const activeDmLine = _dashValidLineFilter(window.dmActiveLineFilter || "all", dmLines);
+  window.dmActiveLineFilter = activeDmLine;
 
   const allMyReps = allUsers.filter(
     (u) =>
       (u.managerId === user.id || u.dmId === user.id) &&
       (u.role === "medical_rep" || u.role === "rep"),
   );
+  const allMyRepIds = allMyReps.map((r) => r.id);
+  // Inactive reps leave the team counts/performance/feed; their pending
+  // approvals below still count, and pending is never hidden by the line filter.
+  const activeMyReps = allMyReps.filter(_dashIsActiveUser);
   const myReps = activeDmLine === "all"
-    ? allMyReps
-    : allMyReps.filter((r) => {
-        const rLines = _dashUserLineIds(r);
-        return rLines.includes(activeDmLine);
-      });
+    ? activeMyReps
+    : activeMyReps.filter((r) => _dashUserLineIds(r).includes(activeDmLine));
   const myRepIds = myReps.map((r) => r.id);
 
   const allLeaves = getDashboardLeaves();
@@ -736,25 +726,36 @@ function renderDMDashboard(userName, user) {
     const st = String(l.status || "").toLowerCase().trim();
     return (
       (st === "pending" || st === "pending_approval") &&
-      myRepIds.includes(l.userId) &&
+      allMyRepIds.includes(l.userId) &&
       Boolean(l.approvals && l.approvals.dm && l.approvals.dm.status === "pending")
     );
   }).length;
 
-  const pendingPlansCount = allVisits.filter(
-    (v) => myRepIds.includes(v.repId) && (v.status === "pending_approval" || v.status === "pending") && (!v.planStage || v.planStage === "dm"),
-  ).length;
+  const plansWf = (window.WorkflowEngine && typeof window.WorkflowEngine.getWorkflows === "function" && window.WorkflowEngine.getWorkflows().plans)
+    || (window.store && window.store.companySettings && typeof window.store.companySettings.get === "function" && (window.store.companySettings.get().approvalWorkflows || {}).plans)
+    || (window.MASTER_DATA && window.MASTER_DATA.companySettings && window.MASTER_DATA.companySettings.approvalWorkflows && window.MASTER_DATA.companySettings.approvalWorkflows.plans)
+    || {};
+  const pendingPlansCount = allVisits.filter((v) => {
+    if (!allMyRepIds.includes(v.repId)) return false;
+    if (v.status !== "pending_approval" && v.status !== "pending") return false;
+    if (v.nextApproverId) return v.nextApproverId === user.id;
+    const stage = v.planStage || (Array.isArray(v.planChain) ? (v.planChain[0] || "final") : (plansWf.requireDm !== false ? "dm" : (plansWf.requireLm ? "lm" : (plansWf.requireBu ? "bu" : "final"))));
+    return stage === "dm" && plansWf.requireDm !== false;
+  }).length;
 
-  const now = (window.getSystemDate && window.getSystemDate()) || new Date();
-  const todayStr = (window.getSystemTodayStr && window.getSystemTodayStr()) ||
-    `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const now = _dashNow();
+  const todayStr = _dashTodayStr(now);
   const currentYearMonth = todayStr.slice(0, 7);
+  // Marco 2026-12-30: Team Visits counts doctor/hospital visits only,
+  // never Pharmacy (weekend doctor visits still count, as before).
   const monthlyTeamCompletedVisits = allVisits.filter(
     (v) =>
       myRepIds.includes(v.repId) &&
       v.status === "completed" &&
+      !_dashIsPharmacyVisit(v) &&
       v.date &&
-      v.date.startsWith(currentYearMonth),
+      v.date.startsWith(currentYearMonth) &&
+      v.date <= todayStr,
   ).length;
   const selectedDate = getDmSelectedDate();
 
@@ -779,7 +780,7 @@ function renderDMDashboard(userName, user) {
 
   const accompaniedRep =
     isConfirmedForSelectedDate && activeConfirmedRepId !== "none"
-      ? allMyReps.find((r) => r.id === activeConfirmedRepId)
+      ? myReps.find((r) => r.id === activeConfirmedRepId)
       : null;
   const isOfficeDay =
     isConfirmedForSelectedDate && activeConfirmedRepId === "none";
@@ -821,6 +822,7 @@ function renderDMDashboard(userName, user) {
     .filter((dateStr) => {
       if (isPlannedVisitExpired(dateStr)) return false;
       const repIdForDate = storedSchedule[dateStr];
+      if (repIdForDate && repIdForDate !== "none" && !myRepIds.includes(repIdForDate)) return false;
       if (repIdForDate === "none") return dateStr >= todayStr;
       const hasActiveVisits = allVisits.some(
         (v) =>
@@ -838,7 +840,8 @@ function renderDMDashboard(userName, user) {
   scheduledDates.forEach((dateStr) => {
     const repIdForDate = storedSchedule[dateStr];
     if (repIdForDate && repIdForDate !== "none") {
-      const repObj = allMyReps.find((r) => r.id === repIdForDate);
+      const repObj = myReps.find((r) => r.id === repIdForDate);
+      if (!repObj) return;
       const repVisits = allVisits.filter(
         (v) =>
           v.repId === repIdForDate &&
@@ -1073,9 +1076,9 @@ function renderDMDashboard(userName, user) {
                           })()}
                         </td>
                         <td class="text-end covisit-action-cell">
-                          <button class="btn-convert-action" data-dash-action="complete-plan" data-visit-id="${window.escapeHtml(sv.id)}" data-join-double="true">
+                          ${sv.status === "planned" ? `<button class="btn-convert-action" data-dash-action="complete-plan" data-visit-id="${window.escapeHtml(sv.id)}" data-join-double="true">
                             <svg class="btn-svg-icon" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg> Log Double Visit
-                          </button>
+                          </button>` : `<span class="text-muted small">Pending Approval</span>`}
                         </td>
                       </tr>
                     `;
@@ -1225,9 +1228,9 @@ function renderDMDashboard(userName, user) {
                             })()}
                           </td>
                           <td class="text-end covisit-action-cell">
-                            <button class="btn-convert-action" data-dash-action="complete-plan" data-visit-id="${window.escapeHtml(pv.id)}" data-join-double="true">
+${pv.status === "planned" ? `                            <button class="btn-convert-action" data-dash-action="complete-plan" data-visit-id="${window.escapeHtml(pv.id)}" data-join-double="true">
                               <svg class="btn-svg-icon" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg> Log Double Visit
-                            </button>
+                            </button>` : `<span class="text-muted small">Pending Approval</span>`}
                           </td>
                         </tr>
                       `;
@@ -1272,12 +1275,12 @@ function renderDMDashboard(userName, user) {
             </thead>
             <tbody>
               ${(() => {
-                const currentYear = now.getFullYear().toString();
                 const allAreas =
                   (window.store && window.store.areas ? window.store.areas.getAll() : null) ||
                   (window.MASTER_DATA && window.MASTER_DATA.areas) || [];
                 const dmAreas = allAreas.filter(
-                  (a) => a.dmId === user.id || myRepIds.includes(a.repId),
+                  (a) => (a.dmId === user.id || myRepIds.includes(a.repId)) &&
+                    (activeDmLine === "all" || a.lineId === activeDmLine),
                 );
 
                 const salesStore = getDashboardSalesData();
@@ -1285,20 +1288,10 @@ function renderDMDashboard(userName, user) {
                 const rowsHtml = [];
 
                 myReps.forEach((r) => {
-                  const repYTDSales = salesStore.filter((s) => {
-                    const rowRepId =
-                      s.repId ||
-                      (s.repName &&
-                      s.repName.toLowerCase() === r.name.toLowerCase()
-                        ? r.id
-                        : null);
-                    const isYearMatch = s.month
-                      ? s.month.startsWith(currentYear)
-                      : s.date
-                        ? s.date.startsWith(currentYear)
-                        : true;
-                    return rowRepId === r.id && isYearMatch;
-                  });
+                  const repYTDSales = salesStore.filter((s) =>
+                    s.repId === r.id &&
+                    _dashIsYtdMonth(s.month, now) &&
+                    (activeDmLine === "all" || s.lineId === activeDmLine));
 
                   let totalActual = 0;
                   let totalTarget = 0;
@@ -1308,39 +1301,38 @@ function renderDMDashboard(userName, user) {
                     totalTarget += parseFloat(s.target) || 0;
                   });
 
-                  const achPct =
-                    totalTarget > 0
-                      ? Math.round((totalActual / totalTarget) * 100)
-                      : totalActual > 0
-                        ? 100
-                        : 0;
-
                   rowsHtml.push(`
                     <tr>
                       <td class="dm-rep-name">${window.escapeHtml(r.name)}</td>
-                      <td class="dm-ach-pct text-end">${achPct}%</td>
+                      <td class="dm-ach-pct text-end">${_dashAchLabel(totalActual, totalTarget)}</td>
                     </tr>
                   `);
                 });
 
                 dmAreas.forEach((area) => {
-                  const hasRep = allUsers.some(
-                    (u) =>
-                      u.id === area.repId &&
-                      (u.role === "medical_rep" || u.role === "rep"),
-                  );
-                  if (!area.repId || !hasRep) {
-                    rowsHtml.push(`
-                      <tr>
-                        <td class="dm-vacant-row">
-                          ${window.escapeHtml(area.name)} <span class="badge badge-vacant">Vacant Area</span>
-                        </td>
-                        <td class="dm-vacant-text text-end">
-                          Vacant
-                        </td>
-                      </tr>
-                    `);
-                  }
+                  // Only a truly vacant area (no repId) is a vacant row; an
+                  // area whose rep belongs to another DM is not shown here.
+                  if (area.repId) return;
+                  let vacantActual = 0;
+                  let vacantTarget = 0;
+                  salesStore.forEach((s) => {
+                    if (s.repId || s.areaId !== area.id) return;
+                    if (!_dashIsYtdMonth(s.month, now)) return;
+                    if (activeDmLine !== "all" && s.lineId !== activeDmLine) return;
+                    vacantActual += parseFloat(s.actual) || parseFloat(s.amount) || 0;
+                    vacantTarget += parseFloat(s.target) || 0;
+                  });
+                  rowsHtml.push(`
+                    <tr>
+                      <td class="dm-vacant-row">
+                        ${window.escapeHtml(area.name)} <span class="badge badge-vacant">Vacant Area</span>
+                        <div class="feed-cell-secondary">${vacantActual.toLocaleString()} / ${vacantTarget.toLocaleString()} EGP</div>
+                      </td>
+                      <td class="dm-vacant-text text-end">
+                        ${_dashAchLabel(vacantActual, vacantTarget)}
+                      </td>
+                    </tr>
+                  `);
                 });
 
                 if (rowsHtml.length === 0) {
@@ -1374,7 +1366,8 @@ function renderLMDashboard(userName, user) {
 
   const lmLines = typeof window.getUserLines === "function" ? window.getUserLines(user.id) : [];
   const lineNames = lmLines.map((l) => l.name).join(", ");
-  const activeLmLine = window.lmActiveLineFilter || "all";
+  const activeLmLine = _dashValidLineFilter(window.lmActiveLineFilter || "all", lmLines);
+  window.lmActiveLineFilter = activeLmLine;
 
   const allMyDMs = allUsers.filter((u) => {
     const r = (u.role || "").toLowerCase();
@@ -1383,13 +1376,10 @@ function renderLMDashboard(userName, user) {
     return u.managerId === user.id;
   });
 
-  const myDMs =
-    activeLmLine === "all"
+  const myDMs = (activeLmLine === "all"
       ? allMyDMs
-      : allMyDMs.filter((dm) => {
-          const dmLines = _dashUserLineIds(dm);
-          return dmLines.includes(activeLmLine);
-        });
+      : allMyDMs.filter((dm) => _dashUserLineIds(dm).includes(activeLmLine))
+    ).filter(_dashIsActiveUser);
 
   const dmIds = myDMs.map((d) => d.id);
 
@@ -1401,30 +1391,28 @@ function renderLMDashboard(userName, user) {
     return underDM || u.managerId === user.id || u.dmId === user.id;
   });
 
-  const myLineReps =
-    activeLmLine === "all"
+  const myLineReps = (activeLmLine === "all"
       ? allMyLineReps
-      : allMyLineReps.filter((r) => {
-          const rLines = _dashUserLineIds(r);
-          return rLines.includes(activeLmLine);
-        });
+      : allMyLineReps.filter((r) => _dashUserLineIds(r).includes(activeLmLine))
+    ).filter(_dashIsActiveUser);
   const lineRepIds = myLineReps.map((r) => r.id);
   const allVisits = getDashboardVisits();
 
-  const _lmNow = (window.getSystemDate && window.getSystemDate()) || new Date();
-  const _lmTodayStr = (window.getSystemTodayStr && window.getSystemTodayStr()) ||
-    `${_lmNow.getFullYear()}-${String(_lmNow.getMonth() + 1).padStart(2, "0")}-${String(_lmNow.getDate()).padStart(2, "0")}`;
+  const _lmNow = _dashNow();
+  const _lmTodayStr = _dashTodayStr(_lmNow);
   const currentYearMonth = _lmTodayStr.slice(0, 7);
   const monthlyLineCompletedVisits = allVisits.filter(
     (v) =>
       lineRepIds.includes(v.repId) &&
       v.status === "completed" &&
       v.date &&
-      v.date.startsWith(currentYearMonth),
+      v.date.startsWith(currentYearMonth) &&
+      v.date <= _lmTodayStr,
   ).length;
 
   const allLeaves = getDashboardLeaves();
-  const lmSubordinateIds = [...dmIds, ...lineRepIds];
+  // Pending leaves are never hidden by the line filter or inactive status.
+  const lmSubordinateIds = [...allMyDMs.map((d) => d.id), ...allMyLineReps.map((r) => r.id)];
   const lmPendingLeavesCount = allLeaves.filter((l) => {
     const st = String(l.status || "").toLowerCase().trim();
     if (st !== "pending" && st !== "pending_approval") return false;
@@ -1564,8 +1552,10 @@ function renderLMDashboard(userName, user) {
         const rawLines = myUserLines.length > 0 ? myUserLines : allLines.filter(l => l.lineManagerId === user.id);
         const linesToShow = rawLines.filter(l => activeLmLine === "all" || l.id === activeLmLine);
         if (linesToShow.length === 0) return "";
-        const currentYear = _lmNow.getFullYear().toString();
         const allSales = getDashboardSalesData();
+        const lmAreas = (window.store && window.store.areas ? window.store.areas.getAll() : null) || (window.MASTER_DATA && window.MASTER_DATA.areas) || [];
+        const lmAreaById = new Map(lmAreas.filter((a) => a && a.id).map((a) => [a.id, a]));
+        const lmAllDmIds = new Set(allMyDMs.map((d) => d.id));
 
         return `
       <div class="dashboard-card line-trend-section">
@@ -1579,12 +1569,16 @@ function renderLMDashboard(userName, user) {
         </div>
         <div class="line-trend-grid">
           ${linesToShow.map(line => {
-            const lmSubRepIds = new Set((myLineReps || []).map(r => r.id));
-            const lSales = allSales.filter(s => s.lineId === line.id && s.month && s.month.startsWith(currentYear) && (s.repId ? lmSubRepIds.has(s.repId) : false));
+            const lmSubRepIds = new Set((allMyLineReps || []).map(r => r.id));
+            const lSales = allSales.filter(s => {
+              if (s.lineId !== line.id || !_dashIsYtdMonth(s.month, _lmNow)) return false;
+              if (s.repId) return lmSubRepIds.has(s.repId);
+              const area = s.areaId ? lmAreaById.get(s.areaId) : null;
+              if (!area || area.repId) return false;
+              return area.lmId === user.id || lmAllDmIds.has(area.dmId) || (!area.dmId && !area.lmId);
+            });
             const lActual = lSales.reduce((sum, s) => sum + (parseFloat(s.actual) || parseFloat(s.amount) || 0), 0);
             const lTarget = lSales.reduce((sum, s) => sum + (parseFloat(s.target) || 0), 0);
-            const lAch = lTarget > 0 ? Math.round((lActual / lTarget) * 100) : (lActual > 0 ? 100 : 0);
-            const badgeColor = lAch >= 100 ? "#10b981" : lAch >= 80 ? "#3b82f6" : "#c2410c";
 
             return `
           <div class="line-trend-card">
@@ -1592,8 +1586,8 @@ function renderLMDashboard(userName, user) {
               <h4 class="line-trend-title">
                 <svg class="header-svg-icon" viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="1.85" fill="none"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg> ${window.escapeHtml(line.name)}
               </h4>
-              <span class="line-trend-badge" style="color: ${badgeColor}; border-color: ${badgeColor};">
-                Ach: ${lAch}% (${lActual.toLocaleString()} / ${lTarget.toLocaleString()} EGP)
+              <span class="line-trend-badge ${_dashAchBadgeClass(lActual, lTarget)}">
+                Ach: ${_dashAchLabel(lActual, lTarget)} (${lActual.toLocaleString()} / ${lTarget.toLocaleString()} EGP)
               </span>
             </div>
             <div class="line-trend-canvas-wrap">
@@ -1621,20 +1615,25 @@ function renderPMDashboard(userName, user) {
     : { lms: [], dms: [], reps: [] };
 
   const allVisits = getDashboardVisits();
-  const now = (window.getSystemDate && window.getSystemDate()) || new Date();
+  const now = _dashNow();
   const currentMonthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
   const repIds = team.reps.map((r) => r.id);
+  const activeTeamReps = team.reps.filter(_dashIsActiveUser);
+  const activeTeamDms = team.dms.filter(_dashIsActiveUser);
+  const activeTeamLms = team.lms.filter(_dashIsActiveUser);
+  const pmTodayStr = _dashTodayStr(now);
   const lineVisitsThisMonth = allVisits.filter((v) => {
     return v.status === "completed" &&
-           v.date && v.date.startsWith(currentMonthPrefix) &&
+           v.date && v.date.startsWith(currentMonthPrefix) && v.date <= pmTodayStr &&
            (repIds.includes(v.repId) || v.repId === user.id);
   }).length;
 
+  const pmProductScope = _dashPmProductScope(user, getDashboardUsers());
   let lineProducts = [];
   pmLines.forEach((l) => {
     if (Array.isArray(l.products)) {
       l.products.forEach((p) => {
-        if (!user.productIds || user.productIds.length === 0 || user.productIds.includes(p.id)) {
+        if (!pmProductScope || pmProductScope.has(String(p.id))) {
           lineProducts.push({ ...p, lineName: l.name, lineId: l.id });
         }
       });
@@ -1644,18 +1643,23 @@ function renderPMDashboard(userName, user) {
   const allServices = (window.store && window.store.services ? window.store.services.getAll() : null) || [];
   const pmLineIds = pmLines.map((l) => l.id);
   const pendingMarketingRequests = allServices.filter((s) => {
-    const dept = String(s.department || "").toLowerCase();
-    const st = String(s.status || "").toLowerCase();
-    return dept === "marketing" &&
-           (pmLineIds.includes(s.lineId) || (s.isShared && s.shares && s.shares.some((sh) => pmLineIds.includes(sh.lineId)))) &&
-           st.startsWith("pending");
+    if (String(s.department || "").toLowerCase() !== "marketing") return false;
+    const ownerId = s.requesterId || s.userId || s.repId;
+    if (ownerId && ownerId === user.id) return false;
+    if (s.isShared && Array.isArray(s.shares) && s.shares.length > 0) {
+      return s.shares.some((sh) => sh &&
+        String(sh.status || "").toLowerCase() === "pending_pm" &&
+        pmLineIds.includes(sh.lineId) &&
+        String(sh.repId || "") !== String(user.id));
+    }
+    return String(s.status || "").toLowerCase() === "pending_pm" && pmLineIds.includes(s.lineId);
   }).length;
 
   return `
     <div class="flex-col">
       <div class="welcome-banner pm">
         <h2 class="welcome-title">Welcome back, Product Manager ${window.escapeHtml(userName)}!</h2>
-        <div class="welcome-subtitle"><svg class="header-svg-icon" viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="1.85" fill="none"><path d="M12 2H2v10l9.29 9.29c.94.94 2.48.94 3.42 0l6.58-6.58c.94-.94.94-2.48 0-3.42L12 2Z"/><circle cx="7" cy="7" r=".5" fill="currentColor"/></svg> ${window.escapeHtml(lineNames || "Product Line Management")} • Nationwide Line Scope</div>
+        <div class="welcome-subtitle"><svg class="header-svg-icon" viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="1.85" fill="none"><path d="M12 2H2v10l9.29 9.29c.94.94 2.48.94 3.42 0l6.58-6.58c.94-.94.94-2.48 0-3.42L12 2Z"/><circle cx="7" cy="7" r=".5" fill="currentColor"/></svg> ${window.escapeHtml(lineNames || "Product Line Management")} • Own Line Scope</div>
       </div>
 
       ${getActiveCycleCampaignBanner(user, "en")}
@@ -1670,7 +1674,7 @@ function renderPMDashboard(userName, user) {
         </div>
         <div class="stat-card">
           <div class="stat-label">Line Medical Reps</div>
-          <div class="stat-value success counter" data-target="${team.reps.length}">${team.reps.length}</div>
+          <div class="stat-value success counter" data-target="${activeTeamReps.length}">${activeTeamReps.length}</div>
           <div class="stat-subtext">
             Field reps in your line
           </div>
@@ -1678,7 +1682,7 @@ function renderPMDashboard(userName, user) {
         <div class="stat-card">
           <div class="stat-label">DMs & LMs in Line</div>
           <div class="stat-value info">
-            <span class="counter" data-target="${team.dms.length}">${team.dms.length}</span> DM / <span class="counter" data-target="${team.lms.length}">${team.lms.length}</span> LM
+            <span class="counter" data-target="${activeTeamDms.length}">${activeTeamDms.length}</span> DM / <span class="counter" data-target="${activeTeamLms.length}">${activeTeamLms.length}</span> LM
           </div>
           <div class="stat-subtext">
             Supervisory & management team
@@ -1778,7 +1782,7 @@ function renderPMDashboard(userName, user) {
               }).join("") : `
                 <tr>
                   <td colspan="5" class="feed-empty-cell">
-                    No products registered in this line yet.
+                    ${pmProductScope && pmProductScope.size === 0 ? "No products assigned to you yet. Ask Admin to assign your products." : "No products registered in this line yet."}
                   </td>
                 </tr>
               `}
@@ -1793,7 +1797,8 @@ function renderPMDashboard(userName, user) {
       ${(() => {
         if (!pmLines || pmLines.length === 0) return "";
         const allSales = getDashboardSalesData();
-        const activeYear = ((window.getSystemDate && window.getSystemDate()) || new Date()).getFullYear().toString();
+        const pmNow = _dashNow();
+        const pmProductIdSet = pmProductScope;
         return `
         <div class="line-trend-section">
           <h3 class="line-trend-section-title">
@@ -1801,16 +1806,13 @@ function renderPMDashboard(userName, user) {
           </h3>
           <div class="line-trend-grid">
             ${pmLines.map((line) => {
-              const lineSales = allSales.filter((s) => {
-                const matchesLine = s.lineId === line.id;
-                const matchesRep = repIds.includes(s.repId);
-                const matchesYear = s.month && s.month.startsWith(activeYear);
-                return matchesLine && matchesRep && matchesYear;
-              });
+              const lineSales = allSales.filter((s) =>
+                s.lineId === line.id &&
+                _dashIsYtdMonth(s.month, pmNow) &&
+                (!pmProductIdSet || pmProductIdSet.has(String(s.productId || ""))) &&
+                (!s.repId || repIds.includes(s.repId)));
               const lActual = lineSales.reduce((acc, cur) => acc + (parseFloat(cur.actual) || parseFloat(cur.amount) || 0), 0);
               const lTarget = lineSales.reduce((acc, cur) => acc + (parseFloat(cur.target) || 0), 0);
-              const lAch = lTarget > 0 ? Math.round((lActual / lTarget) * 100) : (lActual > 0 ? 100 : 0);
-              const badgeColor = lAch >= 100 ? "#10b981" : lAch >= 80 ? "#f59e0b" : "#ef4444";
 
               return `
               <div class="line-trend-card">
@@ -1818,8 +1820,8 @@ function renderPMDashboard(userName, user) {
                   <h4 class="line-trend-title">
                 <svg class="header-svg-icon" viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="1.85" fill="none"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg> ${window.escapeHtml(line.name)}
               </h4>
-                  <span class="line-trend-badge" style="color: ${badgeColor}; border-color: ${badgeColor};">
-                    Ach: ${lAch}% (${lActual.toLocaleString()} / ${lTarget.toLocaleString()} EGP)
+                  <span class="line-trend-badge ${_dashAchBadgeClass(lActual, lTarget)}">
+                    Ach: ${_dashAchLabel(lActual, lTarget)} (${lActual.toLocaleString()} / ${lTarget.toLocaleString()} EGP)
                   </span>
                 </div>
                 <div class="line-trend-canvas-wrap">
@@ -1860,11 +1862,14 @@ function renderBUDashboard(userName, user) {
           u.managerId === user.id && (u.role === "line_manager" || u.role === "lm"),
       );
 
-  const lines = allLines.filter(
-    (l) =>
-      myLineIds.includes(l.id) ||
-      myLMs.some((lm) => lm.id === l.lineManagerId || (lm.lineIds && lm.lineIds.includes(l.id)))
-  );
+  // GM: subtree lines only, never lines assigned to the GM record itself.
+  const lines = isGM
+    ? _dashSubtreeLines(user, allUsers, allLines)
+    : allLines.filter(
+        (l) =>
+          myLineIds.includes(l.id) ||
+          myLMs.some((lm) => lm.id === l.lineManagerId || (lm.lineIds && lm.lineIds.includes(l.id)))
+      );
 
   const myDMs = allDownstream.filter(
     (u) => u.role === "district_manager" || u.role === "dm",
@@ -1873,15 +1878,15 @@ function renderBUDashboard(userName, user) {
     (u) => u.role === "medical_rep" || u.role === "rep",
   );
 
-  const buLines = myUserLines.length > 0 ? myUserLines : lines;
+  const buLines = isGM ? lines : (myUserLines.length > 0 ? myUserLines : lines);
   const lineNames = buLines.map((l) => l.name).join(", ");
-  const activeBuLine = window.buActiveLineFilter || "all";
+  const activeBuLine = _dashValidLineFilter(window.buActiveLineFilter || "all", lines);
+  window.buActiveLineFilter = activeBuLine;
 
   const filteredLines =
     activeBuLine === "all" ? lines : lines.filter((l) => l.id === activeBuLine);
 
-  const displayLMs =
-    activeBuLine === "all"
+  const displayLMs = (activeBuLine === "all"
       ? myLMs
       : myLMs.filter((lm) => {
           const lmLineIds = _dashUserLineIds(lm);
@@ -1891,21 +1896,17 @@ function renderBUDashboard(userName, user) {
               (l.lineManagerId === lm.id || lmLineIds.includes(activeBuLine)),
           );
           return lmLineIds.includes(activeBuLine) || managesLine;
-        });
+        })).filter(_dashIsActiveUser);
 
-  const displayDMs =
-    activeBuLine === "all"
+  const displayDMs = (activeBuLine === "all"
       ? myDMs
-      : myDMs.filter((dm) =>
-          _dashUserLineIds(dm).includes(activeBuLine),
-        );
+      : myDMs.filter((dm) => _dashUserLineIds(dm).includes(activeBuLine))
+    ).filter(_dashIsActiveUser);
 
-  const displayReps =
-    activeBuLine === "all"
+  const displayReps = (activeBuLine === "all"
       ? myReps
-      : myReps.filter((r) =>
-          _dashUserLineIds(r).includes(activeBuLine),
-        );
+      : myReps.filter((r) => _dashUserLineIds(r).includes(activeBuLine))
+    ).filter(_dashIsActiveUser);
 
   return `
     <div class="flex-col">
@@ -1975,7 +1976,7 @@ function renderBUDashboard(userName, user) {
                     ? filteredLines
                         .flatMap((line) => {
                           const assignedLM =
-                            allUsers.find((u) => u.id === line.lineManagerId && (u.role === "line_manager" || u.role === "lm")) ||
+                            myLMs.find((u) => u.id === line.lineManagerId) ||
                             myLMs.find((lm) => lm.lineId === line.id) ||
                             null;
 
@@ -1999,18 +2000,17 @@ function renderBUDashboard(userName, user) {
                             let repsCount = 0;
 
                             if (lm) {
+                              const subtreeDmIds = new Set(myDMs.map((d) => d.id));
+                              const subtreeRepIds = new Set(myReps.map((r) => r.id));
                               const lineDMs = allUsers.filter((u) => {
-                                if (u.role !== "district_manager" && u.role !== "dm") return false;
-                                const userLineIds = _dashUserLineIds(u);
-                                const inLine = userLineIds.length > 0 ? userLineIds.includes(line.id) : true;
-                                return u.managerId === lm.id && inLine;
+                                if (!subtreeDmIds.has(u.id) || !_dashIsActiveUser(u)) return false;
+                                return u.managerId === lm.id && _dashUserLineIds(u).includes(line.id);
                               });
                               const lineDmIds = lineDMs.map((d) => d.id);
                               const lineReps = allUsers.filter((u) => {
-                                if (u.role !== "medical_rep" && u.role !== "rep") return false;
-                                const userLineIds = _dashUserLineIds(u);
-                                const inLine = userLineIds.length > 0 ? userLineIds.includes(line.id) : true;
-                                return (u.managerId === lm.id || lineDmIds.includes(u.managerId) || lineDmIds.includes(u.dmId)) && inLine;
+                                if (!subtreeRepIds.has(u.id) || !_dashIsActiveUser(u)) return false;
+                                return (u.managerId === lm.id || lineDmIds.includes(u.managerId) || lineDmIds.includes(u.dmId)) &&
+                                  _dashUserLineIds(u).includes(line.id);
                               });
                               dmsCount = lineDMs.length;
                               repsCount = lineReps.length;
@@ -2045,7 +2045,7 @@ function renderBUDashboard(userName, user) {
                         .join("") +
                       (activeBuLine === "all"
                         ? (() => {
-                            const unassignedLMs = myLMs.filter((lm) => {
+                            const unassignedLMs = myLMs.filter(_dashIsActiveUser).filter((lm) => {
                               const lmLineIds = _dashUserLineIds(lm);
                               const managesAnyLine = lines.some((l) => l.lineManagerId === lm.id || (l.id && lmLineIds.includes(l.id)));
                               return lmLineIds.length === 0 && !managesAnyLine;
@@ -2092,11 +2092,14 @@ function renderBUDashboard(userName, user) {
 
       ${(() => {
         const buUserLines = typeof window.getUserLines === "function" ? window.getUserLines(user.id) : [];
-        const rawLines = buUserLines;
+        const rawLines = isGM ? lines : buUserLines;
         const linesToShow = rawLines.filter((l) => activeBuLine === "all" || l.id === activeBuLine);
         if (linesToShow.length === 0) return "";
-        const currentYear = ((window.getSystemDate && window.getSystemDate()) || new Date()).getFullYear().toString();
+        const buNow = _dashNow();
         const allSales = getDashboardSalesData();
+        const buAreas = (window.store && window.store.areas ? window.store.areas.getAll() : null) || (window.MASTER_DATA && window.MASTER_DATA.areas) || [];
+        const buAreaById = new Map(buAreas.filter((a) => a && a.id).map((a) => [a.id, a]));
+        const buSubtreeIds = new Set(allDownstream.map((u) => u.id));
 
         return `
       <div class="dashboard-card line-trend-section">
@@ -2111,11 +2114,16 @@ function renderBUDashboard(userName, user) {
         <div class="line-trend-grid">
           ${linesToShow.map(line => {
             const lmSubRepIds = new Set((myReps || []).map(r => r.id));
-            const lSales = allSales.filter(s => s.lineId === line.id && s.month && s.month.startsWith(currentYear) && (s.repId ? lmSubRepIds.has(s.repId) : false));
+            const lSales = allSales.filter(s => {
+              if (s.lineId !== line.id || !_dashIsYtdMonth(s.month, buNow)) return false;
+              if (s.repId) return lmSubRepIds.has(s.repId);
+              const area = s.areaId ? buAreaById.get(s.areaId) : null;
+              if (!area || area.repId) return false;
+              const owners = [area.dmId, area.lmId, area.buId, area.managerId, area.districtManagerId].filter(Boolean);
+              return owners.some((id) => id === user.id || buSubtreeIds.has(id)) || (!isGM && owners.length === 0);
+            });
             const lActual = lSales.reduce((sum, s) => sum + (parseFloat(s.actual) || parseFloat(s.amount) || 0), 0);
             const lTarget = lSales.reduce((sum, s) => sum + (parseFloat(s.target) || 0), 0);
-            const lAch = lTarget > 0 ? Math.round((lActual / lTarget) * 100) : (lActual > 0 ? 100 : 0);
-            const badgeColor = lAch >= 100 ? "#10b981" : lAch >= 80 ? "#3b82f6" : "#c2410c";
 
             return `
           <div class="line-trend-card">
@@ -2123,8 +2131,8 @@ function renderBUDashboard(userName, user) {
               <h4 class="line-trend-title">
                 <svg class="header-svg-icon" viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="1.85" fill="none"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg> ${window.escapeHtml(line.name)}
               </h4>
-              <span class="line-trend-badge" style="color: ${badgeColor}; border-color: ${badgeColor};">
-                Ach: ${lAch}% (${lActual.toLocaleString()} / ${lTarget.toLocaleString()} EGP)
+              <span class="line-trend-badge ${_dashAchBadgeClass(lActual, lTarget)}">
+                Ach: ${_dashAchLabel(lActual, lTarget)} (${lActual.toLocaleString()} / ${lTarget.toLocaleString()} EGP)
               </span>
             </div>
             <div class="line-trend-canvas-wrap">
@@ -2207,14 +2215,15 @@ function getSystemRecentActivities() {
 
   // 5. Staff & Users
   if (allUsers.length > 0) {
-    const reps = allUsers.filter(u => (window.normalizeRole ? window.normalizeRole(u.role) === "medical_rep" : (u.role === "rep" || u.role === "medical_rep"))).length;
-    const managers = allUsers.filter(u => {
+    const activeUsers = allUsers.filter(_dashIsActiveUser);
+    const reps = activeUsers.filter(u => (window.normalizeRole ? window.normalizeRole(u.role) === "medical_rep" : (u.role === "rep" || u.role === "medical_rep"))).length;
+    const managers = activeUsers.filter(u => {
       const nr = window.normalizeRole ? window.normalizeRole(u.role) : String(u.role || "").toLowerCase();
       return ["district_manager", "dm", "line_manager", "lm", "business_unit", "bu", "general_manager", "gm", "product_manager", "pm", "manager"].includes(nr);
     }).length;
     activities.push({
       type: "primary",
-      text: `Staff Directory: Total ${allUsers.length} users (${reps} reps, ${managers} managers active).`
+      text: `Staff Directory: Total ${activeUsers.length} active users (${reps} reps, ${managers} managers).`
     });
   }
 
@@ -2244,9 +2253,7 @@ function getSystemRecentActivities() {
 function renderAdminDashboard(userName, user) {
   const lang = (window.getCurrentLang && window.getCurrentLang()) || "en";
   const t = dashboardTranslations[lang] || dashboardTranslations.en;
-  const usersCount = (window.store && window.store.users)
-    ? window.store.users.getAll().length
-    : (window.MASTER_DATA?.users?.length || 0);
+  const usersCount = getDashboardUsers().filter(_dashIsActiveUser).length;
   const areasCount = (window.store && window.store.areas)
     ? window.store.areas.getAll().length
     : (window.MASTER_DATA?.areas?.length || 0);
@@ -2257,9 +2264,8 @@ function renderAdminDashboard(userName, user) {
   // Single Source of Truth for sales records
   const allSales = getDashboardSalesData();
 
-  const _adminNow = (window.getSystemDate && window.getSystemDate()) || new Date();
-  const _adminTodayStr = (window.getSystemTodayStr && window.getSystemTodayStr()) ||
-    `${_adminNow.getFullYear()}-${String(_adminNow.getMonth() + 1).padStart(2, "0")}-${String(_adminNow.getDate()).padStart(2, "0")}`;
+  const _adminNow = _dashNow();
+  const _adminTodayStr = _dashTodayStr(_adminNow);
   const currentYearMonth = _adminTodayStr.slice(0, 7);
   const currentMonthSales = allSales.filter(
     (s) => s.month === currentYearMonth,
@@ -2269,11 +2275,12 @@ function renderAdminDashboard(userName, user) {
     (sum, s) => sum + (parseFloat(s.actual) || parseFloat(s.amount) || 0),
     0,
   );
-  const dataTargetAdminSales =
-    totalAdminSales >= 1000
-      ? Math.round(totalAdminSales / 1000)
-      : totalAdminSales;
-  const displayAdminSuffix = totalAdminSales >= 1000 ? "K" : "";
+  const adminMonthName = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][_adminNow.getMonth()];
+  const displayAdminSales = totalAdminSales >= 1000000
+    ? (Math.round((totalAdminSales / 1000000) * 10) / 10) + "M EGP"
+    : totalAdminSales >= 1000
+      ? (Math.round((totalAdminSales / 1000) * 10) / 10) + "K EGP"
+      : Math.round(totalAdminSales).toLocaleString() + " EGP";
 
   const recentActivities = getSystemRecentActivities(lang);
   const activitiesListHtml = recentActivities
@@ -2303,8 +2310,8 @@ function renderAdminDashboard(userName, user) {
           <div class="stat-value warning counter" data-target="${linesCount}">${linesCount}</div>
         </div>
         <div class="stat-card">
-          <div class="stat-label">${t.monthly_sales}</div>
-          <div class="stat-value purple"><span class="counter" data-target="${dataTargetAdminSales}">${dataTargetAdminSales}</span>${displayAdminSuffix}</div>
+          <div class="stat-label">${t.monthly_sales} (${adminMonthName})</div>
+          <div class="stat-value purple">${displayAdminSales}</div>
         </div>
       </div>
 
@@ -2343,7 +2350,8 @@ function renderHRDashboard(userName) {
   const allLeaves = getDashboardLeaves();
   const allAnnouncements = getDashboardAnnouncements();
 
-  const totalEmployees = allUsers.length;
+  const activeEmployees = allUsers.filter(_dashIsActiveUser);
+  const totalEmployees = activeEmployees.length;
   const pendingLeavesCount = allLeaves.filter((l) => {
     const st = String((l && l.status) || "").toLowerCase().trim();
     if (st !== "pending" && st !== "pending_approval") return false;
@@ -2356,11 +2364,11 @@ function renderHRDashboard(userName) {
     const adminDone = !app.admin || app.admin.status === "approved" || app.admin.status === "skipped";
     return dmDone && lmDone && buDone && gmDone && adminDone;
   }).length;
-  const announcementsCount = allAnnouncements.length;
+  const announcementsCount = allAnnouncements.filter((a) => a && a.published === true).length;
   const departments = new Set(
-    allUsers.map((u) => u.department || u.role).filter(Boolean),
+    activeEmployees.map((u) => u && u.department).filter(Boolean),
   );
-  const departmentsCount = Math.max(1, departments.size);
+  const departmentsCount = departments.size;
 
   return `
     <div class="flex-col">

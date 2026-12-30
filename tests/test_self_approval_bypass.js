@@ -17,7 +17,7 @@ function ok(cond, msg) {
 
 const AT = '2026-12-22T09:15:00.000Z';
 
-for (const role of ['hr', 'admin', 'general_manager']) {
+for (const role of ['hr', 'admin', 'general_manager', 'business_unit']) {
   ok(isSelfApprovingRole(role), `${role} must auto-approve their own leave`);
   const rec = selfApprovalRecord(role, AT);
   ok(rec, `${role} must produce a record`);
@@ -33,13 +33,13 @@ const dated = selfApprovalRecord('hr', new Date(AT));
 ok(dated.decidedAt === AT, `a Date must be recorded as an ISO timestamp, got ${dated.decidedAt}`);
 
 // Nobody else auto-approves their own request.
-for (const role of ['medical_rep', 'district_manager', 'line_manager', 'business_unit', 'product_manager', '']) {
+for (const role of ['medical_rep', 'district_manager', 'line_manager', 'product_manager', '']) {
   ok(!isSelfApprovingRole(role), `${role || '(no role)'} must not auto-approve`);
   ok(selfApprovalRecord(role, AT) === null, `${role || '(no role)'} must not produce a record`);
 }
 
-// The three roles are exactly the ones declared, so a new one cannot slip in unnoticed.
-ok(SELF_APPROVING_ROLES.length === 3, `expected 3 self-approving roles, found ${SELF_APPROVING_ROLES.length}`);
+// The four roles are exactly the ones declared, so a new one cannot slip in unnoticed.
+ok(SELF_APPROVING_ROLES.length === 4, `expected 4 self-approving roles, found ${SELF_APPROVING_ROLES.length}`);
 
 // The bypass is what makes their leave work without weakening the transition rule: the
 // machine still refuses a self-approval, which is why the record has to come from here.

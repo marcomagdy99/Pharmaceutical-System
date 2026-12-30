@@ -80,7 +80,7 @@ const SYNCABLE_FIELDS = [
 
 const JSONB_FIELDS = new Set(['line_ids', 'area_ids', 'product_ids', 'leave_balance']);
 const SELF_EDITABLE_FIELDS = new Set(['name', 'phone']);
-const HR_NON_MANAGED_FIELDS = new Set(['name', 'phone']);
+const HR_NON_MANAGED_FIELDS = new Set(['name', 'phone', 'leave_balance']);
 
 function diffUserAuthRows(baseUsers, nextUsers, actorRole, actorId) {
   const normActor = normalizeRoleLocal(actorRole);

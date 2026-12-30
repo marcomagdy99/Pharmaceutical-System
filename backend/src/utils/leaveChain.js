@@ -70,6 +70,20 @@ function resolveLeaveInitialState({ requesterRole, policies, users, now } = {}) 
     };
   }
 
+  // Marco, 2026-12-30: a PM's leave goes to HR directly, whatever the chain says.
+  if (role === 'product_manager') {
+    const vacancies = applyVacancyRule('leaves', ['pending_hr'], activeRoleSet(users));
+    const approvals = {};
+    for (const status of vacancies.chain) approvals[status.replace(/^pending_/, '')] = { status: 'pending' };
+    return {
+      status: vacancies.initialStatus,
+      approvals,
+      chain: vacancies.chain,
+      adminFallback: Boolean(vacancies.adminFallback),
+      skipped: vacancies.skipped
+    };
+  }
+
   const codes = leaveStepCodes(policies);
   const skipByRole = {
     district_manager: new Set(['dm']),
@@ -114,7 +128,12 @@ function resolveLeaveTransition({ leave, requested, actorRole, actorId } = {}) {
   // because its role had nobody in it must stay skipped.
   const stored = prev.approvals && typeof prev.approvals === 'object' ? prev.approvals : null;
   const order = ['dm', 'lm', 'bu', 'pm', 'hr', 'admin'];
-  const chain = stored ? order.filter((step) => Object.prototype.hasOwnProperty.call(stored, step)).map((step) => `pending_${step}`) : null;
+  let chain = stored ? order.filter((step) => Object.prototype.hasOwnProperty.call(stored, step)).map((step) => `pending_${step}`) : null;
+  // Acting DM: the LM decides a vacant DM step even when LM is not itself a
+  // step in this chain (DM+HR), instead of the request parking forever.
+  if (chain && current === 'pending_lm' && !chain.includes('pending_lm') && chain.includes('pending_dm')) {
+    chain = chain.map((s) => (s === 'pending_dm' ? 'pending_lm' : s));
+  }
 
   return resolveTransition({
     wfKey: 'leaves',

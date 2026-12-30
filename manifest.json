@@ -19,19 +19,13 @@
       "purpose": "any"
     },
     {
-      "src": "images/pharma-icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "maskable"
-    },
-    {
       "src": "images/pharma-icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "images/pharma-icon-512.png",
+      "src": "images/pharma-icon-maskable-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

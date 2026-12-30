@@ -406,6 +406,39 @@ function isSopsVisitCounted(visit, settings, publicHolidays) {
   return visitHalf !== offPart;
 }
 
+/**
+ * Marco, 2026-12-30: a day counts as a work/report day in SOPs only when its
+ * evening (PM) clinic visits reach Minimum Evening Visits. Visits on a day
+ * below the minimum still count in Actual; only the day itself is not
+ * credited. PM-off days (half rest day, half holiday, PM half-day leave) and
+ * days with a PM activity/office record are exempt, because no evening
+ * clinic quota was owed that day.
+ */
+function isSopsEveningVisit(visit) {
+  const period = String((visit && visit.period) || '').trim().toLowerCase();
+  if (period === 'pm' || period === 'evening' || period === 'afternoon') return true;
+  if (period === 'am' || period === 'morning') return false;
+  return getSopsVisitHalf(visit) === 'pm';
+}
+
+function countSopsReportDays(visits, minPmVisits, isPmExemptDate) {
+  const min = Number(minPmVisits);
+  const list = Array.isArray(visits) ? visits : [];
+  const pmByDate = new Map();
+  list.forEach((v) => {
+    const dateStr = String((v && (v.date || v.visitDate)) || '').slice(0, 10);
+    if (!dateStr) return;
+    if (!pmByDate.has(dateStr)) pmByDate.set(dateStr, 0);
+    if (isSopsEveningVisit(v)) pmByDate.set(dateStr, pmByDate.get(dateStr) + 1);
+  });
+  let days = 0;
+  pmByDate.forEach((pmCount, dateStr) => {
+    if (!Number.isFinite(min) || min <= 0 || pmCount >= min
+      || (typeof isPmExemptDate === 'function' && isPmExemptDate(dateStr))) days++;
+  });
+  return days;
+}
+
 function normalizeSopsActivityPeriod(value) {
   const raw = String(value || '').trim().toLowerCase();
   if (raw === 'am' || raw === 'morning') return 'am';
@@ -906,13 +939,45 @@ function computeMonthWorkingDays(year, monthInt) {
         ? window.store.publicHolidays.getAll()
         : (window.MASTER_DATA && window.MASTER_DATA.publicHolidays) || [];
       if (!Array.isArray(sopsHolidays)) sopsHolidays = [];
-      const repVisits = (visitsByRep.get(rep.id) || []).filter(
+      const countedVisits = (visitsByRep.get(rep.id) || []).filter(
         (v) => isSopsVisitCounted(v, sopsSettings, sopsHolidays)
           && !isSopsVisitInsideLeave(v, userApprovedLeaves)
       );
-
-      const actualVisits = repVisits.length;
-      const distinctReportDays = new Set(repVisits.map((v) => String(v.date || v.visitDate || "").slice(0, 10)).filter(Boolean)).size;
+      const minPmRaw = sopsSettings.minPmVisitsPerDay;
+      const minPmVisits = (minPmRaw === undefined || minPmRaw === null || minPmRaw === '')
+        ? 4 : Number(minPmRaw);
+      const pmActivityDates = new Set();
+      const notePmActivity = (dateStr, period, record) => {
+        const d = String(dateStr || '').slice(0, 10);
+        if (!d) return;
+        const normalized = normalizeSopsActivityPeriod(period);
+        // A full-day activity/office record (no half named) covers the PM too.
+        if (normalized === 'pm' || (!normalized && !(record && isSopsHalfRecord(record)))) {
+          pmActivityDates.add(d);
+        }
+      };
+      if (Array.isArray(userActivities)) {
+        userActivities.forEach((act) => {
+          if (act) notePmActivity(act.date || act.activityDate, getSopsRecordPeriod(act, null), act);
+        });
+      } else if (userActivities && typeof userActivities === 'object') {
+        Object.keys(userActivities).forEach((dateStr) => {
+          const periods = userActivities[dateStr];
+          if (periods && typeof periods === 'object') {
+            Object.keys(periods).forEach((periodKey) => notePmActivity(dateStr, periodKey));
+          }
+        });
+      }
+      userApprovedServices.forEach((srv) => {
+        if (srv) notePmActivity(srv.date || srv.eventDate, getSopsRecordPeriod(srv, null), srv);
+      });
+      // Actual keeps every counted visit; the evening minimum only decides
+      // whether the day itself is credited as a Daily Report Day.
+      const actualVisits = countedVisits.length;
+      const distinctReportDays = countSopsReportDays(countedVisits, minPmVisits, (dateStr) =>
+        getSopsDayOffPart(dateStr, sopsSettings, sopsHolidays) === 'pm'
+        || getSopsLeaveClosedHalves(userApprovedLeaves, dateStr).pm
+        || pmActivityDates.has(dateStr));
 
       // SOPs Compliance %
       const sopsPercentage = totalPeriodMonthlyTarget > 0

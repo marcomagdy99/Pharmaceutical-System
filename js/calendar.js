@@ -240,7 +240,7 @@ function getDynamicCalendarEvents() {
           leaveType: l.type,
           status: lStatus,
           repId: l.userId || l.repId,
-          dayDuration: l.dayDuration,
+          dayDuration: l.dayDuration || (l.isHalfDay === true || l.durationType === "half" || Number(l.days) === 0.5 ? "half" : "full"),
           halfDaySide: l.halfDaySide || null,
         });
 
@@ -587,6 +587,7 @@ function renderCalendar() {
         type: "holiday",
         title: String(matchedHolidays[hIdx].title || t.publicHoliday),
         status: "holiday",
+        duration: matchedHolidays[hIdx].duration || "full",
       });
     }
 
@@ -605,7 +606,7 @@ function renderCalendar() {
         ind.classList.add("leave-block");
         ind.style.backgroundColor = "#198754";
         ind.style.color = "#ffffff";
-        ind.textContent = evt.title;
+        ind.textContent = evt.duration === "half" ? `${evt.title} (Half Day)` : evt.title;
       } else if (evt.type === "leave") {
         ind.classList.add("leave-block");
         ind.style.backgroundColor =
@@ -724,7 +725,7 @@ function renderDetailSection(title, evts, container, t, lang) {
     if (evt.type === "holiday") {
       iconClass = "icon-visit-completed";
       badgeClass = "badge-completed";
-      statusText = "Official Holiday (No Deduction)";
+      statusText = evt.duration === "half" ? "Official Holiday — Half Day" : "Official Holiday (No Deduction)";
       iconChar = '<svg class="badge-svg-icon text-success" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="4" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="m9 16 2 2 4-4"/></svg>';
     } else if (evt.type === "visit") {
       const visitStatus = getCalendarVisitStatus(evt.status);

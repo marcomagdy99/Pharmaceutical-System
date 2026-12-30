@@ -261,6 +261,172 @@ function validateVisitDecisions({ visit, actorId, actorRole, ownerId, ownerRole,
   return { ok: true };
 }
 
+// ---------------------------------------------------------------------------
+// Plan approval transitions (Plans Review). The chain comes from admin
+// Settings (approvalWorkflows.plans); this guard is the server boundary for
+// who may move a plan between stages. Client-supplied approvedBy /
+// planApprovals / planStage are never trusted: the server rewrites them.
+// ---------------------------------------------------------------------------
+function planChainFor(ownerRole, policies) {
+  const cfg = ((policies && policies.approvalWorkflows) || {}).plans || {};
+  const need = (long, short) => (cfg[long] !== undefined ? cfg[long] : cfg[short]);
+  let chain = [];
+  if (need('requireDM', 'requireDm') !== false) chain.push('dm');
+  if (need('requireLM', 'requireLm') === true) chain.push('lm');
+  if (need('requireBU', 'requireBu') === true) chain.push('bu');
+  const owner = normRole(ownerRole || 'medical_rep');
+  if (owner === 'district_manager') chain = chain.filter((x) => x !== 'dm');
+  else if (owner === 'line_manager') chain = chain.filter((x) => x !== 'dm' && x !== 'lm');
+  else if (owner === 'business_unit') chain = [];
+  return { chain, cfg };
+}
+
+function validatePlanTransition({ visit, existing, actorId, actorRole, actorName, ownerId, ownerRole, policies, actorSubordinateIds, ownerManagerId, ownerDmId, dmActive }) {
+  const v = visit || {};
+  const actor = normRole(actorRole);
+  const status = visitStatus(v);
+  const fail = (error) => ({ ok: false, statusCode: 403, error });
+  // Marco 2026-12-30: the chain is frozen at plan creation. A stored
+  // planChain snapshot wins over current Settings; legacy plans without
+  // one freeze on the Settings chain in force at their next transition.
+  const storedChain = existing ? field(existing, 'planChain', 'plan_chain') : null;
+  const snapshot = Array.isArray(storedChain)
+    ? storedChain.map(lower).filter((s) => ['dm', 'lm', 'bu'].includes(s))
+    : null;
+  const { chain: settingsChain } = planChainFor(ownerRole, policies);
+  const chain = snapshot || settingsChain;
+  const firstStage = chain[0] || 'admin';
+  const subs = new Set(Array.from(actorSubordinateIds || [], str));
+  const actorIsOwner = str(actorId) === str(ownerId);
+  const nowIso = new Date().toISOString();
+
+  if (actor === 'admin') {
+    // Admin decides any stage; still normalize the record shape.
+    if (!existing && PLAN_STATUSES.includes(status)) {
+      // Admin-created plan: approved immediately, empty frozen chain.
+      return { ok: true, overrides: { status: 'planned', planStage: null, planChain: [], approvedBy: str(actorId), planApprovals: {} } };
+    }
+    if (existing && status === 'rejected') {
+      return { ok: true, overrides: { status, planStage: null, planChain: chain, approvedBy: null, rejectedBy: str(actorId), rejectionReason: str(v.rejectionReason).trim() || null } };
+    }
+    return { ok: true, overrides: existing ? { planChain: chain } : {} };
+  }
+  if (['general_manager', 'hr', 'product_manager'].includes(actor)) {
+    return fail('This role cannot approve, reject, or change visit plans.');
+  }
+
+  // Creation: any plan-shaped status enters the Settings chain; forged
+  // approval fields are cleared. Actual/missed creation is untouched.
+  if (!existing) {
+    if (PLAN_STATUSES.includes(status)) {
+      return { ok: true, overrides: { status: 'pending_approval', planStage: firstStage, planChain: chain, approvedBy: null, planApprovals: {}, rejectedBy: null, rejectionReason: null } };
+    }
+    if (status === 'rejected' || status === 'cancelled') {
+      return fail('A visit cannot be created already rejected or cancelled.');
+    }
+    return { ok: true, overrides: { planStage: null, planChain: null, approvedBy: null, planApprovals: {} } };
+  }
+
+  const exStatus = visitStatus(existing);
+  const exStage = lower(field(existing, 'planStage', 'plan_stage')) || (exStatus === 'pending_approval' || exStatus === 'pending' ? firstStage : null);
+  const exApprovals = (() => { const a = field(existing, 'planApprovals', 'plan_approvals'); return a && typeof a === 'object' && !Array.isArray(a) ? a : {}; })();
+  const exApprovedBy = field(existing, 'approvedBy', 'approved_by') || null;
+  const preserve = { status: exStatus, planStage: exStage, planChain: chain, approvedBy: exApprovedBy, planApprovals: exApprovals };
+  const actorIsCompanion = companionIds(existing).includes(str(actorId));
+
+  // Terminal rows do not come back.
+  if (['rejected', 'cancelled', 'missed'].includes(exStatus)) {
+    if (status === exStatus) return { ok: true, overrides: preserve };
+    return fail('A ' + exStatus + ' visit cannot be changed back. Create a new plan instead.');
+  }
+
+  const isStageApprover = () => {
+    if (actorIsOwner) return false;
+    if (exStage === 'dm') {
+      if (actor === 'district_manager') return str(ownerManagerId) === str(actorId) || str(ownerDmId) === str(actorId);
+      const vacant = dmActive === false || (!ownerManagerId && !ownerDmId);
+      if (!vacant || !subs.has(str(ownerId))) return false;
+      if (actor === 'line_manager') return true;
+      if (actor === 'business_unit') return !chain.includes('lm');
+      return false;
+    }
+    if (exStage === 'lm') return actor === 'line_manager' && subs.has(str(ownerId));
+    if (exStage === 'bu') return actor === 'business_unit' && subs.has(str(ownerId));
+    return false; // admin stage: admin only (handled above)
+  };
+
+  if (exStatus === 'pending_approval' || exStatus === 'pending') {
+    // Completing while Pending Approval is allowed (Marco); companion too.
+    if (status === 'completed') {
+      return { ok: true, overrides: { status, planStage: null, planChain: chain, approvedBy: exApprovedBy, planApprovals: exApprovals } };
+    }
+    if (status === 'missed' && (actorIsOwner || subs.has(str(ownerId)))) {
+      return { ok: true, overrides: { status, planStage: null, planChain: chain, approvedBy: null, planApprovals: exApprovals } };
+    }
+    const deciding = ['planned', 'approved', 'rejected'].includes(status) ||
+      (status === 'pending_approval' && lower(v.planStage) && lower(v.planStage) !== exStage);
+    if (deciding) {
+      if (!isStageApprover()) {
+        return fail('Only the ' + String(exStage || 'admin').toUpperCase() + ' approver for this plan can approve or reject it at this stage.');
+      }
+      if (status === 'rejected') {
+        return { ok: true, overrides: { status, planStage: null, planChain: chain, approvedBy: null, planApprovals: exApprovals, rejectedBy: str(actorId), rejectionReason: str(v.rejectionReason).trim() || null } };
+      }
+      const order = ['dm', 'lm', 'bu'];
+      const next = order.slice(order.indexOf(exStage) + 1).find((s) => chain.includes(s)) || null;
+      const approvals = { ...exApprovals, [exStage]: { by: str(actorId), name: actorName || null, role: actor, at: nowIso } };
+      if (next) {
+        return { ok: true, overrides: { status: 'pending_approval', planStage: next, planChain: chain, approvedBy: str(actorId), planApprovals: approvals } };
+      }
+      return { ok: true, overrides: { status: 'planned', planStage: null, planChain: chain, approvedBy: str(actorId), planApprovals: approvals } };
+    }
+    if (status === 'cancelled') return fail('Only an admin can cancel a visit plan.');
+    if (actorIsCompanion && !actorIsOwner && !subs.has(str(ownerId))) {
+      // Companion may complete (above); other changes are the owner's.
+      if (completedCoreChanged({ ...existing, status: 'completed' }, { ...v, status: 'completed' })) {
+        return fail('A Joint Visit partner can complete the visit, but cannot change the plan.');
+      }
+      return { ok: true, overrides: preserve };
+    }
+    // Owner/manager content edit while pending: approval state is preserved;
+    // changing date/period/doctor after an intermediate approval restarts it.
+    const contentMoved = str(field(existing, 'date', 'visit_date')).slice(0, 10) !== str(v.date).slice(0, 10) ||
+      lower(existing.period) !== lower(v.period) ||
+      str(field(existing, 'doctorId', 'doctor_id')) !== str(v.doctorId);
+    if (contentMoved && Object.keys(exApprovals).length > 0) {
+      return { ok: true, overrides: { status: 'pending_approval', planStage: firstStage, planChain: chain, approvedBy: null, planApprovals: {} } };
+    }
+    return { ok: true, overrides: { ...preserve, status: 'pending_approval' } };
+  }
+
+  if (exStatus === 'planned' || exStatus === 'approved') {
+    if (status === 'completed') {
+      return { ok: true, overrides: { status, planStage: null, planChain: chain, approvedBy: exApprovedBy, planApprovals: exApprovals } };
+    }
+    if (status === 'missed' && (actorIsOwner || subs.has(str(ownerId)) || actorIsCompanion)) {
+      return { ok: true, overrides: { status, planStage: null, planChain: chain, approvedBy: exApprovedBy, planApprovals: exApprovals } };
+    }
+    if (['rejected', 'cancelled'].includes(status)) {
+      return fail('An approved plan cannot be ' + status + ' here. Only an admin can delete it.');
+    }
+    // Reschedule / retarget of an approved plan needs fresh approval.
+    const moved = str(field(existing, 'date', 'visit_date')).slice(0, 10) !== str(v.date).slice(0, 10) ||
+      lower(existing.period) !== lower(v.period) ||
+      str(field(existing, 'doctorId', 'doctor_id')) !== str(v.doctorId);
+    if (moved && isApprovedPlan(existing)) {
+      return { ok: true, overrides: { status: 'pending_approval', planStage: firstStage, planChain: chain, approvedBy: null, planApprovals: {} } };
+    }
+    if (actorIsCompanion && !actorIsOwner && !subs.has(str(ownerId)) &&
+        completedCoreChanged({ ...existing, status: 'completed' }, { ...v, status: 'completed' })) {
+      return fail('A Joint Visit partner can complete the visit, but cannot change the plan.');
+    }
+    return { ok: true, overrides: { status: 'planned', planStage: null, planChain: chain, approvedBy: exApprovedBy, planApprovals: exApprovals } };
+  }
+
+  return { ok: true, overrides: preserve };
+}
+
+
 module.exports = {
   normRole,
   MANAGER_ROLES,
@@ -275,5 +441,7 @@ module.exports = {
   isApprovedPlan,
   rescheduleNeedsFreshApproval,
   targetInOwnerTerritory,
-  validateVisitDecisions
+  validateVisitDecisions,
+  planChainFor,
+  validatePlanTransition
 };

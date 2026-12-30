@@ -1167,7 +1167,15 @@
       if (role === ROLES.REP || role === ROLES.REP_ALT) return false;
       if (role === ROLES.DM) return resource.status === REQUEST_STATUS.PENDING_DM && resource.nextApproverId === user.id;
       if (role === ROLES.LM) return resource.status === REQUEST_STATUS.PENDING_LM && resource.nextApproverId === user.id;
-      if (role === ROLES.HR) return resource.status === REQUEST_STATUS.PENDING_HR || (action === "disburse_expense" && resource.status === REQUEST_STATUS.APPROVED);
+      if (role === ROLES.HR) {
+        if (action === "disburse_expense") {
+          const cs = (window.MASTER_DATA && window.MASTER_DATA.companySettings) || {};
+          const expCfg = cs.approvalWorkflows && cs.approvalWorkflows.expenses;
+          if (expCfg && expCfg.requireDisbursement === false) return false;
+          return resource.status === REQUEST_STATUS.APPROVED;
+        }
+        return resource.status === REQUEST_STATUS.PENDING_HR;
+      }
       if (role === "general_manager" || role === "gm") {
         return false;
       }

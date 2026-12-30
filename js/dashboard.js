@@ -4,7 +4,17 @@
  * Includes: Team planned visits visibility for DMs with 7-day auto-expiry & double visit linking, LM hierarchy, and dynamic KPIs.
  */
 
+let _dashRenderTimer = null;
 function renderDashboard() {
+  if (_dashRenderTimer) clearTimeout(_dashRenderTimer);
+  _dashRenderTimer = setTimeout(() => {
+    _dashRenderTimer = null;
+    renderDashboardNow();
+  }, 40);
+}
+window.renderDashboard = renderDashboard;
+
+function renderDashboardNow() {
   const container = document.getElementById("pageContent");
   if (!container) return;
 
@@ -44,10 +54,9 @@ function renderDashboard() {
     } else if (role === "admin") {
       container.innerHTML = renderAdminDashboard(userName, user);
     } else {
-      container.innerHTML = renderRepDashboard(userName, user);
+      container.innerHTML = `<div class="card dash-fallback-card"><h3 class="dash-fallback-title">No Dashboard Available</h3><p class="dash-fallback-msg">Your account role (${window.escapeHtml(role)}) has no dashboard. Please contact Admin.</p></div>`;
     }
 
-    attachDashboardModal();
     animateCounters();
     if (window.applyTranslations) window.applyTranslations();
     setTimeout(() => {
@@ -55,105 +64,24 @@ function renderDashboard() {
     }, 50);
   } catch (renderErr) {
     console.error("Dashboard render failed:", renderErr);
+    const errText = String((renderErr && renderErr.message) || renderErr || "");
+    const looksLikeVersionMismatch = /version|chunk|failed to fetch|loading css|dynamically imported/i.test(errText);
     container.innerHTML = `
       <div class="card dash-fallback-card">
         <div class="dash-fallback-icon"><svg viewBox="0 0 24 24" width="28" height="28" stroke="currentColor" stroke-width="1.85" fill="none"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></div>
-        <h3 class="dash-fallback-title">New App Update Available</h3>
+        <h3 class="dash-fallback-title">${looksLikeVersionMismatch ? "New App Update Available" : "Dashboard Could Not Load"}</h3>
         <p class="dash-fallback-msg">
-          A new update has been released. Please refresh your browser cache to apply changes.
+          ${looksLikeVersionMismatch
+            ? "A new update has been released. Please refresh your browser cache to apply changes."
+            : "Something went wrong while loading your dashboard data. Your data is safe; please retry."}
         </p>
-        <button data-dash-action="reload-cache" class="btn btn-primary dash-fallback-btn">
+        <button data-dash-action="retry-dashboard" class="btn btn-primary dash-fallback-btn">Retry</button>
+        <button data-dash-action="reload-cache" class="btn btn-secondary dash-fallback-btn">
           <svg class="btn-svg-icon" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg> Refresh & Clear Cache
         </button>
       </div>
     `;
   }
-}
-
-/**
- * Renders the Representative Dashboard.
- */
-function attachDashboardModal() {
-  if (document.getElementById("dashCompleteModal")) return;
-
-  const lang = (window.getCurrentLang && window.getCurrentLang()) || "en";
-  const t = dashboardTranslations[lang] || dashboardTranslations.en;
-
-  const modalHtml = `
-    <div class="modal-overlay dash-complete-modal-overlay" id="dashCompleteModal">
-      <div class="modal-box dash-complete-modal-box" id="dashModalCard">
-        <div class="dash-complete-header">
-          <h4 id="dashModalTitle" class="dash-complete-title">${t.convert_to_actual}</h4>
-          <button type="button" data-dash-action="close-complete-modal" class="dash-complete-close-btn">&times;</button>
-        </div>
-        <form id="dashCompleteForm" onsubmit="handleDashCompleteSubmit(event)">
-          <div class="row g-2 mb-3">
-            <div class="col-6 form-group">
-              <label class="form-label fw-bold small" id="lblDashDate">Visit Day</label>
-              <input type="date" id="dashVisitDate" class="form-control" required onchange="updateDashModalDayDisplay()">
-              <div id="dashModalDayDisplay" class="mt-1 small fw-bold text-primary"></div>
-            </div>
-            <div class="col-6 form-group">
-              <label class="form-label fw-bold small" id="lblDashTime">Visit Time (HH:MM)</label>
-              <input type="time" id="dashVisitTime" class="form-control" required>
-            </div>
-          </div>
-          <div id="dashInsertionMetaContainer" class="dash-meta-box">
-            <div>
-              <strong>Insertion Date:</strong>
-              <span id="dashInsertionDateDisplay" class="dash-meta-value">-</span>
-            </div>
-            <div>
-              <strong>Insertion Time:</strong>
-              <span id="dashInsertionTimeDisplay" class="dash-meta-value">-</span>
-            </div>
-          </div>
-
-          <div id="dashLockedDoubleBadge" class="dash-locked-double-badge">
-            <span class="fs-5"><svg class="header-svg-icon" viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;"><path d="m11 17 2 2a1 1 0 0 0 1.4 0l4.3-4.3a1 1 0 0 0 0-1.4l-3-3a1 1 0 0 0-1.4 0l-1.3 1.3"/><path d="m14.7 6.3 3.6 3.6a2 2 0 0 1 0 2.8l-1.6 1.6"/><path d="m3 14 3.7-3.7a2 2 0 0 1 2.8 0l1.5 1.5"/><path d="m7 18 2 2a1 1 0 0 0 1.4 0l1.3-1.3"/></svg></span>
-            <span id="dashLockedDoubleText">Accompanied Double Visit</span>
-          </div>
-
-          <div class="form-group mb-3" id="dashVisitTypeContainer">
-            <label class="form-label fw-bold small" id="lblDashType">${t.visit_type}</label>
-            <div class="d-flex gap-3 align-items-center small">
-              <label class="d-inline-flex align-items-center gap-1 cursor-pointer">
-                <input type="radio" name="dashVisitType" value="single" checked onchange="toggleDashDoubleVisit()">
-                <span id="lblDashSingle">${t.single_visit}</span>
-              </label>
-              <label class="d-inline-flex align-items-center gap-1 cursor-pointer">
-                <input type="radio" name="dashVisitType" value="double" onchange="toggleDashDoubleVisit()">
-                <span id="lblDashDouble">${t.double_visit}</span>
-              </label>
-            </div>
-          </div>
-
-          <div class="form-group mb-3" id="dashDoubleSection" style="display: none;">
-            <label class="form-label fw-bold small" id="lblDashAccompanied">${t.accompanied_by}</label>
-            <div id="dashCompanionsContainer" class="d-flex flex-wrap gap-2">
-            </div>
-          </div>
-
-          <div class="form-group mb-3">
-            <label class="form-label fw-bold small" id="lblDashProducts">${t.products_discussed}</label>
-            <div id="dashProdContainer" class="dash-prod-container">
-            </div>
-          </div>
-
-          <div class="form-group mb-3">
-            <label class="form-label fw-bold small" id="lblDashFeedback">${t.visit_feedback}</label>
-            <textarea id="dashVisitComment" class="form-control" rows="2" placeholder="Enter visit feedback..."></textarea>
-          </div>
-
-          <div class="dash-complete-footer">
-            <button type="button" class="btn btn-secondary px-3" data-dash-action="close-complete-modal">${t.cancel}</button>
-            <button type="submit" class="btn btn-primary px-3 fw-bold" id="btnDashSubmit">${t.confirm_actual_visit}</button>
-          </div>
-        </form>
-      </div>
-    </div>
-  `;
-  document.body.insertAdjacentHTML("beforeend", modalHtml);
 }
 
 function toggleDashDoubleVisit() {
@@ -304,16 +232,11 @@ window.openCompletePlanModal = function (visitId, isJoinDouble = false) {
   const lblFeedback = document.getElementById("lblDashFeedback");
   if (lblFeedback) lblFeedback.innerText = t.visit_feedback;
 
-  const now = (window.getSystemDate && window.getSystemDate()) || new Date();
+  const now = _dashNow();
   const pad = (n) => String(n).padStart(2, "0");
   const todayISO = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-  const twoDaysAgo = new Date(now);
-  twoDaysAgo.setDate(twoDaysAgo.getDate() - 2);
-  const twoDaysAgoISO = `${twoDaysAgo.getFullYear()}-${pad(twoDaysAgo.getMonth() + 1)}-${pad(twoDaysAgo.getDate())}`;
 
-  const minAllowedBacklog = (typeof window.getVisitBacklogMinDateStr === "function")
-    ? window.getVisitBacklogMinDateStr()
-    : twoDaysAgoISO;
+  const minAllowedBacklog = _dashBacklogMinDateStr();
 
   const dateInput = document.getElementById("dashVisitDate");
   if (dateInput) {
@@ -470,16 +393,11 @@ window.handleDashCompleteSubmit = function (e) {
 function _handleDashCompleteSubmitInner(lang, resetSubmitBtn) {
 
   const dateInput = document.getElementById("dashVisitDate");
-  const now = (window.getSystemDate && window.getSystemDate()) || new Date();
+  const now = _dashNow();
   const todayISO = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   const dateVal = dateInput && dateInput.value ? dateInput.value : todayISO;
-  const twoDaysAgo = new Date(now);
-  twoDaysAgo.setDate(twoDaysAgo.getDate() - 2);
-  const twoDaysAgoISO = `${twoDaysAgo.getFullYear()}-${String(twoDaysAgo.getMonth() + 1).padStart(2, "0")}-${String(twoDaysAgo.getDate()).padStart(2, "0")}`;
 
-  const minAllowedBacklog = (typeof window.getVisitBacklogMinDateStr === "function")
-    ? window.getVisitBacklogMinDateStr()
-    : twoDaysAgoISO;
+  const minAllowedBacklog = _dashBacklogMinDateStr();
   const limitDays = (typeof window.getVisitBacklogLimitDays === "function")
     ? window.getVisitBacklogLimitDays()
     : 2;
@@ -502,12 +420,22 @@ function _handleDashCompleteSubmitInner(lang, resetSubmitBtn) {
     document.getElementById("dashVisitTime").value ||
     `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
   const commentVal = document.getElementById("dashVisitComment").value;
+  if (!commentVal || !commentVal.trim()) {
+    resetSubmitBtn();
+    showToast("Please enter visit feedback (Comment is required).", "warning");
+    return;
+  }
   const giveawayVal = (document.getElementById("dashVisitGiveawaySamples")?.value || "").trim();
   const checkedProductInputs = Array.from(
     document.querySelectorAll('input[name="dashProd"]:checked'),
   );
   const selectedProductIds = checkedProductInputs.map((c) => c.value);
   const selectedProductNames = checkedProductInputs.map((c) => c.dataset.name || c.value);
+  if (selectedProductIds.length === 0) {
+    resetSubmitBtn();
+    showToast("Please select at least one product (Products are required).", "warning");
+    return;
+  }
 
   let visitType = "single";
   let doubleWithUserName = "";
@@ -677,9 +605,9 @@ function _handleDashCompleteSubmitInner(lang, resetSubmitBtn) {
     target.date = dateVal;
     target.time = timeVal;
     const nowStamp = (window.getSystemDate && window.getSystemDate()) || new Date();
-    const localTodayStr = (typeof window.getSystemTodayStr === "function") ? window.getSystemTodayStr() : `${nowStamp.getFullYear()}-${String(nowStamp.getMonth() + 1).padStart(2, "0")}-${String(nowStamp.getDate()).padStart(2, "0")}`;
-    target.insertionDate = localTodayStr;
-    target.insertionTime = `${String(nowStamp.getHours()).padStart(2, "0")}:${String(nowStamp.getMinutes()).padStart(2, "0")}`;
+    const cairoNow = _dashNow(nowStamp);
+    target.insertionDate = _dashTodayStr(cairoNow);
+    target.insertionTime = `${String(cairoNow.getHours()).padStart(2, "0")}:${String(cairoNow.getMinutes()).padStart(2, "0")}`;
     target.completedAt = nowStamp.toISOString();
     if (!target.createdAt) target.createdAt = nowStamp.toISOString();
     target.entryDate = target.insertionDate;
@@ -762,8 +690,22 @@ window.addEventListener("storage", (e) => {
   }
 });
 
+function _dashRefreshSidebarBadges() {
+  try {
+    if (typeof window.updateRequestsNavBadge === "function") window.updateRequestsNavBadge();
+    if (typeof renderSidebar === "function") renderSidebar(window.currentActivePage || "home");
+  } catch (e) {}
+}
+
 document.addEventListener("pharma:storage:synced", () => {
+  _dashRefreshSidebarBadges();
   renderDashboard();
+});
+
+document.addEventListener("pharma:store:changed", (e) => {
+  const entity = e && e.detail && e.detail.entity;
+  _dashRefreshSidebarBadges();
+  if (!entity || entity === "visits") renderDashboard();
 });
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -793,7 +735,9 @@ document.addEventListener("click", (e) => {
   const btn = e.target.closest("[data-dash-action]");
   if (!btn) return;
   const action = btn.dataset.dashAction;
-  if (action === "dismiss-banner") {
+  if (action === "retry-dashboard") {
+    renderDashboard();
+  } else if (action === "dismiss-banner") {
     btn.closest(".cycle-campaign-banner")?.remove();
   } else if (action === "reload-cache") {
     if (window.forceClearCacheAndReload) {

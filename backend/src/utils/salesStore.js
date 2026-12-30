@@ -31,7 +31,7 @@ async function ensureSalesRecordsTable() {
       lm_id TEXT,
       pharmacy_code TEXT,
       pharmacy_name TEXT,
-      quantity NUMERIC(14,2) NOT NULL DEFAULT 0,
+      quantity NUMERIC(14,2),
       value NUMERIC(16,2) NOT NULL DEFAULT 0,
       sales_type TEXT NOT NULL DEFAULT 'private',
       bulk_weight NUMERIC(10,4),
@@ -52,6 +52,12 @@ async function ensureSalesRecordsTable() {
   ]);
 
   await query(`CREATE TABLE IF NOT EXISTS distributor_sales_staging (LIKE distributor_sales_records INCLUDING DEFAULTS)`);
+  // Missing quantity is unknown (NULL), not 0 units: drop the old NOT NULL
+  // DEFAULT 0 on tables created before that rule, in both ledgers.
+  await query(`ALTER TABLE distributor_sales_records ALTER COLUMN quantity DROP NOT NULL`).catch(() => {});
+  await query(`ALTER TABLE distributor_sales_records ALTER COLUMN quantity DROP DEFAULT`).catch(() => {});
+  await query(`ALTER TABLE distributor_sales_staging ALTER COLUMN quantity DROP NOT NULL`).catch(() => {});
+  await query(`ALTER TABLE distributor_sales_staging ALTER COLUMN quantity DROP DEFAULT`).catch(() => {});
   await query(`ALTER TABLE distributor_sales_staging ADD COLUMN IF NOT EXISTS upload_batch_id TEXT`);
   await query(`ALTER TABLE distributor_sales_staging ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`);
   await query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_dss_upload_batch_row ON distributor_sales_staging(upload_batch_id, id)`);
@@ -97,7 +103,8 @@ function normalizeRowForSql(r, idx) {
   }
   const id = (r && r.id) ? String(r.id) : `dsale_sql_${Date.now()}_${idx}`;
   const month = (r && r.month) ? String(r.month) : (r && r.date ? String(r.date).slice(0, 7) : '');
-  const qty = Number(r && r.quantity);
+  const qty = (r && r.quantity !== null && r.quantity !== undefined && r.quantity !== '')
+    ? Number(r.quantity) : null;
   const val = Number(r && r.value);
   const bw = (r && r.bulkWeight !== undefined && r.bulkWeight !== null && r.bulkWeight !== '') ? Number(r.bulkWeight) : null;
   const sp = (r && r.splitPercent !== undefined && r.splitPercent !== null && r.splitPercent !== '') ? Number(r.splitPercent) : null;
@@ -118,7 +125,7 @@ function normalizeRowForSql(r, idx) {
     lm_id: r && r.lmId ? String(r.lmId) : null,
     pharmacy_code: r && r.pharmacyCode ? String(r.pharmacyCode) : '',
     pharmacy_name: r && r.pharmacyName ? String(r.pharmacyName) : '',
-    quantity: Number.isFinite(qty) ? qty : 0,
+    quantity: Number.isFinite(qty) ? qty : null,
     value: Number.isFinite(val) ? val : 0,
     sales_type: (r && r.salesType) ? String(r.salesType) : 'private',
     bulk_weight: Number.isFinite(bw) ? bw : null,
@@ -166,7 +173,7 @@ async function insertSalesRowsChunk(rows, options = {}) {
          SELECT
            $2::text, x.id, x.batch_id, x.distributor_id, COALESCE(x.sales_month, ''), x.tx_date, x.product_id, x.product,
            x.line_id, x.area_id, x.area_raw, x.rep_id, x.dm_id, x.lm_id, x.pharmacy_code, x.pharmacy_name,
-           COALESCE(x.quantity, 0), COALESCE(x.value, 0), COALESCE(x.sales_type, 'private'),
+           x.quantity, COALESCE(x.value, 0), COALESCE(x.sales_type, 'private'),
            x.bulk_weight, x.split_percent, x.split_parent_id, COALESCE(x.zeroed_by_bulk, FALSE), COALESCE(x.extra, '{}'::jsonb)
          FROM jsonb_to_recordset($1::jsonb) AS x(
            id TEXT, batch_id TEXT, distributor_id TEXT, sales_month TEXT, tx_date TEXT,
@@ -237,7 +244,7 @@ async function insertSalesRowsChunk(rows, options = {}) {
          SELECT
            x.id, x.batch_id, x.distributor_id, COALESCE(x.sales_month, ''), x.tx_date, x.product_id, x.product,
            x.line_id, x.area_id, x.area_raw, x.rep_id, x.dm_id, x.lm_id, x.pharmacy_code, x.pharmacy_name,
-           COALESCE(x.quantity, 0), COALESCE(x.value, 0), COALESCE(x.sales_type, 'private'),
+           x.quantity, COALESCE(x.value, 0), COALESCE(x.sales_type, 'private'),
            x.bulk_weight, x.split_percent, x.split_parent_id, COALESCE(x.zeroed_by_bulk, FALSE), COALESCE(x.extra, '{}'::jsonb)
          FROM jsonb_to_recordset($1::jsonb) AS x(
            id TEXT, batch_id TEXT, distributor_id TEXT, sales_month TEXT, tx_date TEXT,
@@ -548,7 +555,7 @@ async function getSalesSummaryRows() {
     lmId: r.lmId || null,
     salesType: r.salesType || 'private',
     distributorId: r.distributorId || null,
-    quantity: Number(r.quantity || 0),
+    quantity: r.quantity === null || r.quantity === undefined ? null : Number(r.quantity),
     value: Number(r.value || 0)
   }));
 }

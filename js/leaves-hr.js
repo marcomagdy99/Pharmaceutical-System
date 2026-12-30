@@ -565,7 +565,7 @@ function populateHrEmployeeSelect() {
     admin: "Admin",
   };
 
-  users.forEach((u) => {
+  users.filter((u) => _isActiveLeaveUser(u) && (window.normalizeRole ? window.normalizeRole(u.role) : String(u.role || "").toLowerCase()) !== "admin").forEach((u) => {
     const opt = document.createElement("option");
     opt.value = u.id;
     const name = u.name;
@@ -775,18 +775,11 @@ Object.assign(leavesApp, {
           leave.approvals.dm.approverName = currentUser.name;
           leave.approvals.dm.updatedAt = timestampStr;
 
-          const lvsWf = (window.WorkflowEngine && typeof window.WorkflowEngine.getWorkflows === "function" && window.WorkflowEngine.getWorkflows().leaves)
-            || (window.store && window.store.companySettings && typeof window.store.companySettings.get === "function" && (window.store.companySettings.get().approvalWorkflows || {}).leaves)
-            || { requireLm: true, requireBu: false };
+          // The chain is frozen at creation: follow the stored approvals,
+          // never live Settings, which may have changed since submission.
           const hasPendingLm = Boolean(leave.approvals.lm && leave.approvals.lm.status === "pending");
-          const requireLm = lvsWf && lvsWf.requireLm !== false && hasPendingLm;
+          const requireLm = hasPendingLm;
           const nextIsBu = !requireLm && Boolean(leave.approvals.bu && leave.approvals.bu.status === "pending");
-
-          if (!requireLm && leave.approvals.lm && leave.approvals.lm.status === "pending") {
-            leave.approvals.lm.status = "skipped";
-            leave.approvals.lm.approverName = "Skipped (Workflow Config)";
-            leave.approvals.lm.updatedAt = timestampStr;
-          }
 
           if (typeof window.addWorkflowNotification === "function") {
             window.addWorkflowNotification({
@@ -869,14 +862,7 @@ Object.assign(leavesApp, {
           leave.approvals.lm.approverName = currentUser.name;
           leave.approvals.lm.updatedAt = timestampStr;
 
-          const lvsWf = (window.WorkflowEngine && typeof window.WorkflowEngine.getWorkflows === "function")
-            ? window.WorkflowEngine.getWorkflows().leaves
-            : { requireBu: false };
-          const requireBu = lvsWf && !!lvsWf.requireBu;
-
-          if (requireBu && !leave.approvals.bu) {
-            leave.approvals.bu = { status: "pending", approverName: null, updatedAt: null };
-          }
+          const requireBu = Boolean(leave.approvals.bu && leave.approvals.bu.status === "pending");
 
           if (typeof window.addWorkflowNotification === "function") {
             window.addWorkflowNotification({
@@ -1215,15 +1201,19 @@ Object.assign(leavesApp, {
         : (window.MASTER_DATA && window.MASTER_DATA.leaves)) || demoLeaves;
     const currentYearStr = String(((window.getSystemDate && window.getSystemDate()) || new Date()).getFullYear());
     let used = { annual: 0, casual: 0, sick: 0 };
+    let pendingUsed = { annual: 0, casual: 0, sick: 0 };
     leavesList.forEach((l) => {
-      if (l.userId === user.id && String(l.status || "").toLowerCase() === "approved") {
+      const st = String(l.status || "").toLowerCase();
+      const isApprovedLeave = l.userId === user.id && String(l.status || "").toLowerCase() === "approved";
+      if (isApprovedLeave || (l.userId === user.id && st.startsWith("pending"))) {
         // A leave that straddles New Year is charged to each year for its own days
         const daysThisYear = leaveDaysInYear(l, currentYearStr);
         const d = daysThisYear === null ? (parseFloat(l.days) || 1) : daysThisYear;
         if (!d) return;
-        if (l.type === "annual") used.annual += d;
-        else if (l.type === "casual" || l.type === "emergency") used.casual += d;
-        else if (l.type === "sick") used.sick += d;
+        const bucket = st === "approved" ? used : pendingUsed;
+        if (l.type === "annual") bucket.annual += d;
+        else if (l.type === "casual" || l.type === "emergency") bucket.casual += d;
+        else if (l.type === "sick") bucket.sick += d;
       }
     });
 
@@ -1246,7 +1236,7 @@ Object.assign(leavesApp, {
         <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
           <span class="fw-bold text-dark">Leave Usage Snapshot for (${safeUserName}):</span>
           <div class="d-flex gap-2 flex-wrap align-items-center">
-            <span class="badge bg-primary-subtle text-primary border">Annual: ${used.annual} Used / ${remAnnual} Left of ${effectiveAnnual} ${rolloverBadge}</span>
+            <span class="badge bg-primary-subtle text-primary border">Annual: ${used.annual} Used${pendingUsed.annual ? ` (${pendingUsed.annual} pending)` : ""} / ${remAnnual} Left of ${effectiveAnnual} ${rolloverBadge}</span>
             <span class="badge bg-warning-subtle text-warning-emphasis border">Casual: ${used.casual} Used / ${remCasual} Left of ${casualTotal}</span>
             <span class="badge bg-info-subtle text-info-emphasis border">Sick: ${used.sick} Used / ${remSick} Left of ${sickTotal}</span>
           </div>
@@ -1273,15 +1263,15 @@ Object.assign(leavesApp, {
     const userId = select.value;
     const annual = Math.max(
       0,
-      parseInt(document.getElementById("hrAnnualDays").value, 10) || 0,
+      parseFloat(document.getElementById("hrAnnualDays").value) || 0,
     );
     const casual = Math.max(
       0,
-      parseInt(document.getElementById("hrCasualDays").value, 10) || 0,
+      parseFloat(document.getElementById("hrCasualDays").value) || 0,
     );
     const sick = Math.max(
       0,
-      parseInt(document.getElementById("hrSickDays").value, 10) || 0,
+      parseFloat(document.getElementById("hrSickDays").value) || 0,
     );
 
     const users =
@@ -1289,15 +1279,16 @@ Object.assign(leavesApp, {
         ? window.MASTER_DATA.users
         : [];
     const targetUser = users.find((u) => u.id === userId);
-    if (!targetUser) return;
+    if (!targetUser) {
+      return showToast("Employee not found. Refresh and try again.", "error");
+    }
 
     targetUser.leaveBalance = {
+      ...(targetUser.leaveBalance && typeof targetUser.leaveBalance === "object" ? targetUser.leaveBalance : {}),
       annual,
       casual,
       emergency: casual,
       sick,
-      unpaid: (targetUser.leaveBalance && targetUser.leaveBalance.unpaid) || 0,
-      maternity: (targetUser.leaveBalance && targetUser.leaveBalance.maternity) || 90,
     };
 
     if (currentUser && currentUser.id === userId) {

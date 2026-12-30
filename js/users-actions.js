@@ -387,6 +387,9 @@ userMgmt.impersonateUser = async function (targetUserId) {
       token: "impersonated_" + Date.now()
     };
 
+    // Scoped data belongs to the previous identity; keeping it let the
+    // admin-scoped master survive into the impersonated session (and back).
+    if (window.AuthService && typeof window.AuthService.purgeScopedData === "function") window.AuthService.purgeScopedData();
     sessionStorage.removeItem("pharma_logged_out");
     sessionStorage.setItem("pharmaUser", JSON.stringify(targetSession));
     localStorage.setItem("pharmaUser", JSON.stringify(targetSession));

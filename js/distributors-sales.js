@@ -13,6 +13,34 @@ function resetMappingUpload() {
   document.getElementById("saveMappingBtn").style.display = "none";
 }
 
+// Alias/override changes rematch old rows locally; push the rematched
+// ledger to the server through the existing replace path so other devices
+// and server reports see the new attribution, not just this browser.
+async function pushRematchedSalesToServer() {
+  const rows = (window.MASTER_DATA && Array.isArray(window.MASTER_DATA.distributorSales))
+    ? window.MASTER_DATA.distributorSales : [];
+  if (!rows.length) return true;
+  if (!(window.SalesApi && typeof window.SalesApi.isEnabled === "function" && window.SalesApi.isEnabled())) return true;
+  if (typeof window.pushSalesToCloud !== "function") return false;
+  try {
+    const ok = await window.pushSalesToCloud(true);
+    if (ok === false) {
+      if (typeof showToast === "function") {
+        showToast("Mapping saved locally, but sales rows could not be updated on the server yet. Check the connection and try again.", "warning");
+      }
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.error("pushRematchedSalesToServer error:", err);
+    if (typeof showToast === "function") {
+      showToast("Mapping saved locally, but sales rows could not be updated on the server yet. Check the connection and try again.", "warning");
+    }
+    return false;
+  }
+}
+window.pushRematchedSalesToServer = pushRematchedSalesToServer;
+
 async function handleMappingFileSelected(event) {
   if (!isDistributorAdmin()) {
     if (typeof showToast === "function") showToast("Access Denied: Admins only.", "error");
@@ -345,7 +373,7 @@ function renderPendingAreas() {
   }
 }
 
-function linkAreaAlias(distributorId, areaRaw, selectId) {
+async function linkAreaAlias(distributorId, areaRaw, selectId) {
   if (!isDistributorAdmin()) {
     if (typeof showToast === "function") showToast("Access Denied: Admins only.", "error");
     return;
@@ -369,6 +397,7 @@ function linkAreaAlias(distributorId, areaRaw, selectId) {
 
   renderPendingAreas();
   renderMappedAliases();
+  await pushRematchedSalesToServer();
   if (typeof showToast === "function")
     showToast(t.linked_successfully, "success");
 }
@@ -489,7 +518,7 @@ function renderPendingProducts() {
   });
 }
 
-function linkProductAlias(distributorId, productRaw, selectId) {
+async function linkProductAlias(distributorId, productRaw, selectId) {
   if (!isDistributorAdmin()) {
     if (typeof showToast === "function") showToast("Access Denied: Admins only.", "error");
     return;
@@ -521,6 +550,7 @@ function linkProductAlias(distributorId, productRaw, selectId) {
   renderPendingAreas();
   renderPendingProducts();
   renderMappedAliases();
+  await pushRematchedSalesToServer();
   if (typeof showToast === "function")
     showToast(t.product_linked_successfully, "success");
 }
@@ -1206,7 +1236,7 @@ function openPharmacyOverrideModal(editId = null) {
 }
 window.openPharmacyOverrideModal = openPharmacyOverrideModal;
 
-function savePharmacyOverride() {
+async function savePharmacyOverride() {
   if (!isDistributorAdmin()) {
     if (typeof showToast === "function") showToast("Access Denied: Admins only.", "error");
     return;
@@ -1306,12 +1336,15 @@ function savePharmacyOverride() {
     createdMonth: currentMonth,
   };
   let prevSnapshot = null;
-  if (editId && window.store && window.store.pharmacyOverrides) {
-    const prev = window.store.pharmacyOverrides.getById(editId);
+  if (window.store && window.store.pharmacyOverrides) {
+    const prev = editId
+      ? window.store.pharmacyOverrides.getById(editId)
+      : (typeof window.store.pharmacyOverrides.findDuplicate === "function"
+        ? window.store.pharmacyOverrides.findDuplicate(overrideObj) : null);
     if (prev) {
       prevSnapshot = { ...prev };
-      if (prev.createdAt) overrideObj.createdAt = prev.createdAt;
-      if (prev.createdMonth) overrideObj.createdMonth = prev.createdMonth;
+      if (editId && prev.createdAt) overrideObj.createdAt = prev.createdAt;
+      if (editId && prev.createdMonth) overrideObj.createdMonth = prev.createdMonth;
     }
   }
 
@@ -1334,6 +1367,7 @@ function savePharmacyOverride() {
   renderPendingAreas();
   renderMappedAliases();
 
+  await pushRematchedSalesToServer();
   const msg = t.override_saved_success.replace("{count}", String(updatedCount));
   if (typeof showToast === "function") showToast(msg, "success");
   const engineSummary = window.store.distributorSales && window.store.distributorSales.lastEngineSummary;
@@ -1343,13 +1377,13 @@ function savePharmacyOverride() {
 }
 window.savePharmacyOverride = savePharmacyOverride;
 
-function deletePharmacyOverride(id) {
+async function deletePharmacyOverride(id) {
   if (!isDistributorAdmin()) {
     if (typeof showToast === "function") showToast("Access Denied: Admins only.", "error");
     return;
   }
   const t = distributorTranslations.en;
-  if (!confirm(t.confirm_delete_override)) return;
+  if (!(await window.pharmaConfirm(t.confirm_delete_override, { title: "Delete pharmacy override?", confirmText: "Delete", cancelText: "Keep Override" }))) return;
 
   if (!window.store || !window.store.pharmacyOverrides) return;
   const deleted = window.store.pharmacyOverrides.delete(id);
@@ -1367,6 +1401,7 @@ function deletePharmacyOverride(id) {
   renderPendingAreas();
   renderMappedAliases();
 
+  await pushRematchedSalesToServer();
   const msg = t.override_deleted_success.replace(
     "{count}",
     String(revertedCount),
@@ -1375,13 +1410,13 @@ function deletePharmacyOverride(id) {
 }
 window.deletePharmacyOverride = deletePharmacyOverride;
 
-function unlinkAreaAlias(areaId, distributorId, rawText) {
+async function unlinkAreaAlias(areaId, distributorId, rawText) {
   if (!isDistributorAdmin()) {
     if (typeof showToast === "function") showToast("Access Denied: Admins only.", "error");
     return;
   }
   const confirmMsg = `Are you sure you want to unlink "${rawText}"? It will return to pending and its sales rows will be unlinked until re-mapped.`;
-  if (!confirm(confirmMsg)) return;
+  if (!(await window.pharmaConfirm(confirmMsg, { title: "Unlink area alias?", confirmText: "Unlink", cancelText: "Keep Link" }))) return;
 
   if (window.store && window.store.areas) {
     window.store.areas.removeAlias(areaId, distributorId, rawText);
@@ -1391,18 +1426,19 @@ function unlinkAreaAlias(areaId, distributorId, rawText) {
   }
   renderPendingAreas();
   renderMappedAliases();
+  await pushRematchedSalesToServer();
   const successMsg = `Alias "${rawText}" unlinked successfully.`;
   if (typeof showToast === "function") showToast(successMsg, "success");
 }
 window.unlinkAreaAlias = unlinkAreaAlias;
 
-function unlinkProductAlias(lineId, productId, distributorId, rawText) {
+async function unlinkProductAlias(lineId, productId, distributorId, rawText) {
   if (!isDistributorAdmin()) {
     if (typeof showToast === "function") showToast("Access Denied: Admins only.", "error");
     return;
   }
   const confirmMsg = `Are you sure you want to unlink product "${rawText}"? It will return to pending and sales rows will be unlinked.`;
-  if (!confirm(confirmMsg)) return;
+  if (!(await window.pharmaConfirm(confirmMsg, { title: "Unlink product alias?", confirmText: "Unlink", cancelText: "Keep Link" }))) return;
 
   if (window.store && window.store.productLines) {
     window.store.productLines.removeProductAlias(
@@ -1421,6 +1457,7 @@ function unlinkProductAlias(lineId, productId, distributorId, rawText) {
   renderPendingAreas();
   renderPendingProducts();
   renderMappedAliases();
+  await pushRematchedSalesToServer();
   const successMsg = `Product alias "${rawText}" unlinked successfully.`;
   if (typeof showToast === "function") showToast(successMsg, "success");
 }
@@ -1565,7 +1602,7 @@ function openEditProductAlias(lineId, productId, distributorId, rawText) {
   if (modal) modal.show();
 }
 
-function saveEditedAlias() {
+async function saveEditedAlias() {
   if (!isDistributorAdmin()) {
     if (typeof showToast === "function") showToast("Access Denied: Admins only.", "error");
     return;
@@ -1638,6 +1675,7 @@ function saveEditedAlias() {
   const modal = getEditAliasModal();
   if (modal) modal.hide();
 
+  await pushRematchedSalesToServer();
   if (typeof showToast === "function") {
     showToast(t.alias_updated_successfully, "success");
   }
@@ -1754,7 +1792,7 @@ function renderImportBatches() {
   });
 }
 
-function deleteImportBatch(batchId) {
+async function deleteImportBatch(batchId) {
   if (!isDistributorAdmin()) {
     if (typeof showToast === "function") showToast("Access Denied: Admins only.", "error");
     return;
@@ -1767,12 +1805,25 @@ function deleteImportBatch(batchId) {
   const rowCount = batch ? batch.rowCount || 0 : 0;
 
   if (
-    !confirm(
+    !(await window.pharmaConfirm(
       `${t.confirm_delete_batch} ${rowCount} ${t.confirm_delete_batch_suffix}`,
-    )
+      { title: "Delete sales batch?", confirmText: "Delete", cancelText: "Keep Batch" },
+    ))
   )
     return;
 
+  // Server first: only claim success once the ledger rows are gone there.
+  if (window.SalesApi && typeof window.SalesApi.isEnabled === "function" && window.SalesApi.isEnabled()) {
+    try {
+      await window.SalesApi.deleteBatch(batchId);
+    } catch (err) {
+      console.error("deleteImportBatch server error:", err);
+      if (typeof showToast === "function") {
+        showToast("Could not delete this batch on the server. Nothing was deleted; check the connection and try again.", "error");
+      }
+      return;
+    }
+  }
   if (window.store && window.store.distributorSales) {
     window.store.distributorSales.deleteByBatch(batchId);
   }
@@ -1994,18 +2045,18 @@ async function handleExcelUpload(e) {
   }
 
   const monthKey = `${year}-${month}`;
-  const existingBatch =
-    window.store && window.store.importBatches
-      ? window.store.importBatches.find(distId, monthKey, file.name)
-      : null;
+  // Replace is by distributor + month, whatever the file is called, and
+  // replaces every existing batch for that month.
+  const existingBatches =
+    window.store && window.store.importBatches && typeof window.store.importBatches.findAll === "function"
+      ? window.store.importBatches.findAll(distId, monthKey)
+      : [];
   let replacingPreviousBatch = false;
 
-  if (existingBatch) {
-    const uploadedDate = existingBatch.uploadedAt
-      ? new Date(existingBatch.uploadedAt).toLocaleString()
-      : "";
-    const confirmMsg = `A sheet was already uploaded for "${dist.name}" / ${monthKey} (${existingBatch.rowCount} rows${uploadedDate ? ", on " + uploadedDate : ""}). Continuing will replace that previous upload entirely. Continue?`;
-    if (!confirm(confirmMsg)) {
+  if (existingBatches.length) {
+    const existingRows = existingBatches.reduce((sum, b) => sum + (b.rowCount || 0), 0);
+    const confirmMsg = `${existingBatches.length} sheet(s) were already uploaded for "${dist.name}" / ${monthKey} (${existingRows} rows). Continuing will replace all of them entirely. Continue?`;
+    if (!(await window.pharmaConfirm(confirmMsg, { title: "Replace previous upload?", confirmText: "Replace Sheet", cancelText: "Keep Previous" }))) {
       e.target.value = "";
       return;
     }
@@ -2055,6 +2106,23 @@ async function handleExcelUpload(e) {
         cellDates: true,
       });
 
+      const headerCheck = typeof window.salesImportMissingHeaders === "function"
+        ? window.salesImportMissingHeaders(dist.columnMap, detectedHeader.headerRow)
+        : { missing: [], found: [] };
+      if (headerCheck.missing.length) {
+        const missingText = headerCheck.missing.map((m) => `${m.role} ("${m.header}")`).join(", ");
+        const foundText = headerCheck.found.length ? headerCheck.found.join(", ") : "(none)";
+        const panel = document.getElementById("salesImportResultsPanel");
+        if (panel) {
+          panel.style.display = "block";
+          panel.textContent = `Import stopped: mapped column(s) missing from this file: ${missingText}. Headers found: ${foundText}. Previous data was not modified.`;
+        }
+        if (typeof showToast === "function") {
+          showToast(`Import stopped: missing mapped column(s) ${missingText}. Headers found: ${foundText}.`, "error");
+        }
+        return;
+      }
+
       const totalRows = rows.length;
       const MAX_ALLOWED_ROWS = 100000;
       if (totalRows > MAX_ALLOWED_ROWS) {
@@ -2072,12 +2140,13 @@ async function handleExcelUpload(e) {
         });
       }
 
-      const map = dist.columnMap;
+      const map = {}; Object.keys(dist.columnMap || {}).forEach((k) => { map[k] = String(dist.columnMap[k] || "").trim(); });
       const importTs = Date.now();
       const batchId = typeof window.genId === "function" ? window.genId("batch_") : ("batch_" + importTs);
       const imported = [];
       let returnsCount = 0;
-      let skippedInvalid = 0;
+      const skipped = typeof window.createSalesSkippedTracker === "function"
+        ? window.createSalesSkippedTracker() : { total: 0, byReason: {} };
 
       // Non-blocking asynchronous chunking (1,000 rows per chunk)
       const CHUNK_SIZE = 1000;
@@ -2102,6 +2171,18 @@ async function handleExcelUpload(e) {
             dateRaw = `${dy}-${dm}-${dd}`;
           }
           const product = String(productRaw || "").trim();
+          const sheetRowNumber = headerRowIndex + idx + 2;
+          const isBlankRow = Object.values(row).every(
+            (v) => v === "" || v === null || v === undefined || String(v).trim() === "",
+          );
+          if (isBlankRow) {
+            if (typeof window.recordSalesSkipped === "function") window.recordSalesSkipped(skipped, "blank", sheetRowNumber);
+            continue;
+          }
+          if (typeof window.isSalesTotalRowText === "function" && window.isSalesTotalRowText(product)) {
+            if (typeof window.recordSalesSkipped === "function") window.recordSalesSkipped(skipped, "total-row", sheetRowNumber);
+            continue;
+          }
 
           const numericValueRaw = parseSalesNumber(valueRaw);
           let numericQuantity =
@@ -2122,8 +2203,18 @@ async function handleExcelUpload(e) {
             parsedDate = parseDateStrict(dateRaw);
           }
 
-          if (!product || isNaN(numericValueRaw)) {
-            skippedInvalid++;
+          if (!product) {
+            if (typeof window.recordSalesSkipped === "function") window.recordSalesSkipped(skipped, "missing-product", sheetRowNumber);
+            continue;
+          }
+          if (!Number.isFinite(numericValueRaw) ||
+              (numericQuantity !== null && !Number.isFinite(numericQuantity))) {
+            if (typeof window.recordSalesSkipped === "function") window.recordSalesSkipped(skipped, "bad-value", sheetRowNumber);
+            continue;
+          }
+          if (map.date && dateRaw !== "" && dateRaw !== null && dateRaw !== undefined &&
+              (!parsedDate || parsedDate.slice(0, 7) !== monthKey)) {
+            if (typeof window.recordSalesSkipped === "function") window.recordSalesSkipped(skipped, "bad-date", sheetRowNumber);
             continue;
           }
 
@@ -2187,9 +2278,16 @@ async function handleExcelUpload(e) {
 
       if (imported.length === 0) {
         if (progress) progress.close();
+        const skippedSummary = typeof window.formatSalesSkippedSummary === "function"
+          ? window.formatSalesSkippedSummary(skipped) : "";
+        const panel = document.getElementById("salesImportResultsPanel");
+        if (panel) {
+          panel.style.display = "block";
+          panel.textContent = `No valid sales rows were found in this file. Previous data was not modified. ${skippedSummary}`;
+        }
         if (typeof showToast === "function") {
           showToast(
-            "No valid sales rows were found in this file. Previous data was not modified.",
+            `No valid sales rows were found in this file. Previous data was not modified. ${skippedSummary}`,
             "warning",
           );
         }
@@ -2206,64 +2304,21 @@ async function handleExcelUpload(e) {
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
 
-      // Transactional storage write: save new batch first, delete old only on success
-      try {
-        if (window.store && window.store.distributorSales) {
-          window.store.distributorSales.addBatch(imported);
-        }
-        if (window.SalesApi && typeof window.SalesApi.isEnabled === "function" && window.SalesApi.isEnabled()) {
-          const allAfterMatch = (window.MASTER_DATA && Array.isArray(window.MASTER_DATA.distributorSales))
-            ? window.MASTER_DATA.distributorSales.filter((r) => r && r.batchId === batchId)
-            : imported;
-          const CHUNK_SIZE = 1500;
-          for (let i = 0; i < allAfterMatch.length; i += CHUNK_SIZE) {
-            await window.SalesApi.postBatch(batchId, allAfterMatch.slice(i, i + CHUNK_SIZE));
-          }
-        }
-        if (window.store && window.store.importBatches) {
-          const uploadNow = (typeof window.getSystemDate === "function" ? window.getSystemDate() : new Date());
-          window.store.importBatches.save({
-            id: batchId,
-            distributorId: distId,
-            month: monthKey,
-            rowCount: imported.length,
-            fileName: file.name,
-            uploadedAt: uploadNow.toISOString(),
-          });
-        }
-        if (
-          replacingPreviousBatch &&
-          existingBatch &&
-          window.store &&
-          window.store.distributorSales
-        ) {
-          if (window.SalesApi && typeof window.SalesApi.isEnabled === "function" && window.SalesApi.isEnabled()) {
-            await window.SalesApi.deleteBatch(existingBatch.id);
-          }
-          window.store.distributorSales.deleteByBatch(existingBatch.id);
-          window.store.importBatches.delete(existingBatch.id);
-        }
-      } catch (saveErr) {
-        try {
-          if (window.SalesApi && typeof window.SalesApi.isEnabled === "function" && window.SalesApi.isEnabled()) {
-            await window.SalesApi.deleteBatch(batchId).catch(() => {});
-          }
-          if (window.store && window.store.distributorSales) {
-            window.store.distributorSales.deleteByBatch(batchId);
-          }
-          if (window.store && window.store.importBatches) {
-            window.store.importBatches.delete(batchId);
-          }
-        } catch (_) {}
-        throw saveErr;
-      }
+      await window.saveSalesImportBatch({
+        batchId,
+        imported,
+        distributorId: distId,
+        monthKey,
+        fileName: file.name,
+        existingBatches: replacingPreviousBatch ? existingBatches : [],
+      });
 
       const totalValue = imported.reduce((sum, r) => sum + r.value, 0);
       const panel = document.getElementById("salesImportResultsPanel");
       if (panel) {
         panel.style.display = "block";
         const replacedNote = replacingPreviousBatch ? " (replaced a previous upload for this month/distributor)" : "";
-        panel.innerHTML = `<svg class="badge-svg-icon text-success" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg> Imported <strong>${imported.length.toLocaleString()}</strong> rows from "${window.escapeHtml(dist.name)}" for ${window.escapeHtml(monthKey)}${replacedNote} (including ${returnsCount} negative return rows). Net value: <strong>${totalValue.toLocaleString()}</strong>. Skipped ${skippedInvalid} incomplete rows.<br><span class="fw-bold">Note:</span> You can link unmatched areas and products in the sections below.`;
+        panel.innerHTML = `<svg class="badge-svg-icon text-success" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg> Imported <strong>${imported.length.toLocaleString()}</strong> rows from "${window.escapeHtml(dist.name)}" for ${window.escapeHtml(monthKey)}${replacedNote} (including ${returnsCount} negative return rows). Net value: <strong>${totalValue.toLocaleString()}</strong>. ${window.escapeHtml(typeof window.formatSalesSkippedSummary === "function" ? window.formatSalesSkippedSummary(skipped) : "")}<br><span class="fw-bold">Note:</span> You can link unmatched areas and products in the sections below.`;
       }
 
       renderImportBatches();

@@ -510,6 +510,18 @@ function showSaveFailureBanner(message) {
   banner.appendChild(retryBtn);
 }
 
+function markMasterDirty() {
+  try {
+    const uid = (window.currentUser && window.currentUser.id) || localStorage.getItem("userId") || "";
+    localStorage.setItem("pharma_master_dirty", JSON.stringify({ at: Date.now(), uid: String(uid) }));
+  } catch (_) {}
+  window.__masterPendingOffline = true;
+}
+function clearMasterDirty() {
+  try { localStorage.removeItem("pharma_master_dirty"); } catch (_) {}
+}
+if (typeof window !== "undefined") { window.markMasterDirty = markMasterDirty; window.clearMasterDirty = clearMasterDirty; }
+
 function saveDataToStorage() {
   try {
     if (!window.MASTER_DATA) return;
@@ -517,6 +529,9 @@ function saveDataToStorage() {
     const { distributorSales, ...cleanMasterData } = window.MASTER_DATA;
     const serialized = assertPayloadBudget(cleanMasterData);
     localStorage.setItem("pharma_master_data", serialized);
+    // Persist the unsynced marker before any push: closing the app offline
+    // used to lose the in-memory flag, and the next pull merged over the edit.
+    if (!window._suppressCloudPush) markMasterDirty();
     if (!window.__masterPushDirty) {
       window.__saveFailed = null;
       clearSaveFailureBanner();
@@ -579,6 +594,37 @@ const PharmaIDB = (() => {
         }
       });
     },
+    async del(key) {
+      const db = await openDB();
+      if (!db) return false;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(STORE_NAME, "readwrite");
+          tx.objectStore(STORE_NAME).delete(key);
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        } catch (_) { resolve(false); }
+      });
+    },
+    async clearPrefix(prefix) {
+      const db = await openDB();
+      if (!db) return false;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(STORE_NAME, "readwrite");
+          const store = tx.objectStore(STORE_NAME);
+          const req = store.openCursor();
+          req.onsuccess = () => {
+            const cursor = req.result;
+            if (!cursor) return;
+            if (String(cursor.key).indexOf(prefix) === 0) cursor.delete();
+            cursor.continue();
+          };
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        } catch (_) { resolve(false); }
+      });
+    },
     async set(key, value) {
       const db = await openDB();
       if (!db) return false;
@@ -620,6 +666,7 @@ function saveSalesDataToStorage() {
   try {
     PharmaIDB.set("distributor_sales_v1", { payload: sales, updatedAtMs: Date.now() });
   } catch (_) {}
+  try { if (!window._suppressCloudPush) localStorage.setItem("pharma_sales_dirty", String(Date.now())); } catch (_) {}
   try {
     if (window.PHARMA_SALES_API !== true && typeof window.pushSalesToCloud === "function" && !window._suppressCloudPush) {
       window.pushSalesToCloud();

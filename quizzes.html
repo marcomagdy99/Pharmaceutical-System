@@ -3,43 +3,44 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0d6efd">
     <link rel="icon" type="image/png" href="images/pharma-icon-192.png">
     <link rel="apple-touch-icon" href="images/pharma-icon-192.png">
     <link rel="manifest" href="manifest.json">
     <title data-i18n="quizzes_title">PharmaCare - Quizzes</title>
-    <script src="js/theme-init.js?v=v2.3.29"></script>
+    <script src="js/theme-init.js?v=v2.3.47"></script>
     <!-- Bootstrap CSS -->
     
     <!-- FontAwesome -->
-    <link rel="stylesheet" href="css/fontawesome.min.css?v=v2.3.29" />
+    <link rel="stylesheet" href="css/fontawesome.min.css?v=v2.3.47" />
     <!-- Google Fonts -->
     <link
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="css/bootstrap.min.css?v=v2.3.29" />
-    <link rel="stylesheet" href="css/style.css?v=v2.3.29" />
-    <link rel="stylesheet" href="css/quizzes.css?v=v2.3.29" />
+    <link rel="stylesheet" href="css/bootstrap.min.css?v=v2.3.47" />
+    <link rel="stylesheet" href="css/style.css?v=v2.3.47" />
+    <link rel="stylesheet" href="css/quizzes.css?v=v2.3.47" />
     <!-- Core configuration and topbar logic loaded in head for instant synchronous paint -->
           <!-- Core Application & Store -->
-    <script src="js/firebase-config.js?v=v2.3.29" defer></script>
-    <script src="js/auth-service.js?v=v2.3.29" defer></script>
-  <script src="js/core-time.js?v=v2.3.29" defer></script>
-  <script src="js/core-default-data.js?v=v2.3.29" defer></script>
-  <script src="js/core-persistence.js?v=v2.3.29" defer></script>
-  <script src="js/core-helpers.js?v=v2.3.29" defer></script>
-  <script src="js/core-engines.js?v=v2.3.29" defer></script>
-  <script src="js/core-nav.js?v=v2.3.29" defer></script>
-  <script src="js/core-shell.js?v=v2.3.29" defer></script>
-  <script src="js/app.js?v=v2.3.29" defer></script>
-    <script src="js/store.js?v=v2.3.29" defer></script>
-    <script src="js/chat-service.js?v=v2.3.29" defer></script>
+    <script src="js/firebase-config.js?v=v2.3.47" defer></script>
+    <script src="js/auth-service.js?v=v2.3.47" defer></script>
+  <script src="js/core-time.js?v=v2.3.47" defer></script>
+  <script src="js/core-default-data.js?v=v2.3.47" defer></script>
+  <script src="js/core-persistence.js?v=v2.3.47" defer></script>
+  <script src="js/core-helpers.js?v=v2.3.47" defer></script>
+  <script src="js/core-engines.js?v=v2.3.47" defer></script>
+  <script src="js/core-nav.js?v=v2.3.47" defer></script>
+  <script src="js/core-shell.js?v=v2.3.47" defer></script>
+  <script src="js/app.js?v=v2.3.47" defer></script>
+    <script src="js/store.js?v=v2.3.47" defer></script>
+    <script src="js/chat-service.js?v=v2.3.47" defer></script>
     <!-- Firebase SDKs for Realtime Cloud Sync -->
-    <script src="js/firebase-sync.js?v=v2.3.29" defer></script>
+    <script src="js/firebase-sync.js?v=v2.3.47" defer></script>
     <!-- Centralized Cache Invalidation & Force Reload helper -->
-    <script src="js/version.js?v=v2.3.29"></script>
-    <script src="js/cache-bust.js?v=v2.3.29" defer></script>
+    <script src="js/version.js?v=v2.3.47"></script>
+    <script src="js/cache-bust.js?v=v2.3.47" defer></script>
   </head>
   <body>
     <div class="app">
@@ -53,7 +54,7 @@
         <!-- Unified Topbar Strip -->
         <!-- Unified Topbar Strip -->
         <header class="topbar" id="topbar">
-        <script src="js/topbar-init.js?v=v2.3.29"></script>
+        <script src="js/topbar-init.js?v=v2.3.47"></script>
       </header>
 
         <div class="content" id="pageContent" style="padding: 1.5rem">
@@ -200,6 +201,15 @@
 
             <!-- Admin/Manager View Sections -->
             <div class="admin-view">
+              <div
+                id="pm-no-products-message"
+                class="alert alert-warning d-none"
+                role="alert"
+                style="border-radius: 14px"
+              >
+                No products assigned to your account yet, so no quizzes are
+                shown. Ask Admin to assign your products in Users.
+              </div>
               <!-- Enter Scores Section (Admin Only) -->
               <div
                 class="card border-0 shadow-sm mb-4"
@@ -401,6 +411,21 @@
                   <!-- Populated via JS: Admin = Global + all lines, PM = own lines only -->
                 </select>
               </div>
+              <div class="mb-3">
+                <label
+                  class="form-label text-secondary fw-medium"
+                  for="new-quiz-product"
+                  >Product</label
+                >
+                <select
+                  class="form-select"
+                  id="new-quiz-product"
+                  style="border-radius: 10px"
+                >
+                  <option value="">No Product (General)</option>
+                  <!-- Populated via JS: products of the chosen line; PM = assigned products only -->
+                </select>
+              </div>
               <div class="mb-4">
                 <label
                   class="form-label text-secondary fw-medium"
@@ -435,11 +460,13 @@
       </div>
     </div>
 
+    <!-- Quiz Confirmation Modal (in-page: native confirm can be auto-cancelled) -->
+
     <!-- Bootstrap JS -->
     
 
     <!-- App Scripts -->
-    <script src="js/quizzes.js?v=v2.3.29" defer></script>
-      <script src="js/bootstrap.bundle.min.js?v=v2.3.29" defer></script>
+    <script src="js/quizzes.js?v=v2.3.47" defer></script>
+      <script src="js/bootstrap.bundle.min.js?v=v2.3.47" defer></script>
   </body>
 </html>

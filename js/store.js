@@ -34,8 +34,29 @@
       .replace(/[أإآ]/g, "ا")
       .replace(/ة/g, "ه")
       .replace(/ى/g, "ي")
+      .replace(/ؤ/g, "و")
+      .replace(/ئ/g, "ي")
       .replace(/[ًٌٍَُِّْـ]/g, "")
       .replace(/\s+/g, " ");
+  }
+
+  // Pharmacy identity for overrides: Arabic name variants match, and a
+  // numeric code ignores leading zeros (00123 = 123) and Arabic-Indic digits.
+  function normPharmacyCode(code) {
+    let c = String(code == null ? "" : code).trim().toLowerCase();
+    c = c.replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d).toString());
+    c = c.replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d).toString());
+    if (/^\d+\.0+$/.test(c)) c = c.split(".")[0];
+    if (/^\d+$/.test(c)) c = c.replace(/^0+(?=\d)/, "");
+    return c;
+  }
+  function pharmacyIdentityMatches(aCode, aName, bCode, bName) {
+    const ac = normPharmacyCode(aCode);
+    const bc = normPharmacyCode(bCode);
+    if (ac && bc) return ac === bc;
+    const an = normArabicKey(aName);
+    const bn = normArabicKey(bName);
+    return Boolean(an && bn && an === bn);
   }
 
   let _idSeq = 0;
@@ -188,6 +209,12 @@
         Promise.resolve(window.syncVisitToCloud(action, payload))
           .then((ok) => {
             if (payload && typeof payload === "object" && action === "delete") {
+              if (ok) {
+                try {
+                  const q = JSON.parse(localStorage.getItem("pharma_visit_delete_queue") || "[]").filter((id) => String(id) !== String(payload.id));
+                  localStorage.setItem("pharma_visit_delete_queue", JSON.stringify(q));
+                } catch (_) {}
+              }
               if (!ok && (typeof navigator === "undefined" || navigator.onLine !== false) && typeof window.showToast === "function") {
                 window.showToast("Visit delete was not confirmed by the server.", "warning");
               }
@@ -494,7 +521,7 @@
         const defaultLine = this._defaultLineId();
         const legacyDistMap = { dist1: "dist_1790626000001", dist2: "dist_1790626000002", dist3: "dist_1790626000003" };
         const targetDist = legacyDistMap[distributorId] || distributorId;
-        return (window.MASTER_DATA.areas || []).find(
+        const matches = (window.MASTER_DATA.areas || []).filter(
           (a) => {
             // Line filter: match if area belongs to the given line
             if (lineId) {
@@ -515,6 +542,10 @@
             );
           },
         );
+        // Marco, 2026-12-30: never guess. The product's line resolves
+        // cross-line matches; still ambiguous inside that line stays
+        // Pending for a manual choice.
+        return matches.length === 1 ? matches[0] : null;
       },
       /**
        * Records that `rawText` from `distributorId`'s sheets refers to
@@ -531,9 +562,16 @@
 
         const allAreas = window.MASTER_DATA && Array.isArray(window.MASTER_DATA.areas) ? window.MASTER_DATA.areas : [];
         
-        // 1. Remove this alias from any area with a different geographic name
+        // 1. Remove this alias from any area with a different geographic name,
+        // and from same-name areas in the chosen area's own line: the manual
+        // choice must be the only match inside that line (cross-line copies
+        // stay, each line resolves to its own area).
+        const chosenLineId = area.lineId || this._defaultLineId();
         allAreas.forEach((otherArea) => {
-          if (normArabicKey(otherArea.name) !== targetNameNormalized && Array.isArray(otherArea.aliases)) {
+          const sameNameSameLine = normArabicKey(otherArea.name) === targetNameNormalized
+            && otherArea.id !== area.id
+            && (otherArea.lineId || this._defaultLineId()) === chosenLineId;
+          if ((normArabicKey(otherArea.name) !== targetNameNormalized || sameNameSameLine) && Array.isArray(otherArea.aliases)) {
             otherArea.aliases = otherArea.aliases.filter(
               (al) =>
                 !((normalizeDistId(al.distributorId) === targetDist || al.distributorId === distributorId) &&
@@ -542,9 +580,12 @@
           }
         });
 
-        // 2. Add alias to ALL areas matching this geographic name across all lines
+        // 2. Add alias to areas matching this geographic name across all
+        // lines, except same-line duplicates of the chosen area (above).
         allAreas.forEach((matchingArea) => {
-          if (normArabicKey(matchingArea.name) === targetNameNormalized) {
+          const sameLineDuplicate = matchingArea.id !== area.id
+            && (matchingArea.lineId || this._defaultLineId()) === chosenLineId;
+          if (normArabicKey(matchingArea.name) === targetNameNormalized && !sameLineDuplicate) {
             if (!Array.isArray(matchingArea.aliases)) matchingArea.aliases = [];
             const exists = matchingArea.aliases.some(
               (al) =>
@@ -869,10 +910,10 @@
           if (maxS > 0) scored.push({ area: a, score: maxS });
         }
         if (!scored.length) return null;
-        scored.sort((x, y) => {
-          if (y.score !== x.score) return y.score - x.score;
-          return (y.area.repId ? 1 : 0) - (x.area.repId ? 1 : 0);
-        });
+        scored.sort((x, y) => y.score - x.score);
+        // Marco, 2026-12-30: the product's line already scoped this; a
+        // tie inside the line is ambiguous, never guess the first area.
+        if (lineId && scored.length > 1 && scored[1].score === scored[0].score) return null;
         return scored[0].area;
       },
       /**
@@ -895,21 +936,26 @@
         const rawTarget = String(nameOrCode).trim().toUpperCase();
         const defaultLine = this._defaultLineId();
 
-        const matches = (window.MASTER_DATA.areas || []).filter((a) => {
+        const exact = [];
+        const partial = [];
+        (window.MASTER_DATA.areas || []).forEach((a) => {
           if (lineId) {
             const areaLine = a.lineId || defaultLine;
-            if (areaLine !== lineId) return false;
+            if (areaLine !== lineId) return;
           }
-          if (a.code && a.code.trim().toUpperCase() === rawTarget) return true;
+          if (a.code && a.code.trim().toUpperCase() === rawTarget) { exact.push(a); return; }
           if (a.name) {
             const na = norm(a.name);
-            if (na === target) return true;
-            if (target.length >= 4 && (na.includes(target) || target.includes(na))) return true;
+            if (na === target) { exact.push(a); return; }
+            if (target.length >= 4 && (na.includes(target) || target.includes(na))) partial.push(a);
           }
-          return false;
         });
 
+        const matches = exact.length ? exact : partial;
         if (!matches.length) return null;
+        // Marco, 2026-12-30: ambiguous inside the product's line stays
+        // Pending for a manual choice, never guess the first area.
+        if (lineId && matches.length > 1) return null;
         return matches.find((a) => a.repId) || matches[0];
       },
       save(areaObj) {
@@ -1449,6 +1495,7 @@
           source: row.source || null,
           planStage: row.plan_stage || row.planStage || null,
           planApprovals: row.plan_approvals || row.planApprovals || {},
+          planChain: Array.isArray(row.plan_chain) ? row.plan_chain : (Array.isArray(row.planChain) ? row.planChain : null),
           approvedBy: row.approved_by || row.approvedBy || null,
           giveawaySamples: Array.isArray(row.giveaway_samples) ? row.giveaway_samples.join(", ") : (row.giveaway_samples ?? row.giveawaySamples ?? ""),
           isOffline: Boolean(row.is_offline ?? row.isOffline),
@@ -1499,7 +1546,7 @@
           // about syncing: rows written before the flag existed have no syncedToCloud
           // at all, and re-posting the whole legacy list on the first reconnect is
           // exactly what that flag was meant to stop.
-          if (v.updated_at || v.serverUpdatedAt) return false;
+          if ((v.updated_at || v.serverUpdatedAt) && !v.pendingEdit) return false;
           return true;
         });
       },
@@ -1520,6 +1567,7 @@
           const ok = await window.syncVisitToCloud("create", visit).catch(() => false);
           if (ok) {
             visit.syncedToCloud = true;
+            delete visit.pendingEdit;
             visit.syncedAt = new Date().toISOString();
             flushed++;
           } else if (visit.syncConflict) {
@@ -1535,6 +1583,13 @@
           (v) => v && !pendingIds.has(String(v.id)) && !v.syncedToCloud
         );
         window.MASTER_DATA.visits = [...still, ...arrivedDuringFlush];
+        // Persist the pruned queue, or a reload resurrects flushed/conflicted rows.
+        if (typeof window.saveDataToStorage === "function") {
+          const prevSup = window._suppressCloudPush;
+          window._suppressCloudPush = true;
+          try { window.saveDataToStorage(); } catch (_) {}
+          window._suppressCloudPush = prevSup;
+        }
         if (refused.length > 0) {
           try {
             if (typeof window.showToast === "function") {
@@ -1561,11 +1616,25 @@
         const v = this.getById(visitId);
         if (!v) return null;
         Object.assign(v, updates);
+        // An edit to a server row must enter the pending queue, or it lives
+        // only in the cache and the next refresh overwrites it unsynced.
+        if (!window.MASTER_DATA.visits) window.MASTER_DATA.visits = [];
+        if (!window.MASTER_DATA.visits.some((x) => x && String(x.id) === String(v.id))) {
+          v.pendingEdit = true;
+          v.syncedToCloud = false;
+          window.MASTER_DATA.visits.unshift(v);
+        } else if (v.updated_at || v.serverUpdatedAt) {
+          v.pendingEdit = true;
+        }
         autoSave("visits", "update", v);
         return v;
       },
       delete(visitId) {
         const targetId = String(visitId);
+        try {
+          const q = JSON.parse(localStorage.getItem("pharma_visit_delete_queue") || "[]");
+          if (!q.includes(targetId)) { q.push(targetId); localStorage.setItem("pharma_visit_delete_queue", JSON.stringify(q)); }
+        } catch (_) {}
         window.MASTER_DATA.visits = (window.MASTER_DATA.visits || []).filter(
           (v) => v && String(v.id) !== targetId,
         );
@@ -1696,26 +1765,35 @@
       getById(id) {
         return (window.MASTER_DATA.pharmacyOverrides || []).find((o) => o.id === id);
       },
+      _lineIdOf(override) {
+        if (!override) return null;
+        if (override.mode === "bulk" && override.lineId) return override.lineId;
+        const areaId = override.areaId ||
+          (Array.isArray(override.splits) && override.splits[0] ? override.splits[0].areaId : null);
+        const area = areaId && store.areas ? store.areas.getById(areaId) : null;
+        return (area && area.lineId) || override.lineId || null;
+      },
+      findDuplicate(overrideObj) {
+        if (!overrideObj || !overrideObj.distributorId) return null;
+        const targetDist = normalizeDistId(overrideObj.distributorId);
+        const newLine = this._lineIdOf(overrideObj);
+        return (window.MASTER_DATA.pharmacyOverrides || []).find((o) => {
+          if (overrideObj.id && o.id === overrideObj.id) return false;
+          if (normalizeDistId(o.distributorId) !== targetDist && o.distributorId !== overrideObj.distributorId) return false;
+          if (!pharmacyIdentityMatches(o.pharmacyCode, o.pharmacyName, overrideObj.pharmacyCode, overrideObj.pharmacyName)) return false;
+          const oldLine = this._lineIdOf(o);
+          return !newLine || !oldLine || newLine === oldLine;
+        }) || null;
+      },
       findMatch(distributorId, pharmacyCode, pharmacyName, month = null, lineId = null) {
         if (!distributorId) return null;
-        const cleanCode = String(pharmacyCode || "").trim().toLowerCase();
-        const cleanName = String(pharmacyName || "").trim().toLowerCase();
-        if (!cleanCode && !cleanName) return null;
+        if (!normPharmacyCode(pharmacyCode) && !normArabicKey(pharmacyName)) return null;
 
-        const legacyDistMap = { dist1: "dist_1790626000001", dist2: "dist_1790626000002", dist3: "dist_1790626000003" };
-        const targetDist = legacyDistMap[distributorId] || distributorId;
+        const targetDist = normalizeDistId(distributorId);
 
         return (window.MASTER_DATA.pharmacyOverrides || []).find((o) => {
-          const oDist = legacyDistMap[o.distributorId] || o.distributorId;
-          if (oDist !== targetDist && o.distributorId !== distributorId) return false;
-
-          let matchesIdentity = false;
-          if (cleanCode && o.pharmacyCode) {
-            matchesIdentity = String(o.pharmacyCode).trim().toLowerCase() === cleanCode;
-          } else if (cleanName && o.pharmacyName) {
-            matchesIdentity = String(o.pharmacyName).trim().toLowerCase() === cleanName;
-          }
-          if (!matchesIdentity) return false;
+          if (normalizeDistId(o.distributorId) !== targetDist && o.distributorId !== distributorId) return false;
+          if (!pharmacyIdentityMatches(o.pharmacyCode, o.pharmacyName, pharmacyCode, pharmacyName)) return false;
 
           // If lineId is specified, ensure this override's target area matches this line
           if (lineId && o.areaId && store.areas) {
@@ -1764,7 +1842,11 @@
       },
       save(overrideObj) {
         if (!window.MASTER_DATA.pharmacyOverrides) window.MASTER_DATA.pharmacyOverrides = [];
-        const list = window.MASTER_DATA.pharmacyOverrides;
+        let list = window.MASTER_DATA.pharmacyOverrides;
+        // Same pharmacy + same line replaces the existing override instead
+        // of coexisting with it (the first match used to win forever).
+        const duplicate = this.findDuplicate(overrideObj);
+        if (duplicate && !overrideObj.id) overrideObj = { ...overrideObj, id: duplicate.id };
         const idx = overrideObj.id ? list.findIndex((o) => o.id === overrideObj.id) : -1;
         const item = {
           ...overrideObj,
@@ -1790,6 +1872,13 @@
         } else {
           item.createdAt = item.createdAt || new Date().toISOString();
           list.unshift(item);
+        }
+        // Drop any other legacy duplicates of the same pharmacy+line.
+        let extra = this.findDuplicate({ ...item, id: item.id });
+        while (extra) {
+          window.MASTER_DATA.pharmacyOverrides = window.MASTER_DATA.pharmacyOverrides.filter((o) => o.id !== extra.id);
+          list = window.MASTER_DATA.pharmacyOverrides;
+          extra = this.findDuplicate({ ...item, id: item.id });
         }
         autoSave("pharmacyOverrides", idx >= 0 ? "update" : "create", item);
         return item;
@@ -1890,7 +1979,7 @@
         // an empty chain waits on the admin, never auto-approves.
         const reqRoleLoc = repUserLoc ? normalizeRoleLocal(repUserLoc.role) : "";
         let chainLoc = [];
-        if (wf.requireDm) chainLoc.push("dm");
+        if (wf.requireDm !== false) chainLoc.push("dm");
         if (wf.requireLm) chainLoc.push("lm");
         if (wf.requireBu) chainLoc.push("bu");
         if (reqRoleLoc === "district_manager") chainLoc = chainLoc.filter((s) => s !== "dm");
@@ -2284,13 +2373,24 @@
         if (!line || !Array.isArray(line.products) || !rawText) return;
         const prod = line.products.find((p) => p.id === productId);
         if (!prod) return;
-        if (!Array.isArray(prod.aliases)) prod.aliases = [];
-        const normalized = String(rawText).trim().toLowerCase();
+        const normalized = normArabicKey(rawText);
         const targetDist = normalizeDistId(distributorId);
+        // Linking moves the alias: the same distributor text cannot stay
+        // mapped to the old product too (same rule as area aliases).
+        (window.MASTER_DATA.productLines || []).forEach((otherLine) => {
+          (Array.isArray(otherLine.products) ? otherLine.products : []).forEach((otherProd) => {
+            if (otherProd === prod || !Array.isArray(otherProd.aliases)) return;
+            otherProd.aliases = otherProd.aliases.filter(
+              (al) => !((normalizeDistId(al.distributorId) === targetDist || al.distributorId === distributorId) &&
+                normArabicKey(al.rawText) === normalized),
+            );
+          });
+        });
+        if (!Array.isArray(prod.aliases)) prod.aliases = [];
         const exists = prod.aliases.some(
           (al) =>
             (normalizeDistId(al.distributorId) === targetDist || al.distributorId === distributorId) &&
-            String(al.rawText).trim().toLowerCase() === normalized,
+            normArabicKey(al.rawText) === normalized,
         );
         if (!exists) {
           prod.aliases.push({ distributorId: targetDist, rawText: String(rawText).trim() });
@@ -2560,11 +2660,23 @@
         autoSave("distributors", idx >= 0 ? "update" : "create", savedDist);
         return savedDist;
       },
+      // Marco, 2026-12-30: a distributor with sales cannot be deleted
+      // (it would rewrite past Achievements). Re-uploading a corrected
+      // sheet replaces by distributor+month instead. The server enforces
+      // the same against the sales ledger.
+      hasSales(distId) {
+        const targetDist = normalizeDistId(distId);
+        const sameDist = (id) => normalizeDistId(id) === targetDist || id === distId;
+        return (window.MASTER_DATA.distributorSales || []).some((r) => r && sameDist(r.distributorId))
+          || (window.MASTER_DATA.importBatches || []).some((b) => b && sameDist(b.distributorId));
+      },
       delete(distId) {
+        if (this.hasSales(distId)) return false;
         window.MASTER_DATA.distributors = (
           window.MASTER_DATA.distributors || []
         ).filter((d) => d.id !== distId);
         autoSave("distributors", "delete", { id: distId });
+        return true;
       },
     },
 
@@ -2675,6 +2787,12 @@
       getById(id) {
         return this.getAll().find((b) => b.id === id);
       },
+      findAll(distributorId, month) {
+        const targetDist = normalizeDistId(distributorId);
+        return this.getAll().filter(
+          (b) => (normalizeDistId(b.distributorId) === targetDist || b.distributorId === distributorId) && b.month === month,
+        );
+      },
       find(distributorId, month, fileName = null) {
         if (fileName) {
           return this.getAll().find(
@@ -2779,29 +2897,50 @@
        * real Area for them once, via areas.addAlias().
        */
       getPendingAreaTexts() {
-        const rows = this.getAll().filter((s) => !s.repId && !s.areaId && s.areaRaw);
+        // Mirror applyAreaMatching exactly: matching is line-scoped and
+        // gated on the product being matched to a line. A text resolved
+        // only for another line is still pending for this row's line --
+        // hiding it left stuck rows invisible. With no line yet, any-line
+        // resolution counts (the row is pending product, not pending area).
+        const rows = this.getAll().filter(
+          (s) => s.salesType !== "bulk" && !s.splitParentId && !s.repId && !s.areaId && s.areaRaw,
+        );
         const seen = {};
         const pending = [];
         const resolvedCache = new Map();
         rows.forEach((row) => {
-          const normKey = normArabicKey(row.areaRaw);
-          const cacheKey = row.distributorId + "||" + normKey;
-          if (seen[cacheKey]) {
-            seen[cacheKey].count++;
-            return;
+          let rowLineId = row.lineId || null;
+          if (!rowLineId && row.productId && store.productLines.findProductById) {
+            const pm = store.productLines.findProductById(row.productId);
+            if (pm && pm.line) rowLineId = pm.line.id;
           }
+          const normKey = normArabicKey(row.areaRaw);
+          const cacheKey = row.distributorId + "||" + (rowLineId || "") + "||" + normKey + "||" + normPharmacyCode(row.pharmacyCode) + "||" + normArabicKey(row.pharmacyName);
           let isResolved = resolvedCache.get(cacheKey);
           if (isResolved === undefined) {
+            const override = store.pharmacyOverrides && typeof store.pharmacyOverrides.findMatchForRow === "function"
+              ? store.pharmacyOverrides.findMatchForRow(row) : null;
+            const overrideArea = override && override.areaId && store.areas ? store.areas.getById(override.areaId) : null;
             isResolved = Boolean(
-              store.areas.findByAliasText(row.distributorId, row.areaRaw) ||
-              (typeof store.areas.findByBrickName === "function" && store.areas.findByBrickName(row.areaRaw)) ||
-              (typeof store.areas.findByNameOrCode === "function" && store.areas.findByNameOrCode(row.areaRaw))
+              (overrideArea && (!rowLineId || !overrideArea.lineId || overrideArea.lineId === rowLineId)) ||
+              (rowLineId
+                ? store.areas.findByAliasTextForLine(row.distributorId, row.areaRaw, rowLineId) ||
+                  (typeof store.areas.findByBrickNameForLine === "function" && store.areas.findByBrickNameForLine(row.areaRaw, rowLineId)) ||
+                  (typeof store.areas.findByNameOrCode === "function" && store.areas.findByNameOrCode(row.areaRaw, rowLineId))
+                : store.areas.findByAliasText(row.distributorId, row.areaRaw) ||
+                  (typeof store.areas.findByBrickName === "function" && store.areas.findByBrickName(row.areaRaw)) ||
+                  (typeof store.areas.findByNameOrCode === "function" && store.areas.findByNameOrCode(row.areaRaw)))
             );
             resolvedCache.set(cacheKey, isResolved);
           }
           if (isResolved) return;
+          const entryKey = row.distributorId + "||" + normKey;
+          if (seen[entryKey]) {
+            seen[entryKey].count++;
+            return;
+          }
           const entry = { distributorId: row.distributorId, areaRaw: row.areaRaw, count: 1 };
-          seen[cacheKey] = entry;
+          seen[entryKey] = entry;
           pending.push(entry);
         });
         return pending;
@@ -2982,20 +3121,11 @@
         const lmId = chainIds.lmId;
         const targetDistId = normalizeDistId(override.distributorId);
 
-        const cleanCode = String(override.pharmacyCode || "").trim().toLowerCase();
-        const cleanName = String(override.pharmacyName || "").trim().toLowerCase();
-
         let updatedCount = 0;
         this.getAll().forEach((row) => {
           if (normalizeDistId(row.distributorId) !== targetDistId) return;
 
-          let matches = false;
-          if (cleanCode && row.pharmacyCode) {
-            matches = String(row.pharmacyCode).trim().toLowerCase() === cleanCode;
-          } else if (cleanName && row.pharmacyName) {
-            matches = String(row.pharmacyName).trim().toLowerCase() === cleanName;
-          }
-          if (!matches) return;
+          if (!pharmacyIdentityMatches(override.pharmacyCode, override.pharmacyName, row.pharmacyCode, row.pharmacyName)) return;
 
           // Only apply override to rows of the same line (if the override targets a specific line)
           if (targetLineId && row.lineId && row.lineId !== targetLineId) return;
@@ -3044,8 +3174,6 @@
        */
       revertPharmacyOverride(override) {
         if (!override || !override.distributorId) return 0;
-        const cleanCode = String(override.pharmacyCode || "").trim().toLowerCase();
-        const cleanName = String(override.pharmacyName || "").trim().toLowerCase();
         const overrideArea = override.areaId && store.areas ? store.areas.getById(override.areaId) : null;
         const revertLineId = overrideArea ? overrideArea.lineId : override.lineId || null;
 
@@ -3058,13 +3186,7 @@
         this.getAll().forEach((row) => {
           if (normalizeDistId(row.distributorId) !== targetDist && row.distributorId !== override.distributorId) return;
 
-          let matches = false;
-          if (cleanCode && row.pharmacyCode) {
-            matches = String(row.pharmacyCode).trim().toLowerCase() === cleanCode;
-          } else if (cleanName && row.pharmacyName) {
-            matches = String(row.pharmacyName).trim().toLowerCase() === cleanName;
-          }
-          if (!matches) return;
+          if (!pharmacyIdentityMatches(override.pharmacyCode, override.pharmacyName, row.pharmacyCode, row.pharmacyName)) return;
 
           // Only revert if row belongs to the overridden line
           if (revertLineId && row.lineId && row.lineId !== revertLineId) return;
@@ -3456,8 +3578,8 @@
             rows.forEach((r) => { r.salesType = "private"; });
             return;
           }
-          if (forced && !weights.length) {
-            skippedNoWeights++;
+          if (!weights.length || !(weights.reduce((a, w) => a + (parseFloat(w.weight) || 0), 0) > 0)) {
+            if (forced) skippedNoWeights++;
             rows.forEach((r) => { r.salesType = "private"; });
             return;
           }
@@ -3490,7 +3612,10 @@
             }
             if (hasQty) {
               r.cappedQty = r.quantity;
-              r.quantity = Math.round(rowQty * (1 - surplusRatio) * 100) / 100;
+              // A missing quantity stays missing, never capped into 0.
+              r.quantity = (r.quantity === null || r.quantity === undefined)
+                ? null
+                : Math.round(rowQty * (1 - surplusRatio) * 100) / 100;
               r.value = Math.round(rowValue * (1 - surplusRatio) * 100) / 100;
             } else {
               r.cappedQty = r.value;
@@ -3502,9 +3627,16 @@
             }
           });
 
-          // Distribute surplus to each brick by weight % (absorb rounding remainder on last brick when weights sum to 100%)
+          // Distribute surplus by weight, renormalized proportionally:
+          // weights that no longer sum to 100 (e.g. an area was deleted)
+          // must neither lose nor duplicate surplus. Last brick absorbs
+          // the rounding remainder.
           const weightSum = weights.reduce((acc, w) => acc + (parseFloat(w.weight) || 0), 0);
-          const absorbRemainder = Math.abs(weightSum - 100) < 0.01;
+          if (!(weightSum > 0)) {
+            if (forced) skippedNoWeights++;
+            return;
+          }
+          const absorbRemainder = true;
           const totalSurplusQty = hasQty ? Math.round(surplus * 100) / 100 : null;
           const totalSurplusVal = Math.round((hasQty ? totalValue * surplusRatio : surplus) * 100) / 100;
           let allocatedQty = 0;
@@ -3516,13 +3648,13 @@
             const shareQty = hasQty
               ? (isLast
                 ? Math.round((totalSurplusQty - allocatedQty) * 100) / 100
-                : Math.round(surplus * (w.weight / 100) * 100) / 100)
+                : Math.round(surplus * ((parseFloat(w.weight) || 0) / weightSum) * 100) / 100)
               : null;
             const shareValue = isLast
               ? Math.round((totalSurplusVal - allocatedVal) * 100) / 100
               : (hasQty
-                ? Math.round(totalValue * surplusRatio * (w.weight / 100) * 100) / 100
-                : Math.round(surplus * (w.weight / 100) * 100) / 100);
+                ? Math.round(totalValue * surplusRatio * ((parseFloat(w.weight) || 0) / weightSum) * 100) / 100
+                : Math.round(surplus * ((parseFloat(w.weight) || 0) / weightSum) * 100) / 100);
             if (hasQty) allocatedQty = Math.round((allocatedQty + shareQty) * 100) / 100;
             allocatedVal = Math.round((allocatedVal + shareValue) * 100) / 100;
 
@@ -3531,7 +3663,7 @@
             const bulkRow = {
               id: "bulk_" + stamp + "_" + seq++ + "_" + Math.floor(Math.random() * 100000),
               salesType: "bulk",
-              bulkWeight: w.weight,
+              bulkWeight: Math.round(((parseFloat(w.weight) || 0) / weightSum) * 100 * 10000) / 10000,
               originalSaleId: rows[0].id,
               batchId: rows[0].batchId,
               distributorId: rows[0].distributorId,
@@ -3558,17 +3690,26 @@
 
         // 3. Per product
         Object.entries(productMap).forEach(([productId, pInfo]) => {
-          const weights = allWeights.filter((w) => w.productId === productId);
+          // Only weights pointing at a live area of this line can receive
+          // surplus; the rest is renormalized over the survivors above.
+          const weights = allWeights.filter((w) => {
+            if (w.productId !== productId || !(parseFloat(w.weight) > 0)) return false;
+            const area = areaById.get(w.areaId);
+            return Boolean(area && (!area.lineId || area.lineId === pInfo.lineId));
+          });
           const prodSales = sales.filter((s) => s.productId === productId);
           if (!prodSales.length) return;
 
           // Group by (distributor + pharmacy identity + month); split forced-bulk rows apart
           const groups = {};
           prodSales.forEach((s) => {
-            const pharmKey =
-              (s.distributorId || "") + "||" +
-              (s.pharmacyCode || "").trim().toLowerCase() + "||" +
-              (s.pharmacyName || "").trim().toLowerCase();
+            const codeKey = normPharmacyCode(s.pharmacyCode);
+            const nameKey = normArabicKey(s.pharmacyName);
+            // Anonymous rows (no code, no name) are not one pharmacy:
+            // each stands alone so strangers never share a cutPoint.
+            const pharmKey = (codeKey || nameKey)
+              ? (s.distributorId || "") + "||" + (codeKey ? "code:" + codeKey : "name:" + nameKey)
+              : (s.distributorId || "") + "||anon:" + s.id;
             const groupKey = pharmKey + "||" + (s.month || "");
             if (!groups[groupKey]) groups[groupKey] = { month: s.month, forcedRows: [], normalRows: [] };
             const ov = store.pharmacyOverrides ? store.pharmacyOverrides.findMatchForRow(s) : null;
@@ -4246,6 +4387,13 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
   window.addEventListener("online", function () {
     try {
       if (window.store && window.store.visits) {
+        try {
+          const q = JSON.parse(localStorage.getItem("pharma_visit_delete_queue") || "[]");
+          q.forEach((id) => { if (typeof window.syncVisitToCloud === "function") window.syncVisitToCloud("delete", { id }).then((ok) => {
+            if (!ok) return;
+            try { const cur = JSON.parse(localStorage.getItem("pharma_visit_delete_queue") || "[]").filter((x) => String(x) !== String(id)); localStorage.setItem("pharma_visit_delete_queue", JSON.stringify(cur)); } catch (_) {}
+          }).catch(() => {}); });
+        } catch (_) {}
         window.store.visits.flush();
         window.store.visits.refresh();
       }

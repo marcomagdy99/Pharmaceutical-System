@@ -603,7 +603,7 @@
       const planStateFor = (ownerId) => {
         const owner = allUsers.find((u) => u.id === ownerId);
         const ownerRole = owner ? _getNormRole(owner) : role;
-        if (ownerRole === "admin" || role === "admin") return { status: "planned", planStage: null };
+        if (ownerRole === "admin" || role === "admin") return { status: "planned", planStage: null, planChain: [] };
         let chain = [];
         if (!plansWf || plansWf.requireDm !== false) chain.push("dm");
         if (plansWf && plansWf.requireLm) chain.push("lm");
@@ -611,7 +611,7 @@
         if (ownerRole === "district_manager") chain = chain.filter((s) => s !== "dm");
         else if (ownerRole === "line_manager") chain = chain.filter((s) => s !== "dm" && s !== "lm");
         else if (ownerRole === "business_unit") chain = [];
-        return { status: "pending_approval", planStage: chain[0] || "admin" };
+        return { status: "pending_approval", planStage: chain[0] || "admin", planChain: chain };
       };
       const isCurrentlyOffline = typeof navigator !== "undefined" && navigator.onLine === false;
 
@@ -645,6 +645,7 @@
           comment: "",
           status: planStateFor(itemRepId).status,
           planStage: planStateFor(itemRepId).planStage,
+          planChain: planStateFor(itemRepId).planChain,
           source: "plan",
           createdAt: nowStamp.toISOString(),
           insertionDate: todayStr,
@@ -669,6 +670,15 @@
             try { window.syncVisitToCloud("create", v); } catch (e) {}
           });
         }
+      }
+      if (window.notifyPlanApprover) {
+        const _seenNotify = new Set();
+        createdVisits.forEach((v) => {
+          const k = v.repId + "_" + (v.planStage || "");
+          if (_seenNotify.has(k)) return;
+          _seenNotify.add(k);
+          window.notifyPlanApprover(v, currentUser);
+        });
       }
       resetSaveBtn();
       _bulkSelectedIds.clear();

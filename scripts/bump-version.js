@@ -21,10 +21,9 @@ let targetVersion = process.argv[2];
 
 if (!targetVersion) {
   const swContent = fs.readFileSync(swPath, 'utf8');
-  const m = swContent.match(/const CACHE_VERSION = ['"]v(\d+)['"];/);
+  const m = swContent.match(/const CACHE_VERSION = ['"]v(\d+)\.(\d+)\.(\d+)['"];/);
   if (m) {
-    const nextNum = parseInt(m[1], 10) + 1;
-    targetVersion = 'v' + nextNum;
+    targetVersion = `v${m[1]}.${m[2]}.${parseInt(m[3], 10) + 1}`;
   } else {
     targetVersion = 'v' + Date.now();
   }

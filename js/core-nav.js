@@ -455,60 +455,43 @@ function getNavPendingCount(itemId, user) {
     const allVisits = (window.store && window.store.visits && typeof window.store.visits.getAll === "function"
       ? window.store.visits.getAll()
       : (window.MASTER_DATA && window.MASTER_DATA.visits)) || [];
-    if (role === "admin") {
-      return allVisits.filter((v) => v.status === "pending_approval").length;
-    }
+    const pending = allVisits.filter((v) => v.status === "pending_approval" || v.status === "pending");
+    if (role === "admin") return pending.length;
     const allUsers = (window.store && window.store.users && typeof window.store.users.getAll === "function"
       ? window.store.users.getAll()
       : (window.MASTER_DATA && window.MASTER_DATA.users)) || [];
-    let subRepIds = [];
-    if (role === "line_manager" || role === "business_unit") {
-      const subs = typeof window.getAllSubordinates === "function" ? window.getAllSubordinates(user.id) : [];
-      const subReps = subs.filter((s) => normalizeRole(s.role) === "medical_rep");
-      const plansWf = (window.WorkflowEngine && typeof window.WorkflowEngine.getWorkflows === "function" && window.WorkflowEngine.getWorkflows().plans)
-        || (window.store && window.store.companySettings && typeof window.store.companySettings.get === "function" && window.store.companySettings.get()?.approvalWorkflows?.plans)
-        || (window.MASTER_DATA && window.MASTER_DATA.companySettings && window.MASTER_DATA.companySettings.approvalWorkflows?.plans)
-        || {};
-      const stageActive = role === "line_manager" ? Boolean(plansWf.requireLm) : Boolean(plansWf.requireBu);
-
-      const repsWithVacantDm = new Set(
-        subReps
-          .filter((rep) => {
-            const directMgrId = rep.dmId || rep.managerId;
-            if (!directMgrId) return true;
-            const directMgr = allUsers.find((u) => {
-              if (u.id !== directMgrId) return false;
-              const nr = normalizeRole(u.role);
-              return nr === "district_manager" || nr === "dm" || nr === "line_manager" || nr === "lm";
-            });
-            if (!directMgr) return true;
-            return (directMgr.status || "Active").toLowerCase() !== "active";
-          })
-          .map((s) => s.id)
-      );
-      const allSubRepIds = new Set(subReps.map((s) => s.id));
-      return allVisits.filter((v) => {
-        if (v.status !== "pending_approval" || !allSubRepIds.has(v.repId)) return false;
-        if (repsWithVacantDm.has(v.repId)) return true;
-        if (!stageActive) return false;
-        if (role === "line_manager") {
-          return (!v.approvals || !v.approvals.dm || v.approvals.dm.status === "approved") &&
-            (!v.approvals || !v.approvals.lm || v.approvals.lm.status === "pending");
-        }
-        return (!v.approvals || !v.approvals.lm || v.approvals.lm.status === "approved") &&
-          (!v.approvals || !v.approvals.bu || v.approvals.bu.status === "pending");
+    const byId = new Map(allUsers.map((u) => [u.id, u]));
+    const plansWf = (window.WorkflowEngine && typeof window.WorkflowEngine.getWorkflows === "function" && window.WorkflowEngine.getWorkflows().plans)
+      || (window.store && window.store.companySettings && typeof window.store.companySettings.get === "function" && window.store.companySettings.get()?.approvalWorkflows?.plans)
+      || (window.MASTER_DATA && window.MASTER_DATA.companySettings && window.MASTER_DATA.companySettings.approvalWorkflows?.plans)
+      || {};
+    const stageOf = (v) => v.planStage || (plansWf.requireDm === false ? (plansWf.requireLm ? "lm" : plansWf.requireBu ? "bu" : "admin") : "dm");
+    const dmActiveFor = (owner) => {
+      if (!owner) return false;
+      const dm = byId.get(owner.dmId || owner.managerId);
+      return Boolean(dm) && normalizeRole(dm.role) === "district_manager" &&
+        dm.isActive !== false && String(dm.status || "Active").toLowerCase() === "active";
+    };
+    if (role === "district_manager") {
+      return pending.filter((v) => {
+        if (stageOf(v) !== "dm") return false;
+        const owner = byId.get(v.repId);
+        return owner && (owner.managerId === user.id || owner.dmId === user.id);
       }).length;
-    } else {
-      const subordinateReps = allUsers.filter(
-        (u) =>
-          normalizeRole(u.role) === "medical_rep" &&
-          (u.dmId === user.id || u.districtManagerId === user.id || u.managerId === user.id),
-      );
-      subRepIds = subordinateReps.map((r) => r.id);
     }
-    return allVisits.filter(
-      (v) => v.status === "pending_approval" && subRepIds.includes(v.repId),
-    ).length;
+    // LM / BU: own stage in subtree, plus Acting DM when the DM chair is vacant
+    const subs = typeof window.getAllSubordinates === "function" ? window.getAllSubordinates(user.id) : [];
+    const subIds = new Set(subs.map((x) => x.id));
+    const ownStage = role === "line_manager" ? "lm" : "bu";
+    return pending.filter((v) => {
+      if (!subIds.has(v.repId)) return false;
+      const stage = stageOf(v);
+      if (stage === ownStage) return true;
+      if (stage === "dm" && !dmActiveFor(byId.get(v.repId))) {
+        return role === "line_manager" || !(Array.isArray(v.planChain) ? v.planChain.includes("lm") : plansWf.requireLm);
+      }
+      return false;
+    }).length;
   }
 
   if (itemId === "leaves") {
@@ -516,77 +499,31 @@ function getNavPendingCount(itemId, user) {
       (window.store && window.store.leaves
         ? window.store.leaves.getAll()
         : (window.MASTER_DATA && window.MASTER_DATA.leaves)) || [];
-
-    if (role === "admin" || role === "hr") {
-      return allLeaves.filter(
-        (l) =>
-          l.status === "pending" &&
-          (!l.approvals || !l.approvals.dm || l.approvals.dm.status === "approved") &&
-          (!l.approvals || !l.approvals.lm || l.approvals.lm.status === "approved") &&
-          (!l.approvals || !l.approvals.bu || l.approvals.bu.status === "approved") &&
-          (!l.approvals || !l.approvals.hr || l.approvals.hr.status === "pending"),
-      ).length;
-    }
-
-    if (role === "district_manager") {
-      const allUsers = (window.store && window.store.users && typeof window.store.users.getAll === "function"
-        ? window.store.users.getAll()
-        : (window.MASTER_DATA && window.MASTER_DATA.users)) || [];
-      const subReps = allUsers.filter(
-        (u) =>
-          normalizeRole(u.role) === "medical_rep" &&
-          (u.dmId === user.id || u.districtManagerId === user.id || u.managerId === user.id),
-      );
-      const subRepIds = subReps.map((r) => r.id);
-      return allLeaves.filter(
-        (l) =>
-          l.status === "pending" &&
-          subRepIds.includes(l.userId) &&
-          (!l.approvals || !l.approvals.dm || l.approvals.dm.status === "pending"),
-      ).length;
-    }
-
-    if (role === "line_manager") {
-      const allUsers = (window.store && window.store.users && typeof window.store.users.getAll === "function"
-        ? window.store.users.getAll()
-        : (window.MASTER_DATA && window.MASTER_DATA.users)) || [];
-      let subIds = [];
-      if (typeof window.getAllSubordinates === "function") {
-        subIds = window.getAllSubordinates(user.id).map((u) => u.id);
-      } else {
-        const myDms = allUsers.filter((u) => u.managerId === user.id || u.dmId === user.id).map((d) => d.id);
-        const myReps = allUsers.filter((u) => myDms.includes(u.managerId) || myDms.includes(u.dmId) || u.managerId === user.id || u.dmId === user.id).map((r) => r.id);
-        subIds = [...new Set([...myDms, ...myReps])];
-      }
-
-      return allLeaves.filter(
-        (l) =>
-          l.status === "pending" &&
-          subIds.includes(l.userId) &&
-          l.approvals &&
-          (!l.approvals.dm || l.approvals.dm.status === "approved") &&
-          l.approvals.lm &&
-          l.approvals.lm.status === "pending",
-      ).length;
-    }
-
-    if (role === "business_unit") {
-      const subIds = typeof window.getAllSubordinates === "function"
+    const allUsers = (window.store && window.store.users && typeof window.store.users.getAll === "function"
+      ? window.store.users.getAll()
+      : (window.MASTER_DATA && window.MASTER_DATA.users)) || [];
+    // The server writes pending_dm/lm/bu/hr/admin; the badge counts only the
+    // step actually waiting on this role, same as the Dashboard cards.
+    const stageOf = (l) => {
+      const st = String(l.status || "").toLowerCase();
+      if (st.startsWith("pending_")) return st.replace("pending_", "");
+      if (st !== "pending") return null;
+      const app = l.approvals || {};
+      return ["dm", "lm", "bu", "hr", "admin"].find(
+        (k) => app[k] && String(app[k].status || "").toLowerCase() === "pending") || null;
+    };
+    const subIds = new Set(
+      typeof window.getAllSubordinates === "function"
         ? window.getAllSubordinates(user.id).map((u) => u.id)
-        : [];
-      return allLeaves.filter(
-        (l) =>
-          l.status === "pending" &&
-          subIds.includes(l.userId) &&
-          l.approvals &&
-          (!l.approvals.dm || l.approvals.dm.status === "approved") &&
-          (!l.approvals.lm || l.approvals.lm.status === "approved") &&
-          l.approvals.bu &&
-          l.approvals.bu.status === "pending",
-      ).length;
-    }
-
-    return 0;
+        : allUsers.filter((u) => u.managerId === user.id || u.dmId === user.id).map((u) => u.id));
+    const myStage = { district_manager: "dm", line_manager: "lm", business_unit: "bu", hr: "hr", admin: "admin" }[role];
+    if (!myStage) return 0;
+    return allLeaves.filter((l) => {
+      if (stageOf(l) !== myStage) return false;
+      if (l.userId === user.id) return false;
+      if (role === "hr" || role === "admin") return true;
+      return subIds.has(l.userId);
+    }).length;
   }
 
   return 0;
@@ -611,6 +548,18 @@ function renderSidebarNavList(items, resolved, user, lang) {
     `;
   }).join("");
 }
+
+function getUserPhotoUrl(user) {
+  if (!user) return "";
+  let photo = user.photoURL || user.photo_url || "";
+  if (!photo && window.MASTER_DATA && Array.isArray(window.MASTER_DATA.users)) {
+    const rec = window.MASTER_DATA.users.find((u) => u && String(u.id) === String(user.id));
+    if (rec) photo = rec.photoURL || rec.photo_url || "";
+  }
+  photo = String(photo || "").trim();
+  return /^(https:\/\/|images\/|data:image\/(png|jpeg|jpg|webp|gif);base64,)/i.test(photo) ? photo : "";
+}
+window.getUserPhotoUrl = getUserPhotoUrl;
 
 function renderSidebar(activePage) {
   const resolved = activePage || resolveActivePage();
@@ -653,9 +602,9 @@ function renderSidebar(activePage) {
     </div>
 
     <div class="sidebar-user-header-card">
-      <div class="sidebar-user-avatar">
-        ${window.escapeHtml(userInitials)}
-      </div>
+      <div class="sidebar-user-avatar">${getUserPhotoUrl(user)
+        ? `<img class="user-avatar-img" src="${window.escapeHtml(getUserPhotoUrl(user))}" alt="">`
+        : window.escapeHtml(userInitials)}</div>
       <div class="sidebar-user-details">
         <div class="sidebar-user-name">
           ${window.escapeHtml(user.name)}
@@ -714,8 +663,9 @@ function renderTopbar(force = false) {
   const { isImpersonating, originalAdmin } = getImpersonationInfo();
   const originalAdminName = originalAdmin ? (originalAdmin.name || "Admin") : "";
 
+  const userPhotoUrl = getUserPhotoUrl(user);
   const pendingBadgeSig = `${getNavPendingCount("plans-review", user)}_${getNavPendingCount("leaves", user)}_${getNavPendingCount("chat", user)}_${getNavPendingCount("activities", user)}`;
-  const renderStateKey = `${user.id}_${user.name || ""}_${user.role}_${lang}_${activePage}_${theme}_${isImpersonating ? "imp" : "norm"}_${pendingBadgeSig}`;
+  const renderStateKey = `${user.id}_${user.name || ""}_${user.role}_${lang}_${activePage}_${theme}_${isImpersonating ? "imp" : "norm"}_${pendingBadgeSig}_${userPhotoUrl ? userPhotoUrl.length : 0}`;
   if (!force && topbarEl.dataset.renderedState === renderStateKey && topbarEl.querySelector(".pharma-topbar-top-row")) {
     if (typeof window.updateWorkflowNotifUI === "function") {
       window.updateWorkflowNotifUI();
@@ -730,6 +680,9 @@ function renderTopbar(force = false) {
   const codeLabel =
     "Code:";
   const avatarChar = user.name ? user.name.charAt(0) : "U";
+  const avatarInnerHtml = userPhotoUrl
+    ? `<img class="user-avatar-img" src="${escapeHtml(userPhotoUrl)}" alt="">`
+    : escapeHtml(avatarChar);
   const safeUserName = escapeHtml(userName);
   const safeUserCode = escapeHtml(userCode);
   const safeRoleBadge = escapeHtml(roleBadge);
@@ -785,7 +738,7 @@ function renderTopbar(force = false) {
       if (el.textContent !== roleBadge) el.textContent = roleBadge;
     });
     topbarEl.querySelectorAll(".user-avatar-mini").forEach((el) => {
-      if (el.textContent !== avatarChar) el.textContent = avatarChar;
+      if (el.innerHTML !== avatarInnerHtml) el.innerHTML = avatarInnerHtml;
     });
 
     const langLabelEl = topbarEl.querySelector("#langLabel");
@@ -918,7 +871,7 @@ function renderTopbar(force = false) {
       </div>
 
       <div class="pharma-user-status-pill pharma-user-desktop-pill">
-        <div class="user-avatar-mini">${safeAvatarChar}</div>
+        <div class="user-avatar-mini">${avatarInnerHtml}</div>
         <div class="user-info-text">
           <span class="user-display-name">${safeUserName}</span>
           <span class="user-display-code">${codeLabel} <strong>${safeUserCode}</strong></span>
@@ -957,7 +910,7 @@ function renderTopbar(force = false) {
 
     <div class="pharma-user-mobile-row">
       <div class="pharma-user-status-pill">
-        <div class="user-avatar-mini">${safeAvatarChar}</div>
+        <div class="user-avatar-mini">${avatarInnerHtml}</div>
         <div class="user-info-text">
           <span class="user-display-name">${safeUserName}</span>
           <span class="user-display-code">${codeLabel} <strong>${safeUserCode}</strong></span>

@@ -32,7 +32,7 @@ function stubVisits() {
     query: {}
   });
   assert.strictEqual(dmResult.statusCode, 200, JSON.stringify(dmResult.body));
-  const dmRead = dm.queryCalls.find((c) => /FROM visits/i.test(c.sql));
+  const dmRead = dm.queryCalls.find((c) => /SELECT \* FROM visits/i.test(c.sql));
   assert.ok(dmRead, 'the manager read must run');
   assert.deepStrictEqual(dmRead.params[0], ['u_dm1', 'u_rep1', 'u_rep2'], 'the read is restricted to the manager and their subtree');
   assert.ok(/rep_id = ANY\(\$1::text\[\]\)/.test(dmRead.sql), 'the filter must be applied in SQL, not after the read');
@@ -47,7 +47,7 @@ function stubVisits() {
     query: {}
   });
   assert.strictEqual(repResult.statusCode, 200, JSON.stringify(repResult.body));
-  const repRead = rep.queryCalls.find((c) => /FROM visits/i.test(c.sql));
+  const repRead = rep.queryCalls.find((c) => /SELECT \* FROM visits/i.test(c.sql));
   assert.deepStrictEqual(repRead.params[0], 'u_rep1');
   assert.ok(/rep_id = \$1/.test(repRead.sql));
   assert.ok(!/WITH RECURSIVE/i.test(rep.queryCalls.map((c) => c.sql).join('\n')), 'a rep needs no subtree walk');
@@ -59,7 +59,7 @@ function stubVisits() {
     query: {}
   });
   assert.strictEqual(adminResult.statusCode, 200, JSON.stringify(adminResult.body));
-  const adminRead = admin.queryCalls.find((c) => /FROM visits/i.test(c.sql));
+  const adminRead = admin.queryCalls.find((c) => /SELECT \* FROM visits/i.test(c.sql));
   assert.ok(!/rep_id = ANY/i.test(adminRead.sql) && !/rep_id = \$/.test(adminRead.sql), 'admin is not filtered');
 
   // 5. HR reads and exports all visits (Marco, 2026-12-30)
@@ -76,7 +76,7 @@ function stubVisits() {
     user: { id: 'u_dm1', role: 'district_manager', email: 'dm1@example.test' },
     query: { limit: '100000', offset: '0' }
   });
-  const pagedRead = paged.queryCalls.find((c) => /FROM visits/i.test(c.sql));
+  const pagedRead = paged.queryCalls.find((c) => /SELECT \* FROM visits/i.test(c.sql));
   assert.strictEqual(pagedRead.params[1], 1000, 'limit is clamped to 1000');
 
   console.log('PASS: a manager sees their subtree, a rep sees only their own, admin and HR see all');
