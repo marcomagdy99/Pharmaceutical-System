@@ -808,8 +808,10 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
   let targets = (window.store && window.store.targets ? window.store.targets.getAll() : [])
     .filter((t) => keysSet.has(t.month));
 
+  // Keep rows with no productId here: they are unknown/unassigned-product
+  // rows and must be counted below, not filtered out before counting.
   let salesRows = (window.store && window.store.distributorSales ? window.store.distributorSales.getAll() : [])
-    .filter((s) => keysSet.has(s.month) && s.productId);
+    .filter((s) => keysSet.has(s.month));
 
   // Sales type filter (Total / Private / Bulk)
   const achSalesTypeSelect = document.getElementById('achSalesTypeSelect');
@@ -859,6 +861,10 @@ function buildAchievementsData(monthKeys, scopeRepIds) {
       return prod && curAllowedLineIds.includes(prod.lineId);
     });
     salesRows = salesRows.filter((s) => keepKnownProduct(s) && curAllowedLineIds.includes(productsMap.get(s.productId).lineId));
+  } else {
+    // Admin/HR all-lines: unknown/unassigned products are still counted
+    // and reported, exactly like the line-filtered paths above.
+    salesRows = salesRows.filter((s) => keepKnownProduct(s));
   }
   if ((userRole === 'product_manager' || userRole === 'pm') && Array.isArray(curUser.productIds) && curUser.productIds.length) {
     const pmProd = new Set(curUser.productIds.map(String));
@@ -1201,14 +1207,22 @@ function renderAchUnassignedNote() {
   if (!el) return;
   const info = window.__achUnassignedSales || { rows: 0, value: 0 };
   const rows = Number(info.rows) || 0;
-  if (rows <= 0) {
+  const unknownRows = Number(window.__achUnknownProductRows) || 0;
+  if (rows <= 0 && unknownRows <= 0) {
     el.style.display = "none";
     el.textContent = "";
     return;
   }
-  const value = (Number(info.value) || 0).toLocaleString("en-US");
+  const parts = [];
+  if (rows > 0) {
+    const value = (Number(info.value) || 0).toLocaleString("en-US");
+    parts.push(`${rows} sales row(s) worth ${value} EGP could not be matched to a territory and are grouped under "Unassigned Territory".`);
+  }
+  if (unknownRows > 0) {
+    parts.push(`${unknownRows} sales row(s) were excluded: their product is not in the catalogue or not linked yet.`);
+  }
   el.style.display = "block";
-  el.textContent = `${rows} sales row(s) worth ${value} EGP could not be matched to a territory and are grouped under "Unassigned Territory".`;
+  el.textContent = parts.join(" ");
 }
 
 window.renderAchUnassignedNote = renderAchUnassignedNote;

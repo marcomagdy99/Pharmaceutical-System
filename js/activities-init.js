@@ -242,7 +242,7 @@
     const user = Core.getAuthUser() || {};
     const r = Core.getNormalizedRole ? Core.getNormalizedRole(user) : (user.role || "").toLowerCase();
     if (r !== "admin" && r !== Core.ROLES.ADMIN) return;
-    if (!window.confirm("Delete this location request?")) return;
+    if (!(await window.pharmaConfirm("Delete this location request?", { title: "Delete location request?", confirmText: "Delete", cancelText: "Keep Request" }))) return;
     if (!window.MASTER_DATA || !Array.isArray(window.MASTER_DATA.accountLocationRequests)) return;
     const before = window.MASTER_DATA.accountLocationRequests.length;
     window.MASTER_DATA.accountLocationRequests = window.MASTER_DATA.accountLocationRequests.filter((x) => x && String(x.id) !== String(id));

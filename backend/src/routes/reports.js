@@ -2,7 +2,7 @@ const express = require('express');
 const { query } = require('../config/db');
 const { requireAuth, getSubordinateIds, normalizeRole } = require('../middleware/auth');
 const { ensureSalesRecordsTable, getSalesMeta, getSalesSummaryRows, sqlRowToFrontendObj } = require('../utils/salesStore');
-const { resolveActorLineIds } = require('../utils/actorLines');
+const { resolveActorLineIds, resolvePmProductIds } = require('../utils/actorLines');
 
 const router = express.Router();
 
@@ -29,15 +29,40 @@ router.get('/sales-summary', requireAuth, async (req, res) => {
       payload = payload.filter((r) => r.repId === req.user.id);
     } else if (role === 'product_manager') {
       const curMaster = await query(`SELECT payload FROM app_state WHERE key = 'master_data' LIMIT 1`);
-      const lineSet = resolveActorLineIds(req.user, curMaster.rows[0]?.payload || null);
-      payload = payload.filter((r) => r.lineId && lineSet.has(r.lineId));
+      const master = curMaster.rows[0]?.payload || null;
+      const lineSet = resolveActorLineIds(req.user, master);
+      // Effective line comes from the product, not the stored lineId.
+      const productLineById = new Map();
+      (Array.isArray(master && master.productLines) ? master.productLines : []).forEach((line) => {
+        (Array.isArray(line && line.products) ? line.products : []).forEach((prod) => {
+          if (prod && prod.id != null) productLineById.set(String(prod.id), String(line.id));
+        });
+      });
+      const pmProductIds = resolvePmProductIds(req.user, master, lineSet);
+      payload = payload.filter((r) => {
+        const effLine = (r.productId && productLineById.get(String(r.productId))) || r.lineId;
+        if (!effLine || !lineSet.has(String(effLine))) return false;
+        if (pmProductIds && !pmProductIds.has(String(r.productId))) return false;
+        return true;
+      });
     } else if (['general_manager', 'business_unit', 'line_manager', 'district_manager'].includes(role)) {
       const subIds = await getSubordinateIds(req.user.id);
-      const allowedIds = new Set([req.user.id, ...subIds]);
+      const allowedIds = new Set([req.user.id, ...subIds].map(String));
+      // Manager rows pass by repId in the subtree only: a dmId/lmId stamp on
+      // another subtree's rep row must not leak it here. The one exception
+      // is a vacant row (no repId) in an area owned by this subtree, which
+      // Achievements/Dashboard roll into the line totals.
+      const curMaster = await query(`SELECT payload FROM app_state WHERE key = 'master_data' LIMIT 1`);
+      const master = curMaster.rows[0]?.payload || {};
+      const vacantAreaIds = new Set(
+        (Array.isArray(master.areas) ? master.areas : [])
+          .filter((a) => a && a.id != null && !a.repId && [a.dmId, a.lmId, a.buId, a.managerId, a.districtManagerId]
+            .some((id) => id != null && allowedIds.has(String(id))))
+          .map((a) => String(a.id))
+      );
       payload = payload.filter((r) =>
-        allowedIds.has(r.repId) ||
-        allowedIds.has(r.dmId) ||
-        allowedIds.has(r.lmId)
+        (r.repId != null && allowedIds.has(String(r.repId))) ||
+        (r.repId == null && r.areaId != null && vacantAreaIds.has(String(r.areaId)))
       );
     } else {
       return res.status(403).json({ error: 'Access Denied.' });
@@ -189,7 +214,7 @@ router.post('/pharmacy-sales', requireAuth, async (req, res) => {
       }
     }
 
-    const pmProductIds = isPM && Array.isArray(actor.product_ids) && actor.product_ids.length > 0 ? new Set(actor.product_ids) : null;
+    const pmProductIds = isPM ? resolvePmProductIds(actor, master, allowedLineIds) : null;
     if (isPM && !allowedLineIds && !pmProductIds) {
       return res.json({ totalRows: 0, totalQuantity: 0, totalValue: 0, uniquePharmacies: 0, page: 1, pageSize, totalPages: 1, rows: [] });
     }
@@ -259,11 +284,10 @@ router.post('/pharmacy-sales', requireAuth, async (req, res) => {
         if (!pName.includes(searchQuery) && !pCode.includes(searchQuery)) continue;
       }
 
+      if (pmProductIds && !pmProductIds.has(String(r.productId || ''))) continue;
       if (selectedProduct !== 'all') {
         const matchProd = r.productId === selectedProduct || (selectedProdNameLower && r.product && String(r.product).trim().toLowerCase() === selectedProdNameLower);
         if (!matchProd) continue;
-      } else if (pmProductIds && !pmProductIds.has(r.productId)) {
-        continue;
       }
 
       if (mappedSelectedDist) {

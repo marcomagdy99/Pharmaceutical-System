@@ -161,7 +161,7 @@ function buildSandbox() {
       distributorSales,
       leaves,
       visits,
-      companySettings: { secondaryWeekendDay: 'saturday', secondaryWeekendMode: 'full_day', defaultDailyVisitsTarget: 8 },
+      companySettings: { secondaryWeekendDay: 'saturday', secondaryWeekendMode: 'full_day', defaultDailyVisitsTarget: 8, minPmVisitsPerDay: 0 },
       publicHolidays: []
     },
     document: {

@@ -13,7 +13,7 @@ const { isRealCalendarDate } = require('./visitDate');
 const { canReadChannel, canPostChannel, listGroupChannels, parseDirectChannel, isChannelOwner, isDoctorInSenderScope } = require('./chatAccess');
 const { assertStepAllowed, deriveEffectiveLeavePrevStatus } = require('./workflowSteps');
 const { resolveLeaveInitialState, resolveLeaveTransition, activeRoleSet } = require('./leaveChain');
-const { countLeaveWorkingDays, computeLeaveBalance } = require('./leaveBalance');
+const { countLeaveWorkingDays, computeLeaveBalance, leaveDaysInYear } = require('./leaveBalance');
 const { resolveTransition, assertRequestedStatus, chainFor, applyVacancyRule } = require('./workflowStatuses');
 const { resolveStoredChain, resolveInitialWorkflowState, validateApprovalChainConfig } = require('./policyEngine');
 const { mapLeafRow, mapExpenseRow, mapServiceRow } = require('./seedMappers');
@@ -23,6 +23,8 @@ const { resolveActorLineIds } = require('./actorLines');
 const { visitUpsertOutcome } = require('./visitWrite');
 const { validateVisitDecisions, targetInOwnerTerritory, rescheduleNeedsFreshApproval, companionIds } = require('./visitDecisions');
 const { diffEntity } = require('./masterReconcile');
+const { isExpiredPlannedVisit } = require('./visitExpiry');
+const { resolveHierarchy, approverIdForStatus, buildApprovalNotification, upsertNotification } = require('./approverResolve');
 
 function sanitizeMasterPayloadForRead(payload) {
   if (!payload || typeof payload !== 'object') return payload;
@@ -50,6 +52,14 @@ function preserveUserIdentityFields(existingUser, incomingUser) {
     level: existingUser.level,
     status: existingUser.status,
     managerId: existingUser.managerId,
+    dmId: existingUser.dmId,
+    dm_id: existingUser.dm_id,
+    hireDate: existingUser.hireDate,
+    name: existingUser.name,
+    phone: existingUser.phone,
+    nameAr: existingUser.nameAr,
+    mustChangePassword: existingUser.mustChangePassword,
+    passwordHash: existingUser.passwordHash,
     lineId: existingUser.lineId,
     lineIds: existingUser.lineIds,
     areaId: existingUser.areaId,
@@ -108,7 +118,15 @@ function getActorLineSet(actor, payload) {
 }
 
 function scopeMasterPayloadForRead(payload, actor, subSet, actorLineSet) {
-  const sanitized = sanitizeMasterPayloadForRead(payload);
+  let sanitized = sanitizeMasterPayloadForRead(payload);
+  if (sanitized && Array.isArray(sanitized.visits)) {
+    const cs = sanitized.companySettings || {};
+    const expiryRaw = cs.plannedVisitExpiryDays !== undefined ? cs.plannedVisitExpiryDays : cs.plannedExpiryDays;
+    sanitized = {
+      ...sanitized,
+      visits: sanitized.visits.filter((v) => !isExpiredPlannedVisit(v, expiryRaw))
+    };
+  }
   if (!sanitized || typeof sanitized !== 'object' || !actor) return sanitized;
   return scopeMasterPayload(sanitized, actor, actor.role, {
     subordinateIds: subSet,
@@ -140,6 +158,17 @@ function hasVacantDmForUser(userId, existingUsers) {
 
 function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet, actorLineSet, existingUsers = [], policies = null, activeUsers = [], publicHolidays = []) {
   if (!Array.isArray(incomingList)) return { blocked: false };
+  if (wfKey === 'leaves') {
+    // A duplicated id would be stored twice and deducted from the balance twice
+    const seenIds = new Set();
+    for (let i = incomingList.length - 1; i >= 0; i--) {
+      const it = incomingList[i];
+      if (!it || it.id == null) continue;
+      const key = String(it.id);
+      if (seenIds.has(key)) incomingList.splice(i, 1);
+      else seenIds.add(key);
+    }
+  }
   const actorRole = normalizeRole(actor.role);
   const existingArr = Array.isArray(existingList) ? existingList : [];
   const existingMap = new Map(
@@ -157,7 +186,12 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
           return { blocked: true, error: `Access Denied: Cannot delete other users' records from ${wfKey}.` };
         }
         const prevSt = String(prev.status || '').toLowerCase();
-        if (prevSt && prevSt !== 'draft' && prevSt !== 'pending' && !prevSt.startsWith('pending_')) {
+        // The leaves screen promises the owner can cancel an approved leave
+        // that has not started yet and get the days back; honour that here.
+        const todayCairo = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date());
+        const isFutureApprovedLeave = wfKey === 'leaves' && prevSt === 'approved'
+          && String(prev.startDate || '').slice(0, 10) > todayCairo;
+        if (!isFutureApprovedLeave && prevSt && prevSt !== 'draft' && prevSt !== 'pending' && !prevSt.startsWith('pending_')) {
           return { blocked: true, error: `Access Denied: Cannot delete ${wfKey} record with status "${prevSt}".` };
         }
       }
@@ -185,16 +219,89 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
       // F: a leave's first status is the server's to write, not the browser's. The requester's
       // own role decides the chain, and the self-approval bypass covers HR, admin and GM.
       if (wfKey === 'leaves') {
+        // One owner, named the same in every id field: a split requesterId/userId
+        // let a manager approve a leave whose balance was charged to himself.
+        const ownerIds = [item.requesterId, item.userId, item.repId]
+          .filter((v) => v != null && String(v).trim() !== '').map(String);
+        if (!newOwnerId || ownerIds.some((id) => id !== newOwnerId)) {
+          return { blocked: true, error: 'Invalid leave owner.' };
+        }
+        const ownerRecord = existingUsers.find((u) => u && String(u.id) === newOwnerId);
+        if (!ownerRecord && newOwnerId !== String(actor.id)) {
+          return { blocked: true, error: 'Leave owner does not exist.' };
+        }
+        item.userId = newOwnerId;
+        item.requesterId = newOwnerId;
+        delete item.repId;
+        delete item.nextApproverId;
+        if (ownerRecord) {
+          item.userName = ownerRecord.name || item.userName;
+          item.userRole = ownerRecord.role || item.userRole;
+          item.lineId = ownerRecord.lineId || (Array.isArray(ownerRecord.lineIds) ? ownerRecord.lineIds[0] : undefined);
+        }
         const sDate = String(item.startDate || '').slice(0, 10);
-        const eDate = String(item.endDate || sDate).slice(0, 10);
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(sDate) || !/^\d{4}-\d{2}-\d{2}$/.test(eDate) || eDate < sDate) {
+        let eDate = String(item.endDate || sDate).slice(0, 10);
+        if (!isRealCalendarDate(sDate) || !isRealCalendarDate(eDate) || eDate < sDate) {
           return { blocked: true, error: 'Invalid leave dates.' };
+        }
+        if ((Date.parse(eDate) - Date.parse(sDate)) / 86400000 > 366) {
+          return { blocked: true, error: 'Leave span exceeds 366 days.' };
         }
         const cal = {
           companySettings: policies || {},
           publicHolidays: Array.isArray(publicHolidays) ? publicHolidays : []
         };
-        item.days = item.isHalfDay ? 0.5 : countLeaveWorkingDays(sDate, eDate, cal);
+        // The real form sends dayDuration:"half" and no isHalfDay; accept both
+        // spellings and store both, so every reader agrees it is a half day.
+        const isHalf = item.isHalfDay === true || String(item.dayDuration || '').toLowerCase() === 'half';
+        if (isHalf) {
+          eDate = sDate;
+          item.endDate = sDate;
+          item.isHalfDay = true;
+          item.dayDuration = 'half';
+          if (!['am', 'pm'].includes(String(item.halfDaySide || '').toLowerCase())) item.halfDaySide = 'pm';
+          else item.halfDaySide = String(item.halfDaySide).toLowerCase();
+        } else {
+          item.isHalfDay = false;
+          item.dayDuration = 'full';
+          item.halfDaySide = null;
+        }
+        item.days = isHalf
+          ? (countLeaveWorkingDays(sDate, sDate, cal) > 0 ? 0.5 : 0)
+          : countLeaveWorkingDays(sDate, eDate, cal);
+        if (!(item.days > 0)) {
+          return { blocked: true, error: 'Leave contains no deductible working days.' };
+        }
+        const rawType = String(item.type || 'annual').trim();
+        const leaveType = rawType.toLowerCase();
+        const knownTypes = ['annual', 'casual', 'emergency', 'sick', 'compensatory', 'funeral', 'military', 'unpaid', 'maternitypaternity'];
+        if (!knownTypes.includes(leaveType)) {
+          return { blocked: true, error: `Unknown leave type "${rawType}".` };
+        }
+        item.type = leaveType === 'maternitypaternity' ? 'maternityPaternity' : leaveType;
+        // Marco, 2026-12-30: Sick leave needs its certificate attached.
+        if (leaveType === 'sick' && !String(item.attachmentUrl || '').trim()) {
+          return { blocked: true, error: 'Sick leave requires an attachment (medical certificate).' };
+        }
+        // Marco, 2026-12-30: Annual at least 2 days ahead; Sick/Emergency
+        // (Casual) retroactive up to 7 days. HR/Admin registering on behalf
+        // stay exempt, as the form has always promised.
+        if (actorRole !== 'admin' && actorRole !== 'hr') {
+          const todayCairo = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date());
+          const diffDays = Math.round((Date.parse(sDate) - Date.parse(todayCairo)) / 86400000);
+          if (leaveType === 'annual' && diffDays < 2) {
+            return { blocked: true, error: 'Annual leave must be requested at least 2 days in advance.' };
+          }
+          if (['sick', 'emergency', 'casual'].includes(leaveType) && diffDays < -7) {
+            return { blocked: true, error: 'Sick/Emergency leave can be backdated at most 7 days.' };
+          }
+          if (!['annual', 'sick', 'emergency', 'casual'].includes(leaveType) && diffDays < -7) {
+            return { blocked: true, error: 'Leave cannot be backdated more than 7 days. Please contact HR.' };
+          }
+        }
+        if ((leaveType === 'casual' || leaveType === 'emergency') && item.days > 2) {
+          return { blocked: true, error: 'Casual leave cannot exceed 2 consecutive days per request.' };
+        }
         // Policy (Marco, 2026-12-25): overlapping leaves are refused outright,
         // and a leave beyond the remaining balance is refused — HR tops the
         // balance up first if an exception is intended.
@@ -202,7 +309,9 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
           if (!lv || String(lv.userId || lv.requesterId || '') !== newOwnerId) return false;
           const st = String(lv.status || '').toLowerCase();
           if (['rejected', 'cancelled', 'canceled', 'draft'].includes(st)) return false;
-          if (lv.isHalfDay && item.isHalfDay && lv.halfDaySide && item.halfDaySide && lv.halfDaySide !== item.halfDaySide) return false;
+          const lvHalf = lv.isHalfDay === true || String(lv.dayDuration || '').toLowerCase() === 'half';
+          if (lvHalf && isHalf && lv.halfDaySide && item.halfDaySide
+            && String(lv.halfDaySide).toLowerCase() !== item.halfDaySide) return false;
           const ls = String(lv.startDate || '').slice(0, 10);
           const le = String(lv.endDate || ls).slice(0, 10);
           return ls && le && sDate <= le && ls <= eDate;
@@ -210,28 +319,37 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
         if (overlap) {
           return { blocked: true, error: 'Leave overlaps an existing leave for this user.' };
         }
-        const leaveType = String(item.type || 'annual').toLowerCase();
-        if (leaveType !== 'unpaid') {
-          const ownerRecord = existingUsers.find((u) => u && String(u.id) === newOwnerId);
-          const entitlements = ownerRecord && ownerRecord.leaveBalance && typeof ownerRecord.leaveBalance === 'object'
-            ? ownerRecord.leaveBalance : null;
-          if (entitlements && Object.keys(entitlements).length > 0) {
-            const reserved = existingArr.concat(acceptedNewLeaves).filter((lv) => {
-              if (!lv || String(lv.userId || lv.requesterId || '') !== newOwnerId) return false;
-              const st = String(lv.status || '').toLowerCase();
-              return st === 'approved' || st.startsWith('pending');
-            }).map((lv) => ({ ...lv, status: 'approved' }));
-            const remaining = computeLeaveBalance(entitlements, reserved, sDate.slice(0, 4), cal);
+        const trackedTypes = ['annual', 'casual', 'emergency', 'sick'];
+        if (trackedTypes.includes(leaveType)) {
+          // Same defaults the form shows, so a user HR never topped up is
+          // still capped instead of unlimited.
+          const stored = ownerRecord && ownerRecord.leaveBalance && typeof ownerRecord.leaveBalance === 'object'
+            ? ownerRecord.leaveBalance : {};
+          const entitlements = { annual: 21, emergency: 6, sick: 7, ...stored };
+          const reserved = existingArr.concat(acceptedNewLeaves).filter((lv) => {
+            if (!lv || String(lv.userId || lv.requesterId || '') !== newOwnerId) return false;
+            const st = String(lv.status || '').toLowerCase();
+            return st === 'approved' || st.startsWith('pending');
+          }).map((lv) => ({ ...lv, status: 'approved' }));
+          // Charge each calendar year for its own days, so a leave crossing
+          // New Year is checked against both years' balances.
+          const years = [];
+          for (let y = Number(sDate.slice(0, 4)); y <= Number(eDate.slice(0, 4)); y++) years.push(y);
+          for (const yearNum of years) {
+            const portion = leaveDaysInYear({ ...item, days: item.days }, String(yearNum), cal);
+            const daysThisYear = portion === null ? item.days : portion;
+            if (!(daysThisYear > 0)) continue;
+            const remaining = computeLeaveBalance(entitlements, reserved, String(yearNum), cal);
             let bucket = leaveType;
             if (!(bucket in remaining)) {
               if ((leaveType === 'casual' || leaveType === 'emergency') && 'emergency' in remaining) bucket = 'emergency';
               else if ((leaveType === 'casual' || leaveType === 'emergency') && 'casual' in remaining) bucket = 'casual';
             }
             if (bucket === 'annual' && policies && policies.allowLeaveRollover !== false) {
-              const yearNum = Number(sDate.slice(0, 4));
               const graceMonths = Number(policies.leaveRolloverGraceMonths) || 3;
               const expiry = graceMonths === 1 ? `${yearNum}-01-31` : graceMonths === 6 ? `${yearNum}-06-30` : graceMonths === 12 ? `${yearNum}-12-31` : `${yearNum}-03-31`;
-              if (sDate <= expiry) {
+              const portionStart = sDate > `${yearNum}-01-01` ? sDate : `${yearNum}-01-01`;
+              if (portionStart <= expiry) {
                 const prevReserved = existingArr.filter((lv) => lv && String(lv.userId || lv.requesterId || '') === newOwnerId
                   && String(lv.status || '').toLowerCase() === 'approved'
                   && String(lv.type || 'annual').toLowerCase() === 'annual'
@@ -242,14 +360,14 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
                 remaining.annual = Math.round(((remaining.annual || 0) + carried) * 100) / 100;
               }
             }
-            if (bucket in remaining && item.days > remaining[bucket]) {
+            if (bucket in remaining && daysThisYear > remaining[bucket]) {
               return { blocked: true, error: `Leave exceeds remaining ${bucket} balance (${remaining[bucket]} days).` };
             }
           }
         }
         const directory = activeUsers.length > 0 ? activeUsers : existingUsers;
         const ownerUser = directory.find((u) => u && String(u.id) === newOwnerId);
-        const requesterRole = String((ownerUser && ownerUser.role) || (newOwnerId === String(actor.id) ? actor.role : 'medical_rep'));
+        const requesterRole = String((ownerUser && ownerUser.role) || (ownerRecord && ownerRecord.role) || (newOwnerId === String(actor.id) ? actor.role : 'medical_rep'));
         const initial = resolveLeaveInitialState({
           requesterRole,
           policies,
@@ -333,6 +451,69 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
     const reqOwnerId = String(prev.requesterId || prev.userId || prev.repId || '');
     const prevStatus = String(prev.status || '').toLowerCase();
     const nextStatus = String(item.status || '').toLowerCase();
+    if (wfKey === 'leaves' && actorRole !== 'admin') {
+      // A leave's content is frozen at creation: changing type/dates/days on an
+      // approved leave handed the balance back with no cancel and no approval.
+      for (const k of ['userId', 'requesterId', 'repId', 'userName', 'userRole', 'type',
+        'startDate', 'endDate', 'days', 'dayDuration', 'isHalfDay', 'halfDaySide', 'reason',
+        'attachmentName', 'attachmentUrl', 'lineId', 'nextApproverId', 'approvedBy',
+        'autoApproval', 'adminFallback', 'createdAt']) {
+        // An offline certificate uploads after creation: filling an empty
+        // attachmentUrl once is allowed, replacing a stored one is not.
+        if (k === 'attachmentUrl' && !String(prev[k] || '').trim()
+          && /^https:\/\//i.test(String(item[k] || '').trim())) continue;
+        if (k in prev) item[k] = prev[k];
+        else delete item[k];
+      }
+      // The approvals map is the frozen chain: only the step being decided may
+      // change, and it is stamped with the real actor, never a forged approver.
+      const prevApp = prev.approvals && typeof prev.approvals === 'object' ? prev.approvals : {};
+      const nextApp = item.approvals && typeof item.approvals === 'object' ? item.approvals : {};
+      const effectivePrev = deriveEffectiveLeavePrevStatus(prev, prevStatus);
+      let currentStep = effectivePrev.startsWith('pending_') ? effectivePrev.replace(/^pending_/, '') : null;
+      if (!currentStep) {
+        currentStep = ['dm', 'lm', 'bu', 'pm', 'hr', 'admin']
+          .find((k) => prevApp[k] && String(prevApp[k].status || '').toLowerCase() === 'pending') || null;
+      }
+      for (const k of Object.keys(nextApp)) {
+        if (k === currentStep) continue;
+        const prevSt = String((prevApp[k] && prevApp[k].status) || '').toLowerCase();
+        const nextSt = String((nextApp[k] && nextApp[k].status) || '').toLowerCase();
+        if (nextSt !== prevSt && ['approved', 'rejected'].includes(nextSt)) {
+          return { blocked: true, error: `Invalid transition: cannot decide step "${k}" while deciding "${currentStep || 'none'}".` };
+        }
+      }
+      const cleanApp = {};
+      for (const [k, v] of Object.entries(prevApp)) {
+        cleanApp[k] = v && typeof v === 'object' ? { ...v } : v;
+      }
+      if (currentStep && prevApp[currentStep] && nextApp[currentStep]
+        && String(nextApp[currentStep].status || '').toLowerCase() !== String(prevApp[currentStep].status || '').toLowerCase()) {
+        const actorRecord = existingUsers.find((u) => u && String(u.id) === String(actor.id));
+        cleanApp[currentStep] = {
+          ...prevApp[currentStep],
+          status: String(nextApp[currentStep].status || '').toLowerCase(),
+          approverId: actor.id,
+          approverName: (actorRecord && actorRecord.name) || actor.name || actor.email || String(actor.id),
+          updatedAt: new Date().toISOString()
+        };
+        if (nextApp[currentStep].rejectionReason != null) {
+          cleanApp[currentStep].rejectionReason = nextApp[currentStep].rejectionReason;
+        }
+      }
+      item.approvals = cleanApp;
+      if (nextStatus === 'rejected') {
+        const actorRecord = existingUsers.find((u) => u && String(u.id) === String(actor.id));
+        item.rejectedById = actor.id;
+        item.rejectedBy = (actorRecord && actorRecord.name) || actor.name || actor.email || String(actor.id);
+        item.rejectedAt = new Date().toISOString();
+      } else {
+        for (const k of ['rejectionReason', 'rejectedBy', 'rejectedById', 'rejectedAt']) {
+          if (k in prev) item[k] = prev[k];
+          else delete item[k];
+        }
+      }
+    }
     // Request fields are frozen once created: an approver (or the requester)
     // cannot quietly move the pin or retarget the request mid-approval.
     if (actorRole !== 'admin') {
@@ -548,7 +729,9 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
           intent,
           actorId: actor.id,
           ownerId: reqOwnerId,
-          chain: serviceChain
+          chain: serviceChain,
+          disbursementEnabled: !(policies && policies.approvalWorkflows && policies.approvalWorkflows.expenses
+            && policies.approvalWorkflows.expenses.requireDisbursement === false)
         });
       // The real leaves screen (js/leaves.js) leaves status unchanged (e.g. 'pending' or
       // 'pending_dm') during intermediate DM/LM/BU steps and writes item.approvals[step].
@@ -571,6 +754,10 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
           }
         }
         item.status = resolved.nextStatus;
+      } else if (wfKey === 'leaves' && resolved && resolved.ok) {
+        // The frozen chain decides the next status, not the browser's guess
+        // from live Settings (which may have changed since creation).
+        item.status = resolved.nextStatus;
       } else {
         const decided = assertRequestedStatus(resolved, nextStatus);
         if (!decided.ok) {
@@ -583,6 +770,125 @@ function enforceWorkflowGuards(wfKey, incomingList, existingList, actor, subSet,
     }
   }
   return { blocked: false };
+}
+
+
+/**
+ * Marco, 2026-12-30: leave notifications are written by the server, like
+ * Expenses/Services. Client-written leave notifications in the incoming
+ * payload are dropped (they were forgeable), and the real ones are derived
+ * from the leave transitions this save actually made, with deterministic
+ * ids so a retried save cannot duplicate them.
+ */
+function applyLeaveServerNotifications(next, base, actor, baseUsers, activeUsers) {
+  if (!next || !Array.isArray(next.leaves)) return;
+  const baseLeaves = Array.isArray(base && base.leaves) ? base.leaves : [];
+  const baseById = new Map(baseLeaves.filter((l) => l && l.id != null).map((l) => [String(l.id), l]));
+  const baseNotifIds = new Set((Array.isArray(base && base.notifications) ? base.notifications : [])
+    .filter((n) => n && n.id != null).map((n) => String(n.id)));
+  const isLeaveNotif = (n) => n && String(n.type || '').toLowerCase().startsWith('leave');
+  next.notifications = (Array.isArray(next.notifications) ? next.notifications : [])
+    .filter((n) => !(isLeaveNotif(n) && !(n.id != null && baseNotifIds.has(String(n.id)))));
+
+  const byId = new Map();
+  for (const u of Array.isArray(baseUsers) ? baseUsers : []) {
+    if (u && u.id != null) byId.set(String(u.id), { ...u });
+  }
+  for (const u of Array.isArray(activeUsers) ? activeUsers : []) {
+    if (!u || u.id == null) continue;
+    const prev = byId.get(String(u.id)) || {};
+    byId.set(String(u.id), { ...prev, id: u.id, role: u.role || prev.role, status: u.status || prev.status });
+  }
+  const users = Array.from(byId.values());
+  const isActive = (u) => String((u && u.status) || 'Active').toLowerCase() === 'active';
+  const actorRecord = byId.get(String(actor.id));
+  const actorName = (actorRecord && actorRecord.name) || actor.name || actor.email || String(actor.id);
+  const areas = Array.isArray(base && base.areas) ? base.areas : [];
+
+  const approverIdsFor = (leave, status) => {
+    const ownerId = String(leave.userId || leave.requesterId || '');
+    const st = String(status || '').toLowerCase();
+    if (!st.startsWith('pending_')) return [];
+    const tier = st.replace(/^pending_/, '');
+    const tierRole = { dm: 'district_manager', lm: 'line_manager', bu: 'business_unit', pm: 'product_manager', hr: 'hr', admin: 'admin' }[tier];
+    if (!tierRole) return [];
+    if (tier === 'hr' || tier === 'admin') {
+      return users.filter((u) => normalizeRole(u.role) === tierRole && isActive(u) && String(u.id) !== ownerId)
+        .map((u) => String(u.id));
+    }
+    const owner = byId.get(ownerId);
+    const hierarchy = resolveHierarchy(users, areas, {
+      lineId: leave.lineId || (owner && (owner.lineId || (Array.isArray(owner.lineIds) ? owner.lineIds[0] : null))) || null,
+      areaId: (owner && owner.areaId) || null,
+      requesterId: ownerId
+    });
+    const resolved = approverIdForStatus(st, hierarchy, users, ownerId);
+    if (resolved) return [String(resolved)];
+    return users.filter((u) => normalizeRole(u.role) === tierRole && isActive(u) && String(u.id) !== ownerId)
+      .map((u) => String(u.id));
+  };
+
+  const notify = (leave, recipientId, statusKey, type, title, message, badgeClass) => {
+    if (!recipientId) return;
+    upsertNotification(next, buildApprovalNotification({
+      kind: 'leave',
+      id: leave.id,
+      status: statusKey,
+      approverId: recipientId,
+      type,
+      title,
+      message,
+      actorName,
+      icon: '🏖️',
+      link: 'leaves.html'
+    }));
+    const created = next.notifications.find((n) => n && String(n.id) === `notif_req_leave_${leave.id}_${statusKey}_${recipientId}`);
+    if (created && badgeClass) created.badgeClass = badgeClass;
+  };
+
+  for (const leave of next.leaves) {
+    if (!leave || leave.id == null) continue;
+    const prev = baseById.get(String(leave.id));
+    const status = String(leave.status || '').toLowerCase();
+    const ownerId = String(leave.userId || leave.requesterId || '');
+    const label = `${leave.userName || 'Employee'} (${leave.days} day(s) ${leave.type || 'leave'}, ${leave.startDate || ''})`;
+    if (!prev) {
+      if (status.startsWith('pending_')) {
+        for (const rid of approverIdsFor(leave, status)) {
+          notify(leave, rid, status, 'leave_request', 'New Leave Request for Review',
+            `${label} was submitted and awaits your review.`, 'bg-warning');
+        }
+      } else if (status === 'approved' && ownerId) {
+        notify(leave, ownerId, 'approved', 'leave_approval', 'Leave Approved',
+          `Your leave request (${leave.type || 'leave'}, ${leave.startDate || ''}) was approved.`, 'bg-success');
+      }
+      continue;
+    }
+    const prevStatus = String(prev.status || '').toLowerCase();
+    if (prevStatus === status) continue;
+    if (status === 'approved' && ownerId) {
+      notify(leave, ownerId, 'approved', 'leave_approval', 'Leave Approved',
+        `Your leave request (${leave.type || 'leave'}, ${leave.startDate || ''}) was approved by ${actorName}.`, 'bg-success');
+    } else if (status === 'rejected' && ownerId) {
+      const note = leave.rejectionReason ? ` Note: ${leave.rejectionReason}` : '';
+      notify(leave, ownerId, 'rejected', 'leave_rejection', 'Leave Request Rejected',
+        `Your leave request (${leave.type || 'leave'}, ${leave.startDate || ''}) was rejected by ${actorName}.${note}`, 'bg-danger');
+    } else if (status === 'cancelled') {
+      for (const rid of approverIdsFor(prev, prevStatus)) {
+        notify(leave, rid, 'cancelled', 'leave_request', 'Leave Request Cancelled',
+          `${label} was cancelled.`, 'bg-secondary');
+      }
+    } else if (status.startsWith('pending_')) {
+      if (ownerId && ownerId !== String(actor.id)) {
+        notify(leave, ownerId, status, 'leave_approval', 'Leave Forwarded',
+          `${actorName} approved your leave request and forwarded it to the next approver.`, 'bg-info');
+      }
+      for (const rid of approverIdsFor(leave, status)) {
+        notify(leave, rid, status, 'leave_request', 'Leave Pending Your Approval',
+          `${label} was approved by ${actorName} and awaits your review.`, 'bg-warning');
+      }
+    }
+  }
 }
 
 async function enforceMasterWriteGuards(incomingPayload, existingPayload, actor, txClient) {
@@ -608,6 +914,11 @@ async function enforceMasterWriteGuards(incomingPayload, existingPayload, actor,
     subordinateIds: subSet,
     lineIds: actorLineSet
   });
+  // Sales rows live in their own ledger/endpoints, never in master_data:
+  // a planted sales/distributorSales array is stripped for every role so it
+  // can neither be stored here nor read back as if it were the ledger.
+  delete next.sales;
+  delete next.distributorSales;
   const baseUsers = Array.isArray(base.users) ? base.users : [];
 
   // A vacancy is a fact about the user table, not about whatever the payload carried: a
@@ -637,6 +948,8 @@ async function enforceMasterWriteGuards(incomingPayload, existingPayload, actor,
       }
     }
   }
+
+  applyLeaveServerNotifications(next, base, actor, baseUsers, activeUsers);
 
   // Protect and sanitize salesBudgets for every role (including admin overlay + amount validation)
   const budgetRejected = [];
@@ -708,7 +1021,7 @@ async function enforceMasterWriteGuards(incomingPayload, existingPayload, actor,
     // Areas, products and distributors are admin-only catalogs (Marco,
     // 2026-12-26): every non-admin save restores the stored copy.
     // publicHolidays stays HR-editable for leave management.
-    for (const k of ['distributors', 'products', 'areas']) {
+    for (const k of ['distributors', 'products', 'areas', 'importBatches', 'pharmacyOverrides', 'bulkWeights']) {
       if (base[k] !== undefined) next[k] = base[k];
       else delete next[k];
     }
@@ -736,7 +1049,14 @@ async function enforceMasterWriteGuards(incomingPayload, existingPayload, actor,
           const incoming = incomingById.get(String(prev.id));
           if (!incoming || normalizeRole(prev.role) === 'admin') return prev;
           if (incoming.leaveBalance && typeof incoming.leaveBalance === 'object') {
-            return { ...prev, leaveBalance: incoming.leaveBalance };
+            // Merge over the stored balance and keep only sane day counts, so a
+            // top-up cannot drop other buckets or plant a negative/huge value.
+            const clean = { ...(prev.leaveBalance && typeof prev.leaveBalance === 'object' ? prev.leaveBalance : {}) };
+            for (const [k, v] of Object.entries(incoming.leaveBalance)) {
+              const n = Number(v);
+              if (Number.isFinite(n) && n >= 0 && n <= 366) clean[k] = Math.round(n * 100) / 100;
+            }
+            return { ...prev, leaveBalance: clean };
           }
           return prev;
         });
@@ -766,8 +1086,45 @@ async function enforceMasterWriteGuards(incomingPayload, existingPayload, actor,
     });
   }
 
+  // Marco, 2026-12-30: a distributor with sales cannot be deleted, by
+  // anyone. The stored record is restored and the refusal is named, so a
+  // stale client cannot wipe a distributor out from under its ledger.
+  if (Array.isArray(base.distributors) && Array.isArray(next.distributors)) {
+    const nextDistIds = new Set(next.distributors.filter((d) => d && d.id != null).map((d) => String(d.id)));
+    const removedDists = base.distributors.filter((d) => d && d.id != null && !nextDistIds.has(String(d.id)));
+    if (removedDists.length) {
+      const LEGACY_DIST_MAP = { dist1: 'dist_1790626000001', dist2: 'dist_1790626000002', dist3: 'dist_1790626000003' };
+      const reverseLegacy = Object.fromEntries(Object.entries(LEGACY_DIST_MAP).map(([k, v]) => [v, k]));
+      const idsToCheck = [...new Set(removedDists.flatMap((d) => {
+        const id = String(d.id);
+        return [id, LEGACY_DIST_MAP[id], reverseLegacy[id]].filter(Boolean);
+      }))];
+      let distIdsWithSales = null;
+      try {
+        const salesRes = await execQuery(
+          `SELECT DISTINCT distributor_id FROM distributor_sales_records WHERE distributor_id = ANY($1::text[])`,
+          [idsToCheck]
+        );
+        distIdsWithSales = new Set((salesRes.rows || []).map((r) => String(r.distributor_id)));
+      } catch (e) {
+        // No sales table yet means no sales ever; any other failure
+        // blocks the delete rather than risking the ledger.
+        if (e && e.code === '42P01') distIdsWithSales = new Set();
+        else console.error('[State] could not check distributor sales before delete:', e && e.message);
+      }
+      for (const dist of removedDists) {
+        const id = String(dist.id);
+        const hasSales = distIdsWithSales === null
+          || [id, LEGACY_DIST_MAP[id], reverseLegacy[id]].some((x) => x && distIdsWithSales.has(x));
+        if (!hasSales) continue;
+        next.distributors = [...next.distributors, dist];
+        catalogRejected.push({ collection: 'distributors', id, action: 'delete', reason: 'has_sales' });
+      }
+    }
+  }
+
   return { ok: true, payload: next, catalogRejected };
 }
 
 
-module.exports = { sanitizeMasterPayloadForRead, preserveUserIdentityFields, sanitizeXssStringsDeep, getActorLineSet, scopeMasterPayloadForRead, hasVacantDmForUser, enforceWorkflowGuards, enforceMasterWriteGuards };
+module.exports = { sanitizeMasterPayloadForRead, preserveUserIdentityFields, sanitizeXssStringsDeep, getActorLineSet, scopeMasterPayloadForRead, hasVacantDmForUser, enforceWorkflowGuards, enforceMasterWriteGuards, applyLeaveServerNotifications };

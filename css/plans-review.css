@@ -230,3 +230,6 @@
         padding: 10px 12px;
       }
     }
+
+/* Vacant/Acting badges keep dark text on yellow in dark mode */
+[data-theme="dark"] .bg-warning.text-dark { color: #1f2937 !important; }

@@ -29,3 +29,10 @@ assert.strictEqual(countDropped([{ productId: 'p1' }, { productId: 'pX' }], cata
 assert.strictEqual(countDropped([{ productId: 'p1' }], catalogue), 0);
 
 console.log('PASS: unplaceable sales rows are counted and reported');
+
+// 4. Distributors audit: admin all-lines counts unknown/unassigned too, and
+// rows with no productId reach the counter instead of being pre-filtered.
+assert.ok(!/keysSet\.has\(s\.month\) && s\.productId/.test(src), 'no productId pre-filter before counting');
+assert.ok(/Admin\/HR all-lines: unknown\/unassigned products are still counted/.test(src), 'all-lines path counts unknown');
+assert.ok(/unknownRows > 0/.test(src), 'the on-screen note reports unknown rows');
+console.log('PASS: achievements unknown rows counted for admin all-lines');

@@ -388,7 +388,7 @@ function triggerManualGpsCheck() {
   });
 }
 
-function handlePinClinicLocation() {
+async function handlePinClinicLocation() {
   const _pinRole = typeof window.normalizeRole === "function" ? window.normalizeRole(currentUser?.role) : String(currentUser?.role || "").toLowerCase();
   if (!["admin", "business_unit", "line_manager", "district_manager", "medical_rep"].includes(_pinRole)) {
     showToast("You do not have permission to pin clinic locations.", "warning");
@@ -419,7 +419,7 @@ function handlePinClinicLocation() {
 
   const confirmMsg = `Are you currently at "${targetName}" to pin this as the verified location?`;
 
-  if (!window.confirm(confirmMsg)) return;
+  if (!(await window.pharmaConfirm(confirmMsg, { title: "Pin clinic location?", confirmText: "Pin Location", cancelText: "Cancel", danger: false }))) return;
 
   if (window.store && window.store.accountLocationRequests) {
     window.store.accountLocationRequests.submit({

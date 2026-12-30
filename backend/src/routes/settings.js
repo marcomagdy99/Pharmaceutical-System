@@ -3,24 +3,26 @@ const express = require('express');
 const { pool, query } = require('../config/db');
 const { requireAuth, requireRoles } = require('../middleware/auth');
 const { validateApprovalChainConfig } = require('../utils/policyEngine');
+const { normalizeRole } = require('../middleware/auth');
+const { scopeCompanySettings } = require('../utils/masterScope');
 
 const router = express.Router();
 
-router.get('/', requireAuth, async (_req, res) => {
+router.get('/', requireAuth, async (req, res) => {
   try {
     const r = await query(
       `SELECT settings, COALESCE(version, 1)::int AS version, updated_at FROM company_settings WHERE id = 'default' LIMIT 1`
     );
     if (r.rows.length > 0) {
       return res.json({
-        settings: r.rows[0].settings || {},
+        settings: scopeCompanySettings(r.rows[0].settings || {}, normalizeRole(req.user.role)),
         version: Number(r.rows[0].version || 1),
         updatedAt: r.rows[0].updated_at || null
       });
     }
     const mRes = await query(`SELECT payload->'companySettings' AS settings, updated_at FROM app_state WHERE key = 'master_data' LIMIT 1`);
     return res.json({
-      settings: (mRes.rows[0] && mRes.rows[0].settings) || {},
+      settings: scopeCompanySettings((mRes.rows[0] && mRes.rows[0].settings) || {}, normalizeRole(req.user.role)),
       version: 1,
       updatedAt: (mRes.rows[0] && mRes.rows[0].updated_at) || null
     });

@@ -477,8 +477,11 @@ function confirmDelete() {
   }
   const id = document.getElementById("deleteDistributorId").value;
 
-  if (window.store && window.store.distributors) {
-    window.store.distributors.delete(id);
+  if (window.store && window.store.distributors && !window.store.distributors.delete(id)) {
+    if (deleteModal) deleteModal.hide();
+    if (typeof showToast === "function")
+      showToast("Cannot delete a distributor with sales. Delete its import batches first, or re-upload a corrected sheet to replace a month.", "error");
+    return;
   }
 
   if (deleteModal) deleteModal.hide();
@@ -511,6 +514,10 @@ const MAPPING_ROLES = [
 ];
 
 function openMappingModal(id) {
+  if (window.__distSalesReady === false && typeof window.queueDistSalesCall === "function") {
+    window.queueDistSalesCall("openMappingModal", [id]);
+    return;
+  }
   if (!isDistributorAdmin()) {
     if (typeof showToast === "function") showToast("Access Denied: Admins only.", "error");
     return;

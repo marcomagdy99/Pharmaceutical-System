@@ -126,8 +126,17 @@ if (window.translations) {
   window.translations = dashboardTranslations;
 }
 
-var isPlannedVisitExpired = (typeof window !== "undefined" && window.isPlannedVisitExpired) || function (dateStr) {
-  return false;
+// Dashboard expiry follows the Cairo calendar (_dashNow), not device time.
+var isPlannedVisitExpired = function (dateStr) {
+  if (!dateStr) return false;
+  const expiryDays = (typeof window.getPlannedVisitExpiryDays === "function")
+    ? window.getPlannedVisitExpiryDays() : 7;
+  const parts = String(dateStr).split("T")[0].split("-").map(Number);
+  if (parts.length !== 3 || parts.some(isNaN)) return false;
+  const plan = new Date(parts[0], parts[1] - 1, parts[2]);
+  const cairo = _dashNow();
+  const today = new Date(cairo.getFullYear(), cairo.getMonth(), cairo.getDate());
+  return (today - plan) / 86400000 > expiryDays;
 };
 
 function isPlanVisitAlreadyCompleted(planVisit, allVisits) {
@@ -139,16 +148,11 @@ function isPlanVisitAlreadyCompleted(planVisit, allVisits) {
     if (cv.date !== planVisit.date) return false;
     if (cv.id === planVisit.id) return true;
     if (cv.repId && planVisit.repId && cv.repId !== planVisit.repId) return false;
-    const sameDoctorId = Boolean(
+    // doctorId only: a same-named doctor/pharmacy of another rep must not
+    // mark this plan completed.
+    return Boolean(
       cv.doctorId && planVisit.doctorId && cv.doctorId === planVisit.doctorId,
     );
-    const sameDoctorName = Boolean(
-      cv.doctorName &&
-      planVisit.doctorName &&
-      cv.doctorName.trim().toLowerCase() ===
-        planVisit.doctorName.trim().toLowerCase(),
-    );
-    return sameDoctorId || sameDoctorName;
   });
 }
 
@@ -164,13 +168,18 @@ var getDmAccompanimentSchedule = (typeof window !== "undefined" && window.getDmA
 };
 
 
+function _dmSelectedDateKey() {
+  const authUser = (window.checkAuth && window.checkAuth()) || window.currentUser || null;
+  return "pharma_dm_selected_date_" + ((authUser && authUser.id) || "anon");
+}
+
 function getDmSelectedDate() {
   if (window.currentDmSelectedDate) return window.currentDmSelectedDate;
   try {
-    const savedDate = localStorage.getItem("pharma_dm_selected_date");
+    const savedDate = localStorage.getItem(_dmSelectedDateKey());
     if (savedDate) return savedDate;
   } catch (e) {}
-  const now = (window.getSystemDate && window.getSystemDate()) || new Date();
+  const now = _dashNow();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 }
 
@@ -178,9 +187,9 @@ window.onDmChangeDate = function (newDate) {
   window.currentDmSelectedDate = newDate || null;
   try {
     if (newDate) {
-      localStorage.setItem("pharma_dm_selected_date", newDate);
+      localStorage.setItem(_dmSelectedDateKey(), newDate);
     } else {
-      localStorage.removeItem("pharma_dm_selected_date");
+      localStorage.removeItem(_dmSelectedDateKey());
     }
   } catch (e) {}
   window.currentDmConfirmedDate = null;
@@ -227,6 +236,150 @@ function _dashUserLineIds(u) {
   if (!u) return [];
   if (Array.isArray(u.lineIds) && u.lineIds.length > 0) return u.lineIds;
   return u.lineId ? [u.lineId] : [];
+}
+
+function _dashIsActiveUser(u) {
+  return String((u && u.status) || "Active").toLowerCase() !== "inactive";
+}
+
+// Achievement % or null when there is no target denominator (Reports shows
+// an em dash then, never 100% for target 0 + sales). Guards Infinity/NaN.
+function _dashAchPct(actual, target) {
+  const a = parseFloat(actual) || 0;
+  const t = parseFloat(target) || 0;
+  if (!(t > 0) || !Number.isFinite(a) || !Number.isFinite(t)) return null;
+  const pct = Math.round((a / t) * 100);
+  return Number.isFinite(pct) ? pct : null;
+}
+
+function _dashAchLabel(actual, target) {
+  const pct = _dashAchPct(actual, target);
+  return pct === null ? "\u2014" : pct + "%";
+}
+
+// One badge scale for LM/BU/PM (colors live in dashboard.css, dark-safe).
+function _dashAchBadgeClass(actual, target) {
+  const pct = _dashAchPct(actual, target);
+  if (pct === null) return "ach-none";
+  if (pct >= 100) return "ach-good";
+  if (pct >= 80) return "ach-mid";
+  return "ach-low";
+}
+
+// Marco 2026-12-30: Dashboard calendar is fixed to Africa/Cairo, whatever
+// timezone the device is in. Returns a wall-clock Date (local getters read
+// as Cairo Y/M/D) for calendar math only; real timestamps keep the instant.
+function _dashNow(instant) {
+  const src = instant || ((window.getSystemDate && window.getSystemDate()) || new Date());
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Africa/Cairo", year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"
+    }).formatToParts(src);
+    const get = (type) => Number((parts.find((p) => p.type === type) || {}).value);
+    const y = get("year"), m = get("month"), d = get("day");
+    if (y && m && d) return new Date(y, m - 1, d, get("hour") % 24, get("minute"), get("second"));
+  } catch (e) {}
+  return new Date(src.getFullYear(), src.getMonth(), src.getDate());
+}
+
+function _dashDateStr(date) {
+  const ref = date || _dashNow();
+  return ref.getFullYear() + "-" + String(ref.getMonth() + 1).padStart(2, "0") + "-" + String(ref.getDate()).padStart(2, "0");
+}
+
+// YTD means January..current month of the current year, nothing later.
+function _dashIsYtdMonth(monthStr, now) {
+  if (!monthStr || typeof monthStr !== "string") return false;
+  const ref = now || _dashNow();
+  const cur = ref.getFullYear() + "-" + String(ref.getMonth() + 1).padStart(2, "0");
+  return monthStr >= ref.getFullYear() + "-01" && monthStr <= cur;
+}
+
+function _dashTodayStr(now) {
+  return _dashDateStr(now || _dashNow());
+}
+
+function _dashBacklogMinDateStr() {
+  const days = (typeof window.getVisitBacklogLimitDays === "function")
+    ? window.getVisitBacklogLimitDays() : 2;
+  const d = _dashNow();
+  d.setDate(d.getDate() - days);
+  return _dashDateStr(d);
+}
+
+// Marco 2026-12-30: PM own line; several active PMs on one line each see
+// only their assigned products (user.productIds). Null = all line products
+// (sole PM, none assigned); empty Set = fail closed until Admin assigns.
+function _dashPmProductScope(user, allUsers) {
+  const assigned = Array.isArray(user && user.productIds) ? user.productIds.filter(Boolean) : [];
+  if (assigned.length > 0) return new Set(assigned.map(String));
+  const ownRecord = (allUsers || []).find((u) => u && String(u.id) === String(user && user.id));
+  const recordAssigned = Array.isArray(ownRecord && ownRecord.productIds)
+    ? ownRecord.productIds.filter(Boolean) : [];
+  if (recordAssigned.length > 0) return new Set(recordAssigned.map(String));
+  const myLineIds = typeof window.getUserLines === "function"
+    ? window.getUserLines(user.id).map((l) => String(l.id))
+    : _dashUserLineIds(user).map(String);
+  if (myLineIds.length === 0) return new Set();
+  const peers = (allUsers || []).filter((u) => {
+    if (!u || !_dashIsActiveUser(u)) return false;
+    const role = window.normalizeRole ? window.normalizeRole(u.role) : String(u.role || "").toLowerCase();
+    if (role !== "product_manager" && role !== "pm") return false;
+    const uLines = typeof window.getUserLines === "function"
+      ? window.getUserLines(u.id).map((l) => String(l.id))
+      : _dashUserLineIds(u).map(String);
+    return uLines.some((lid) => myLineIds.includes(lid));
+  });
+  return peers.length > 1 ? new Set() : null;
+}
+
+// Marco 2026-12-30: GM sees only the people below him. His Dashboard lines
+// come from subordinates (their lines + lines they manage), never from
+// lines assigned to the GM record itself.
+function _dashSubtreeLines(user, allUsers, allLines) {
+  let subs = [];
+  if (typeof window.getAllSubordinates === "function") {
+    subs = window.getAllSubordinates(user.id) || [];
+  } else {
+    const visited = new Set([user.id]);
+    const queue = [user.id];
+    while (queue.length > 0) {
+      const mgrId = queue.shift();
+      (allUsers || []).forEach((u) => {
+        if (u && (u.managerId === mgrId || u.dmId === mgrId) && !visited.has(u.id)) {
+          visited.add(u.id);
+          queue.push(u.id);
+          subs.push(u);
+        }
+      });
+    }
+  }
+  const subIds = new Set(subs.map((u) => u.id));
+  const lineIds = new Set();
+  subs.forEach((u) => _dashUserLineIds(u).forEach((lid) => lineIds.add(String(lid))));
+  return (allLines || []).filter((l) =>
+    lineIds.has(String(l.id)) || (l.lineManagerId && subIds.has(l.lineManagerId)));
+}
+
+// A completed visit credits its rep and any joint/double partner (Coverage rule).
+function _dashVisitCreditedTo(v, userId) {
+  if (!v || !userId) return false;
+  if (v.repId === userId) return true;
+  if (v.doubleWithUserId === userId) return true;
+  return Array.isArray(v.doubleWithUserIds) && v.doubleWithUserIds.includes(userId);
+}
+
+function _dashIsPharmacyVisit(v) {
+  return Boolean(v) && (v.targetType === "pharmacy" ||
+    (v.period || "").toLowerCase() === "pharmacy" ||
+    (v.doctorId && String(v.doctorId).startsWith("pharm")));
+}
+
+// Validate a stored line filter against the lines this user actually has.
+function _dashValidLineFilter(filterValue, userLines) {
+  if (!filterValue || filterValue === "all") return "all";
+  return (userLines || []).some((l) => l && l.id === filterValue) ? filterValue : "all";
 }
 
 window.openDmTeamModal = function (dmId) {
@@ -444,7 +597,7 @@ function renderDashboardChartsMarkup() {
       <div class="dash-charts-grid">
         <div class="dash-chart-box">
           <h4 class="dash-chart-title">
-            <svg class="header-svg-icon" viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg> Monthly Sales vs Target Trend
+            <svg class="header-svg-icon" viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg> Monthly Sales vs Target Trend (${(_dashNow()).getFullYear()})
           </h4>
           <div class="dash-chart-canvas-wrapper">
             <canvas id="dashSalesTrendChart"></canvas>
@@ -482,73 +635,71 @@ function getDashboardSalesData() {
   const storeSales = (window.store && window.store.distributorSales) ? window.store.distributorSales.getAll() : [];
   const allLines = (window.store && window.store.productLines) ? window.store.productLines.getAll() : [];
   const allUsers = (window.store && window.store.users) ? window.store.users.getAll() : [];
+  const allAreas = (window.store && window.store.areas) ? window.store.areas.getAll() : [];
+  const areaById = new Map(allAreas.filter((a) => a && a.id).map((a) => [a.id, a]));
 
-  function getLineIdByProduct(productId) {
-    if (!productId) return null;
-    for (const l of allLines) {
-      if (Array.isArray(l.products) && l.products.some((p) => p.id === productId)) {
-        return l.id;
-      }
-    }
-    return null;
-  }
+  // Effective line comes from the product catalogue, never the stored
+  // lineId, which can disagree after a product moves lines.
+  const productLineById = new Map();
+  allLines.forEach((l) => {
+    (Array.isArray(l.products) ? l.products : []).forEach((prod) => {
+      if (prod && prod.id) productLineById.set(prod.id, l.id);
+    });
+  });
+  const hasCatalogue = productLineById.size > 0;
 
   if (storeSales.length > 0 || storeTargets.length > 0) {
     const map = {};
+    const rowFor = (repId, areaId, productId, month, lineId) => {
+      const key = [repId || "", areaId || "", productId || "", month, lineId || ""].join("||");
+      if (!map[key]) {
+        const rep = repId ? allUsers.find((u) => u.id === repId) : null;
+        map[key] = {
+          id: "synth_" + key,
+          repId: repId || null,
+          repName: rep ? rep.name : (repId || "Vacant"),
+          areaId: areaId || null,
+          productId: productId || null,
+          month,
+          lineId: lineId || null,
+          target: 0,
+          actual: 0,
+          amount: 0,
+        };
+      }
+      return map[key];
+    };
 
-    // 1. Ingest targets
+    // 1. Ingest targets. Vacant/unassigned targets (no repId) stay in, keyed
+    // by area, so per-line totals match Achievements instead of dropping them.
     storeTargets.forEach((t) => {
-      if (!t.repId || !t.month) return;
+      if (!t.month || !t.productId) return;
+      if (hasCatalogue && !productLineById.has(t.productId)) return;
+      const area = t.areaId ? areaById.get(t.areaId) : null;
+      const repId = t.repId || (area ? area.repId : null) || null;
+      if (!repId && !t.areaId) return;
       const targetVal = t.target != null
         ? (parseFloat(t.target) || 0)
         : ((parseFloat(t.targetUnits) || 0) * (parseFloat(t.unitPrice) || 0));
-      const lineId = t.lineId || getLineIdByProduct(t.productId) || "";
-      const key = `${t.repId}||${t.month}||${lineId}`;
-      if (!map[key]) {
-        const rep = allUsers.find((u) => u.id === t.repId);
-        map[key] = {
-          id: `synth_t_${key}`,
-          repId: t.repId,
-          repName: rep ? rep.name : t.repId,
-          month: t.month,
-          lineId: lineId || null,
-          dmId: rep ? (rep.dmId || rep.managerId || null) : null,
-          lmId: null,
-          target: 0,
-          actual: 0,
-          amount: 0,
-        };
-      }
-      map[key].target += targetVal;
+      const lineId = productLineById.get(t.productId) || t.lineId || (area && area.lineId) || "";
+      rowFor(repId, t.areaId || null, t.productId, t.month, lineId).target += targetVal;
     });
 
-    // 2. Ingest distributor actual sales
+    // 2. Ingest distributor actual sales. Unmapped (no productId),
+    // unknown-product and zeroedByBulk rows are excluded, like Reports.
     storeSales.forEach((s) => {
-      if (!s.repId) return;
+      if (!s.productId || s.zeroedByBulk) return;
+      if (hasCatalogue && !productLineById.has(s.productId)) return;
       const mKey = s.month || (s.date ? s.date.slice(0, 7) : null);
       if (!mKey) return;
+      const area = s.areaId ? areaById.get(s.areaId) : null;
+      const repId = s.repId || (area ? area.repId : null) || null;
+      if (!repId && !s.areaId) return;
       const val = parseFloat(s.value) || 0;
-      const lineId = s.lineId || getLineIdByProduct(s.productId) || "";
-      const key = `${s.repId}||${mKey}||${lineId}`;
-      if (!map[key]) {
-        const rep = allUsers.find((u) => u.id === s.repId);
-        map[key] = {
-          id: `synth_s_${key}`,
-          repId: s.repId,
-          repName: rep ? rep.name : s.repId,
-          month: mKey,
-          lineId: lineId || null,
-          dmId: s.dmId || (rep ? (rep.dmId || rep.managerId || null) : null),
-          lmId: s.lmId || null,
-          target: 0,
-          actual: 0,
-          amount: 0,
-        };
-      }
-      map[key].actual += val;
-      map[key].amount += val;
-      if (!map[key].dmId && s.dmId) map[key].dmId = s.dmId;
-      if (!map[key].lmId && s.lmId) map[key].lmId = s.lmId;
+      const lineId = productLineById.get(s.productId) || s.lineId || (area && area.lineId) || "";
+      const row = rowFor(repId, s.areaId || null, s.productId, mKey, lineId);
+      row.actual += val;
+      row.amount += val;
     });
 
     const synthesized = Object.values(map);
@@ -617,24 +768,38 @@ function initDashboardCharts(user) {
 
   const currentUserId = user?.id || "";
   if (!currentUserId) return;
-  const role = window.normalizeRole ? window.normalizeRole(user?.role) : (user?.role || "rep").toLowerCase();
+  const role = window.normalizeRole ? window.normalizeRole(user?.role) : (user?.role || "").toLowerCase();
   const allSales = getDashboardSalesData();
   const allUsers = getDashboardUsers();
   const allDoctors = getDashboardDoctors();
   const allHospitals = getDashboardHospitals();
   const allVisits = getDashboardVisits();
+  const allAreas = (window.store && window.store.areas && window.store.areas.getAll()) || (window.MASTER_DATA && window.MASTER_DATA.areas) || [];
+  const areaById = new Map(allAreas.filter((a) => a && a.id).map((a) => [a.id, a]));
+  const now = _dashNow();
+  const todayStr = _dashTodayStr(now);
+  const currentYear = String(now.getFullYear());
+  const allLines = (window.store && window.store.productLines && window.store.productLines.getAll()) || (window.MASTER_DATA && window.MASTER_DATA.productLines) || [];
+  const userLines = (role === "general_manager" || role === "gm")
+    ? _dashSubtreeLines(user, allUsers, allLines)
+    : (typeof window.getUserLines === "function" ? window.getUserLines(currentUserId) : []);
+  const userLineIds = userLines.map((l) => l.id);
 
-  let scopedRepIds = null;
-  if (role === "medical_rep" || role === "rep") {
+  // Scope: only Admin is company-wide. Unknown roles and a missing PM team
+  // helper fail closed (empty), never fall through to company totals.
+  let scopedRepIds = [];
+  let isAdminScope = false;
+  if (role === "admin") {
+    isAdminScope = true;
+    scopedRepIds = null;
+  } else if (role === "medical_rep" || role === "rep") {
     scopedRepIds = [currentUserId];
-  } else if (role === "district_manager" || role === "dm" || role === "line_manager" || role === "lm" || role === "business_unit" || role === "bu" || role === "general_manager" || role === "gm") {
+  } else if (["district_manager", "dm", "line_manager", "lm", "business_unit", "bu", "general_manager", "gm"].includes(role)) {
     if (typeof window.getAllSubordinates === "function") {
-      const allDownstreamUsers = window.getAllSubordinates(currentUserId);
-      scopedRepIds = allDownstreamUsers
+      scopedRepIds = window.getAllSubordinates(currentUserId)
         .filter((u) => (window.isRepRole ? window.isRepRole(u) : (u.role === "medical_rep" || u.role === "rep")))
         .map((u) => u.id);
     } else {
-      // Fallback manual BFS resolution across managerId tree
       const frontier = [currentUserId];
       const visited = new Set(frontier);
       const reps = [];
@@ -644,9 +809,7 @@ function initDashboardCharts(user) {
           if (u && (u.managerId === mgrId || u.dmId === mgrId) && !visited.has(u.id)) {
             visited.add(u.id);
             frontier.push(u.id);
-            if (window.isRepRole ? window.isRepRole(u) : (u.role === "medical_rep" || u.role === "rep")) {
-              reps.push(u.id);
-            }
+            if (window.isRepRole ? window.isRepRole(u) : (u.role === "medical_rep" || u.role === "rep")) reps.push(u.id);
           }
         });
       }
@@ -654,128 +817,133 @@ function initDashboardCharts(user) {
     }
   } else if (role === "product_manager" || role === "pm") {
     if (typeof window.getScopedTeamForLine === "function") {
-      const pmTeam = window.getScopedTeamForLine(user);
-      scopedRepIds = pmTeam.reps.map((u) => u.id);
+      scopedRepIds = window.getScopedTeamForLine(user).reps.map((u) => u.id);
+    } else {
+      scopedRepIds = null; // missing helper: fail closed below
     }
   }
+  const scopeFailClosed = (!isAdminScope && scopedRepIds === null) ||
+    !["admin", "medical_rep", "rep", "district_manager", "dm", "line_manager", "lm",
+      "business_unit", "bu", "general_manager", "gm", "product_manager", "pm"].includes(role);
+  const scopedRepSet = scopedRepIds ? new Set(scopedRepIds) : (isAdminScope ? null : new Set());
 
-  // Determine active calendar year (auto-resets every year on January 1st)
-  const currentCalendarYear = ((window.getSystemDate && window.getSystemDate()) || new Date()).getFullYear().toString();
-  const hasCurrentYearSales = allSales.some((s) => s.month && s.month.startsWith(currentCalendarYear));
-  let activeYear = currentCalendarYear;
-  if (!hasCurrentYearSales && allSales.length > 0) {
-    const allYears = allSales.map((s) => (s.month ? s.month.slice(0, 4) : "2026")).sort();
-    activeYear = allYears[allYears.length - 1] || currentCalendarYear;
+  // General charts intersect the active line filter; PM is bound to own
+  // lines + assigned productIds.
+  const lineFilterByRole = {
+    district_manager: window.dmActiveLineFilter, dm: window.dmActiveLineFilter,
+    line_manager: window.lmActiveLineFilter, lm: window.lmActiveLineFilter,
+    business_unit: window.buActiveLineFilter, bu: window.buActiveLineFilter,
+    general_manager: window.buActiveLineFilter, gm: window.buActiveLineFilter,
+  };
+  const activeLineFilter = _dashValidLineFilter(lineFilterByRole[role] || "all", userLines);
+  const pmProductIds = (role === "product_manager" || role === "pm")
+    ? _dashPmProductScope(user, allUsers) : null;
+
+  const vacantAreaInScope = (area) => {
+    if (!area || area.repId) return false;
+    if (isAdminScope) return true;
+    if (role === "product_manager" || role === "pm") return userLineIds.includes(area.lineId);
+    if ((role === "general_manager" || role === "gm") && !userLineIds.includes(area.lineId)) return false;
+    const owners = [area.dmId, area.lmId, area.buId, area.managerId, area.districtManagerId].filter(Boolean);
+    if (owners.some((id) => id === currentUserId || (scopedRepSet && scopedRepSet.has(id)))) return true;
+    // Managers above the DM (LM/BU/GM) own the vacant area through their
+    // subtree DMs, who are not in scopedRepSet (reps only).
+    if (typeof window.getAllSubordinates === "function" && owners.length > 0) {
+      const subIds = new Set(window.getAllSubordinates(currentUserId).map((u) => u.id));
+      if (owners.some((id) => subIds.has(id))) return true;
+    }
+    return false;
+  };
+
+  const salesRowInScope = (s) => {
+    if (scopeFailClosed) return false;
+    if (pmProductIds && !pmProductIds.has(String(s.productId || ""))) return false;
+    if ((role === "product_manager" || role === "pm") && !userLineIds.includes(s.lineId)) return false;
+    if (activeLineFilter !== "all" && s.lineId !== activeLineFilter) return false;
+    if (isAdminScope) return true;
+    if (s.repId) return scopedRepSet.has(s.repId);
+    // Vacant/unassigned rows roll into line totals for managers/PM/Admin.
+    if (role === "medical_rep" || role === "rep") return false;
+    if (!s.areaId || s.areaId === "area_unassigned") return role === "product_manager" || role === "pm";
+    return vacantAreaInScope(areaById.get(s.areaId));
+  };
+
+  const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const buildTrend = (rows) => {
+    const targets = new Array(12).fill(0);
+    const actuals = new Array(12).fill(0);
+    let hasData = false;
+    rows.forEach((s) => {
+      if (!_dashIsYtdMonth(s.month, now)) return;
+      const idx = parseInt(s.month.slice(5, 7), 10) - 1;
+      if (idx < 0 || idx > 11) return;
+      targets[idx] += parseFloat(s.target) || 0;
+      actuals[idx] += parseFloat(s.actual) || parseFloat(s.amount) || 0;
+      hasData = true;
+    });
+    // Future months are gaps, not zeros.
+    for (let i = now.getMonth() + 1; i < 12; i++) { targets[i] = null; actuals[i] = null; }
+    return { labels: monthNames, targets, actuals, noData: !hasData };
+  };
+
+  // 1. Sales vs Target Trend: same year as the cards, Jan..current month.
+  if (document.getElementById("dashSalesTrendChart")) {
+    window.renderSalesTargetTrendChart("dashSalesTrendChart", buildTrend(allSales.filter(salesRowInScope)));
   }
 
-  // 1. Sales vs Target Trend (Filtered strictly for active/current year)
-  let filteredSales = allSales.filter((s) => s.month && s.month.startsWith(activeYear));
-  if (scopedRepIds) {
-    filteredSales = filteredSales.filter((s) => scopedRepIds.includes(s.repId));
+  // 2. Doctor Classes & Hospitals: strict repId; area fallback only for
+  // unassigned records in a scoped area on a scoped line.
+  const scopedAreaIds = new Set(allAreas
+    .filter((a) => (a.repId && scopedRepSet && scopedRepSet.has(a.repId)) || vacantAreaInScope(a))
+    .map((a) => a.id));
+  const directoryInScope = (d) => {
+    if (scopeFailClosed) return false;
+    if (isAdminScope) return true;
+    if (d.repId) return scopedRepSet.has(d.repId);
+    if (!d.areaId || !scopedAreaIds.has(d.areaId)) return false;
+    const area = areaById.get(d.areaId);
+    const lineId = d.lineId || (area && area.lineId);
+    return !lineId || userLineIds.length === 0 || userLineIds.includes(lineId);
+  };
+  const scopedDoctors = allDoctors.filter(directoryInScope);
+  const scopedHospitals = allHospitals.filter(directoryInScope);
+  if (document.getElementById("dashDoctorClassesChart")) {
+    window.renderDoctorClassesChart(
+      "dashDoctorClassesChart",
+      scopedDoctors.filter((d) => d.class === "A").length,
+      scopedDoctors.filter((d) => d.class === "B").length,
+      scopedHospitals.length + scopedDoctors.filter((d) => d.type === "hospital" || d.class === "hospital").length
+    );
   }
-  const monthsMap = {};
-  filteredSales.forEach((s) => {
-    const m = s.month || (activeYear + "-01");
-    if (!monthsMap[m]) monthsMap[m] = { target: 0, actual: 0 };
-    monthsMap[m].target += parseFloat(s.target) || 0;
-    monthsMap[m].actual += parseFloat(s.actual) || parseFloat(s.amount) || 0;
-  });
 
-  const sortedMonths = Object.keys(monthsMap).sort();
-  const monthLabels = sortedMonths.map((m) => {
-    const parts = m.split("-");
-    const mIdx = parseInt(parts[1], 10) - 1;
-    const names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    return names[mIdx] || m;
-  });
-  const trendTargets = sortedMonths.map((m) => monthsMap[m].target);
-  const trendActuals = sortedMonths.map((m) => monthsMap[m].actual);
-
-  window.renderSalesTargetTrendChart("dashSalesTrendChart", {
-    labels: monthLabels.length ? monthLabels : undefined,
-    targets: trendTargets.length ? trendTargets : undefined,
-    actuals: trendActuals.length ? trendActuals : undefined,
-  });
-
-  // 2. Doctor Classes & Hospitals
-  let scopedDoctors = allDoctors;
-  let scopedHospitals = allHospitals;
-  if (scopedRepIds) {
-    const allAreas = (window.store && window.store.areas && window.store.areas.getAll()) || (window.MASTER_DATA && window.MASTER_DATA.areas) || [];
-    const scopedAreaIds = new Set(allAreas.filter((a) => a.repId && scopedRepIds.includes(a.repId)).map((a) => a.id));
-    scopedDoctors = allDoctors.filter((d) => scopedRepIds.includes(d.repId) || (d.areaId && scopedAreaIds.has(d.areaId)));
-    scopedHospitals = allHospitals.filter((h) => scopedRepIds.includes(h.repId) || (h.areaId && scopedAreaIds.has(h.areaId)));
-  }
-  const classACount = scopedDoctors.filter((d) => d.class === "A").length;
-  const classBCount = scopedDoctors.filter((d) => d.class === "B").length;
-  const hospitalsCount = scopedHospitals.length + scopedDoctors.filter((d) => d.type === "hospital" || d.class === "hospital").length;
-
-  window.renderDoctorClassesChart("dashDoctorClassesChart", classACount, classBCount, hospitalsCount);
-
-  // 3. Monthly Doctor Reach Radial Gauge (Current Month)
-  const nowGauge = (window.getSystemDate && window.getSystemDate()) || new Date();
-  const currentMonthStr = `${nowGauge.getFullYear()}-${String(nowGauge.getMonth() + 1).padStart(2, "0")}`;
-
-  let scopedVisits = allVisits.filter((v) => {
-    if (v.status !== "completed" || !v.date) return false;
-    return v.date.startsWith(currentMonthStr);
-  });
-  if (scopedRepIds) {
-    scopedVisits = scopedVisits.filter((v) => scopedRepIds.includes(v.repId));
-  }
+  // 3. Doctor Reach Gauge (current month, joint partner credited, doctorId
+  // only, pharmacy visits never count as a doctor, no future-dated visits).
+  const currentMonthStr = todayStr.slice(0, 7);
   const coveredDoctorIds = new Set();
-  scopedVisits.forEach((v) => {
-    if (v.doctorId) coveredDoctorIds.add(v.doctorId);
-    else if (v.doctorName || v.targetName) {
-      const matched = scopedDoctors.find(
-        (d) => d.name === (v.doctorName || v.targetName) || d.nameAr === (v.doctorName || v.targetName)
-      );
-      if (matched) coveredDoctorIds.add(matched.id);
-    }
+  allVisits.forEach((v) => {
+    if (v.status !== "completed" || !v.date || !v.date.startsWith(currentMonthStr) || v.date > todayStr) return;
+    if (_dashIsPharmacyVisit(v) || !v.doctorId) return;
+    const credited = isAdminScope || (scopedRepSet && (
+      scopedRepSet.has(v.repId) ||
+      (v.doubleWithUserId && scopedRepSet.has(v.doubleWithUserId)) ||
+      (Array.isArray(v.doubleWithUserIds) && v.doubleWithUserIds.some((id) => scopedRepSet.has(id)))
+    ));
+    if (credited) coveredDoctorIds.add(v.doctorId);
   });
   const totalDocs = scopedDoctors.length;
   const coveredDocs = scopedDoctors.filter((d) => coveredDoctorIds.has(d.id)).length;
   const coveragePct = totalDocs > 0 ? Math.round((coveredDocs / totalDocs) * 100) : 0;
-
-  window.renderCoverageGaugeChart("dashCoverageGaugeChart", "dashCoverageGaugeLabel", coveragePct);
+  if (document.getElementById("dashCoverageGaugeChart")) {
+    window.renderCoverageGaugeChart("dashCoverageGaugeChart", "dashCoverageGaugeLabel", coveragePct);
+  }
 
   // 4. Per-Line Sales Trend Charts (LM, BU, GM & PM dashboards)
-  const userLines = typeof window.getUserLines === "function" ? window.getUserLines(currentUserId) : [];
-  if (userLines.length > 0 && (role === "line_manager" || role === "lm" || role === "business_unit" || role === "bu" || role === "general_manager" || role === "gm" || role === "product_manager" || role === "pm")) {
-    const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
+  if (userLines.length > 0 && ["line_manager", "lm", "business_unit", "bu", "general_manager", "gm", "product_manager", "pm"].includes(role)) {
     userLines.forEach(function (line) {
       const canvasId = "dashLineTrend_" + line.id;
-      const canvas = document.getElementById(canvasId);
-      if (!canvas) return;
-
-      // Filter sales for this specific line in the active year, scoped to this manager's team
-      const lineSales = allSales.filter(function (s) {
-        const matchesRep = !scopedRepIds || (s.repId && scopedRepIds.includes(s.repId));
-        return s.lineId === line.id && matchesRep && s.month && s.month.startsWith(activeYear);
-      });
-      const lineMonthsMap = {};
-      lineSales.forEach(function (s) {
-        var m = s.month || (activeYear + "-01");
-        if (!lineMonthsMap[m]) lineMonthsMap[m] = { target: 0, actual: 0 };
-        lineMonthsMap[m].target += parseFloat(s.target) || 0;
-        lineMonthsMap[m].actual += parseFloat(s.actual) || parseFloat(s.amount) || 0;
-      });
-
-      var lineSortedMonths = Object.keys(lineMonthsMap).sort();
-      var lineLabels = lineSortedMonths.map(function (m) {
-        var parts = m.split("-");
-        var mIdx = parseInt(parts[1], 10) - 1;
-        return monthNames[mIdx] || m;
-      });
-      var lineTargets = lineSortedMonths.map(function (m) { return lineMonthsMap[m].target; });
-      var lineActuals = lineSortedMonths.map(function (m) { return lineMonthsMap[m].actual; });
-
-      window.renderSalesTargetTrendChart(canvasId, {
-        labels: lineLabels.length ? lineLabels : undefined,
-        targets: lineTargets.length ? lineTargets : undefined,
-        actuals: lineActuals.length ? lineActuals : undefined
-      });
+      if (!document.getElementById(canvasId)) return;
+      const lineRows = allSales.filter((s) => s.lineId === line.id && salesRowInScope(s));
+      window.renderSalesTargetTrendChart(canvasId, buildTrend(lineRows));
     });
   }
 }
@@ -783,11 +951,19 @@ window.initDashboardCharts = initDashboardCharts;
 
 function getActiveCycleCampaignBanner(user, lang) {
   if (!user) return "";
-  const lines = typeof window.getUserLines === "function" ? window.getUserLines(user.id) : [];
+  const role = window.normalizeRole ? window.normalizeRole(user.role) : String(user.role || "").toLowerCase();
+  let lines = typeof window.getUserLines === "function" ? window.getUserLines(user.id) : [];
+  if (role === "general_manager" || role === "gm") {
+    lines = _dashSubtreeLines(user, getDashboardUsers(), lines);
+  }
   if (!lines || lines.length === 0) return "";
+  const pmScope = (role === "product_manager" || role === "pm")
+    ? _dashPmProductScope(user, getDashboardUsers()) : null;
 
   const focusedLines = lines.filter(
-    (l) => l.cycleCampaignFocus && l.cycleCampaignFocus.active && l.cycleCampaignFocus.focusMessage
+    (l) => l.cycleCampaignFocus && l.cycleCampaignFocus.active && l.cycleCampaignFocus.focusMessage &&
+      (!pmScope || !l.cycleCampaignFocus.targetProductId ||
+        pmScope.has(String(l.cycleCampaignFocus.targetProductId)))
   );
   if (focusedLines.length === 0) return "";
 

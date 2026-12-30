@@ -8,6 +8,24 @@ function isSyntheticSalesRow(row) {
   return /^sum_\d+$/.test(idStr);
 }
 
+function isRealCalendarDateStr(str) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str);
+  if (!m) return false;
+  const y = Number(m[1]); const mo = Number(m[2]); const d = Number(m[3]);
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
+}
+
+// Column bounds: value NUMERIC(16,2), quantity NUMERIC(14,2). Anything the
+// column would silently round or overflow is rejected, never coerced.
+const VALUE_MAX = 99999999999999.99;
+const QUANTITY_MAX = 999999999999.99;
+function withinColumnBounds(num, max) {
+  return Number.isFinite(num) && Math.abs(num) <= max &&
+    Math.abs(Math.round(num * 100) / 100 - num) < 1e-9;
+}
+
 function assertSalesPayload(rows) {
   if (!Array.isArray(rows)) {
     return { ok: false, reason: 'Sales payload must be an array.' };
@@ -15,7 +33,7 @@ function assertSalesPayload(rows) {
   const seenIds = new Set();
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
-    if (!r || typeof r !== 'object') {
+    if (!r || typeof r !== 'object' || Array.isArray(r)) {
       return { ok: false, reason: `Row ${i} must be an object.` };
     }
     if (r.id === undefined || r.id === null || String(r.id).trim() === '') {
@@ -30,18 +48,35 @@ function assertSalesPayload(rows) {
       return { ok: false, reason: `Synthetic summary aggregate row "${idStr}" cannot be written to sales ledger.` };
     }
     const hasMonth = r.month !== undefined && r.month !== null && String(r.month).trim() !== '';
-    const monthStr = hasMonth
-      ? String(r.month).trim()
-      : (r.date !== undefined && r.date !== null ? String(r.date).trim().slice(0, 7) : '');
-    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monthStr)) {
+    const hasDate = r.date !== undefined && r.date !== null && String(r.date).trim() !== '';
+    const dateStr = hasDate ? String(r.date).trim() : '';
+    if (hasDate && !isRealCalendarDateStr(dateStr)) {
+      return { ok: false, reason: `Row ${i} ("${idStr}") has invalid date "${dateStr}" (expected a real YYYY-MM-DD date).` };
+    }
+    const monthStr = hasMonth ? String(r.month).trim() : (hasDate ? dateStr.slice(0, 7) : '');
+    const monthMatch = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(monthStr);
+    if (!monthMatch || Number(monthMatch[1]) < 2000 || Number(monthMatch[1]) > 2100) {
       return { ok: false, reason: `Row ${i} ("${idStr}") has invalid month "${monthStr}" (expected YYYY-MM).` };
     }
-    const rawVal = r.value;
-    const valNum = (rawVal === '' || rawVal === null || rawVal === undefined || typeof rawVal === 'boolean')
-      ? NaN
-      : Number(rawVal);
-    if (!Number.isFinite(valNum)) {
-      return { ok: false, reason: `Row ${i} ("${idStr}") has non-finite value.` };
+    if (hasDate && dateStr.slice(0, 7) !== monthStr) {
+      return { ok: false, reason: `Row ${i} ("${idStr}") date "${dateStr}" does not match month "${monthStr}".` };
+    }
+    if (typeof r.value !== 'number' || !withinColumnBounds(r.value, VALUE_MAX)) {
+      return { ok: false, reason: `Row ${i} ("${idStr}") has invalid value (expected a finite number within column bounds).` };
+    }
+    if (r.quantity !== undefined && r.quantity !== null &&
+        (typeof r.quantity !== 'number' || !withinColumnBounds(r.quantity, QUANTITY_MAX))) {
+      return { ok: false, reason: `Row ${i} ("${idStr}") has invalid quantity (expected a finite number or null).` };
+    }
+    if (r.salesType !== undefined && r.salesType !== 'private' && r.salesType !== 'bulk') {
+      return { ok: false, reason: `Row ${i} ("${idStr}") has invalid salesType "${String(r.salesType)}" (expected private or bulk).` };
+    }
+    for (const pctKey of ['splitPercent', 'bulkWeight']) {
+      const pct = r[pctKey];
+      if (pct !== undefined && pct !== null &&
+          (typeof pct !== 'number' || !Number.isFinite(pct) || pct < 0 || pct > 100)) {
+        return { ok: false, reason: `Row ${i} ("${idStr}") has invalid ${pctKey} (expected 0-100).` };
+      }
     }
   }
   return { ok: true };
@@ -50,23 +85,14 @@ function assertSalesPayload(rows) {
 function authorizeSalesWriteMode(mode, role) {
   const cleanMode = mode === 'append' || mode === 'upsert' ? mode : 'replace';
   const normRole = String(role || '').toLowerCase().trim();
-  if (cleanMode === 'replace' || cleanMode === 'upsert') {
-    if (normRole !== 'admin') {
-      return {
-        allowed: false,
-        mode: cleanMode,
-        status: 403,
-        error: `Access Denied: Mode "${cleanMode}" on distributor sales is restricted to Administrators.`
-      };
-    }
-    return { allowed: true, mode: cleanMode };
-  }
-  if (!['admin', 'business_unit', 'line_manager', 'product_manager'].includes(normRole)) {
+  // Distributors (and every sales write) are admin-only (Marco): BU/LM/PM
+  // append is closed, exactly like replace/upsert always were.
+  if (normRole !== 'admin') {
     return {
       allowed: false,
       mode: cleanMode,
       status: 403,
-      error: 'Access Denied: Role is not permitted to append distributor sales.'
+      error: `Access Denied: Mode "${cleanMode}" on distributor sales is restricted to Administrators.`
     };
   }
   return { allowed: true, mode: cleanMode };

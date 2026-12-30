@@ -68,13 +68,17 @@ function resetPlanApprovalAfterReschedule(visit, actor) {
     : ((window.store && window.store.companySettings && typeof window.store.companySettings.get === "function")
       ? (window.store.companySettings.get().approvalWorkflows || {}).plans
       : null);
-  let chain = [];
+  // Frozen chain from creation wins over current Settings (Marco 2026-12-30).
+  let chain = Array.isArray(visit.planChain) ? visit.planChain.slice() : [];
+  if (!Array.isArray(visit.planChain)) {
   if (!wf || wf.requireDm !== false) chain.push("dm");
   if (wf && wf.requireLm) chain.push("lm");
   if (wf && wf.requireBu) chain.push("bu");
   if (ownerRole === "district_manager") chain = chain.filter((s) => s !== "dm");
   else if (ownerRole === "line_manager") chain = chain.filter((s) => s !== "dm" && s !== "lm");
   else if (ownerRole === "business_unit") chain = [];
+  }
+  visit.planChain = chain;
   visit.status = "pending_approval";
   visit.planStage = chain[0] || "admin";
   visit.planApprovals = {};

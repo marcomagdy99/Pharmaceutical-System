@@ -432,6 +432,9 @@ window.clearAllWorkflowNotifs = function (event) {
 };
 
 window.addWorkflowNotification = function (notif) {
+  // Marco, 2026-12-30: leave notifications are written by the server from
+  // the real transition; the browser must not forge or duplicate them.
+  if (notif && String(notif.type || "").toLowerCase().startsWith("leave")) return null;
   if (!notif || typeof notif.userId !== "string" || !notif.userId.trim()) {
     console.warn("[Notification] Refused to store notification without a valid non-empty userId.");
     return null;
@@ -1183,20 +1186,30 @@ document.addEventListener("DOMContentLoaded", () => {
     "serviceWorker" in navigator &&
     window.location.protocol.startsWith("http")
   ) {
-    let refreshing = false;
+    const hadController = Boolean(navigator.serviceWorker.controller);
     navigator.serviceWorker.addEventListener("controllerchange", () => {
-      if (refreshing) return;
-      const activeTag = document.activeElement && document.activeElement.tagName;
-      const isEditing = ["INPUT", "TEXTAREA", "SELECT"].includes(activeTag) ||
-        Boolean(document.querySelector(".modal.show, .modal.active, .modal-overlay.active"));
-      if (isEditing) {
-        if (typeof window.showToast === "function") {
-          window.showToast("New app version available. Please refresh when you finish editing.", "info");
-        }
-        return;
-      }
-      refreshing = true;
-      window.location.reload();
+      if (!hadController) return; // first install must not reload the page
+      // Marco, 2026-12-30: never reload silently; offer the update and let
+      // the user choose the moment (a rep mid-form loses nothing).
+      if (document.getElementById("pharmaUpdateBanner")) return;
+      const banner = document.createElement("div");
+      banner.id = "pharmaUpdateBanner";
+      banner.setAttribute("role", "alert");
+      banner.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);bottom:16px;z-index:99999;display:flex;gap:12px;align-items:center;padding:12px 16px;border-radius:12px;background:#1e293b;color:#fff;box-shadow:0 8px 24px rgba(0,0,0,.35);font-size:14px;max-width:calc(100vw - 32px)";
+      const text = document.createElement("span");
+      text.textContent = "A new version is available.";
+      const updateBtn = document.createElement("button");
+      updateBtn.type = "button";
+      updateBtn.textContent = "Update now";
+      updateBtn.style.cssText = "background:#2563eb;color:#fff;border:0;border-radius:8px;padding:8px 14px;font-weight:600;cursor:pointer;white-space:nowrap";
+      updateBtn.addEventListener("click", () => window.location.reload());
+      const laterBtn = document.createElement("button");
+      laterBtn.type = "button";
+      laterBtn.textContent = "Later";
+      laterBtn.style.cssText = "background:transparent;color:#cbd5e1;border:0;padding:8px 6px;cursor:pointer";
+      laterBtn.addEventListener("click", () => banner.remove());
+      banner.append(text, updateBtn, laterBtn);
+      document.body.appendChild(banner);
     });
 
     window.addEventListener("load", () => {

@@ -50,9 +50,18 @@ assert.ok(quiz.includes('getAllSubordinates(currentUser.id)'), 'manager comparis
 assert.ok(quiz.includes('isInactiveQuizUser'), 'inactive reps hidden');
 assert.ok(quiz.includes('transferred rep keeps seeing'), 'rep own scores by id after transfer');
 
-// Clearing a saved score confirms and restores on cancel.
+// Clearing a saved score confirms in-page (native confirm can be auto-cancelled
+// by the browser, silently restoring the score) and restores on cancel.
 assert.ok(quiz.includes('data-original-value') && quiz.includes('Clear the saved score'), 'clear-score confirm');
 assert.ok(quiz.includes('input.value = original'), 'cancel restores cleared field');
+assert.ok(quiz.includes('window.pharmaConfirm') && quiz.includes("'Keep Score'")
+  && quiz.includes("'Clear Score'"), 'clear-score uses shared in-page confirm');
+assert.ok(quiz.includes('function confirmClearScores') && quiz.includes('await confirmClearScores'), 'clear uses in-page confirm');
+assert.ok(!quiz.includes("confirm(`Clear the saved score"), 'clear does not use native confirm');
+assert.ok(!quizHtml.includes('clearScoreModal'), 'bespoke quiz modal markup removed');
+assert.ok(quiz.includes("title: 'Delete quiz?'") && quiz.includes("confirmText: 'Delete Quiz'")
+  && quiz.includes("cancelText: 'Keep Quiz'"), 'delete quiz uses in-page confirm');
+assert.ok(!quiz.includes('confirm(`Delete quiz'), 'delete quiz does not use native confirm');
 
 assert.ok(quizCss.includes('[data-theme="dark"] #edit-quiz-btn'), 'dark edit button');
 console.log('PASS calendar quizzes frontend');

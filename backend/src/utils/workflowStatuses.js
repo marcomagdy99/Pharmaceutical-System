@@ -91,7 +91,7 @@ function nextInChain(chain, current) {
   return idx + 1 < chain.length ? chain[idx + 1] : null;
 }
 
-function resolveTransition({ wfKey, currentStatus, role, intent, actorId, ownerId, chain }) {
+function resolveTransition({ wfKey, currentStatus, role, intent, actorId, ownerId, chain, disbursementEnabled }) {
   const next = String(intent || 'approve').trim().toLowerCase();
   const current = normalizeStatus(currentStatus);
   const actorRole = String(role || '').trim().toLowerCase();
@@ -109,6 +109,11 @@ function resolveTransition({ wfKey, currentStatus, role, intent, actorId, ownerI
   }
   // Disbursing is a payment on an approved expense, and it is HR's or admin's.
   if (next === 'disburse') {
+    // Marco, 2026-12-30: Cash Disbursement off in Settings blocks everyone
+    // except Admin.
+    if (disbursementEnabled === false && actorRole !== 'admin') {
+      return { ok: false, status: 403, code: 'DISBURSEMENT_DISABLED', error: 'Cash Disbursement is disabled in Settings. Only an admin can disburse.' };
+    }
     if (wfKey !== 'expenses' || current !== 'approved' || (actorRole !== 'hr' && actorRole !== 'admin')) {
       return { ok: false, status: 409, code: 'INVALID_DISBURSE', error: 'Only an approved expense can be disbursed, by HR or an admin.' };
     }
@@ -211,10 +216,11 @@ function applyVacancyRule(wfKey, chain, activeRoles) {
   return { chain: kept, skipped, adminFallback: false, initialStatus: `pending_${kept[0].replace(/^pending_?/, '')}` };
 }
 
-// Roles whose own leave does not go to an approver: they are the approvers. A request from
+// Roles whose own leave does not go to an approver (Marco, 2026-12-30: HR/Admin/GM/BU
+// auto-approved). A request from
 // one of them is recorded as approved, and recorded as such, rather than silently looking
 // like a normal approval nobody gave.
-const SELF_APPROVING_ROLES = Object.freeze(['hr', 'admin', 'general_manager']);
+const SELF_APPROVING_ROLES = Object.freeze(['hr', 'admin', 'general_manager', 'business_unit']);
 
 /**
  * E: the record written when a self-approving role submits their own leave.

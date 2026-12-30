@@ -523,7 +523,7 @@
         senderRole: currentUser.role || "rep",
         text,
         timestamp: new Date().toISOString(),
-        status: "sent",
+        status: "pending",
         readBy: [currentUser.id],
         sharedCard: options.sharedCard || null,
       };
@@ -565,8 +565,8 @@
 
     retryMessage(messageId) {
       const msg = this.getAllStoredMessages().find((m) => m && m.id === messageId);
-      if (!msg || msg.status !== "failed") return;
-      this._setMessageStatus(msg.id, "sent");
+      if (!msg || (msg.status !== "failed" && msg.status !== "pending")) return;
+      this._setMessageStatus(msg.id, "pending");
       this._postMessage(msg);
     }
 
@@ -574,7 +574,7 @@
       if (typeof navigator !== "undefined" && navigator.onLine === false) return;
       const now = Date.now();
       if (this._lastRetryMs && now - this._lastRetryMs < 15000) return;
-      const failed = this.getAllStoredMessages().filter((m) => m && m.status === "failed");
+      const failed = this.getAllStoredMessages().filter((m) => m && (m.status === "failed" || m.status === "pending"));
       if (failed.length === 0) return;
       this._lastRetryMs = now;
       failed.forEach((m) => this.retryMessage(m.id));

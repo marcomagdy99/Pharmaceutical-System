@@ -44,3 +44,12 @@ const admUpsert = authorizeSalesWriteMode('upsert', 'admin');
 assert.strictEqual(admUpsert.allowed, true);
 
 console.log('PASS: test_sales_append_scope');
+
+// 5. Distributors audit: append is admin-only like every sales write
+['business_unit', 'line_manager', 'product_manager', 'district_manager', 'medical_rep', 'hr'].forEach((role) => {
+  const res = authorizeSalesWriteMode('append', role);
+  assert.strictEqual(res.allowed, false, role + ' append must be closed');
+  assert.strictEqual(res.status, 403);
+});
+assert.strictEqual(authorizeSalesWriteMode('append', 'admin').allowed, true);
+console.log('PASS: sales append admin-only');

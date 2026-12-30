@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#0d6efd">
     <link rel="icon" type="image/png" href="images/pharma-icon-192.png">
     <link rel="apple-touch-icon" href="images/pharma-icon-192.png">
     <link rel="manifest" href="manifest.json">
@@ -10,7 +11,7 @@
     <title>PharmaCare - Dashboard</title>
 
     <!-- Immediate synchronous theme execution to eliminate Flash of Light Theme (FOUC) -->
-    <script src="js/theme-init.js?v=v2.3.29"></script>
+    <script src="js/theme-init.js?v=v2.3.47"></script>
 
     <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -18,30 +19,30 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     
     <!-- Styles -->
-    <link rel="stylesheet" href="css/style.css?v=v2.3.29">
-    <link rel="stylesheet" href="css/chat.css?v=v2.3.29">
-    <link rel="stylesheet" href="css/dashboard.css?v=v2.3.29">
+    <link rel="stylesheet" href="css/style.css?v=v2.3.47">
+    <link rel="stylesheet" href="css/chat.css?v=v2.3.47">
+    <link rel="stylesheet" href="css/dashboard.css?v=v2.3.47">
     
     <!-- Centralized Cache Invalidation & Force Reload helper -->
-    <script src="js/version.js?v=v2.3.29"></script>
-    <script src="js/cache-bust.js?v=v2.3.29" defer></script>
+    <script src="js/version.js?v=v2.3.47"></script>
+    <script src="js/cache-bust.js?v=v2.3.47" defer></script>
 
     <!-- Core Application & Store -->
-    <script src="js/firebase-config.js?v=v2.3.29" defer></script>
-    <script src="js/auth-service.js?v=v2.3.29" defer></script>
-  <script src="js/core-time.js?v=v2.3.29" defer></script>
-  <script src="js/core-default-data.js?v=v2.3.29" defer></script>
-  <script src="js/core-persistence.js?v=v2.3.29" defer></script>
-  <script src="js/core-helpers.js?v=v2.3.29" defer></script>
-  <script src="js/core-engines.js?v=v2.3.29" defer></script>
-  <script src="js/core-nav.js?v=v2.3.29" defer></script>
-  <script src="js/core-shell.js?v=v2.3.29" defer></script>
-  <script src="js/app.js?v=v2.3.29" defer></script>
-    <script src="js/store.js?v=v2.3.29" defer></script>
-    <script src="js/chat-service.js?v=v2.3.29" defer></script>
+    <script src="js/firebase-config.js?v=v2.3.47" defer></script>
+    <script src="js/auth-service.js?v=v2.3.47" defer></script>
+  <script src="js/core-time.js?v=v2.3.47" defer></script>
+  <script src="js/core-default-data.js?v=v2.3.47" defer></script>
+  <script src="js/core-persistence.js?v=v2.3.47" defer></script>
+  <script src="js/core-helpers.js?v=v2.3.47" defer></script>
+  <script src="js/core-engines.js?v=v2.3.47" defer></script>
+  <script src="js/core-nav.js?v=v2.3.47" defer></script>
+  <script src="js/core-shell.js?v=v2.3.47" defer></script>
+  <script src="js/app.js?v=v2.3.47" defer></script>
+    <script src="js/store.js?v=v2.3.47" defer></script>
+    <script src="js/chat-service.js?v=v2.3.47" defer></script>
     <!-- Firebase SDKs for Realtime Cloud Sync -->
-    <script src="js/firebase-sync.js?v=v2.3.29" defer></script>
-    <script src="js/sales-api.js?v=v2.3.29" defer></script>
+    <script src="js/firebase-sync.js?v=v2.3.47" defer></script>
+    <script src="js/sales-api.js?v=v2.3.47" defer></script>
 </head>
 <body>
     <div class="app">
@@ -51,7 +52,7 @@
         <main class="main-content">
             <!-- Unified Topbar Strip -->
             <header class="topbar" id="topbar">
-                <script src="js/topbar-init.js?v=v2.3.29"></script>
+                <script src="js/topbar-init.js?v=v2.3.47"></script>
             </header>
             
             <!-- Main Content Area -->
@@ -107,7 +108,7 @@
           </div>
 
           <div class="form-group mb-3">
-            <label class="form-label fw-bold small" id="lblDashProducts" data-i18n="products_discussed">Products Discussed</label>
+            <label class="form-label fw-bold small" id="lblDashProducts" data-i18n="products_discussed">Products Discussed *</label>
             <div id="dashProdContainer" class="dash-prod-container">
             </div>
           </div>
@@ -118,8 +119,8 @@
           </div>
 
           <div class="form-group mb-3">
-            <label class="form-label fw-bold small" id="lblDashFeedback" data-i18n="visit_feedback">Visit Feedback</label>
-            <textarea id="dashVisitComment" class="form-control" rows="2" placeholder="Enter visit feedback..."></textarea>
+            <label class="form-label fw-bold small" id="lblDashFeedback" data-i18n="visit_feedback">Visit Feedback *</label>
+            <textarea id="dashVisitComment" class="form-control" rows="2" placeholder="Enter visit feedback..." required></textarea>
           </div>
 
           <div class="dash-complete-footer">
@@ -131,11 +132,11 @@
     </div>
 
     <!-- Scripts -->
-    <script defer src="js/lazy-libs.js?v=v2.3.29"></script>
-    <script defer src="js/interactive-charts.js?v=v2.3.29"></script>
-    <script defer src="js/reschedule.js?v=v2.3.29"></script>
-    <script defer src="js/dashboard-core.js?v=v2.3.29"></script>
-    <script defer src="js/dashboard-roles.js?v=v2.3.29"></script>
-    <script defer src="js/dashboard.js?v=v2.3.29"></script>
+    <script defer src="js/lazy-libs.js?v=v2.3.47"></script>
+    <script defer src="js/interactive-charts.js?v=v2.3.47"></script>
+    <script defer src="js/reschedule.js?v=v2.3.47"></script>
+    <script defer src="js/dashboard-core.js?v=v2.3.47"></script>
+    <script defer src="js/dashboard-roles.js?v=v2.3.47"></script>
+    <script defer src="js/dashboard.js?v=v2.3.47"></script>
 </body>
 </html>

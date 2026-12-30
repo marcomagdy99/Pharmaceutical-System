@@ -59,12 +59,14 @@ function countLeaveWorkingDays(startDate, endDate, calendar) {
     const dateStr = cur.toISOString().slice(0, 10);
     const dayOfWeek = cur.getUTCDay(); // 0: Sun, ... 4: Thu, 5: Fri, 6: Sat
     const isSecondary = (secondaryDay === 'saturday' && dayOfWeek === 6) || (secondaryDay === 'thursday' && dayOfWeek === 4);
-    if (holidayDates.has(dateStr)) {
+    if (dayOfWeek === 5) {
+      // Friday rest day — a half holiday falling on it deducts nothing
+    } else if (isSecondary && secondaryMode === 'full_day') {
+      // Second rest day, same rule
+    } else if (holidayDates.has(dateStr)) {
       if (halfHolidayDates.has(dateStr)) count += 0.5;
-    } else if (dayOfWeek === 5) {
-      // Friday rest day
     } else if (isSecondary) {
-      if (secondaryMode !== 'full_day') count += 0.5;
+      count += 0.5;
     } else {
       count += 1;
     }
@@ -91,7 +93,25 @@ function leaveDaysInYear(leave, year, calendar) {
   const to = `${yearStr}-12-31`;
   const approved = Number(leave.days);
   const approvedDays = Number.isFinite(approved) && approved > 0 ? approved : null;
-  if (start >= from && end <= to) return approvedDays !== null ? approvedDays : 1;
+  if (start >= from && end <= to) {
+    if (approvedDays === null) return 1;
+    // Marco, 2026-12-30: a holiday declared retroactively on an approved
+    // leave refunds the balance. Only the holiday overlap is refunded, so a
+    // legacy approved count is otherwise left exactly as approved.
+    const isHalf = leave.isHalfDay === true || String(leave.dayDuration || '').toLowerCase() === 'half';
+    const { secondaryDay, secondaryMode, holidays } = normalizeCalendar(calendar);
+    let refund = 0;
+    for (const h of holidays) {
+      const d = typeof h === 'string' ? h.slice(0, 10) : String((h && h.date) || '').slice(0, 10);
+      if (!d || d < start || d > end) continue;
+      const dow = parseIsoUtcDate(d).getUTCDay();
+      const isSecondary = (secondaryDay === 'saturday' && dow === 6) || (secondaryDay === 'thursday' && dow === 4);
+      const base = (dow === 5 || (isSecondary && secondaryMode === 'full_day')) ? 0 : isSecondary ? 0.5 : 1;
+      const holidayValue = (h && typeof h === 'object' && String(h.duration || '').toLowerCase() === 'half') ? 0.5 : 0;
+      refund += isHalf ? (holidayValue === 0 && base > 0 ? 0.5 : 0) : Math.max(0, base - holidayValue);
+    }
+    return Math.max(0, approvedDays - refund);
+  }
   const spanStart = start > from ? start : from;
   const spanEnd = end < to ? end : to;
   if (spanStart > spanEnd) return 0;

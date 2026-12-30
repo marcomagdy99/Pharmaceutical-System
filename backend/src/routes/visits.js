@@ -2,16 +2,24 @@ const express = require('express');
 const crypto = require('crypto');
 const { query } = require('../config/db');
 const { requireAuth, requireRoles, normalizeRole, getSubordinateIds } = require('../middleware/auth');
-const { getCompanyPolicies, validateVisitAgainstPolicies, resolvePlanApprovalState } = require('../utils/policyEngine');
+const { getCompanyPolicies, validateVisitAgainstPolicies } = require('../utils/policyEngine');
 const { ensureVisitColumns } = require('../utils/schemaEnsure');
 const { summarizeVisitWrite } = require('../utils/visitWrite');
 const { isRealCalendarDate } = require('../utils/visitDate');
-const { validateVisitDecisions, targetInOwnerTerritory } = require('../utils/visitDecisions');
+const { validateVisitDecisions, targetInOwnerTerritory, validatePlanTransition } = require('../utils/visitDecisions');
+const { purgeExpiredPlannedVisits } = require('../utils/visitExpiry');
 
 const router = express.Router();
 
 router.get('/', requireAuth, async (req, res) => {
   try {
+    // Expired approved plans are deleted, not hidden (Marco, 2026-12-30).
+    try {
+      const policies = await getCompanyPolicies();
+      await purgeExpiredPlannedVisits(query, policies.plannedExpiryDays);
+    } catch (purgeErr) {
+      console.warn('[Visits] expired planned purge failed:', purgeErr && purgeErr.message);
+    }
     const role = req.user.role;
     const limit = Math.max(1, Math.min(parseInt(req.query.limit, 10) || 200, 1000));
     const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
@@ -177,14 +185,23 @@ router.post(
       if (!decisionCheck.ok) {
         return res.status(decisionCheck.statusCode || 403).json({ error: decisionCheck.error });
       }
-      // New plan approval state comes from admin Settings, not the client claim.
+      // New plan approval state comes from admin Settings, not the client
+      // claim; forged approvedBy/planApprovals are cleared by the guard.
       let planStage = body.planStage || null;
       let effectiveStatus = status;
-      if (!existingVisit && (body.source === 'plan' || body.source === 'planned' || body.planId) &&
-          ['planned', 'pending_approval'].includes(status)) {
-        const planState = resolvePlanApprovalState(ownerRole, policies, req.user.role);
-        effectiveStatus = planState.status;
-        planStage = planState.planStage;
+      if (!existingVisit) {
+        const planCheck = validatePlanTransition({
+          visit: { ...body, status }, existing: null,
+          actorId: req.user.id, actorRole: req.user.role, actorName: req.user.name,
+          ownerId: repId, ownerRole, policies,
+          actorSubordinateIds: [], ownerManagerId: null, ownerDmId: null, dmActive: null
+        });
+        if (!planCheck.ok) {
+          return res.status(planCheck.statusCode || 403).json({ error: planCheck.error });
+        }
+        Object.assign(body, planCheck.overrides);
+        effectiveStatus = body.status || status;
+        planStage = body.planStage || null;
       }
       const policyCheck = decisionCheck.idempotentCompleted
         ? { ok: true, gpsStatus: existingVisit.gps_status || 'none', distanceMeters: existingVisit.distance_meters ?? null }
@@ -201,14 +218,14 @@ router.post(
            double_with_user_id, status, gps_status, device_lat, device_lng,
            target_lat, target_lng, distance_meters, products, product_ids,
            giveaway_samples, comment, is_offline, plan_id, source,
-           double_with_user_ids, plan_stage, plan_approvals, approved_by, reschedule_history
+           double_with_user_ids, plan_stage, plan_approvals, plan_chain, approved_by, reschedule_history, rejection_reason, rejected_by
          ) VALUES (
            $1, $2, $3, $4, $5, $6,
            $7, $8, COALESCE($9::date, CURRENT_DATE), $10, $11, $12,
            $13, $14, $15, $16, $17,
            $18, $19, $20, $21, $22,
            $23, $24, $25, $26, $27,
-           $28, $29, $30, $31, $32
+           $28, $29, $30, $31, $32, $33, $34, $35
          )
          ON CONFLICT (id) DO NOTHING
          RETURNING *`,
@@ -225,8 +242,11 @@ router.post(
           JSON.stringify(Array.isArray(body.doubleWithUserIds) ? body.doubleWithUserIds : (body.doubleWithUserId ? [body.doubleWithUserId] : [])),
           planStage,
           JSON.stringify(body.planApprovals && typeof body.planApprovals === 'object' ? body.planApprovals : {}),
+          Array.isArray(body.planChain) ? JSON.stringify(body.planChain) : null,
           body.approvedBy || null,
-          JSON.stringify(Array.isArray(body.rescheduleHistory) ? body.rescheduleHistory : [])
+          JSON.stringify(Array.isArray(body.rescheduleHistory) ? body.rescheduleHistory : []),
+          body.rejectionReason || null,
+          body.rejectedBy || null
         ]
       );
 

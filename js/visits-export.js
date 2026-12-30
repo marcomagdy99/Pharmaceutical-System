@@ -7,7 +7,7 @@
 // ============================================================================
 // Section 9: Export Visits to CSV/Excel & Print
 // ============================================================================
-function exportVisitsToCSV() {
+async function exportVisitsToCSV() {
   const dateInput =
     document.getElementById("timelineDatePicker") ||
     document.getElementById("filterDate");
@@ -40,8 +40,9 @@ function exportVisitsToCSV() {
   let exportDate = null;
 
   if (fDate) {
-    const exportDayOnly = confirm(
-      `Do you want to export visits for the selected date (${fDate}) only?\n\n• Click (OK) to export visits for this date only.\n• Click (Cancel) to export all historical visits across all dates.`
+    const exportDayOnly = await window.pharmaConfirm(
+      `Do you want to export visits for the selected date (${fDate}) only, or all historical visits across all dates?`,
+      { title: "Export visits", confirmText: "Selected Date Only", cancelText: "All Dates", danger: false }
     );
     if (exportDayOnly) {
       exportDate = fDate;
@@ -334,7 +335,7 @@ function printVisitsReport() {
   window.print();
 }
 
-function executeDeleteVisit(visitId) {
+async function executeDeleteVisit(visitId) {
   const visit = demoVisits.find((v) => v.id === visitId) ||
     (window.MASTER_DATA && window.MASTER_DATA.visits && window.MASTER_DATA.visits.find((v) => v.id === visitId)) ||
     (window.store && window.store.visits && window.store.visits.getById(visitId));
@@ -355,7 +356,7 @@ function executeDeleteVisit(visitId) {
 
   const confirmMsg = `Are you sure you want to permanently delete this visit record?\n\n• Target: ${visit.doctorName || "Visit"}\n• Logged by: ${repName}\n• Date: ${visit.date}`;
 
-  if (!confirm(confirmMsg)) return;
+  if (!(await window.pharmaConfirm(confirmMsg, { title: "Delete visit?", confirmText: "Delete", cancelText: "Keep Visit" }))) return;
 
   demoVisits = demoVisits.filter((v) => v.id !== visitId);
   if (window.MASTER_DATA && Array.isArray(window.MASTER_DATA.visits)) {

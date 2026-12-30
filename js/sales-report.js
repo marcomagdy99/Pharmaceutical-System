@@ -1262,7 +1262,7 @@ function ensureXlsxLoaded() {
   if (_xlsxLoadPromise) return _xlsxLoadPromise;
   _xlsxLoadPromise = new Promise((resolve, reject) => {
     const s = document.createElement('script');
-    s.src = 'js/xlsx.full.min.js?v=' + (window.PHARMA_VERSION || 'v2.3.28');
+    s.src = 'js/xlsx.full.min.js?v=' + (window.PHARMA_VERSION || 'v2.3.47');
     s.onload = () => resolve(true);
     s.onerror = () => {
       _xlsxLoadPromise = null;
@@ -1301,7 +1301,7 @@ function triggerExcelUpload() {
 
 let _salesExcelUploadInProgress = false;
 
-function handleExcelUpload(e) {
+async function handleExcelUpload(e) {
   const user = typeof checkAuth === 'function' ? checkAuth() : null;
   if (!isTargetsAdminUser(user)) {
     if (typeof showToast === 'function') showToast('Permission Denied: Admin only.', 'error');
@@ -1343,15 +1343,17 @@ function handleExcelUpload(e) {
   }
 
   const monthKey = `${year}-${month}`;
-  const existingBatch = window.store && window.store.importBatches
-    ? window.store.importBatches.find(distId, monthKey)
-    : null;
+  // Replace is by distributor + month, whatever the file is called, and
+  // replaces every existing batch for that month.
+  const existingBatches = window.store && window.store.importBatches && typeof window.store.importBatches.findAll === 'function'
+    ? window.store.importBatches.findAll(distId, monthKey)
+    : [];
   let replacingPreviousBatch = false;
 
-  if (existingBatch) {
-    const uploadedDate = existingBatch.uploadedAt ? new Date(existingBatch.uploadedAt).toLocaleString() : '';
-    const confirmMsg = `A sheet was already uploaded for "${dist.name}" / ${monthKey} (${existingBatch.rowCount} rows${uploadedDate ? ', on ' + uploadedDate : ''}). Continuing will replace that previous upload entirely with this new file (not add on top of it). Continue?`;
-    if (!confirm(confirmMsg)) {
+  if (existingBatches.length) {
+    const existingRows = existingBatches.reduce((sum, b) => sum + (b.rowCount || 0), 0);
+    const confirmMsg = `${existingBatches.length} sheet(s) were already uploaded for "${dist.name}" / ${monthKey} (${existingRows} rows). Continuing will replace all of them entirely with this new file (not add on top of it). Continue?`;
+    if (!(await window.pharmaConfirm(confirmMsg, { title: 'Replace previous upload?', confirmText: 'Replace Sheet', cancelText: 'Keep Previous' }))) {
       e.target.value = '';
       return;
     }
@@ -1403,6 +1405,21 @@ function handleExcelUpload(e) {
       const refStartRow = worksheet['!ref'] ? XLSX.utils.decode_range(worksheet['!ref']).s.r : 0;
       const rows = XLSX.utils.sheet_to_json(worksheet, { range: refStartRow + headerRowIndex, defval: '', cellDates: true });
 
+      const headerCheck = typeof window.salesImportMissingHeaders === 'function'
+        ? window.salesImportMissingHeaders(dist.columnMap, rawMatrix[headerRowIndex] || [])
+        : { missing: [], found: [] };
+      if (headerCheck.missing.length) {
+        const missingText = headerCheck.missing.map((m) => `${m.role} ("${m.header}")`).join(', ');
+        const foundText = headerCheck.found.length ? headerCheck.found.join(', ') : '(none)';
+        const panel = document.getElementById('salesImportResultsPanel');
+        if (panel) {
+          panel.style.display = 'block';
+          panel.textContent = `Import stopped: mapped column(s) missing from this file: ${missingText}. Headers found: ${foundText}. Previous data was not modified.`;
+        }
+        showToast(`Import stopped: missing mapped column(s) ${missingText}. Headers found: ${foundText}.`, 'error');
+        return;
+      }
+
       const totalRows = rows.length;
       if (totalRows > 100000) {
         showToast(`Excel file contains ${totalRows} rows. Maximum allowed is 100,000 rows per upload batch.`, 'error');
@@ -1416,12 +1433,13 @@ function handleExcelUpload(e) {
         });
       }
 
-      const map = dist.columnMap;
+      const map = {}; Object.keys(dist.columnMap || {}).forEach((k) => { map[k] = String(dist.columnMap[k] || "").trim(); });
       const importTs = Date.now();
       const batchId = typeof window.genId === 'function' ? window.genId('batch_') : ('batch_' + importTs);
       const imported = [];
       let returnsCount = 0;
-      let skippedInvalid = 0;
+      const skipped = typeof window.createSalesSkippedTracker === 'function'
+        ? window.createSalesSkippedTracker() : { total: 0, byReason: {} };
 
       // Non-blocking asynchronous chunking (1,000 rows per chunk)
       const CHUNK_SIZE = 1000;
@@ -1446,13 +1464,23 @@ function handleExcelUpload(e) {
             dateRaw = `${dy}-${dm}-${dd}`;
           }
           const product = String(productRaw || '').trim();
+          const sheetRowNumber = refStartRow + headerRowIndex + idx + 2;
+          const isBlankRow = Object.values(row).every(
+            (v) => v === '' || v === null || v === undefined || String(v).trim() === '',
+          );
+          if (isBlankRow) {
+            if (typeof window.recordSalesSkipped === 'function') window.recordSalesSkipped(skipped, 'blank', sheetRowNumber);
+            continue;
+          }
+          if (typeof window.isSalesTotalRowText === 'function' && window.isSalesTotalRowText(product)) {
+            if (typeof window.recordSalesSkipped === 'function') window.recordSalesSkipped(skipped, 'total-row', sheetRowNumber);
+            continue;
+          }
 
           const numericValueRaw = parseSalesNumber(valueRaw);
-          const parsedQty = map.quantity && String(quantityRaw ?? '').trim() !== ''
+          // Missing quantity stays null (unknown), never 0.
+          let numericQuantity = map.quantity && String(quantityRaw ?? '').trim() !== ''
             ? parseSalesNumber(quantityRaw)
-            : 0;
-          let numericQuantity = map.quantity
-            ? (Number.isFinite(parsedQty) ? parsedQty : 0)
             : null;
 
           let parsedDate = null;
@@ -1460,8 +1488,18 @@ function handleExcelUpload(e) {
             parsedDate = parseDateStrict(dateRaw);
           }
 
-          if (!product || isNaN(numericValueRaw)) {
-            skippedInvalid++;
+          if (!product) {
+            if (typeof window.recordSalesSkipped === 'function') window.recordSalesSkipped(skipped, 'missing-product', sheetRowNumber);
+            continue;
+          }
+          if (!Number.isFinite(numericValueRaw) ||
+              (numericQuantity !== null && !Number.isFinite(numericQuantity))) {
+            if (typeof window.recordSalesSkipped === 'function') window.recordSalesSkipped(skipped, 'bad-value', sheetRowNumber);
+            continue;
+          }
+          if (map.date && dateRaw !== '' && dateRaw !== null && dateRaw !== undefined &&
+              (!parsedDate || parsedDate.slice(0, 7) !== monthKey)) {
+            if (typeof window.recordSalesSkipped === 'function') window.recordSalesSkipped(skipped, 'bad-date', sheetRowNumber);
             continue;
           }
 
@@ -1514,7 +1552,14 @@ function handleExcelUpload(e) {
 
       if (imported.length === 0) {
         if (progress) progress.close();
-        showToast('No valid rows found in this file (previous data was kept untouched). Check the distributor column mapping.', 'warning');
+        const skippedSummary = typeof window.formatSalesSkippedSummary === 'function'
+          ? window.formatSalesSkippedSummary(skipped) : '';
+        const panel = document.getElementById('salesImportResultsPanel');
+        if (panel) {
+          panel.style.display = 'block';
+          panel.textContent = `No valid rows found in this file (previous data was kept untouched). ${skippedSummary}`;
+        }
+        showToast(`No valid rows found in this file (previous data was kept untouched). ${skippedSummary}`, 'warning');
         return;
       }
 
@@ -1522,39 +1567,23 @@ function handleExcelUpload(e) {
         progress.update(totalRows, totalRows, 'Saving imported records...');
       }
 
-      // Save new batch first and only delete the previous batch on success (rollback on failure)
-      try {
-        if (window.store && window.store.distributorSales) {
-          window.store.distributorSales.addBatch(imported);
-        }
-        if (window.store && window.store.importBatches) {
-          window.store.importBatches.save({
-            id: batchId,
-            distributorId: distId,
-            month: monthKey,
-            rowCount: imported.length,
-            fileName: file.name,
-            uploadedAt: ((typeof window.getSystemDate === 'function' ? window.getSystemDate() : new Date())).toISOString(),
-          });
-        }
-        if (replacingPreviousBatch && existingBatch && window.store && window.store.distributorSales) {
-          window.store.distributorSales.deleteByBatch(existingBatch.id);
-          if (window.store.importBatches) window.store.importBatches.delete(existingBatch.id);
-        }
-      } catch (saveErr) {
-        try {
-          if (window.store && window.store.distributorSales) window.store.distributorSales.deleteByBatch(batchId);
-          if (window.store && window.store.importBatches) window.store.importBatches.delete(batchId);
-        } catch (_) {}
-        throw saveErr;
-      }
+      // Same transactional save as the Distributors page, including
+      // posting the batch to the server and deleting replaced batches there.
+      await window.saveSalesImportBatch({
+        batchId,
+        imported,
+        distributorId: distId,
+        monthKey,
+        fileName: file.name,
+        existingBatches: replacingPreviousBatch ? existingBatches : [],
+      });
 
       const totalValue = Math.round(imported.reduce((sum, r) => sum + r.value, 0) * 100) / 100;
       const panel = document.getElementById('salesImportResultsPanel');
       if (panel) {
         panel.style.display = 'block';
         const replacedNote = replacingPreviousBatch ? ' (replaced a previous upload for this month/distributor)' : '';
-        panel.innerHTML = `<svg class="badge-svg-icon text-success" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg> Imported <strong>${imported.length.toLocaleString()}</strong> rows from "${window.escapeHtml(dist.name)}" for ${window.escapeHtml(monthKey)}${replacedNote} (including ${returnsCount} negative return rows, netted automatically). Net value: ${totalValue.toLocaleString()}. Skipped ${skippedInvalid} rows with unclear product/value.<br><span style="font-weight:600;">Note:</span> these rows show up in the Pharmacies Sales table right away, but any with an unmatched area or product won't count toward the Achievements tab or the Line filter until you link them on the Distributors page.`;
+        panel.innerHTML = `<svg class="badge-svg-icon text-success" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg> Imported <strong>${imported.length.toLocaleString()}</strong> rows from "${window.escapeHtml(dist.name)}" for ${window.escapeHtml(monthKey)}${replacedNote} (including ${returnsCount} negative return rows, netted automatically). Net value: ${totalValue.toLocaleString()}. ${window.escapeHtml(typeof window.formatSalesSkippedSummary === 'function' ? window.formatSalesSkippedSummary(skipped) : '')}<br><span style="font-weight:600;">Note:</span> these rows show up in the Pharmacies Sales table right away, but any with an unmatched area or product won't count toward the Achievements tab or the Line filter until you link them on the Distributors page.`;
       }
 
       if (progress) {
@@ -1693,7 +1722,9 @@ function getAllProductsFlat() {
 function getLinePrivatePercentDefault(lineId) {
   const settings = (window.store && window.store.companySettings ? window.store.companySettings.get() : (window.MASTER_DATA && window.MASTER_DATA.companySettings)) || {};
   const byLine = settings.targetPrivatePercentByLine || {};
-  const val = Number(byLine[lineId]);
+  const raw = byLine[lineId];
+  if (raw === undefined || raw === null || raw === '') return null;
+  const val = Number(raw);
   return Number.isFinite(val) && val >= 0 && val <= 100 ? val : null;
 }
 
@@ -2182,13 +2213,13 @@ function saveTarget() {
   if (typeof showToast === 'function') showToast('Target saved successfully.', 'success');
 }
 
-function deleteTarget(id) {
+async function deleteTarget(id) {
   const user = typeof checkAuth === 'function' ? checkAuth() : null;
   if (!isTargetsAdminUser(user)) {
     if (typeof showToast === 'function') showToast('Permission Denied: Admin only.', 'error');
     return;
   }
-  if (!confirm('Delete this target?')) return;
+  if (!(await window.pharmaConfirm('Delete this target?', { title: 'Delete target?', confirmText: 'Delete', cancelText: 'Keep Target' }))) return;
   if (window.store && window.store.targets) {
     window.store.targets.delete(id);
   }

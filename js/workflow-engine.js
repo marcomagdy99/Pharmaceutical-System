@@ -632,7 +632,7 @@
 
       if (action === "disburse_expense") {
         const expCfg = (this.getWorkflows().expenses) || DEFAULT_WORKFLOWS.expenses;
-        if (expCfg && expCfg.requireDisbursement === false) return false;
+        if (expCfg && expCfg.requireDisbursement === false && baseRole !== "admin") return false;
         return (this.userMatchesTier(user, "hr") || baseRole === "admin") && status === "approved";
       }
 

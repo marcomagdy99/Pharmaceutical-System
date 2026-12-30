@@ -21,13 +21,13 @@ assert.strictEqual(rBadMonth.ok, false);
 const rBadVal = assertSalesPayload([{ id: 'dsale_1', month: '2026-12', value: 'abc' }]);
 assert.strictEqual(rBadVal.ok, false);
 
-// 5. Valid single row & array of valid rows pass (including negative returns and numeric strings)
+// 5. Valid rows pass; numeric strings are rejected, never coerced
 assert.strictEqual(isSyntheticSalesRow({ id: 'dsale_179000_1', month: '2026-12', value: 250 }), false);
 assert.deepStrictEqual(assertSalesPayload([]), { ok: true });
 assert.deepStrictEqual(
   assertSalesPayload([
     { id: 'dsale_179000_1', month: '2026-12', value: 250.5 },
-    { id: 'dsale_179000_2', month: '2026-01', value: '-40' }
+    { id: 'dsale_179000_2', month: '2026-01', value: -40, quantity: null }
   ]),
   { ok: true }
 );
@@ -47,3 +47,23 @@ assert.strictEqual(rIndexed.ok, false);
 assert.ok(rIndexed.reason && rIndexed.reason.includes('Row 1'), `Expected Row 1 in reason, got: ${rIndexed.reason}`);
 
 console.log('PASS: test_sales_payload_guard');
+
+// 8. Distributors audit: strict server validation, reject not coerce
+const badRows = [
+  { id: 'x1', month: '2026-12', value: '100' },
+  { id: 'x2', month: '2026-12', value: 100, quantity: '5' },
+  { id: 'x3', month: '2026-12', value: 100, quantity: Infinity },
+  { id: 'x4', month: '2026-12', value: 100, salesType: 'tender' },
+  { id: 'x5', month: '2026-12', value: 100, splitPercent: 101 },
+  { id: 'x6', month: '2026-12', value: 100, bulkWeight: -1 },
+  { id: 'x7', month: '2026-02', date: '2026-02-30', value: 100 },
+  { id: 'x8', month: '2026-12', date: '2026-11-05', value: 100 },
+  { id: 'x9', month: '1999-12', value: 100 },
+  { id: 'x10', month: '2026-12', value: 100000000000000 },
+  { id: 'x11', month: '2026-12', value: 10.123 },
+];
+badRows.forEach((r) => assert.strictEqual(assertSalesPayload([r]).ok, false, JSON.stringify(r)));
+assert.deepStrictEqual(
+  assertSalesPayload([{ id: 'ok1', month: '2026-12', date: '2026-12-05', value: -40.5, quantity: null, salesType: 'bulk', bulkWeight: 25, splitPercent: 50 }]),
+  { ok: true });
+console.log('PASS: strict sales payload validation');

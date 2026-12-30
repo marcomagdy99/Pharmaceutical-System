@@ -1165,7 +1165,7 @@ function getScopedVisits() {
   return list.filter((v) => {
     const st = String(v.status || "").toLowerCase();
     if (st === "cancelled" || st === "canceled") return false;
-    return st === "completed" || !isPlannedVisitExpired(v.date);
+    return st !== "planned" || !isPlannedVisitExpired(v.date);
   });
 }
 

@@ -1,10 +1,10 @@
 const express = require('express');
 const { pool, query, writeAuditLog } = require('../config/db');
 const { requireAuth, requireRoles, normalizeRole, getSubordinateIds } = require('../middleware/auth');
-const { getCompanyPolicies, validateVisitAgainstPolicies, resolvePlanApprovalState } = require('../utils/policyEngine');
+const { getCompanyPolicies, validateVisitAgainstPolicies } = require('../utils/policyEngine');
 const { ensureVisitColumns } = require('../utils/schemaEnsure');
 const { getSalesMeta, saveSalesRows, getFilteredSalesRows, getFilteredSalesRowsPage, clampSalesReadLimit } = require('../utils/salesStore');
-const { assertSalesPayload, assertReplaceAllowed, authorizeSalesWriteMode, filterSalesRowsForActor } = require('../utils/salesPayload');
+const { assertSalesPayload, assertReplaceAllowed, authorizeSalesWriteMode, } = require('../utils/salesPayload');
 const { mergeBudgetWrites } = require('../utils/budgetGuards');
 const { assertCompleteMasterPayload, checkPrecondition } = require('../utils/masterPayload');
 const { didShareDecisionChange, restoreLockedMoneyFields } = require('../utils/moneyLock');
@@ -22,7 +22,7 @@ const { VALID_ROLES, JSONB_FIELDS, diffUserAuthRows } = require('../utils/userAu
 const { canAdministerUser } = require('../utils/userAdmin');
 const { resolveActorLineIds } = require('../utils/actorLines');
 const { visitUpsertOutcome } = require('../utils/visitWrite');
-const { validateVisitDecisions, targetInOwnerTerritory, rescheduleNeedsFreshApproval, companionIds } = require('../utils/visitDecisions');
+const { validateVisitDecisions, targetInOwnerTerritory, companionIds, validatePlanTransition } = require('../utils/visitDecisions');
 const { diffEntity } = require('../utils/masterReconcile');
 
 const router = express.Router();
@@ -50,7 +50,7 @@ async function buildInitialMasterFromTables() {
     query(`SELECT id, name, name_ar, status, call_frequency, products, line_manager_id FROM product_lines ORDER BY name`),
     query(`SELECT id, name, code, line_id, rep_id, dm_id, bu_id, bricks FROM territories ORDER BY name`),
     query(`SELECT id, name, specialty, class, clinic_address, area_id, line_id, rep_id, lat, lng FROM doctors WHERE deleted_at IS NULL ORDER BY name`),
-    query(`SELECT id, rep_id, doctor_id, target_type, doctor_name, line_id, area_id, visit_date, visit_time, period, visit_type, status, gps_status, products, product_ids, comment, plan_id, source, double_with_user_id, double_with_user_ids, plan_stage, plan_approvals, approved_by, giveaway_samples, is_offline, reschedule_history FROM visits ORDER BY visit_date DESC LIMIT 500`).catch(() => query(`SELECT id, rep_id, doctor_id, target_type, doctor_name, line_id, area_id, visit_date, visit_time, period, visit_type, status, gps_status, products, product_ids, comment, plan_id, source FROM visits ORDER BY visit_date DESC LIMIT 500`)),
+    query(`SELECT id, rep_id, doctor_id, target_type, doctor_name, line_id, area_id, visit_date, visit_time, period, visit_type, status, gps_status, products, product_ids, comment, plan_id, source, double_with_user_id, double_with_user_ids, plan_stage, plan_approvals, plan_chain, approved_by, rejection_reason, rejected_by, giveaway_samples, is_offline, reschedule_history FROM visits ORDER BY visit_date DESC LIMIT 500`).catch(() => query(`SELECT id, rep_id, doctor_id, target_type, doctor_name, line_id, area_id, visit_date, visit_time, period, visit_type, status, gps_status, products, product_ids, comment, plan_id, source FROM visits ORDER BY visit_date DESC LIMIT 500`)),
     query(`SELECT * FROM leaves ORDER BY created_at DESC LIMIT 200`),
     query(`SELECT * FROM expenses ORDER BY created_at DESC LIMIT 200`),
     query(
@@ -147,7 +147,10 @@ async function buildInitialMasterFromTables() {
       doubleWithUserIds: Array.isArray(v.double_with_user_ids) ? v.double_with_user_ids : [],
       planStage: v.plan_stage || null,
       planApprovals: v.plan_approvals || {},
+      planChain: Array.isArray(v.plan_chain) ? v.plan_chain : null,
       approvedBy: v.approved_by || null,
+      rejectionReason: v.rejection_reason || null,
+      rejectedBy: v.rejected_by || null,
       giveawaySamples: v.giveaway_samples ?? [],
       isOffline: Boolean(v.is_offline),
       rescheduleHistory: Array.isArray(v.reschedule_history) ? v.reschedule_history : [],
@@ -459,7 +462,7 @@ router.get('/distributor-sales', requireAuth, requireRoles(['admin', 'business_u
   }
 });
 
-router.put('/distributor-sales', requireAuth, requireRoles(['admin', 'business_unit', 'line_manager', 'product_manager']), async (req, res) => {
+router.put('/distributor-sales', requireAuth, requireRoles(['admin']), async (req, res) => {
   try {
     const rawMode = req.body && typeof req.body.mode === 'string' ? req.body.mode.trim().toLowerCase() : 'replace';
     if (!['replace', 'append', 'upsert'].includes(rawMode)) {
@@ -503,15 +506,10 @@ router.put('/distributor-sales', requireAuth, requireRoles(['admin', 'business_u
 
     const updatedBy = req.user.email || req.user.id || 'system';
     if (mode === 'append') {
-      let subIds = [];
-      let lineIds = [];
-      if (actorRole !== 'admin') {
-        subIds = await getSubordinateIds(req.user.id);
-        const curMaster = await query(`SELECT payload FROM app_state WHERE key = 'master_data' LIMIT 1`);
-        lineIds = Array.from(getActorLineSet(req.user, curMaster.rows[0]?.payload || null));
-      }
-      const { kept, dropped } = filterSalesRowsForActor(payload, req.user, actorRole, subIds, lineIds);
-      const saved = await saveSalesRows(kept, 'append', updatedBy, { isFinal });
+      const appendBatchId = rawBatchId || `srv_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+      const kept = payload.map((r) => ({ ...r, batchId: appendBatchId }));
+      const dropped = [];
+      const saved = await saveSalesRows(kept, 'append', updatedBy, { isFinal, batchId: appendBatchId });
       return res.json({
         ok: true,
         updatedAt: saved.updatedAt,
@@ -629,9 +627,23 @@ router.post('/visits', requireAuth, requireRoles(['admin', 'business_unit', 'lin
       }
     }
     let ownerRole = repId === req.user.id ? req.user.role : 'medical_rep';
-    if (repId !== req.user.id) {
-      const ownerRes = await query(`SELECT role FROM users WHERE id = $1 LIMIT 1`, [repId]).catch(() => ({ rows: [] }));
-      if (ownerRes.rows[0]) ownerRole = ownerRes.rows[0].role;
+    let ownerManagerId = null, ownerDmId = null, dmActive = null;
+    {
+      const ownerRes = await query(`SELECT role, manager_id, dm_id FROM users WHERE id = $1 LIMIT 1`, [repId]).catch(() => ({ rows: [] }));
+      if (ownerRes.rows[0]) {
+        ownerRole = ownerRes.rows[0].role;
+        ownerManagerId = ownerRes.rows[0].manager_id || null;
+        ownerDmId = ownerRes.rows[0].dm_id || null;
+      }
+      const dmId = ownerDmId || ownerManagerId;
+      if (dmId) {
+        const dmRes = await query(`SELECT role, status FROM users WHERE id = $1 LIMIT 1`, [dmId]).catch(() => ({ rows: [] }));
+        const dm = dmRes.rows[0];
+        dmActive = Boolean(dm) && normalizeRole(dm.role) === 'district_manager' &&
+          String(dm.status || 'Active').toLowerCase() === 'active';
+      } else {
+        dmActive = false;
+      }
     }
     // Territory is judged when a target is first recorded or changed.
     // Completing/rescheduling an existing visit keeps its target even if
@@ -672,21 +684,20 @@ router.post('/visits', requireAuth, requireRoles(['admin', 'business_unit', 'lin
     if (!policyCheck.ok) {
       return res.status(policyCheck.statusCode || 422).json({ error: policyCheck.error });
     }
-    // A new plan's approval state is the server's, from admin Settings: an empty
-    // chain (or the owner's own step smart-skipped) waits on the admin, and a
-    // client claiming "planned" cannot skip approval. Existing rows keep theirs,
-    // except a rescheduled approved plan, which needs a fresh approval.
-    const isPlanVisit = v.source === 'plan' || v.source === 'planned' || Boolean(v.planId);
-    if (actorRole !== 'admin' && rescheduleNeedsFreshApproval(existingVisit, v)) {
-      const planState = resolvePlanApprovalState(ownerRole, policies, req.user.role);
-      v.status = planState.status;
-      v.planStage = planState.planStage;
-      v.approvedBy = null;
-      v.planApprovals = {};
-    } else if (isPlanVisit && ['planned', 'pending_approval'].includes(String(v.status || 'planned').toLowerCase()) && !existingVisit) {
-      const planState = resolvePlanApprovalState(ownerRole, policies, req.user.role);
-      v.status = planState.status;
-      v.planStage = planState.planStage;
+    // Plan approval transitions are the server's: Settings chain, stage
+    // approver only, no self-approval, forged approval fields rewritten.
+    if (!decisionCheck.idempotentCompleted) {
+      const actorSubIds = actorRole === 'medical_rep' ? [] : await getSubordinateIds(req.user.id).catch(() => []);
+      const planCheck = validatePlanTransition({
+        visit: v, existing: existingVisit,
+        actorId: req.user.id, actorRole: req.user.role, actorName: req.user.name,
+        ownerId: repId, ownerRole, policies,
+        actorSubordinateIds: actorSubIds, ownerManagerId, ownerDmId, dmActive
+      });
+      if (!planCheck.ok) {
+        return res.status(planCheck.statusCode || 403).json({ error: planCheck.error });
+      }
+      Object.assign(v, planCheck.overrides);
     }
     // The copy the caller started from: the server timestamp it last saw for this row.
     // The server compares against the stored one, so an older copy cannot win.
@@ -698,8 +709,8 @@ router.post('/visits', requireAuth, requireRoles(['admin', 'business_unit', 'lin
       ? String(rawBaseUpdatedAt)
       : null;
     const upsertSql = actorRole === 'admin'
-      ? `INSERT INTO visits (id, rep_id, doctor_id, target_type, doctor_name, line_id, area_id, visit_date, visit_time, period, visit_type, status, gps_status, device_lat, device_lng, target_lat, target_lng, distance_meters, products, product_ids, comment, plan_id, source, double_with_user_id, double_with_user_ids, plan_stage, plan_approvals, approved_by, giveaway_samples, is_offline, reschedule_history, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::date, CURRENT_DATE), $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19::jsonb, $20::jsonb, $21, $22, $23, $24, $25::jsonb, $26, $27::jsonb, $28, $29::jsonb, $30, $31::jsonb, NOW())
+      ? `INSERT INTO visits (id, rep_id, doctor_id, target_type, doctor_name, line_id, area_id, visit_date, visit_time, period, visit_type, status, gps_status, device_lat, device_lng, target_lat, target_lng, distance_meters, products, product_ids, comment, plan_id, source, double_with_user_id, double_with_user_ids, plan_stage, plan_approvals, plan_chain, approved_by, giveaway_samples, is_offline, reschedule_history, rejection_reason, rejected_by, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::date, CURRENT_DATE), $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19::jsonb, $20::jsonb, $21, $22, $23, $24, $25::jsonb, $26, $27::jsonb, $28::jsonb, $29, $30::jsonb, $31, $32::jsonb, $33, $34, NOW())
          ON CONFLICT (id) DO UPDATE SET
            doctor_id = EXCLUDED.doctor_id,
            target_type = EXCLUDED.target_type,
@@ -726,15 +737,18 @@ router.post('/visits', requireAuth, requireRoles(['admin', 'business_unit', 'lin
            double_with_user_ids = EXCLUDED.double_with_user_ids,
            plan_stage = EXCLUDED.plan_stage,
            plan_approvals = EXCLUDED.plan_approvals,
+           plan_chain = EXCLUDED.plan_chain,
            approved_by = EXCLUDED.approved_by,
            giveaway_samples = EXCLUDED.giveaway_samples,
            is_offline = EXCLUDED.is_offline,
            reschedule_history = EXCLUDED.reschedule_history,
+           rejection_reason = EXCLUDED.rejection_reason,
+           rejected_by = EXCLUDED.rejected_by,
            updated_at = NOW()
-         WHERE date_trunc('milliseconds', visits.updated_at) <= COALESCE($32::timestamptz, 'infinity'::timestamptz)
+         WHERE date_trunc('milliseconds', visits.updated_at) <= COALESCE($35::timestamptz, 'infinity'::timestamptz)
          RETURNING updated_at`
-      : `INSERT INTO visits (id, rep_id, doctor_id, target_type, doctor_name, line_id, area_id, visit_date, visit_time, period, visit_type, status, gps_status, device_lat, device_lng, target_lat, target_lng, distance_meters, products, product_ids, comment, plan_id, source, double_with_user_id, double_with_user_ids, plan_stage, plan_approvals, approved_by, giveaway_samples, is_offline, reschedule_history, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::date, CURRENT_DATE), $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19::jsonb, $20::jsonb, $21, $22, $23, $24, $25::jsonb, $26, $27::jsonb, $28, $29::jsonb, $30, $31::jsonb, NOW())
+      : `INSERT INTO visits (id, rep_id, doctor_id, target_type, doctor_name, line_id, area_id, visit_date, visit_time, period, visit_type, status, gps_status, device_lat, device_lng, target_lat, target_lng, distance_meters, products, product_ids, comment, plan_id, source, double_with_user_id, double_with_user_ids, plan_stage, plan_approvals, plan_chain, approved_by, giveaway_samples, is_offline, reschedule_history, rejection_reason, rejected_by, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::date, CURRENT_DATE), $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19::jsonb, $20::jsonb, $21, $22, $23, $24, $25::jsonb, $26, $27::jsonb, $28::jsonb, $29, $30::jsonb, $31, $32::jsonb, $33, $34, NOW())
          ON CONFLICT (id) DO UPDATE SET
            doctor_id = EXCLUDED.doctor_id,
            target_type = EXCLUDED.target_type,
@@ -761,13 +775,16 @@ router.post('/visits', requireAuth, requireRoles(['admin', 'business_unit', 'lin
            double_with_user_ids = EXCLUDED.double_with_user_ids,
            plan_stage = EXCLUDED.plan_stage,
            plan_approvals = EXCLUDED.plan_approvals,
+           plan_chain = EXCLUDED.plan_chain,
            approved_by = EXCLUDED.approved_by,
            giveaway_samples = EXCLUDED.giveaway_samples,
            is_offline = EXCLUDED.is_offline,
            reschedule_history = EXCLUDED.reschedule_history,
+           rejection_reason = EXCLUDED.rejection_reason,
+           rejected_by = EXCLUDED.rejected_by,
            updated_at = NOW()
          WHERE visits.rep_id = EXCLUDED.rep_id
-           AND date_trunc('milliseconds', visits.updated_at) <= COALESCE($32::timestamptz, 'infinity'::timestamptz)
+           AND date_trunc('milliseconds', visits.updated_at) <= COALESCE($35::timestamptz, 'infinity'::timestamptz)
          RETURNING updated_at`;
     const upsertRes = await query(upsertSql, [
         String(v.id),
@@ -797,10 +814,13 @@ router.post('/visits', requireAuth, requireRoles(['admin', 'business_unit', 'lin
         JSON.stringify(Array.isArray(v.doubleWithUserIds) ? v.doubleWithUserIds : (v.doubleWithUserId ? [v.doubleWithUserId] : [])),
         v.planStage || null,
         JSON.stringify(v.planApprovals && typeof v.planApprovals === 'object' ? v.planApprovals : {}),
+        Array.isArray(v.planChain) ? JSON.stringify(v.planChain) : null,
         v.approvedBy || null,
         JSON.stringify(v.giveawaySamples ?? []),
         Boolean(v.isOffline),
         JSON.stringify(Array.isArray(v.rescheduleHistory) ? v.rescheduleHistory : []),
+        v.rejectionReason || null,
+        v.rejectedBy || null,
         baseUpdatedAt
       ]
     );

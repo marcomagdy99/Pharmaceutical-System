@@ -906,7 +906,7 @@ function testGmAcrossActivitiesAndBulkPlanner() {
   vm.createContext(prSandbox);
   vm.runInContext(plansJs, prSandbox);
   const scopedReps = Array.from(prSandbox.getScopedSubordinateReps(users[0]), (r) => r.id);
-  assert.deepStrictEqual(scopedReps, ['rep1'], 'plans-review must show ONLY subordinate rep1 to GM');
+  assert.deepStrictEqual(scopedReps.sort(), ['lm1', 'rep1'], 'plans-review GM scope is subtree plan owners (rep + manager-owned plans), no sibling leak');
   assert.strictEqual(prSandbox.canUserApproveForRep(users[0], users[2], users), false, 'GM must NOT be able to approve plans for subordinate rep');
 
   // reschedule.js VM

@@ -58,16 +58,45 @@
   /**
    * Ensures Chart.js is loaded, with dynamic fallback if script was blocked or delayed.
    */
-  function ensureChartJs(callback) {
-    if (typeof Chart !== 'undefined') { callback(); return; }
+  function showChartEmptyState(canvasId, message) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas || !canvas.parentNode) return;
+    canvas.style.display = 'none';
+    let el = canvas.parentNode.querySelector('.dash-chart-empty');
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'dash-chart-empty';
+      canvas.parentNode.appendChild(el);
+    }
+    el.textContent = message;
+    el.style.display = '';
+  }
+
+  function clearChartEmptyState(canvasId) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas || !canvas.parentNode) return;
+    canvas.style.display = '';
+    const el = canvas.parentNode.querySelector('.dash-chart-empty');
+    if (el) el.style.display = 'none';
+  }
+
+  // Chart.js loads only when a canvas for it actually exists on the page;
+  // a load failure shows an empty-state message, not a blank box.
+  function ensureChartJs(canvasId, callback) {
+    if (!document.getElementById(canvasId)) return;
+    if (typeof Chart !== 'undefined') { clearChartEmptyState(canvasId); callback(); return; }
+    const onFail = (err) => {
+      console.error('Failed to load chart.umd.min.js:', err);
+      showChartEmptyState(canvasId, 'Chart could not load. Please refresh the page.');
+    };
     if (window.PharmLazy) {
-      window.PharmLazy.loadChart().then(callback).catch((err) =>
-        console.error('Failed to load chart.umd.min.js:', err));
+      window.PharmLazy.loadChart().then(() => { clearChartEmptyState(canvasId); callback(); }).catch(onFail);
       return;
     }
     const script = document.createElement('script');
     script.src = 'js/chart.umd.min.js';
-    script.addEventListener('load', () => callback(), { once: true });
+    script.addEventListener('load', () => { clearChartEmptyState(canvasId); callback(); }, { once: true });
+    script.addEventListener('error', onFail, { once: true });
     document.head.appendChild(script);
   }
 
@@ -77,9 +106,15 @@
    * @param {Object} options - Options containing monthly data arrays or custom config
    */
   function renderSalesTargetTrendChart(canvasId, options = {}) {
+    if (!document.getElementById(canvasId)) return;
+    if (options.noData) {
+      destroyExistingChart(canvasId);
+      showChartEmptyState(canvasId, 'No Data');
+      return;
+    }
     const seq = (renderSeq[canvasId] || 0) + 1;
     renderSeq[canvasId] = seq;
-    ensureChartJs(() => {
+    ensureChartJs(canvasId, () => {
       if (renderSeq[canvasId] !== seq) return;
       const canvas = document.getElementById(canvasId);
       if (!canvas) return;
@@ -238,9 +273,10 @@
    * @param {number} hospitals - Count of Hospitals / Medical Centers
    */
   function renderDoctorClassesChart(canvasId, classA = 0, classB = 0, hospitals = 0) {
+    if (!document.getElementById(canvasId)) return;
     const seq = (renderSeq[canvasId] || 0) + 1;
     renderSeq[canvasId] = seq;
-    ensureChartJs(() => {
+    ensureChartJs(canvasId, () => {
       if (renderSeq[canvasId] !== seq) return;
       const canvas = document.getElementById(canvasId);
       if (!canvas) return;
@@ -337,9 +373,10 @@
       }
     }
 
+    if (!document.getElementById(canvasId)) return;
     const seq = (renderSeq[canvasId] || 0) + 1;
     renderSeq[canvasId] = seq;
-    ensureChartJs(() => {
+    ensureChartJs(canvasId, () => {
       if (renderSeq[canvasId] !== seq) return;
       const canvas = document.getElementById(canvasId);
       if (!canvas) return;
@@ -422,7 +459,9 @@
   }
   function refreshActiveCharts() {
     const user = typeof window.checkAuth === "function" ? window.checkAuth() : null;
-    if (user && typeof window.initDashboardCharts === "function" && isVisibleEl(document.getElementById("dashSalesTrendChart"))) {
+    const hasDashboardChart = isVisibleEl(document.getElementById("dashSalesTrendChart")) ||
+      Array.from(document.querySelectorAll('canvas[id^="dashLineTrend_"]')).some(isVisibleEl);
+    if (user && typeof window.initDashboardCharts === "function" && hasDashboardChart) {
       window.initDashboardCharts(user);
     }
     const docRes = document.getElementById("doctorsResultsContainer");

@@ -45,7 +45,7 @@ async function requireAuth(req, res, next) {
     const result = await query(
       `SELECT id, name, name_ar, email, employee_code, role, title, manager_id,
               line_id, line_ids, area_id, area_ids, product_ids, phone, hire_date,
-              daily_target, leave_balance, status, must_change_password, token_version
+              daily_target, leave_balance, status, must_change_password, token_version, photo_url
        FROM users
        WHERE id = $1 AND deleted_at IS NULL
        LIMIT 1`,

@@ -19,7 +19,7 @@
   // cached before that change holds the full company Directory and the
   // ?since= poll would keep answering "unchanged", so force one full master
   // fetch (whose deletion sync prunes the local Directory) per scope version.
-  const DIRECTORY_SCOPE_VERSION = "1";
+  const DIRECTORY_SCOPE_VERSION = "2";
   const DIRECTORY_SCOPE_STORAGE_KEY = "pharma_directory_scope_version";
   function setMasterConflictLatched(val) {
     masterConflictLatched = Boolean(val);
@@ -156,6 +156,106 @@
     }
   }
 
+
+  // Marco, 2026-12-30: attachments captured offline upload automatically
+  // when the network returns. Expense receipts live in IndexedDB under
+  // receiptLocalKey, service attachments as data URLs, leave certificates
+  // under attachmentLocalKey; each becomes a storage URL on its record.
+  let attachmentFlushInProgress = false;
+  async function uploadDataUrl(dataUrl, nameHint) {
+    const comma = String(dataUrl || "").indexOf(",");
+    if (comma < 0) return null;
+    const mime = (String(dataUrl).slice(5, comma).split(";")[0] || "image/jpeg").toLowerCase();
+    const bin = atob(String(dataUrl).slice(comma + 1));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const ext = mime === "application/pdf" ? "pdf" : mime === "image/png" ? "png" : mime === "image/webp" ? "webp" : "jpg";
+    const fd = new FormData();
+    fd.append("file", new Blob([bytes], { type: mime }), (nameHint || "attachment") + "." + ext);
+    const token = getApiToken();
+    const res = await fetch(`${window.PHARMA_API_BASE}/api/uploads/receipts`, {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: fd
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.url) throw new Error((data && data.error) || ("HTTP " + res.status));
+    return data;
+  }
+  async function flushOfflineAttachments() {
+    if (attachmentFlushInProgress || !useApiBackend() || !hasFirebaseAuthUser()) return 0;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return 0;
+    if (!window.MASTER_DATA) return 0;
+    attachmentFlushInProgress = true;
+    let uploaded = 0;
+    try {
+      const me = window.currentUser && window.currentUser.id ? String(window.currentUser.id) : null;
+      const isAdmin = window.currentUser && String(window.currentUser.role || "").toLowerCase() === "admin";
+      const mine = (ownerId) => isAdmin || !me || !ownerId || String(ownerId) === me;
+      const idbGet = async (key) => (window.PharmaIDB && typeof window.PharmaIDB.get === "function") ? window.PharmaIDB.get(key) : null;
+      const idbDel = async (key) => { if (window.PharmaIDB && typeof window.PharmaIDB.del === "function") await window.PharmaIDB.del(key); };
+
+      for (const exp of (Array.isArray(window.MASTER_DATA.expenses) ? window.MASTER_DATA.expenses : [])) {
+        if (!exp || !exp.receiptLocalKey || exp.receiptPath || !mine(exp.requesterId)) continue;
+        const dataUrl = await idbGet(exp.receiptLocalKey);
+        if (!dataUrl) continue;
+        const up = await uploadDataUrl(dataUrl, "receipt");
+        exp.receiptUrl = up.url;
+        exp.receiptPath = up.path || null;
+        const oldKey = exp.receiptLocalKey;
+        exp.receiptLocalKey = null;
+        exp.receiptLocalMime = null;
+        await idbDel(oldKey);
+        uploaded++;
+        // Keep the expenses table row in step with the master copy.
+        try {
+          if (window.ClaimsApi && typeof window.ClaimsApi.updateExpense === "function") {
+            await window.ClaimsApi.updateExpense(exp.id, { receiptPath: exp.receiptPath, receiptUrl: exp.receiptUrl });
+          } else {
+            // Queue for the ClaimsApi resend flush on the Activities page.
+            const q = JSON.parse(localStorage.getItem("pharma_claims_queue") || "[]");
+            q.push({ method: "PATCH", action: "receiptPatch", body: { receiptPath: exp.receiptPath, receiptUrl: exp.receiptUrl }, kind: "expense", id: exp.id, userId: me, at: Date.now() });
+            localStorage.setItem("pharma_claims_queue", JSON.stringify(q));
+          }
+        } catch (_) {}
+      }
+      for (const srv of (Array.isArray(window.MASTER_DATA.services) ? window.MASTER_DATA.services : [])) {
+        if (!srv || typeof srv.attachmentBase64 !== "string" || !srv.attachmentBase64.startsWith("data:") || !mine(srv.requesterId)) continue;
+        const up = await uploadDataUrl(srv.attachmentBase64, "service-attachment");
+        srv.attachmentBase64 = up.url;
+        srv.attachmentPath = up.path || null;
+        uploaded++;
+      }
+      for (const lv of (Array.isArray(window.MASTER_DATA.leaves) ? window.MASTER_DATA.leaves : [])) {
+        if (!lv || !lv.attachmentLocalKey || lv.attachmentUrl || !mine(lv.userId || lv.requesterId)) continue;
+        const dataUrl = await idbGet(lv.attachmentLocalKey);
+        if (!dataUrl) continue;
+        const up = await uploadDataUrl(dataUrl, "leave-attachment");
+        lv.attachmentUrl = up.url;
+        lv.attachmentPath = up.path || null;
+        const oldKey = lv.attachmentLocalKey;
+        lv.attachmentLocalKey = null;
+        await idbDel(oldKey);
+        uploaded++;
+      }
+      if (uploaded > 0) {
+        window._suppressCloudPush = true;
+        try { if (typeof window.saveDataToStorage === "function") window.saveDataToStorage(); }
+        finally { window._suppressCloudPush = false; }
+        if (typeof window.markMasterDirty === "function") window.markMasterDirty();
+        if (typeof window.showToast === "function") {
+          window.showToast(`${uploaded} offline attachment(s) uploaded.`, "success");
+        }
+      }
+    } catch (err) {
+      console.warn("[FirebaseSync] Offline attachment upload deferred:", err && err.message ? err.message : err);
+    } finally {
+      attachmentFlushInProgress = false;
+    }
+    return uploaded;
+  }
+  window.flushOfflineAttachments = flushOfflineAttachments;
+
   function hasToastBeenShown(notifId) {
     try {
       const raw = sessionStorage.getItem("pharma_shown_notif_toasts");
@@ -179,9 +279,38 @@
   }
 
   // Deep entity merger from Cloud into local window.MASTER_DATA
+  function persistedMasterDirty() {
+    try {
+      const raw = localStorage.getItem("pharma_master_dirty");
+      if (!raw) return false;
+      const marker = JSON.parse(raw);
+      const uid = (window.currentUser && window.currentUser.id) || localStorage.getItem("userId") || "";
+      if (marker && marker.uid && uid && String(marker.uid) !== String(uid)) return false;
+      window.__masterPendingOffline = true;
+      return true;
+    } catch (_) { return false; }
+  }
   function mergeCloudIntoLocal(cloudData, isInitialSync = false) {
+    if (persistedMasterDirty() || window.__masterPushDirty) return false;
     if (!window.MASTER_DATA || !cloudData) return false;
     let hasChanges = false;
+
+    // Distributors mapping/import collections are admin-only on the server
+    // now; prune any pre-change local cache for non-admins instead of
+    // keeping columnMap/importBatches/pharmacyOverrides/bulkWeights alive.
+    const authUserForScope = (window.checkAuth ? window.checkAuth() : null) ||
+      (window.MASTER_DATA && window.MASTER_DATA.currentUser);
+    const scopeRole = authUserForScope
+      ? (typeof window.normalizeRole === "function" ? window.normalizeRole(authUserForScope.role) : String(authUserForScope.role || "").toLowerCase())
+      : "";
+    if (scopeRole && scopeRole !== "admin") {
+      ["importBatches", "pharmacyOverrides", "bulkWeights", "sales"].forEach((key) => {
+        if (Array.isArray(window.MASTER_DATA[key]) && window.MASTER_DATA[key].length) {
+          window.MASTER_DATA[key] = [];
+          hasChanges = true;
+        }
+      });
+    }
 
     // List of collection arrays to sync
     const arrayCollections = [
@@ -434,6 +563,9 @@
       try {
         if (!hasFirebaseAuthUser()) return;
         isLocalPushInProgress = true;
+        // A Sick leave captured offline must carry its certificate URL
+        // before the master PUT, or the server refuses the whole save.
+        await flushOfflineAttachments();
         window.__masterPushTransportError = null;
         updateSyncStatusUI("syncing");
 
@@ -556,6 +688,7 @@
           }
           window.__master5xxRetryCount = 0;
           window.__masterPendingOffline = false;
+          if (typeof window.clearMasterDirty === "function") window.clearMasterDirty();
           if (window.__master5xxRetryTimer) {
             clearTimeout(window.__master5xxRetryTimer);
             window.__master5xxRetryTimer = null;
@@ -788,20 +921,20 @@
 
   // Push distributor sales data to its own dedicated Firestore document
   async function pushSalesToCloud(immediate = false) {
-    if (window._suppressCloudPush) return;
+    if (window._suppressCloudPush) return false;
     if (typeof navigator !== "undefined" && !navigator.onLine) {
       window.__masterPendingOffline = true;
       updateSyncStatusUI("offline");
-      return;
+      return false;
     }
     if (!useApiBackend()) {
       if (!db) {
         db = initFirestore();
-        if (!db) return;
+        if (!db) return false;
       }
     }
     if (!hasFirebaseAuthUser()) return false;
-    if (!window.MASTER_DATA) return;
+    if (!window.MASTER_DATA) return false;
 
     clearTimeout(salesPushDebounceTimer);
 
@@ -812,7 +945,7 @@
         if (typeof window.showSaveFailureBanner === "function") {
           window.showSaveFailureBanner("No sales rows to save; the ledger was left unchanged.");
         }
-        return;
+        return false;
       }
       if (salesViewIsSummary || getSalesSyncModeForPage() === "summary" || candidateSales.some(isSyntheticSalesRow) || window.__salesTruncated === true) {
         console.warn("[FirebaseSync] Refusing to push a summary or truncated payload as the ledger");
@@ -820,16 +953,17 @@
         if (window.__salesTruncated === true && typeof window.showSaveFailureBanner === "function") {
           window.showSaveFailureBanner("The sales ledger is larger than 50,000 rows and cannot be saved from the browser. Use the import path or narrow the ledger first.");
         }
-        return;
+        return false;
       }
       if (isLocalSalesPushInProgress) {
+        // Queued: the follow-up push reads the latest rows when it runs.
         salesPushQueuedWhileBusy = true;
-        return;
+        return true;
       }
       window.__salesPushBlocked = null;
       const batchId = "b_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
       try {
-        if (!hasFirebaseAuthUser()) return;
+        if (!hasFirebaseAuthUser()) return false;
         isLocalSalesPushInProgress = true;
         updateSyncStatusUI("syncing");
 
@@ -848,7 +982,7 @@
               window.__saveFailed = { at: Date.now(), message: errMsg, status: res.status };
               if (typeof window.showSaveFailureBanner === "function") window.showSaveFailureBanner(errMsg);
               updateSyncStatusUI("error");
-              return;
+              return false;
             }
             try {
               const j = await res.json();
@@ -890,7 +1024,7 @@
                 window.__saveFailed = { at: Date.now(), message: chunkMsg, status: res ? res.status : 0 };
                 if (typeof window.showSaveFailureBanner === "function") window.showSaveFailureBanner(chunkMsg);
                 updateSyncStatusUI("error");
-                return;
+                return false;
               }
               console.log(`[FirebaseSync] Pushed sales chunk ${chunkNum}/${totalChunks} (${chunk.length} rows, batch ${batchId})`);
               if (isFinal) {
@@ -915,6 +1049,7 @@
         }
 
         lastCloudSalesTimestamp = serverUpdatedAt || Date.now();
+        try { localStorage.removeItem("pharma_sales_dirty"); } catch (_) {}
         if (window.PharmaIDB && typeof window.PharmaIDB.set === "function") {
           window.PharmaIDB.set("distributor_sales_v1", { payload: sales, updatedAtMs: lastCloudSalesTimestamp });
         }
@@ -922,9 +1057,11 @@
         if (!window.__masterPushDirty && !window.__masterPushTransportError) {
           updateSyncStatusUI("synced");
         }
+        return true;
       } catch (err) {
         console.error("[FirebaseSync] Error syncing sales to Firestore:", err);
         updateSyncStatusUI("error");
+        return false;
       } finally {
         setTimeout(() => {
           isLocalSalesPushInProgress = false;
@@ -937,7 +1074,7 @@
     };
 
     if (immediate) {
-      await executeSalesPush();
+      return executeSalesPush();
     } else {
       salesPushDebounceTimer = setTimeout(executeSalesPush, 400);
     }
@@ -1258,6 +1395,10 @@
       }
       try {
         updateSyncStatusUI("syncing");
+        // Unsynced local work goes up before anything is pulled over it.
+        if (persistedMasterDirty() && (typeof navigator === "undefined" || navigator.onLine)) {
+          try { await pushLocalToCloud(true); } catch (_) {}
+        }
         const salesSyncMode = getSalesSyncModeForPage();
         salesViewIsSummary = salesSyncMode === "summary";
         if (salesSyncMode === "full" && !isManual && lastCloudSalesTimestamp === 0 && window.PharmaIDB && typeof window.PharmaIDB.get === "function") {
@@ -1609,7 +1750,7 @@
   // Offline Auto-Sync: detects offline visits and syncs each to Cloud Firestore upon network recovery
   async function syncPendingOfflineVisits() {
     if (!window.MASTER_DATA || !Array.isArray(window.MASTER_DATA.visits)) return;
-    const pending = window.MASTER_DATA.visits.filter((v) => v && v.isOffline && !v.syncedToCloud);
+    const pending = window.MASTER_DATA.visits.filter((v) => v && (v.isOffline || v.pendingEdit) && !v.syncedToCloud && !v.syncConflict);
     if (pending.length === 0) return;
 
     let syncedCount = 0;
@@ -1619,6 +1760,7 @@
         const uploaded = await syncVisitToCloud("create", v);
         if (uploaded === true) {
           v.syncedToCloud = true;
+          delete v.pendingEdit;
           v.syncedAt = nowIso;
           syncedCount++;
         }
@@ -1690,8 +1832,15 @@
     updateSyncStatusUI("syncing");
     if (useApiBackend()) {
       if (hasFirebaseAuthUser()) {
-        syncPendingOfflineVisits().catch(() => {}).finally(() => {
-          const flushMaster = window.__masterPendingOffline ? pushLocalToCloud(true).catch(() => {}) : Promise.resolve();
+        syncPendingOfflineVisits().catch(() => {}).finally(async () => {
+          // Attachments, then queued expense/service writes, then master:
+          // each step's server copy must exist before the next overwrites.
+          await flushOfflineAttachments().catch(() => {});
+          if (window.ClaimsApi && typeof window.ClaimsApi.flushQueue === "function") {
+            await window.ClaimsApi.flushQueue().catch(() => {});
+          }
+          const flushMaster = (window.__masterPendingOffline || persistedMasterDirty()) ? pushLocalToCloud(true).catch(() => {}) : Promise.resolve();
+          try { if (localStorage.getItem("pharma_sales_dirty")) pushSalesToCloud(true).catch(() => {}); } catch (_) {}
           flushMaster.finally(() => {
             fetchCloudInitial(false);
             startApiPolling();
@@ -1705,7 +1854,8 @@
     if (!db) db = initFirestore();
     if (db && hasFirebaseAuthUser()) {
       syncPendingOfflineVisits().catch(() => {}).finally(() => {
-        const flushMaster = window.__masterPendingOffline ? pushLocalToCloud(true).catch(() => {}) : Promise.resolve();
+        const flushMaster = (window.__masterPendingOffline || persistedMasterDirty()) ? pushLocalToCloud(true).catch(() => {}) : Promise.resolve();
+          try { if (localStorage.getItem("pharma_sales_dirty")) pushSalesToCloud(true).catch(() => {}); } catch (_) {}
         flushMaster.finally(() => {
           fetchCloudInitial(false);
           if (!isListening) startCloudListener();

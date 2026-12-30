@@ -165,7 +165,7 @@ function checkVisitDateAllowed(dateStr, repId, lang) {
     }
   } catch (e) {}
 
-  const holiday = holidays.find((h) => h.date === dateStr);
+  const holiday = holidays.find((h) => h.date === dateStr && String(h.duration || "").toLowerCase() !== "half");
   if (holiday) {
     const hTitle = holiday.title || "Public Holiday";
     const msg = `Recording or saving visits on holidays is not permitted: The selected date (${dateStr}) is an official holiday (${hTitle}).`;
@@ -180,7 +180,10 @@ function checkVisitDateAllowed(dateStr, repId, lang) {
   const matchedLeave = leaves.find((l) => {
     if (l.userId !== repId) return false;
     const st = String(l.status || "").toLowerCase().trim();
-    if (st === "rejected" || st === "cancelled") return false;
+    // Only an approved full-day leave blocks visits; a pending request and
+    // the working half of a half-day leave stay bookable (SOPs counts them).
+    if (st !== "approved") return false;
+    if (l.isHalfDay === true || String(l.dayDuration || "").toLowerCase() === "half") return false;
     const lStart = l.startDate || l.endDate;
     const lEnd = l.endDate || l.startDate;
     if (!lStart || !lEnd) return false;
@@ -673,7 +676,32 @@ function getLeaveDaysInRange(leave, fromStr, toStr) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return 0;
   const recorded = parseFloat(leave.days);
   const approvedDays = Number.isFinite(recorded) && recorded > 0 ? recorded : null;
-  if (start >= from && end <= to) return approvedDays !== null ? approvedDays : 1;
+  if (start >= from && end <= to) {
+    if (approvedDays === null) return 1;
+    // A holiday declared retroactively refunds the balance (Marco, 2026-12-30).
+    // Only the holiday overlap is refunded; the approved count otherwise stands.
+    const isHalf = leave.isHalfDay === true || String(leave.dayDuration || "").toLowerCase() === "half";
+    const companySettings = (window.store && window.store.companySettings)
+      ? window.store.companySettings.get()
+      : (window.MASTER_DATA && window.MASTER_DATA.companySettings) || {};
+    const secDay = companySettings.secondaryWeekendDay || (companySettings.isThursdayWeekend ? "thursday" : "none");
+    const secMode = companySettings.secondaryWeekendMode || "full_day";
+    let holidays = (window.store && window.store.publicHolidays && typeof window.store.publicHolidays.getAll === "function")
+      ? window.store.publicHolidays.getAll()
+      : (window.MASTER_DATA && window.MASTER_DATA.publicHolidays) || [];
+    if (!Array.isArray(holidays)) holidays = [];
+    let refund = 0;
+    for (const h of holidays) {
+      const d = typeof h === "string" ? h.slice(0, 10) : String((h && h.date) || "").slice(0, 10);
+      if (!d || d < start || d > end) continue;
+      const dow = new Date(d + "T00:00:00").getDay();
+      const isSecondary = (secDay === "saturday" && dow === 6) || (secDay === "thursday" && dow === 4);
+      const base = (dow === 5 || (isSecondary && secMode === "full_day")) ? 0 : isSecondary ? 0.5 : 1;
+      const holidayValue = (h && typeof h === "object" && String(h.duration || "").toLowerCase() === "half") ? 0.5 : 0;
+      refund += isHalf ? (holidayValue === 0 && base > 0 ? 0.5 : 0) : Math.max(0, base - holidayValue);
+    }
+    return Math.max(0, approvedDays - refund);
+  }
   const spanStart = start > from ? start : from;
   const spanEnd = end < to ? end : to;
   if (spanStart > spanEnd) return 0;
@@ -704,10 +732,12 @@ function countLeaveWorkingDays(startStr, endStr) {
     const dayOfWeek = cur.getDay(); // 0: Sun, 1: Mon, ..., 4: Thu, 5: Fri, 6: Sat
     const isSecondary = (secDay === "saturday" && dayOfWeek === 6) || (secDay === "thursday" && dayOfWeek === 4);
     const holidayMatch = publicHolidays.find((h) => (typeof h === "string" ? h : h && h.date) === dateStr);
-    if (holidayMatch) {
+    if (dayOfWeek === 5) {
+      // Friday rest day — a half holiday falling on it deducts nothing
+    } else if (isSecondary && secMode === "full_day") {
+      // Second rest day, same rule
+    } else if (holidayMatch) {
       if (typeof holidayMatch === "object" && holidayMatch.duration === "half") count += 0.5;
-    } else if (dayOfWeek === 5) {
-      // Friday rest day
     } else if (isSecondary) {
       if (secMode !== "full_day") count += 0.5;
     } else {
@@ -784,7 +814,9 @@ function getEmployeeLeaveRollover(userId, targetYear) {
     }
   });
 
-  const leftover = Math.max(0, annualTotal - prevYearUsed);
+  // Hired in (or after) the target year: there is no previous year to carry from
+  const hireYear = Number(String(userObj.hireDate || "").slice(0, 4)) || 0;
+  const leftover = hireYear >= currentYear ? 0 : Math.max(0, annualTotal - prevYearUsed);
   const maxCap = companySettings.leaveRolloverMaxDays !== undefined ? Number(companySettings.leaveRolloverMaxDays) : 5;
   const initialCarriedOver = maxCap > 0 ? Math.min(leftover, maxCap) : leftover;
 
@@ -961,3 +993,127 @@ function getDmAccompanimentSchedule(dmId) {
 }
 window.getDmAccompanimentSchedule = getDmAccompanimentSchedule;
 
+// ============================================================================
+// In-page confirmation modal (shared)
+// Native confirm() can be auto-cancelled by the browser/automation without
+// ever showing, which silently aborts the action. pharmaConfirm renders its
+// own modal (no Bootstrap dependency: several pages do not load it) and
+// resolves true only when the confirm button is pressed. Overlay click,
+// Escape, and the cancel button all resolve false, so destructive actions
+// fail closed. Calls are queued so two confirms never stack.
+// ============================================================================
+let _pharmaConfirmActive = false;
+const _pharmaConfirmWaiting = [];
+function pharmaConfirm(message, options = {}) {
+  if (_pharmaConfirmActive) {
+    return new Promise((resolve) => _pharmaConfirmWaiting.push({ message, options, resolve }));
+  }
+  _pharmaConfirmActive = true;
+  const run = () => new Promise((resolve) => {
+    if (typeof document === "undefined" || !document.body || typeof document.createElement !== "function") {
+      resolve(false);
+      return;
+    }
+    const overlay = document.createElement("div");
+    overlay.className = "pharma-confirm-overlay";
+    overlay.setAttribute("role", "alertdialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.style.cssText = "position:fixed;inset:0;z-index:20000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(15,23,42,0.55);";
+    const card = document.createElement("div");
+    card.style.cssText = "background:var(--surface-card,#ffffff);color:var(--text-primary,#1e293b);border-radius:14px;box-shadow:var(--shadow-modal,0 20px 45px rgba(0,0,0,0.18));max-width:480px;width:100%;padding:20px;max-height:90vh;overflow:auto;";
+    const title = document.createElement("div");
+    title.textContent = options.title || "Are you sure?";
+    title.style.cssText = "font-weight:700;font-size:1.05rem;margin-bottom:10px;";
+    const body = document.createElement("p");
+    body.textContent = String(message == null ? "" : message);
+    body.style.cssText = "margin:0 0 18px;white-space:pre-line;word-break:break-word;";
+    const footer = document.createElement("div");
+    footer.style.cssText = "display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;";
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.textContent = options.cancelText || "Cancel";
+    cancelBtn.style.cssText = "border:1px solid var(--border-color,#dee2e6);background:var(--surface-subtle,#f8fafc);color:var(--text-primary,#1e293b);border-radius:10px;padding:8px 16px;font-weight:600;cursor:pointer;";
+    const confirmBtn = document.createElement("button");
+    confirmBtn.type = "button";
+    confirmBtn.textContent = options.confirmText || "Confirm";
+    const confirmBg = options.danger === false ? "var(--primary,#0d6efd)" : "var(--danger,#dc3545)";
+    confirmBtn.style.cssText = `border:1px solid ${confirmBg};background:${confirmBg};color:#ffffff;border-radius:10px;padding:8px 16px;font-weight:600;cursor:pointer;`;
+    footer.appendChild(cancelBtn);
+    footer.appendChild(confirmBtn);
+    card.appendChild(title);
+    card.appendChild(body);
+    card.appendChild(footer);
+    overlay.appendChild(card);
+    let settled = false;
+    const done = (value) => {
+      if (settled) return;
+      settled = true;
+      document.removeEventListener("keydown", onKey, true);
+      overlay.remove();
+      resolve(value);
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape") { e.preventDefault(); done(false); }
+    };
+    confirmBtn.addEventListener("click", () => done(true));
+    cancelBtn.addEventListener("click", () => done(false));
+    overlay.addEventListener("click", (e) => { if (e.target === overlay) done(false); });
+    document.addEventListener("keydown", onKey, true);
+    document.body.appendChild(overlay);
+    cancelBtn.focus();
+  });
+  return run().then((value) => {
+    _pharmaConfirmActive = false;
+    const next = _pharmaConfirmWaiting.shift();
+    if (next) pharmaConfirm(next.message, next.options).then(next.resolve);
+    return value;
+  });
+}
+window.pharmaConfirm = pharmaConfirm;
+
+// Notify whoever a pending plan is waiting on (Plans Review stage approver).
+// Walks the owner's manager chain; vacant DM falls to the LM above.
+window.notifyPlanApprover = function (visit, actor) {
+  try {
+    if (!visit || visit.status !== "pending_approval" || typeof window.addWorkflowNotification !== "function") return;
+    const users = (window.store && window.store.users ? window.store.users.getAll() : null) ||
+      (window.MASTER_DATA && window.MASTER_DATA.users) || [];
+    const byId = new Map(users.map((u) => [u.id, u]));
+    const owner = byId.get(visit.repId);
+    if (!owner) return;
+    const roleOf = (u) => (window.normalizeRole ? window.normalizeRole(u.role) : String(u.role || "").toLowerCase());
+    const active = (u) => u && u.isActive !== false && String(u.status || "Active").toLowerCase() === "active";
+    const ancestors = [];
+    let cur = owner;
+    const seen = new Set([owner.id]);
+    while (cur) {
+      const parentId = cur.dmId || cur.managerId;
+      if (!parentId || seen.has(parentId)) break;
+      seen.add(parentId);
+      cur = byId.get(parentId);
+      if (cur) ancestors.push(cur);
+    }
+    const stage = visit.planStage || "dm";
+    let targets = [];
+    if (stage === "admin") targets = users.filter((u) => roleOf(u) === "admin" && active(u));
+    else if (stage === "dm") {
+      const dm = ancestors.find((u) => roleOf(u) === "district_manager" && active(u));
+      targets = dm ? [dm] : ancestors.filter((u) => roleOf(u) === "line_manager" && active(u)).slice(0, 1);
+    } else if (stage === "lm") targets = ancestors.filter((u) => roleOf(u) === "line_manager" && active(u)).slice(0, 1);
+    else if (stage === "bu") targets = ancestors.filter((u) => roleOf(u) === "business_unit" && active(u)).slice(0, 1);
+    targets.forEach((t) => {
+      if (actor && t.id === actor.id) return;
+      window.addWorkflowNotification({
+        id: `plan_pending_${visit.id}_${stage}_${t.id}`,
+        userId: t.id,
+        type: "plan_approval",
+        title: "Plan Pending Your Approval",
+        message: `${owner.name}'s visit plan (${visit.doctorName || "visit"} on ${visit.date || ""}) is waiting for your ${stage.toUpperCase()} approval in Plans Review.`,
+        link: "plans-review.html",
+        badgeClass: "bg-warning",
+        actorName: actor ? actor.name : owner.name,
+        action: "pending_approval",
+      });
+    });
+  } catch (e) {}
+};

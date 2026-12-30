@@ -1,6 +1,7 @@
 'use strict';
 const { computeLeaveBalance } = require('./leaveBalance');
 const { scopeQuizCollections, scoreKey } = require('./quizAccess');
+const { resolvePmProductIds } = require('./actorLines');
 
 const DIRECTORY_KEYS = Object.freeze(['doctors', 'hospitals', 'pharmacies']);
 
@@ -72,7 +73,7 @@ function scopeUserDirectoryEntry(u, actorId, actorRole, subSet) {
   return publicDir;
 }
 
-function isMasterItemVisibleToActor(collKey, item, actor, actorRole, subSet, actorLineSet) {
+function isMasterItemVisibleToActor(collKey, item, actor, actorRole, subSet, actorLineSet, effectiveLineSet) {
   if (collKey === 'requestExpenses') collKey = 'expenses';
   if (collKey === 'requestServices') collKey = 'services';
   if (!item || typeof item !== 'object') return false;
@@ -87,13 +88,28 @@ function isMasterItemVisibleToActor(collKey, item, actor, actorRole, subSet, act
 
   if (collKey === 'announcements') {
     if (actorRole === 'hr') return true;
-    const authorId = String(item.authorId || item.createdBy || '');
+    const authorId = String(item.createdBy || item.authorId || '');
     if (authorId && authorId === actorId) return true;
-    if (String(item.status || '').toLowerCase() === 'draft') return false;
+    // Real records carry a published boolean (announcements.js save path);
+    // anything not explicitly published is a draft and stays with its
+    // author/Admin/HR, matching the client visibility rule.
+    if (item.published !== true) return false;
     const target = String(item.target || item.audience || 'all').toLowerCase();
-    if (target === 'hr_admin' || target === 'admin_only') return false;
-    if (item.lineId && !actorLineSet.has(String(item.lineId))) return false;
-    if (Array.isArray(item.lineIds) && item.lineIds.length > 0 && !item.lineIds.some((lid) => actorLineSet.has(String(lid)))) return false;
+    const audienceOk = (() => {
+      if (target === 'all' || target === 'line_team') return true;
+      if (target === 'hr' || target === 'hr_admin' || target === 'admin_only') return false;
+      if (actorRole === 'general_manager') return true;
+      if (target === 'dm_lm_bu') return ['district_manager', 'line_manager', 'business_unit'].includes(actorRole);
+      if (target === 'lm_bu') return ['line_manager', 'business_unit'].includes(actorRole);
+      if (target === 'bu') return actorRole === 'business_unit';
+      if (target === 'rep' || target === 'sales') return actorRole === 'medical_rep';
+      return target === actorRole;
+    })();
+    if (!audienceOk) return false;
+    const lines = effectiveLineSet || actorLineSet;
+    const targetLineId = item.targetLineId || item.lineId;
+    if (targetLineId && !lines.has(String(targetLineId))) return false;
+    if (Array.isArray(item.lineIds) && item.lineIds.length > 0 && !item.lineIds.some((lid) => lines.has(String(lid)))) return false;
     return true;
   }
 
@@ -115,7 +131,8 @@ function isMasterItemVisibleToActor(collKey, item, actor, actorRole, subSet, act
   if (collKey === 'leaves') {
     if (actorRole === 'hr') return true;
     if (isOwner || isNextApprover) return true;
-    if (actorRole === 'product_manager') return lineMatch || inSubtree;
+    // Marco, 2026-12-30: a PM does not see their line's leaves at all.
+    if (actorRole === 'product_manager') return false;
     if (actorRole === 'medical_rep') return false;
     return inSubtree;
   }
@@ -587,7 +604,7 @@ function mergeDirectoryCollections(base, next, actor, actorRole, subSet, lineSet
   for (const key of SCOPED_ARRAY_KEYS) {
     if (Array.isArray(base[key])) {
       visibleBase[key] = base[key].filter((item) =>
-        isMasterItemVisibleToActor(key, item, actor, actorRole, subSet, lineSet));
+        isMasterItemVisibleToActor(key, item, actor, actorRole, subSet, lineSet, dirCtx.effectiveLineIds));
     }
   }
   if (base._activitiesByUser && typeof base._activitiesByUser === 'object' && actorRole !== 'hr') {
@@ -622,6 +639,72 @@ function mergeDirectoryCollections(base, next, actor, actorRole, subSet, lineSet
     }
     if (!hasAttempt) next[key] = base[key];
   }
+}
+
+// ---------------------------------------------------------------------------
+// Targets read scoping. A target belongs to a rep and/or an area (vacant areas
+// carry repId null). Admin sees all; HR none (no sales/targets need, and the
+// sales-summary endpoint already refuses HR); a rep sees own repId / own
+// areas; DM/LM/BU/GM see subtree repIds plus vacant targets in their
+// lines/areas; PM sees own-line targets (effective line from the product).
+// Unknown roles fail closed.
+// ---------------------------------------------------------------------------
+function buildTargetContext(payload, actor, actorRole, subSet, lineSet) {
+  const dirCtx = buildDirectoryContext(payload || {}, actor, actorRole, subSet, lineSet);
+  const productLineById = new Map();
+  (Array.isArray(payload && payload.productLines) ? payload.productLines : []).forEach((line) => {
+    (Array.isArray(line && line.products) ? line.products : []).forEach((prod) => {
+      if (prod && prod.id != null) productLineById.set(String(prod.id), String(line.id));
+    });
+  });
+  const pmProductIds = actorRole === 'product_manager'
+    ? resolvePmProductIds(actor, payload, dirCtx.effectiveLineIds)
+    : null;
+  return { ...dirCtx, productLineById, pmProductIds };
+}
+
+function targetEffectiveLineId(target, tctx) {
+  if (!target || typeof target !== 'object') return '';
+  if (target.productId && tctx.productLineById.has(String(target.productId))) {
+    return tctx.productLineById.get(String(target.productId));
+  }
+  if (target.lineId) return String(target.lineId);
+  const area = target.areaId ? tctx.areaById.get(String(target.areaId)) : null;
+  return area && area.lineId ? String(area.lineId) : '';
+}
+
+function isTargetVisibleToActor(target, tctx) {
+  if (!target || typeof target !== 'object' || !tctx) return false;
+  const { actorId, actorRole, expandedSubSet, effectiveLineIds, allowedAreaIds } = tctx;
+  if (actorRole === 'admin') return true;
+  if (!actorId || actorRole === 'hr') return false;
+  const area = target.areaId ? tctx.areaById.get(String(target.areaId)) : null;
+  const repId = target.repId ? String(target.repId) : (area && area.repId ? String(area.repId) : '');
+  const lineId = targetEffectiveLineId(target, tctx);
+
+  if (actorRole === 'medical_rep') {
+    if (repId && repId === actorId) return true;
+    return Boolean(target.areaId && allowedAreaIds.has(String(target.areaId)));
+  }
+  if (actorRole === 'product_manager') {
+    if (!lineId || !effectiveLineIds.has(lineId)) return false;
+    return !tctx.pmProductIds || tctx.pmProductIds.has(String(target.productId || ''));
+  }
+  if (['district_manager', 'line_manager', 'business_unit', 'general_manager'].includes(actorRole)) {
+    if (repId && expandedSubSet.has(repId)) return true;
+    if (!repId && area) {
+      // Vacant targets stay inside the manager's own lines as well as areas.
+      const areaLineId = lineId || (area.lineId ? String(area.lineId) : '');
+      if (areaLineId && effectiveLineIds.size > 0 && !effectiveLineIds.has(areaLineId)) return false;
+      const owners = [area.dmId, area.lmId, area.buId, area.managerId, area.districtManagerId]
+        .map(dirId).filter(Boolean);
+      if (owners.some((id) => expandedSubSet.has(id))) return true;
+      if (allowedAreaIds.has(String(area.id))) return true;
+      return tctx.isVacantAreaAuthorized(area);
+    }
+    return false;
+  }
+  return false;
 }
 
 function scopeMasterPayload(payload, actor, role, ctx = {}) {
@@ -663,12 +746,18 @@ function scopeMasterPayload(payload, actor, role, ctx = {}) {
     if (!KNOWN_MASTER_KEYS.has(key)) delete scoped[key];
   }
 
+  const dirCtxForScope = buildDirectoryContext(payload, actor, actorRole, subSet, lineSet);
   for (const key of SCOPED_ARRAY_KEYS) {
     if (Array.isArray(scoped[key])) {
       scoped[key] = scoped[key].filter((item) =>
-        isMasterItemVisibleToActor(key, item, actor, actorRole, subSet, lineSet)
+        isMasterItemVisibleToActor(key, item, actor, actorRole, subSet, lineSet, dirCtxForScope.effectiveLineIds)
       );
     }
+  }
+
+  if (Array.isArray(scoped.targets)) {
+    const tctx = buildTargetContext(payload, actor, actorRole, subSet, lineSet);
+    scoped.targets = scoped.targets.filter((target) => isTargetVisibleToActor(target, tctx));
   }
 
   // Commercially sensitive keys are scoped too, not just the record arrays:
@@ -719,13 +808,7 @@ function scopeMasterPayload(payload, actor, role, ctx = {}) {
   // chains itself) and any future unknown admin keys stay visible only to
   // admin/hr; operational keys the client reads stay for everyone.
   if (scoped.companySettings && typeof scoped.companySettings === 'object' && actorRole !== 'hr') {
-    const OPERATIONAL_SETTING_KEYS = new Set([
-      'approvalWorkflows','branding','publicHolidays','requireGpsValidation','enforceGpsVerification',
-      'gpsMaxDistanceMeters','isThursdayWeekend','secondaryWeekendMode','secondaryWeekendDay',
-      'allowLeaveRollover','leaveRolloverMaxDays','leaveRolloverGraceMonths',
-      'defaultDailyVisitsTarget','minPmVisitsPerDay','visitBacklogLimitDays',
-      'plannedVisitExpiryDays','enforceVisitTimeConflict','missingDaysTargetDeduction'
-    ]);
+    const OPERATIONAL_SETTING_KEYS = OPERATIONAL_SETTING_KEYS_SET;
     const filteredSettings = {};
     for (const [k, v] of Object.entries(scoped.companySettings)) {
       if (OPERATIONAL_SETTING_KEYS.has(k)) filteredSettings[k] = v;
@@ -745,6 +828,21 @@ function scopeMasterPayload(payload, actor, role, ctx = {}) {
       scoped._activitiesByUser = filteredActs;
     }
   }
+
+  // Distributors are admin-only (Marco); other roles only need id+name for
+  // sales filters. Column mapping/sample headers and the import/mapping
+  // collections never leave the server for non-admins, and planted sales
+  // arrays are not served from master at all.
+  if (Array.isArray(scoped.distributors)) {
+    scoped.distributors = scoped.distributors
+      .filter((d) => d && typeof d === 'object')
+      .map((d) => ({ id: d.id, name: d.name }));
+  }
+  delete scoped.importBatches;
+  delete scoped.pharmacyOverrides;
+  delete scoped.bulkWeights;
+  delete scoped.sales;
+  delete scoped.distributorSales;
 
   // Directory last: the referenced-target exception reads the already-scoped
   // visits/requests/activities above.
@@ -791,12 +889,13 @@ function mergeScopedMasterPayload(base, incoming, actor, role, ctx = {}) {
     if (!(key in next)) next[key] = safeBase[key];
   }
 
+  const dirCtxForMerge = buildDirectoryContext(safeBase, actor, actorRole, subSet, lineSet);
   for (const key of SCOPED_ARRAY_KEYS) {
     if (!Array.isArray(safeBase[key]) || !Array.isArray(next[key])) continue;
     const hiddenExisting = [];
     const hiddenIdSet = new Set();
     for (const prev of safeBase[key]) {
-      if (!isMasterItemVisibleToActor(key, prev, actor, actorRole, subSet, lineSet)) {
+      if (!isMasterItemVisibleToActor(key, prev, actor, actorRole, subSet, lineSet, dirCtxForMerge.effectiveLineIds)) {
         hiddenExisting.push(prev);
         if (prev && prev.id != null) hiddenIdSet.add(String(prev.id));
       }
@@ -842,6 +941,42 @@ function mergeScopedMasterPayload(base, incoming, actor, role, ctx = {}) {
     next._activitiesByUser = mergedActs;
   }
 
+  // Targets: a scoped client sends back only the targets it received, so
+  // hidden stored targets are restored silently (their absence is not a
+  // delete). When nothing visible changed, restore the stored array exactly
+  // so non-writers (rep/PM/HR) produce no catalogRejected noise; a real
+  // visible change is left for the catalog guard to judge.
+  if (Array.isArray(safeBase.targets) && Array.isArray(next.targets)) {
+    const tctx = buildTargetContext(safeBase, actor, actorRole, subSet, lineSet);
+    const baseById = new Map(safeBase.targets.filter((t) => t && t.id != null).map((t) => [String(t.id), t]));
+    const incomingIds = new Set();
+    let hasAttempt = false;
+    for (const rec of next.targets) {
+      if (!rec || rec.id == null) { hasAttempt = true; continue; }
+      const id = String(rec.id);
+      incomingIds.add(id);
+      const prev = baseById.get(id);
+      if (!prev) { hasAttempt = true; continue; }
+      if (isTargetVisibleToActor(prev, tctx) && JSON.stringify(rec) !== JSON.stringify(prev)) hasAttempt = true;
+    }
+    if (!hasAttempt) {
+      for (const prev of safeBase.targets) {
+        if (prev && prev.id != null && isTargetVisibleToActor(prev, tctx) && !incomingIds.has(String(prev.id))) {
+          hasAttempt = true;
+          break;
+        }
+      }
+    }
+    if (!hasAttempt) {
+      next.targets = safeBase.targets;
+    } else {
+      const hiddenMissing = safeBase.targets.filter(
+        (prev) => prev && prev.id != null && !isTargetVisibleToActor(prev, tctx) && !incomingIds.has(String(prev.id))
+      );
+      if (hiddenMissing.length > 0) next.targets = [...next.targets, ...hiddenMissing];
+    }
+  }
+
   mergeQuizCollections(safeBase, next, actor, actorRole, {
     subordinateIds: subSet,
     lineIds: lineSet
@@ -852,10 +987,31 @@ function mergeScopedMasterPayload(base, incoming, actor, role, ctx = {}) {
   return next;
 }
 
+const OPERATIONAL_SETTING_KEYS_SET = new Set([
+  'approvalWorkflows','branding','publicHolidays','requireGpsValidation','enforceGpsVerification',
+  'gpsMaxDistanceMeters','isThursdayWeekend','secondaryWeekendMode','secondaryWeekendDay',
+  'allowLeaveRollover','leaveRolloverMaxDays','leaveRolloverGraceMonths',
+  'defaultDailyVisitsTarget','minPmVisitsPerDay','visitBacklogLimitDays',
+  'plannedVisitExpiryDays','enforceVisitTimeConflict','missingDaysTargetDeduction'
+]);
+
+function scopeCompanySettings(settings, actorRole) {
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return settings;
+  if (actorRole === 'admin' || actorRole === 'hr') return settings;
+  const filtered = {};
+  for (const [k, v] of Object.entries(settings)) {
+    if (OPERATIONAL_SETTING_KEYS_SET.has(k)) filtered[k] = v;
+  }
+  return filtered;
+}
+
 module.exports = {
+  scopeCompanySettings,
   DIRECTORY_KEYS,
   SCOPED_ARRAY_KEYS,
   isMasterItemVisibleToActor,
+  buildTargetContext,
+  isTargetVisibleToActor,
   scopeMasterPayload,
   mergeScopedMasterPayload
 };

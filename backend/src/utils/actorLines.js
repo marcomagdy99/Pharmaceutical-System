@@ -38,6 +38,52 @@ function resolveActorLineIds(user, payload) {
 
 const ADMIN_ROLES = new Set(['admin', 'administrator']);
 
+function userLineIds(user) {
+  const ids = new Set();
+  if (!user) return ids;
+  if (user.line_id) ids.add(String(user.line_id));
+  if (user.lineId) ids.add(String(user.lineId));
+  [user.line_ids, user.lineIds].forEach((list) => {
+    if (Array.isArray(list)) list.forEach((id) => { if (id) ids.add(String(id)); });
+  });
+  return ids;
+}
+
+function userProductIds(user) {
+  const ids = [];
+  [user && user.product_ids, user && user.productIds].forEach((list) => {
+    if (Array.isArray(list)) list.forEach((id) => { if (id != null && id !== '') ids.push(String(id)); });
+  });
+  return ids;
+}
+
+// Marco 2026-12-30: a PM sees own line; when several active PMs share a
+// line, each sees only the products assigned to them (users.productIds).
+// Returns null for "all products in own line" (sole PM, none assigned) or a
+// Set (possibly empty = fail closed until Admin assigns products).
+function resolvePmProductIds(user, payload, actorLineIds) {
+  const assigned = userProductIds(user);
+  if (assigned.length > 0) return new Set(assigned);
+  const actorId = user && user.id != null ? String(user.id) : '';
+  const lineIds = actorLineIds && actorLineIds.size > 0
+    ? new Set(Array.from(actorLineIds, String))
+    : userLineIds(user);
+  if (!actorId || lineIds.size === 0) return new Set();
+  const users = payload && Array.isArray(payload.users) ? payload.users : [];
+  const actorRecord = users.find((u) => u && String(u.id) === actorId);
+  const recordAssigned = userProductIds(actorRecord);
+  if (recordAssigned.length > 0) return new Set(recordAssigned);
+  const peers = users.filter((u) => {
+    if (!u || u.id == null) return false;
+    const role = String(u.role || '').toLowerCase().trim();
+    if (role !== 'product_manager' && role !== 'pm' && role !== 'product manager') return false;
+    const status = String(u.status || 'Active').toLowerCase();
+    if (status === 'inactive' || status === 'suspended' || status === 'disabled') return false;
+    return Array.from(userLineIds(u)).some((lid) => lineIds.has(lid));
+  });
+  return peers.length > 1 ? new Set() : null;
+}
+
 function resolveActorAreaIds(user, payload) {
   const set = new Set();
   if (user && user.area_id) set.add(String(user.area_id));
@@ -77,5 +123,6 @@ function isOutsideActorScope(user, payload, { lineId, areaId } = {}) {
 module.exports = {
   resolveActorLineIds,
   resolveActorAreaIds,
+  resolvePmProductIds,
   isOutsideActorScope
 };

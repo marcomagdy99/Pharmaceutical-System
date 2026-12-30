@@ -137,7 +137,7 @@ assert.strictEqual(rescheduleNeedsFreshApproval({ status: 'pending_approval', vi
 // Wiring: both write paths + delete + HR read + client mirrors
 const state = read('backend/src/routes/state.js');
 assert.ok(state.includes('validateVisitDecisions'), 'state visit write gated');
-assert.ok(state.includes('rescheduleNeedsFreshApproval(existingVisit, v)'), 'server forces fresh approval');
+assert.ok(state.includes('validatePlanTransition'), 'server plan transition guard forces fresh approval');
 assert.ok(state.includes("router.delete('/visits/:id', requireAuth, requireRoles(['admin'])"), 'delete admin-only');
 const visitsRoute = read('backend/src/routes/visits.js');
 assert.ok(visitsRoute.includes('validateVisitDecisions'), 'visits create gated');

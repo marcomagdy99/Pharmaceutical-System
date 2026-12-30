@@ -134,15 +134,17 @@ function setupEventListeners() {
 
     const _privRole = typeof window.normalizeRole === "function" ? window.normalizeRole(currentUser.role) : String(currentUser.role || "").toLowerCase();
     const isPrivilegedRole = _privRole === "admin" || _privRole === "hr";
-    if (!isPrivilegedRole && diffDaysFromToday < -7) {
+    // Marco, 2026-12-30: Annual at least 2 days ahead; Sick/Emergency
+    // retroactive up to 7 days. The server enforces the same windows.
+    if (!isPrivilegedRole && type === "annual" && diffDaysFromToday < 2) {
       return showToast(
-        "Cannot submit backdated leaves older than 7 days. Please contact HR for retroactive registrations.",
+        "Annual leave must be requested at least 2 days in advance.",
         "warning",
       );
     }
-    if (!isPrivilegedRole && type === "annual" && diffDaysFromToday < -2) {
+    if (!isPrivilegedRole && diffDaysFromToday < -7) {
       return showToast(
-        "Annual leave requests must be submitted in advance (maximum 2 days retroactive grace period).",
+        "Sick/Emergency leave can be backdated at most 7 days. Please contact HR for older registrations.",
         "warning",
       );
     }
@@ -187,7 +189,11 @@ function setupEventListeners() {
     const attachmentInput = document.getElementById("leaveAttachment");
     const attachmentFile = attachmentInput && attachmentInput.files[0] ? attachmentInput.files[0] : null;
     const attachmentName = attachmentFile ? attachmentFile.name : null;
+    if (type === "sick" && !attachmentFile) {
+      return showToast("Sick leave requires an attachment (medical certificate).", "warning");
+    }
     let attachmentUrl = null;
+    let attachmentLocalKey = null;
     if (attachmentFile) {
       const allowedMimes = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
       const allowedExts = /\.(jpg|jpeg|png|webp|pdf)$/i;
@@ -198,7 +204,28 @@ function setupEventListeners() {
         return showToast("Attachment is too large. Maximum size is 5MB.", "warning");
       }
     }
-    if (attachmentFile && window.USE_SUPABASE_BACKEND && window.PHARMA_API_BASE && navigator.onLine !== false) {
+    // Marco, 2026-12-30: offline attachments are kept on the device and
+    // upload automatically when the network returns (flushOfflineAttachments).
+    const storeAttachmentLocally = async () => {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(attachmentFile);
+      });
+      const key = "leave_attach_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
+      const stored = window.PharmaIDB && typeof window.PharmaIDB.set === "function"
+        ? await window.PharmaIDB.set(key, dataUrl) : false;
+      if (!stored) return false;
+      attachmentLocalKey = key;
+      return true;
+    };
+    if (attachmentFile && !(window.USE_SUPABASE_BACKEND && window.PHARMA_API_BASE && navigator.onLine !== false)) {
+      if (!(await storeAttachmentLocally())) {
+        return showToast("Cannot store the attachment on this device. Reconnect or remove the file.", "error");
+      }
+      showToast("You are offline. The attachment will upload automatically when you reconnect.", "info");
+    } else if (attachmentFile) {
       const jwt = (typeof sessionStorage !== "undefined" && sessionStorage.getItem("pharma_jwt")) ||
         (typeof localStorage !== "undefined" && localStorage.getItem("pharma_jwt"));
       if (jwt) {
@@ -215,9 +242,17 @@ function setupEventListeners() {
             return showToast(upData.error || "Failed to upload leave attachment.", "error");
           }
           attachmentUrl = upData.url || null;
+          if (!attachmentUrl) {
+            return showToast("Failed to upload leave attachment.", "error");
+          }
         } catch (upErr) {
-          return showToast("Network error while uploading leave attachment.", "error");
+          if (!(await storeAttachmentLocally())) {
+            return showToast("Network error while uploading leave attachment.", "error");
+          }
+          showToast("Upload deferred. The attachment will upload automatically when you reconnect.", "info");
         }
+      } else {
+        return showToast("Cannot upload the attachment: session unavailable. Please sign in again.", "error");
       }
     }
 
@@ -258,7 +293,8 @@ function setupEventListeners() {
 
       const reqYearNum = Number(String(effectiveReqStart || "").slice(0, 4)) || ((window.getSystemDate && window.getSystemDate()) || new Date()).getFullYear();
       const rollover = balKey === "annual" ? getEmployeeLeaveRollover(currentUser.id, reqYearNum) : { isValid: false, initialCarriedOver: 0, consumedFromNewAnnual: 0 };
-      const activeRollover = rollover.isValid ? (rollover.initialCarriedOver || 0) : 0;
+      // Rollover must still be alive when the leave starts, not just today
+      const activeRollover = (rollover.initialCarriedOver > 0 && rollover.expiryDate && effectiveReqStart <= rollover.expiryDate) ? rollover.initialCarriedOver : 0;
 
       const total =
         balKey === "annual"
@@ -289,7 +325,7 @@ function setupEventListeners() {
           if (isMatch) {
             if (l.status === "approved") {
               approvedUsed += d;
-            } else if (l.status === "pending") {
+            } else if (String(l.status || "").toLowerCase().startsWith("pending")) {
               pendingUsed += d;
             }
           }
@@ -334,6 +370,7 @@ function setupEventListeners() {
     const requireDm = lvsWf.requireDm !== false;
     const requireLm = lvsWf.requireLm !== false;
     const requireBu = !!lvsWf.requireBu;
+    const requireHr = lvsWf.requireHr !== false;
 
     const allUsers = _getLeavesUsers();
     const directMgr = allUsers.find((u) => u.id === currentUser.managerId);
@@ -352,7 +389,7 @@ function setupEventListeners() {
       if (requireBu || reportsDirectlyToBu) {
         initialApprovals.bu = { status: "pending", approverName: null, updatedAt: null };
       }
-      initialApprovals.hr = { status: "pending", approverName: null, updatedAt: null };
+      if (requireHr) initialApprovals.hr = { status: "pending", approverName: null, updatedAt: null };
     } else if (userRole === "district_manager" || userRole === "dm") {
       initialApprovals = {};
       if (requireLm && !reportsDirectlyToBu) {
@@ -361,32 +398,19 @@ function setupEventListeners() {
       if (requireBu || reportsDirectlyToBu) {
         initialApprovals.bu = { status: "pending", approverName: null, updatedAt: null };
       }
-      initialApprovals.hr = { status: "pending", approverName: null, updatedAt: null };
+      if (requireHr) initialApprovals.hr = { status: "pending", approverName: null, updatedAt: null };
     } else if (userRole === "line_manager" || userRole === "lm") {
       initialApprovals = {};
       if (requireBu) initialApprovals.bu = { status: "pending", approverName: null, updatedAt: null };
-      initialApprovals.hr = { status: "pending", approverName: null, updatedAt: null };
-    } else if (userRole === "hr") {
-      // HR cannot self-approve: approval routes to Admin
-      initialApprovals = {
-        admin: { status: "pending", approverName: null, updatedAt: null },
-      };
-    } else if (userRole === "business_unit" || userRole === "bu" || userRole === "product_manager" || userRole === "pm") {
-      // Senior managers: Admin approves first, then HR records
-      initialApprovals = {
-        admin: { status: "pending", approverName: null, updatedAt: null },
-        hr: { status: "pending", approverName: null, updatedAt: null },
-      };
-    } else if (userRole === "general_manager" || userRole === "gm") {
-      // General Manager leave goes to Admin
-      initialApprovals = {
-        admin: { status: "pending", approverName: null, updatedAt: null },
-      };
-    } else if (userRole === "admin") {
-      // Admin leave goes to HR
+      if (requireHr) initialApprovals.hr = { status: "pending", approverName: null, updatedAt: null };
+    } else if (userRole === "product_manager" || userRole === "pm") {
+      // Marco, 2026-12-30: PM leave goes to HR directly.
       initialApprovals = {
         hr: { status: "pending", approverName: null, updatedAt: null },
       };
+    } else if (["hr", "admin", "general_manager", "gm", "business_unit", "bu"].includes(userRole)) {
+      // Marco, 2026-12-30: HR/Admin/GM/BU leave is auto-approved.
+      initialApprovals = {};
     } else {
       initialApprovals = {
         hr: { status: "pending", approverName: null, updatedAt: null },
@@ -399,7 +423,7 @@ function setupEventListeners() {
       if (!lv || String(lv.userId || lv.requesterId || '') !== String(currentUser.id)) return false;
       const st = String(lv.status || '').toLowerCase();
       if (['rejected', 'cancelled', 'canceled', 'draft'].includes(st)) return false;
-      if (lv.isHalfDay && durationType === 'half' && lv.halfDaySide && requestedHalfSide && lv.halfDaySide !== requestedHalfSide) return false;
+      if ((lv.isHalfDay || lv.dayDuration === 'half') && durationType === 'half' && lv.halfDaySide && requestedHalfSide && lv.halfDaySide !== requestedHalfSide) return false;
       const ls = String(lv.startDate || '').slice(0, 10);
       const le = String(lv.endDate || ls).slice(0, 10);
       return ls && le && effectiveReqStart <= le && ls <= effectiveReqEnd;
@@ -415,6 +439,7 @@ function setupEventListeners() {
       userRole: currentUser.role,
       type,
       dayDuration: durationType,
+      isHalfDay: durationType === "half",
       // Which half a half-day leave takes off. Nothing for a full day.
       halfDaySide: durationType === "half" ? getSelectedHalfDaySide() : null,
       days: calculatedDays,
@@ -423,7 +448,8 @@ function setupEventListeners() {
       reason,
       attachmentName,
       attachmentUrl,
-      status: "pending",
+      attachmentLocalKey,
+      status: Object.keys(initialApprovals).length === 0 ? "approved" : "pending",
       approvals: initialApprovals,
     };
 
@@ -476,7 +502,9 @@ function setupEventListeners() {
     }
 
     showToast(
-      "Leave request submitted for multi-level approval successfully!",
+      newLeave.status === "approved"
+        ? "Leave approved automatically."
+        : "Leave request submitted for approval successfully!",
       "success",
     );
     e.target.reset();
@@ -695,13 +723,17 @@ function resolveLeaveDaysDetailed(start, end) {
     const isSecondary = (secDay === "saturday" && dayOfWeek === 6) || (secDay === "thursday" && dayOfWeek === 4);
 
     const holidayMatch = publicHolidays.find((h) => h.date === dateStr);
-    if (holidayMatch) {
+    if (isFriday) {
+      excludedFridays++;
+      if (holidayMatch) excludedHolidays.push(holidayMatch);
+    } else if (isSecondary && secMode === "full_day") {
+      excludedSecondaryDays++;
+      if (holidayMatch) excludedHolidays.push(holidayMatch);
+    } else if (holidayMatch) {
       excludedHolidays.push(holidayMatch);
       if (holidayMatch.duration === "half") {
         count += 0.5;
       }
-    } else if (isFriday) {
-      excludedFridays++;
     } else if (isSecondary) {
       if (secMode === "full_day") {
         excludedSecondaryDays++;
@@ -762,7 +794,8 @@ function updateUIForUser() {
 
   const managerSection = document.getElementById("managerSection");
   if (managerSection) {
-    managerSection.classList.toggle("d-none", !isManager);
+    // Marco, 2026-12-30: a PM does not see their line's leaves.
+    managerSection.classList.toggle("d-none", !isManager || role === "product_manager");
   }
 
   const hrHolidaySection = document.getElementById("hrHolidaySection");
@@ -858,7 +891,9 @@ function getEmployeeLeaveRollover(userId, targetYear) {
     }
   });
 
-  const leftover = Math.max(0, annualTotal - prevYearUsed);
+  // Hired in (or after) the target year: there is no previous year to carry from
+  const hireYear = Number(String(userObj.hireDate || "").slice(0, 4)) || 0;
+  const leftover = hireYear >= currentYear ? 0 : Math.max(0, annualTotal - prevYearUsed);
   const maxCap = companySettings.leaveRolloverMaxDays !== undefined ? Number(companySettings.leaveRolloverMaxDays) : 5;
   const initialCarriedOver = maxCap > 0 ? Math.min(leftover, maxCap) : leftover;
 
@@ -954,7 +989,7 @@ function calculateBalances() {
         } else if (l.type === "sick") {
           used.sick += d;
         }
-      } else if (l.status === "pending") {
+      } else if (String(l.status || "").toLowerCase().startsWith("pending")) {
         if (l.type === "annual") {
           pendingCounts.annual += d;
         } else if (l.type === "casual" || l.type === "emergency") {
@@ -1139,7 +1174,7 @@ function renderHistory() {
   const myLeaves = freshLeaves.filter(
     (l) =>
       (l.userId === currentUser.id || isAdminViewer) &&
-      (filter === "all" || l.status === filter),
+      (filter === "all" || (filter === "pending" ? String(l.status || "").toLowerCase().startsWith("pending") : l.status === filter)),
   );
 
   if (myLeaves.length === 0) {
@@ -1149,7 +1184,7 @@ function renderHistory() {
   }
 
   myLeaves.forEach((l) => {
-    const typeKey = l.type + "Leave";
+    const typeKey = l.type === "maternityPaternity" ? "maternityPaternity" : l.type + "Leave";
     const typeLabel = leaveTranslations[lang]?.[typeKey] || l.type;
     const durationLabel = formatLeaveDurationText(l, lang);
 
@@ -1279,7 +1314,7 @@ function renderHistory() {
   }
 }
 
-window.deleteMyLeave = function(leaveId) {
+window.deleteMyLeave = async function(leaveId) {
   const todayStr = getSysToday();
   demoLeaves = _getAllLeavesFresh();
 
@@ -1310,7 +1345,7 @@ window.deleteMyLeave = function(leaveId) {
     ? "Are you sure you want to cancel and delete this approved leave? The days will remain in your balance."
     : "Are you sure you want to delete this leave request?";
 
-  if (!confirm(confirmMsg)) return;
+  if (!(await window.pharmaConfirm(confirmMsg, { title: "Delete leave request?", confirmText: "Delete", cancelText: "Keep Leave" }))) return;
 
   if (window.store && window.store.leaves && typeof window.store.leaves.delete === "function") {
     window.store.leaves.delete(leaveId);
@@ -1555,6 +1590,8 @@ function reloadLeavesData() {
       ? window.normalizeRole(currentUser.role)
       : (currentUser.role || "medical_rep").toLowerCase();
     if ((role === "hr" || role === "admin") && typeof renderHrAllLeaves === "function") {
+      if (typeof populateHrEmployeeSelect === "function") populateHrEmployeeSelect();
+      if (typeof populateHrAllLeavesFilter === "function") populateHrAllLeavesFilter();
       renderHrAllLeaves();
     }
   } catch (err) {

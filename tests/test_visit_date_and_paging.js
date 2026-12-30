@@ -82,7 +82,7 @@ const rep = { id: 'rep-1', role: 'medical_rep', email: 'rep@example.test' };
       query: async () => ({ rows: [], rowCount: 0 })
     });
     await callRoute(router, 'get', '/', { user: rep, query: { limit: '500', offset: '500' } });
-    const paged = queryCalls.find((c) => /FROM visits/i.test(c.sql));
+    const paged = queryCalls.find((c) => /SELECT \* FROM visits/i.test(c.sql));
     assert.ok(paged, 'the read was issued');
     assert.ok(/ORDER BY visit_date DESC, created_at DESC, id DESC/.test(paged.sql), paged.sql);
     assert.strictEqual(JSON.stringify(paged.params), JSON.stringify(['rep-1', 500, 500]), 'the page parameters are unchanged');

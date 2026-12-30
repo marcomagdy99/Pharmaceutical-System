@@ -3,7 +3,7 @@ const express = require('express');
 const { query } = require('../config/db');
 const { requireAuth, requireRoles, normalizeRole, getSubordinateIds } = require('../middleware/auth');
 const { getSalesPage, saveSalesRows } = require('../utils/salesStore');
-const { assertSalesPayload, filterSalesRowsForActor } = require('../utils/salesPayload');
+const { assertSalesPayload } = require('../utils/salesPayload');
 const { resolveActorLineIds } = require('../utils/actorLines');
 
 const router = express.Router();
@@ -44,7 +44,7 @@ router.get('/', requireAuth, async (req, res) => {
   }
 });
 
-router.post('/batch', requireAuth, requireRoles(['admin', 'business_unit', 'line_manager', 'product_manager']), async (req, res) => {
+router.post('/batch', requireAuth, requireRoles(['admin']), async (req, res) => {
   try {
     const batchId = req.body && typeof req.body.batchId === 'string' ? req.body.batchId.trim() : '';
     if (!BATCH_ID_RE.test(batchId)) {
@@ -59,22 +59,10 @@ router.post('/batch', requireAuth, requireRoles(['admin', 'business_unit', 'line
       return res.status(400).json({ error: 'Sales payload rejected', reason: check.reason });
     }
 
-    const role = normalizeRole(req.user.role);
-    let rowsToInsert = rows;
-    let outOfScope = 0;
-    if (role !== 'admin') {
-      const [subIds, masterRes] = await Promise.all([
-        getSubordinateIds(req.user.id),
-        query(`SELECT payload FROM app_state WHERE key = 'master_data' LIMIT 1`)
-      ]);
-      const master = (masterRes.rows[0] && masterRes.rows[0].payload) || {};
-      const actorLineIds = Array.from(resolveActorLineIds(req.user, master));
-      const scoped = filterSalesRowsForActor(rows, req.user, role, subIds, actorLineIds);
-      rowsToInsert = scoped.kept;
-      outOfScope = scoped.dropped.length;
-    }
-
-    const stamped = rowsToInsert.map((r) => ({ ...r, batchId: r.batchId || batchId }));
+    const outOfScope = 0;
+    // The request batch owns every row: a planted row.batchId must not let
+    // rows hide inside (or escape deletion of) another batch.
+    const stamped = rows.map((r) => ({ ...r, batchId }));
     const updatedBy = req.user.email || req.user.id || 'system';
     const result = await saveSalesRows(stamped, 'append', updatedBy, { batchId, isFinal: true });
     return res.json({

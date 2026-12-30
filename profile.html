@@ -3,37 +3,38 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#0d6efd">
     <link rel="icon" type="image/png" href="images/pharma-icon-192.png">
     <link rel="apple-touch-icon" href="images/pharma-icon-192.png">
     <link rel="manifest" href="manifest.json">
     <title>PharmaCare - Profile</title>
-        <script src="js/theme-init.js?v=v2.3.29"></script>
+        <script src="js/theme-init.js?v=v2.3.47"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/style.css?v=v2.3.29">
-    <link rel="stylesheet" href="css/chat.css?v=v2.3.29">
-    <link rel="stylesheet" href="css/profile.css?v=v2.3.29">
+    <link rel="stylesheet" href="css/style.css?v=v2.3.47">
+    <link rel="stylesheet" href="css/chat.css?v=v2.3.47">
+    <link rel="stylesheet" href="css/profile.css?v=v2.3.47">
   <!-- Core configuration and topbar logic loaded in head for instant synchronous paint -->
           <!-- Core Application & Store -->
-    <script src="js/firebase-config.js?v=v2.3.29" defer></script>
-    <script src="js/auth-service.js?v=v2.3.29" defer></script>
-  <script src="js/core-time.js?v=v2.3.29" defer></script>
-  <script src="js/core-default-data.js?v=v2.3.29" defer></script>
-  <script src="js/core-persistence.js?v=v2.3.29" defer></script>
-  <script src="js/core-helpers.js?v=v2.3.29" defer></script>
-  <script src="js/core-engines.js?v=v2.3.29" defer></script>
-  <script src="js/core-nav.js?v=v2.3.29" defer></script>
-  <script src="js/core-shell.js?v=v2.3.29" defer></script>
-  <script src="js/app.js?v=v2.3.29" defer></script>
-    <script src="js/store.js?v=v2.3.29" defer></script>
-    <script src="js/chat-service.js?v=v2.3.29" defer></script>
+    <script src="js/firebase-config.js?v=v2.3.47" defer></script>
+    <script src="js/auth-service.js?v=v2.3.47" defer></script>
+  <script src="js/core-time.js?v=v2.3.47" defer></script>
+  <script src="js/core-default-data.js?v=v2.3.47" defer></script>
+  <script src="js/core-persistence.js?v=v2.3.47" defer></script>
+  <script src="js/core-helpers.js?v=v2.3.47" defer></script>
+  <script src="js/core-engines.js?v=v2.3.47" defer></script>
+  <script src="js/core-nav.js?v=v2.3.47" defer></script>
+  <script src="js/core-shell.js?v=v2.3.47" defer></script>
+  <script src="js/app.js?v=v2.3.47" defer></script>
+    <script src="js/store.js?v=v2.3.47" defer></script>
+    <script src="js/chat-service.js?v=v2.3.47" defer></script>
     <!-- Firebase SDKs for Realtime Cloud Sync -->
-    <script src="js/firebase-sync.js?v=v2.3.29" defer></script>
-    <script src="js/entity-api.js?v=v2.3.29" defer></script>
+    <script src="js/firebase-sync.js?v=v2.3.47" defer></script>
+    <script src="js/entity-api.js?v=v2.3.47" defer></script>
     <!-- Centralized Cache Invalidation & Force Reload helper -->
-    <script src="js/version.js?v=v2.3.29"></script>
-    <script src="js/cache-bust.js?v=v2.3.29" defer></script>
+    <script src="js/version.js?v=v2.3.47"></script>
+    <script src="js/cache-bust.js?v=v2.3.47" defer></script>
   </head>
 <body>
     <div class="app">
@@ -41,7 +42,7 @@
         <main class="main-content">
                                     <!-- Unified Topbar Strip -->
       <header class="topbar" id="topbar">
-        <script src="js/topbar-init.js?v=v2.3.29"></script>
+        <script src="js/topbar-init.js?v=v2.3.47"></script>
       </header>
             <div class="content" id="pageContent">
                 <div class="card profile-header-card">
@@ -97,7 +98,7 @@
                             </div>
                             <div class="admin-only-note">
                                 <span class="note-icon">&#8505;</span>
-                                <span data-i18n="managed_by_admin_hint">Official personal & employee details are managed by the System Administrator or HR.</span>
+                                <span data-i18n="managed_by_admin_hint">Official personal & employee details are managed by the System Administrator.</span>
                             </div>
                             <div id="adminManageUsersShortcut" style="display: none; margin-top: 12px;">
                                 <a href="users.html" class="btn-primary" style="display: inline-block; text-decoration: none; font-size: 0.85rem; padding: 8px 16px;" data-i18n="manage_users_link">Manage in Users Module</a>
@@ -129,7 +130,7 @@
                             <div class="leave-item">
                                 <div class="leave-header">
                                     <span data-i18n="emergency_leave">Emergency Leave</span>
-                                    <span id="emergencyLeaveText">0 / 3 <span data-i18n="days">Days</span></span>
+                                    <span id="emergencyLeaveText">0 / 6 <span data-i18n="days">Days</span></span>
                                 </div>
                                 <div class="progress-bar">
                                     <div class="progress-fill bg-emergency" id="emergencyLeaveProgress" style="width: 0%"></div>
@@ -144,28 +145,6 @@
                                     <div class="progress-fill bg-unpaid" id="unpaidLeaveProgress" style="width: 0%"></div>
                                 </div>
                             </div>
-                        </div>
-
-                        <div class="card">
-                            <div class="card-header" data-i18n="preferences">Preferences</div>
-                            <form id="preferencesForm">
-                                
-                                <div class="form-group">
-                                    <label class="toggle-switch">
-                                        <input type="checkbox" class="toggle-input" checked>
-                                        <div class="toggle-slider"></div>
-                                        <span data-i18n="email_notifications">Email Notifications</span>
-                                    </label>
-                                </div>
-                                <div class="form-group">
-                                    <label class="toggle-switch">
-                                        <input type="checkbox" class="toggle-input" checked>
-                                        <div class="toggle-slider"></div>
-                                        <span data-i18n="push_notifications">Push Notifications</span>
-                                    </label>
-                                </div>
-                                <button type="submit" class="btn-primary" data-i18n="save_preferences">Save Preferences</button>
-                            </form>
                         </div>
                     </div>
                 </div>
@@ -252,6 +231,14 @@
                                     <span style="font-weight: 700; color: var(--gray-600);">m</span>
                                 </div>
                             </div>
+                            <div class="form-group" style="margin-bottom: 16px;">
+                                <label class="toggle-switch">
+                                    <input type="checkbox" class="toggle-input" id="toggleVisitTimeConflict" checked>
+                                    <div class="toggle-slider"></div>
+                                    <span style="font-weight: 600;">Prevent Visit Time Conflicts (10 Minutes)</span>
+                                </label>
+                                <small class="text-muted" style="display: block; margin-top: 6px; margin-inline-start: 56px;">When enabled, two visits for the same rep on the same day cannot be less than 10 minutes apart.</small>
+                            </div>
                             <div class="grid-2" style="max-width: 650px; gap: 16px; margin-bottom: 16px;">
                                 <div class="form-group">
                                     <label class="form-label" style="font-size: 0.85rem; font-weight: 600;" data-i18n="defaultDailyVisitsLabel">Default Daily Visits Target (Total Visits/Day)</label>
@@ -267,7 +254,7 @@
                                         <input type="number" class="form-control" id="minPmVisitsInput" value="4" min="1" max="20" step="1" required>
                                         <span style="font-weight: 700; color: var(--gray-600);" data-i18n="visits">visits</span>
                                     </div>
-                                    <small class="text-muted" style="display: block; margin-top: 4px;" data-i18n="minPmVisitsHint">Daily minimum required clinic visits during evening shift.</small>
+                                    <small class="text-muted" style="display: block; margin-top: 4px;" data-i18n="minPmVisitsHint">Visits still count in Actual, but a day counts as a Daily Report Day in SOPs only when evening (PM) clinic visits reach this minimum.</small>
                                 </div>
                             </div>
                             <div class="grid-2" style="max-width: 650px; gap: 16px; margin-bottom: 16px;">
@@ -295,7 +282,7 @@
                                         <option value="14">14 Days (2 Weeks)</option>
                                         <option value="30">30 Days (1 Month)</option>
                                     </select>
-                                    <small class="text-muted" style="display: block; margin-top: 4px;" data-i18n="plannedVisitExpiryHint">Unexecuted planned visits expire and become missed after this period.</small>
+                                    <small class="text-muted" style="display: block; margin-top: 4px;" data-i18n="plannedVisitExpiryHint">Unexecuted planned visits are deleted permanently after this period.</small>
                                 </div>
                             </div>
                             <hr style="margin: 20px 0; border-color: rgba(13, 110, 253, 0.2);">
@@ -342,8 +329,8 @@
                                 <div class="form-group">
                                     <label class="form-label" style="font-size: 0.85rem; font-weight: 600;" data-i18n="secondaryWeekendDayLabel">Secondary Rest Day (Alongside Friday)</label>
                                     <select class="form-control" id="secondaryWeekendDaySelect" onchange="onSecondaryWeekendChange()">
-                                        <option value="none">None - Friday Only (6 Working Days)</option>
-                                        <option value="saturday" selected>Saturday (Friday & Saturday)</option>
+                                        <option value="none" selected>None - Friday Only (6 Working Days)</option>
+                                        <option value="saturday">Saturday (Friday & Saturday)</option>
                                         <option value="thursday">Thursday (Thursday & Friday)</option>
                                     </select>
                                     <small class="text-muted" style="display: block; margin-top: 4px;" data-i18n="secondaryWeekendDayHint">Friday is statutory rest day. Choose additional day off if applicable.</small>
@@ -712,11 +699,11 @@
                             <div>
                                 <div class="form-group">
                                     <label class="form-label" data-i18n="current_password">Current Password</label>
-                                    <input type="password" class="form-control" id="currentPassword" required>
+                                    <input type="password" class="form-control" id="currentPassword" autocomplete="current-password" required>
                                 </div>
                                 <div class="form-group">
                                     <label class="form-label" data-i18n="new_password">New Password</label>
-                                    <input type="password" class="form-control" id="newPassword" required>
+                                    <input type="password" class="form-control" id="newPassword" autocomplete="new-password" required>
                                     <div class="password-strength">
                                         <div class="strength-fill" id="strengthIndicator"></div>
                                     </div>
@@ -728,7 +715,7 @@
                                 </div>
                                 <div class="form-group">
                                     <label class="form-label" data-i18n="confirm_password">Confirm New Password</label>
-                                    <input type="password" class="form-control" id="confirmPassword" required>
+                                    <input type="password" class="form-control" id="confirmPassword" autocomplete="new-password" required>
                                 </div>
                                 <button type="submit" class="btn-primary" data-i18n="update_password">Update Password</button>
                             </div>
@@ -819,7 +806,7 @@
             <!-- END: Go-Live Production Launch Modal -->
         </main>
     </div>
-    <script src="js/workflow-engine.js?v=v2.3.29" defer></script>
-    <script src="js/profile.js?v=v2.3.29" defer></script>
+    <script src="js/workflow-engine.js?v=v2.3.47" defer></script>
+    <script src="js/profile.js?v=v2.3.47" defer></script>
   </body>
 </html>

@@ -145,6 +145,8 @@
     if (nameAr !== undefined) out.nameAr = nameAr;
     const empCode = pick("employeeCode", "employee_code") || raw.code;
     if (empCode !== undefined) out.employeeCode = empCode;
+    const photoURL = pick("photoURL", "photo_url");
+    if (photoURL !== undefined) out.photoURL = photoURL;
     const mustChange = pick("mustChangePassword", "must_change_password");
     if (mustChange !== undefined) out.mustChangePassword = Boolean(mustChange);
     return out;
@@ -200,6 +202,7 @@
       }
 
       setAuthoritativeServerUser(authFields);
+      try { localStorage.setItem("pharma_last_server_auth_at", String(Date.now())); } catch (e) {}
 
       // Repair in-memory MASTER_DATA.users entry if local cache was edited
       const users = getRegisteredUsers();
@@ -255,6 +258,40 @@
    * Purges invalid or tampered session from storage and redirects to login if in browser.
    * @param {string} reason 
    */
+
+  const SCOPED_KEYS = ["pharma_master_updated_at","pharma_master_updated_at_iso","pharma_master_data","pharma_master_dirty","pharma_sales_dirty","pharma_visit_delete_queue","pharma_directory_scope_version","pharma_sales_data","pharma_distributor_sales","pharma_expenses_data","pharma_services_data","pharma_sales_budgets","pharma_quizzes","pharma_quiz_scores","pharma_dm_accompaniments","pharmaAnnouncements","pharma_reports_data","pharma_users_list","pharma_user_photos","pharma_chat_messages_v1","pharma_chat_channel_names_v1","pharma_company_settings"];
+  function purgeScopedData() {
+    try {
+      if (typeof localStorage !== "undefined") {
+        SCOPED_KEYS.forEach((k) => localStorage.removeItem(k));
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+          const k = localStorage.key(i);
+          if (k && (k.startsWith("user_photo_") || k.startsWith("pharma_activities_data_") || k.startsWith("user_prefs_") || k.startsWith("pharma_dm_selected_date_") || k.indexOf("pharma_visits_cache") === 0)) localStorage.removeItem(k);
+        }
+      }
+      if (typeof window !== "undefined" && window.store && window.store.visits && typeof window.store.visits.clearCache === "function") window.store.visits.clearCache();
+      if (typeof window !== "undefined" && window.PharmaIDB) {
+        if (typeof window.PharmaIDB.del === "function") { window.PharmaIDB.del("distributor_sales_v1"); window.PharmaIDB.del("pharma_pending_master"); }
+        else if (typeof window.PharmaIDB.set === "function") { window.PharmaIDB.set("distributor_sales_v1", null); window.PharmaIDB.set("pharma_pending_master", null); }
+        if (typeof window.PharmaIDB.clearPrefix === "function") window.PharmaIDB.clearPrefix("receipt_local_");
+      }
+      if (typeof window !== "undefined") { window.__masterPendingOffline = false; window.__masterPushDirty = false; }
+    } catch (e) {}
+  }
+  function unsyncedWorkCount() {
+    let n = 0;
+    try {
+      if (localStorage.getItem("pharma_master_dirty")) n++;
+      if (localStorage.getItem("pharma_sales_dirty")) n++;
+      const q = JSON.parse(localStorage.getItem("pharma_visit_delete_queue") || "[]"); n += Array.isArray(q) ? q.length : 0;
+      const visits = (window.MASTER_DATA && window.MASTER_DATA.visits) || [];
+      n += visits.filter((v) => v && !v.syncedToCloud && !v.syncConflict).length;
+      const chat = JSON.parse(localStorage.getItem("pharma_chat_messages_v1") || "[]");
+      n += (Array.isArray(chat) ? chat : []).filter((m) => m && (m.status === "failed" || m.status === "pending")).length;
+    } catch (e) {}
+    return n;
+  }
+
   function purgeTamperedSession(reason) {
     console.warn("[Security Guard] Tampered or invalid session terminated:", reason);
     try {
@@ -305,10 +342,7 @@
           }
         }
       }
-      if (typeof window !== "undefined" && window.PharmaIDB && typeof window.PharmaIDB.set === "function") {
-        window.PharmaIDB.set("distributor_sales_v1", null);
-        window.PharmaIDB.set("pharma_pending_master", null);
-      }
+      purgeScopedData();
     } catch (e) {}
     if (typeof window !== "undefined") {
       window.currentUser = null;
@@ -550,7 +584,11 @@
   /**
    * Logs out current user and redirects to login page.
    */
-  function logout() {
+  function logout(force) {
+    if (!force && unsyncedWorkCount() > 0 && typeof window !== "undefined" && typeof window.pharmaConfirm === "function") {
+      return window.pharmaConfirm("You have changes on this device that have not synced yet. Logging out will delete them. Log out anyway?", { title: "Unsynced changes", confirmText: "Log out anyway", cancelText: "Stay", danger: true })
+        .then((ok) => { if (ok) return logout(true); });
+    }
     try {
       if (window.PHARMA_COOKIE_MODE && window.PHARMA_API_BASE) {
         fetch(`${window.PHARMA_API_BASE}/api/auth/logout`, { method: "POST", keepalive: true }).catch(() => {});
@@ -601,10 +639,7 @@
           }
         }
       }
-      if (typeof window !== "undefined" && window.PharmaIDB && typeof window.PharmaIDB.set === "function") {
-        window.PharmaIDB.set("distributor_sales_v1", null);
-        window.PharmaIDB.set("pharma_pending_master", null);
-      }
+      purgeScopedData();
     } catch (e) {}
     if (typeof window !== "undefined") {
       window.currentUser = null;
@@ -638,6 +673,16 @@
       if (getCurrentPageName() === "login.html") return;
       if (window.USE_SUPABASE_BACKEND) {
         const active = checkAuth();
+        // Marco, 2026-12-30: an expired session may keep working offline
+        // for at most 24 hours after the last server verification.
+        if (active && typeof navigator !== "undefined" && navigator.onLine === false) {
+          let lastAuth = 0;
+          try { lastAuth = Number(localStorage.getItem("pharma_last_server_auth_at") || 0); } catch (e) {}
+          if (lastAuth && Date.now() - lastAuth > 24 * 60 * 60 * 1000) {
+            purgeTamperedSession("Offline session older than 24 hours");
+            return;
+          }
+        }
         let jwt = null;
         try {
           jwt = sessionStorage.getItem("pharma_jwt") || localStorage.getItem("pharma_jwt");
@@ -697,6 +742,17 @@
     }
   }
   initFirebaseAuthObserver();
+  if (typeof window !== "undefined" && typeof setInterval === "function") {
+    setInterval(() => { try { initFirebaseAuthObserver(); } catch (e) {} }, 15 * 60 * 1000);
+  }
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("storage", (e) => {
+      if (e && e.key === "pharmaUser" && !e.newValue && getCurrentPageName() !== "login.html") window.location.replace("login.html");
+    });
+    window.addEventListener("pageshow", (e) => {
+      if (e && e.persisted && getCurrentPageName() !== "login.html" && !checkAuth()) window.location.replace("login.html");
+    });
+  }
 
   /**
    * Exits impersonation and restores original admin session.
@@ -796,6 +852,7 @@
       }
     } catch (e) {}
 
+    purgeScopedData();
     const finishExit = () => {
       if (typeof window !== "undefined" && window.location && typeof window.location.replace === "function") {
         window.location.replace("users.html");
@@ -818,6 +875,8 @@
     syncSessionFromServer,
     setAuthoritativeServerUser,
     purgeTamperedSession,
+    purgeScopedData,
+    unsyncedWorkCount,
     checkAuth,
     enforcePageRoleSecurity,
     requireAuth,

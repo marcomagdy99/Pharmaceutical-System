@@ -132,10 +132,21 @@ router.put('/password', requireAuth, async (req, res) => {
     }
 
     const newHash = await bcrypt.hash(newPassword, 12);
-    await query(
-      `UPDATE users SET password_hash = $1, must_change_password = FALSE, token_version = COALESCE(token_version, 0) + 1, updated_at = NOW() WHERE id = $2`,
+    const upd = await query(
+      `UPDATE users SET password_hash = $1, must_change_password = FALSE, token_version = COALESCE(token_version, 0) + 1, updated_at = NOW() WHERE id = $2 RETURNING token_version`,
       [newHash, req.user.id]
     );
+    // Issue a fresh session so the current device stays signed in while
+    // every other session (old token_version) is invalidated.
+    const secret = process.env.JWT_SECRET;
+    if (secret) {
+      const token = jwt.sign(
+        { sub: req.user.id, email: req.user.email, role: normalizeRole(req.user.role), tv: Number(upd.rows[0]?.token_version || 0) },
+        secret,
+        { expiresIn: process.env.JWT_EXPIRES_IN || '24h' }
+      );
+      setSessionCookie(res, token, 24 * 60 * 60 * 1000);
+    }
 
     await writeAuditLog({
       actorId: req.user.id,
