@@ -26,7 +26,7 @@ for (const role of ['hr', 'business_unit', 'line_manager', 'district_manager', '
 }
 // Approved Location coordinates are applied server-side (state.js), since the
 // approver can no longer write the directory record through master-save.
-const stateSrc = fs.readFileSync(path.join(__dirname, '..', 'backend', 'src', 'routes', 'state.js'), 'utf8');
+const stateSrc = fs.readFileSync(path.join(__dirname, '..', 'backend', 'src', 'routes', 'state.js'), 'utf8') + fs.readFileSync(path.join(__dirname, '..', 'backend', 'src', 'utils', 'masterGuards.js'), 'utf8');
 assert.ok(stateSrc.includes('accountLocationRequests') && stateSrc.includes("dirKeyByType"),
   'state.js must apply approved location coordinates server-side');
 console.log('PASS: directory admin-only for every non-admin role');

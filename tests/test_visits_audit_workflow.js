@@ -25,7 +25,7 @@ assert.strictEqual(resolvePlanApprovalState('medical_rep', { approvalWorkflows: 
 assert.strictEqual(resolvePlanApprovalState('line_manager', { approvalWorkflows: { plans: { requireDm: true, requireLm: true, requireBu: true } } }).planStage, 'bu');
 assert.strictEqual(resolvePlanApprovalState('admin', { approvalWorkflows: { plans: {} } }).status, 'planned');
 
-const state = read('backend/src/routes/state.js');
+const state = read('backend/src/routes/state.js') + read('backend/src/utils/masterGuards.js');
 assert.ok(state.includes('Vacant DM: the LM acts'), 'vacant DM LM approval server-side');
 assert.ok(state.includes("for (const k of ['newLat', 'newLng', 'targetId', 'accountId'])"), 'frozen request fields');
 for (const col of ['double_with_user_ids', 'plan_stage', 'plan_approvals', 'approved_by', 'giveaway_samples', 'is_offline', 'reschedule_history']) {
